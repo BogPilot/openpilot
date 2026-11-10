@@ -79,8 +79,9 @@ def enable_ic_integration(fingerprint: str | None, stored: str | bytes | None = 
   TX immediately so the panda forwards stock 0x399 / 0x389 / 0x239.
   `stored` overrides the file when not None (tests). Not applied to CarParams.
   """
-  from opendbc.car.tesla_ap1.values import is_ap1_family
-  if not is_ap1_family(fingerprint):
+  from opendbc.car.tesla_ap1.values import is_ap1_family, is_ap2
+  # AP2 and AP2.5: always off until a capture shows the AP2 computer's own cluster frames.
+  if not is_ap1_family(fingerprint) or is_ap2(fingerprint):
     return False
   if stored is not None:
     text = _as_text(stored)

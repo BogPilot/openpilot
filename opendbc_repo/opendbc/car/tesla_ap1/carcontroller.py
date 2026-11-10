@@ -30,7 +30,7 @@ from opendbc.car.tesla_ap1.teslacan import TeslaCAN
 from opendbc.car.tesla_ap1 import ride_height
 from opendbc.car.tesla_ap1.slc_raise import cruise_set_mph
 from opendbc.car.tesla_ap1.toggles import enable_ic_integration
-from opendbc.car.tesla_ap1.values import DBC, CANBUS, CAR, TeslaAp1SafetyFlags, is_ap1_family
+from opendbc.car.tesla_ap1.values import DBC, CANBUS, CAR, TeslaAp1SafetyFlags, is_ap1_family, is_ap2
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 AudibleAlert = structs.CarControl.HUDControl.AudibleAlert
@@ -50,7 +50,8 @@ class CarController(CarControllerBase):
     # Auto Height, Drive part: same cars, one burst per shift from Park into Drive at standstill.
     self.height_on_drive = ride_height.HeightOnDrive() if is_ap1_family(CP.carFingerprint) else None
     # AP1 Model S and Model X. Dash cluster substitution (0x399 / 0x389 / 0x239); Pre-AP never sends cluster frames.
-    self.cluster = ClusterController() if is_ap1_family(CP.carFingerprint) else None
+    # AP2 and AP2.5: no cluster substitution until a capture shows the AP2 computer's own cluster frames.
+    self.cluster = ClusterController() if is_ap1_family(CP.carFingerprint) and not is_ap2(CP.carFingerprint) else None
     # IC set digit (DAS_accSpeedLimit): the Model X with stock TACC (openpilot longitudinal off) keeps the stock
     # value, since the car's own cruise owns the set speed there. The Model S keeps its existing behavior.
     self.cluster_set_overlay = not (CP.carFingerprint == CAR.TESLA_AP1_MODELX and not CP.openpilotLongitudinalControl)
@@ -62,7 +63,7 @@ class CarController(CarControllerBase):
     # AP1 Model S and Model X. ICLanes (ic_lanes.py): engaged 0x239 path from the near lane
     # lines in cluster units. Default on; /data/params_bogpilot/ICLanes = 0/false/off
     # restores the shipped mapping. None after any failure (shipped mapping again).
-    self.ic_lanes = IcLanes(CP.carFingerprint) if is_ap1_family(CP.carFingerprint) else None
+    self.ic_lanes = IcLanes(CP.carFingerprint) if is_ap1_family(CP.carFingerprint) and not is_ap2(CP.carFingerprint) else None
     # EnableICIntegration lives in a file: read it on the first step and then once a second (IC_TOGGLE_POLL_FRAMES),
     # not on every 100 Hz step. Turning the cluster off from Settings takes effect within a second.
     self.ic_on = False
@@ -99,9 +100,12 @@ class CarController(CarControllerBase):
     # Structural AP1: after a card stall or a 0x488 gap (the panda forwarded the stock DAS), send nothing until the
     # stock stream is live again, then restart from the measured wheel (steer_resync.py).
     self.ap1_steer_resync = Ap1SteerResync() if is_ap1_family(CP.carFingerprint) else None
-    # Accel slew and comfort-band jerk limits: Model S, and a Model X only while its opt-in openpilot long is on (so the X never sends
-    # raw planner accel with the +-8 default jerk). Both are off on a lateral-only Model X.
-    long_tuned = CP.carFingerprint == CAR.TESLA_AP1_MODELS or (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl))
+    # AP2 with the second panda: DAS_control also goes out on the powertrain bus (the second safety config).
+    self.ap2_powertrain_das = bool(is_ap2(CP.carFingerprint) and CP.openpilotLongitudinalControl and len(CP.safetyConfigs) > 1)
+    # Accel slew and comfort-band jerk limits: Model S, a Model X only while its opt-in openpilot long is on (so the X never sends
+    # raw planner accel with the +-8 default jerk), and AP2 only with its second panda. All are off on a lateral-only car.
+    long_tuned = (CP.carFingerprint == CAR.TESLA_AP1_MODELS or (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl))
+                  or self.ap2_powertrain_das)
     self.ap1_accel_smoother = Ap1AccelSmoother() if long_tuned else None
     self.ap1_jerk_limit = Ap1JerkLimit() if long_tuned else None
     self.ap1_brake_guard = Ap1BrakeLatencyGuard() if long_tuned else None
@@ -120,7 +124,8 @@ class CarController(CarControllerBase):
     # follow openpilotLongitudinalControl, which is false on Model X unless its opt-in is on.
     ap1 = is_ap1_family(self.CP.carFingerprint)
     hands_on_fault = (not ap1) and CS.steer_warning == "EAC_ERROR_HANDS_ON" and CS.hands_on_level >= 3
-    # AP1 longitudinal is chassis 0x2b9. Do not also plan powertrain 0x2bf.
+    # AP1 longitudinal is chassis 0x2b9. Do not also plan powertrain 0x2bf, except on AP2 with its second panda
+    # (powertrain_das below). chassis_das_only also carries the AP1 steering and gas handling, so AP2 keeps it.
     chassis_das_only = ap1
     soft_start = False
     driver_yield = False
@@ -253,6 +258,7 @@ class CarController(CarControllerBase):
       # AP1: neutral DAS_control while the driver presses the accelerator.
       gas_pressed=bool(getattr(CS.out, "gasPressed", False)) if ap1 else False,
       steer_tick=steer_tick,
+      powertrain_das=self.ap2_powertrain_das,
       steer_session=steer_session if ap1 else None,
       standby=ap1_standby_allowed(self.ap1_standstill, self.CP.openpilotLongitudinalControl, CC.enabled,
                                   CS.out.gearShifter == GearShifter.drive,
