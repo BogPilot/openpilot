@@ -16,6 +16,7 @@ from dataclasses import dataclass
 AP1_X = "TESLA_AP1_MODELX"
 AP1_S = "TESLA_AP1_MODELS"
 PREAP = "TESLA_PREAP_MODELS"
+AP2 = ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 UNKNOWN_FINGERPRINTS = ("", "MOCK")
 
 TITLE = "Locked: needs longitudinal control"
@@ -40,6 +41,10 @@ DASHCAM = Lock("dashcam", "Dashcam mode",
                "Nothing in the BogPilot menus changes that.", "")
 STEERING_ONLY = Lock("steering_only", "Steering only",
                      "This vehicle is steering only in this build: the car keeps its own cruise control for speed.", "")
+SECOND_PANDA = Lock("second_panda", "Needs second panda",
+                    "AP2 and AP2.5 longitudinal control needs the second panda on the powertrain bus, and its traffic must be seen "
+                    "when the car starts. Until then this car is steering only and keeps its own cruise control for speed. "
+                    "Connect the second panda, then turn the car off and on again.", "")
 RESTART = Lock("restart", "Restart the car",
                "openpilot longitudinal control is set to on, but the car has not been restarted since it was last off. "
                "Turn the car off and on again, then open this page again.", "")
@@ -79,6 +84,8 @@ def long_lock(cp, disable_toggle_on: bool = False) -> Lock | None:
   fingerprint = _text(cp.carFingerprint)
   if _dashcam(cp):
     return DASHCAM
+  if fingerprint in AP2:
+    return _toggle_lock(fingerprint) if disable_toggle_on else SECOND_PANDA
   if fingerprint in (AP1_S, AP1_X, PREAP):
     # Disable openpilot Longitudinal Control is the single longitudinal row on the AP1 Model S, the AP1 Model X and Pre-AP.
     return _toggle_lock(fingerprint) if disable_toggle_on else RESTART
@@ -125,6 +132,8 @@ MODEL_X_WHEEL = Lock("steering_only", "Model X: steering only",
                      "Control in Vehicle Controls; it takes effect the next time the car starts.", "")
 WHEEL_AP1_ONLY = Lock("unsupported_vehicle", "AP1 only",
                       "Wheel Controls are for a Tesla Model S or Model X with AP1. This vehicle has none of them.", "")
+AP2_NO_ROWS = Lock("unsupported_vehicle", "Not available for AP2",
+                   "AP2 and AP2.5 have no settings on this page in this build.", "")
 
 
 def _supported(cp, fingerprints) -> bool:
@@ -149,6 +158,8 @@ def page_note(cp, kind: str, disable_toggle_on: bool = False) -> Lock | None:
     if kind == "stalk_controls":
       return None if bool(getattr(cp, "openpilotLongitudinalControl", False)) else MODEL_X_WHEEL
     return MODEL_X
+  if fingerprint in AP2:
+    return AP2_NO_ROWS
   allowed = (AP1_S, PREAP) if kind == "vehicle_controls" else (AP1_S,)
   if not _supported(cp, allowed):
     return UNSUPPORTED_VEHICLE if kind == "vehicle_controls" else WHEEL_AP1_ONLY
