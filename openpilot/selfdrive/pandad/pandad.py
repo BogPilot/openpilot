@@ -89,14 +89,84 @@ def wait_for_panda(wait_s: float, alert_after_s: float | None = None, on_slow=No
   return remaining > 0 and bool(Panda.wait_for_panda(None, timeout=remaining))
 
 
+def internal_panda_serial() -> str | None:
+  """The serial of the internal (SPI) panda, or None when it does not answer on SPI."""
+  try:
+    serials = Panda.spi_list()
+    return serials[0] if serials else None
+  except Exception:
+    return None
+
+
+def external_panda_serials() -> list[str]:
+  """Serials of USB pandas that are not the internal panda. Empty on any error."""
+  try:
+    internal = internal_panda_serial()
+    return [s for s in Panda.usb_list() if s != internal]
+  except Exception:
+    return []
+
+
+def find_internal_panda(timeout: float) -> str | None:
+  """The serial pandad checks and flashes. Only the internal panda is ever checked or flashed: Panda.list() puts USB pandas first, so an
+  external panda must never be picked by 'the first panda'. None means no external panda is attached either, so any panda will do."""
+  serial = internal_panda_serial()
+  if serial is not None:
+    return serial
+  if not external_panda_serials():
+    return None
+  t_start = time.monotonic()
+  while serial is None and (time.monotonic() - t_start) < timeout:
+    time.sleep(0.1)
+    serial = internal_panda_serial()
+  if serial is None:
+    raise RuntimeError("internal panda not found, only an external panda is attached")
+  return serial
+
+
+def external_panda_report() -> list[str]:
+  """One line per external panda: its type and whether it runs the shipped firmware. Read only, nothing is flashed or changed."""
+  lines = []
+  for s in external_panda_serials():
+    try:
+      with Panda(s, cli=False) as p:
+        state = "bootloader only" if p.bootstub else ("up to date" if p.up_to_date() else "out of date, not used")
+        lines.append(f"{s}: {p.get_type()} {state}")
+    except Exception:
+      lines.append(f"{s}: could not be read")
+  return lines
+
+
+def wait_for_internal_panda(wait_s: float, alert_after_s: float | None = None, on_slow=None) -> tuple[bool, str | None]:
+  """wait_for_panda, but with an external USB panda attached only the internal (SPI) panda counts as found.
+  Returns (found, serial). serial None means no external panda is attached, so the first panda is the internal one."""
+  serial = internal_panda_serial()
+  if serial is not None:
+    return True, serial
+  if not external_panda_serials():
+    return wait_for_panda(wait_s, alert_after_s, on_slow), None
+  t0 = time.monotonic()
+  slow_called = False
+  while time.monotonic() - t0 < wait_s:
+    if on_slow is not None and not slow_called and alert_after_s is not None and time.monotonic() - t0 >= alert_after_s:
+      on_slow()
+      slow_called = True
+    time.sleep(0.1)
+    serial = internal_panda_serial()
+    if serial is not None:
+      return True, serial
+  return False, None
+
+
 def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow=None) -> str:
   """READY, MISSING, BOOTSTUB, OUT_OF_DATE or UNREADABLE (records what it found for the Vehicle screen)."""
   try:
-    if not wait_for_panda(wait_s, alert_after_s, on_slow):
+    found, serial = wait_for_internal_panda(wait_s, alert_after_s, on_slow)
+    if not found:
       cloudlog.warning("no panda found")
       record_panda_firmware("Not found")
       return MISSING
-    with Panda(cli=False) as p:
+    with Panda(serial, cli=False) as p:
       record_panda_firmware(panda_firmware_text(p.get_version(), bootstub=bool(p.bootstub), up_to_date=bool(p.bootstub) or p.up_to_date()))
       if p.bootstub:
         cloudlog.warning(f"panda stuck in bootstub, version {p.get_version()}")
@@ -143,8 +213,9 @@ def flash_panda() -> None:
   with PandaDFU(None) as dfu:
     dfu.recover()
 
-  assert Panda.wait_for_panda(None, timeout=5), "panda didn't boot into bootstub"
-  with Panda(cli=False) as p:
+  serial = find_internal_panda(timeout=5)
+  assert Panda.wait_for_panda(serial, timeout=5), "panda didn't boot into bootstub"
+  with Panda(serial, cli=False) as p:
     p.flash()
   cloudlog.warning("done flashing panda")
 
@@ -234,6 +305,9 @@ def main() -> None:
       set_alert(False)
       failures = 0
       log_step("ready", t_start, t_start, count=count)
+
+      for line in external_panda_report():
+        cloudlog.event("pandad.external_panda", panda=line)
 
       # run real pandad
       os.environ['MANAGER_DAEMON'] = 'pandad'
