@@ -22,6 +22,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from openpilot.selfdrive.ui.bogpilot.status_text import NotAllowedHere
+
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 MAX_ENTRIES = 100000
 MAX_DEPTH = 24
@@ -214,7 +216,7 @@ class UtilitiesActions:
       except Exception:
         onroad = False
     if not self.capable() or not (self.offroad() or onroad):
-      raise PermissionError("Offroad supported device required")
+      raise NotAllowedHere("Offroad supported device required")
 
   # --- Debug Mode -----------------------------------------------------------
 
@@ -230,7 +232,10 @@ class UtilitiesActions:
     if type(enabled) is not bool:
       raise ValueError("Boolean required")
     if self.store is not None:
-      self.store.put_bool("DebugMode", enabled)
+      # Blocking write and a dropped cache before the read-back: Params.put is asynchronous by default.
+      from openpilot.common.bogpilot_store import write_blocking
+      if not write_blocking(self.store, "DebugMode", enabled):
+        raise OSError("DebugMode write refused by the store")
       if self.store.get_bool("DebugMode", not enabled) != enabled:
         raise OSError("DebugMode write verification failed")
     elif self.params is not None:

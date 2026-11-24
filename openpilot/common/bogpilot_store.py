@@ -14,6 +14,7 @@ writes the same values the same way.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import time
@@ -202,10 +203,13 @@ class ParamStore:
     return int(self.get_float(key, None if default is None else float(default)))
 
   # ---- writes ----
-  def put_bool(self, key: str, value: bool, *, block: bool = False) -> None:
-    self.put(key, "1" if value else "0", block=block)
+  def put_bool(self, key: str, value: bool, *, block: bool = False) -> bool:
+    return self.put(key, "1" if value else "0", block=block)
 
-  def put(self, key: str, value, *, block: bool = False) -> None:
+  def put(self, key: str, value, *, block: bool = False) -> bool:
+    """Write a value. Returns True when the native Params write or the file fallback took it, False when both
+    failed (callers that ignore the result behave as before). Without block=True the native write is queued:
+    read it back only after a blocking write."""
     if isinstance(value, bool):
       text = "1" if value else "0"
     elif isinstance(value, float):
@@ -232,14 +236,14 @@ class ParamStore:
           write(self._params.put, float(text))
         else:
           write(self._params.put, text)
-        return
+        return True
       except Exception:
         try:
           write(self._params.put, text)
-          return
+          return True
         except Exception:
           pass
-    write_text(key, text)
+    return write_text(key, text)
 
   def remove(self, key: str) -> None:
     self.invalidate(key)
@@ -283,6 +287,36 @@ class ParamStore:
 
 
 _store: ParamStore | None = None
+
+
+class SettingWriteError(OSError):
+  """A setting write was refused by the store, or its read-back does not match what was written."""
+
+
+def _accepts_block(method) -> bool:
+  try:
+    params = inspect.signature(method).parameters.values()
+  except (TypeError, ValueError):
+    return False
+  return any(p.name == "block" or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
+
+
+def write_blocking(store, key: str, value) -> bool:
+  """Write through any ParamStore-like store synchronously, then drop its cache so the next read is the stored value.
+
+  Params.put is asynchronous by default: an immediate read-back after a plain put() sees the OLD value. Stores without
+  a `block` argument are already synchronous. Returns False only when the store reports the write failed (ParamStore
+  returns False); the caller's read-back stays the proof.
+  """
+  method = store.put_bool if isinstance(value, bool) and hasattr(store, "put_bool") else store.put
+  result = method(key, value, block=True) if _accepts_block(method) else method(key, value)
+  invalidate = getattr(store, "invalidate", None)
+  if callable(invalidate):
+    try:
+      invalidate(key)
+    except TypeError:
+      invalidate()
+  return result is not False
 
 
 def store() -> ParamStore:

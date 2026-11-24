@@ -3,6 +3,7 @@
 Cloud upload/telemetry intentionally absent. Device Controls and Utilities are
 owned by sister lanes. Import-safe; no constructor default seeding.
 """
+from openpilot.selfdrive.ui.bogpilot import status_text
 from openpilot.selfdrive.ui.bogpilot.phase3_system_settings_backend import (
   LocalData, SystemPreferences, DurableStore,
 )
@@ -115,15 +116,18 @@ def build_data_layout(*, params=None, store=None, offroad=None, capable=None, sh
                     callback=lambda: self.attempt(callback, row), enabled=lambda: self.allowed(row)),
         f"data:{title}:{label}", f"data:{title}")
 
+    def refusal(self):
+      return status_text.BUSY if self.busy else status_text.not_allowed(capable)
+
     def attempt(self, callback, row=None):
       if not self.allowed(row):
-        self.status = "Offroad supported device required; no changes made."
+        self.status = self.refusal()
         self._dirty = True
         return
       try:
         callback()
       except Exception as exc:
-        self.status = f"Action refused or failed ({type(exc).__name__}); no success claimed."
+        self.status = status_text.failure(exc, capable, status_text.ACTION_FAILED, "Data")
         self._dirty = True
 
     def run(self, function, row=None):
@@ -139,7 +143,7 @@ def build_data_layout(*, params=None, store=None, offroad=None, capable=None, sh
           outcome = function()
           self.status = outcome if isinstance(outcome, str) else "Completed."
         except Exception as exc:
-          self.status = f"Action failed ({type(exc).__name__}); may be partially complete."
+          self.status = status_text.failure(exc, capable, status_text.PARTIAL_FAILED, "Data")
         finally:
           self.busy = False
           self._dirty = True
@@ -259,7 +263,9 @@ def build_data_layout(*, params=None, store=None, offroad=None, capable=None, sh
           total = sum(v["bytes"] for v in usage.values())
           items.append(text_item("Total local data", human_bytes(total)))
         except Exception as exc:
-          items = [text_item("Storage Use", f"Unavailable ({type(exc).__name__})")]
+          # A guard refusal says why (parked / unsupported); anything else is logged, not shown by class name.
+          reason = status_text.failure(exc, capable, "Unavailable", "Data storage use")
+          items = [text_item("Storage Use", reason)]
       elif title == "BogPilot Backups":
         items = [self.unavailable("BogPilot Backups")]
       elif title == "Toggle Backups":
@@ -310,7 +316,7 @@ def build_data_layout(*, params=None, store=None, offroad=None, capable=None, sh
           items = [text_item("BogPilot Stats", "Stored stats invalid; not overwritten")]
       else:
         raise ValueError(f"Unknown Data page: {title}")
-      items.append(text_item(lambda: tr("Status"), lambda: tr(self.status or "Ready; no changes made")))
+      items.append(text_item(lambda: tr("Status"), lambda: status_text.status_value(self.status, tr)))
       return Scroller(items, line_separator=True, spacing=0)
 
     def show_event(self):

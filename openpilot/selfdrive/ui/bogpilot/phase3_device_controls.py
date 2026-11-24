@@ -7,6 +7,8 @@ separately in PROPOSED_shared.patch — do not claim working until INT applies t
 """
 from __future__ import annotations
 
+from openpilot.common.bogpilot_store import SettingWriteError, write_blocking
+from openpilot.selfdrive.ui.bogpilot import status_text
 from openpilot.selfdrive.ui.bogpilot.nesting import nest
 from openpilot.selfdrive.ui.bogpilot.phase3_device_controls_runtime import (
   DEVICE_MASTER, SCREEN_MASTER, shutdown_label,
@@ -56,10 +58,20 @@ class NoLoggingSwitch:
 
   ask(html, done) shows the dialog and calls done(True) on Enable, done(False) on Cancel.
   save(value) -> bool writes NoLogging; reset() puts the switch back to OFF.
+  stored() -> bool reads NoLogging back after the write. When given, the switch goes back to OFF only when the
+  stored value is OFF, so it never shows OFF while logging is in fact disabled. Without it, the old rule applies
+  (OFF unless the save reported success).
   """
 
-  def __init__(self, ask, save, reset):
+  def __init__(self, ask, save, reset, stored=None):
     self.ask, self.save, self.reset = ask, save, reset
+    self.stored = stored
+
+  def _stored_on(self) -> bool:
+    try:
+      return bool(self.stored())
+    except Exception:
+      return False
 
   def toggled(self, state: bool) -> None:
     if not state:
@@ -67,7 +79,11 @@ class NoLoggingSwitch:
       return
 
     def done(confirmed: bool):
-      if not (confirmed and self.save(True)):
+      saved = bool(confirmed and self.save(True))
+      if self.stored is not None:
+        if not self._stored_on():
+          self.reset()
+      elif not saved:
         self.reset()
     self.ask(no_logging_confirm_html(), done)
 
@@ -153,7 +169,13 @@ class DevicePreferences:
 
   def guard(self, key=None):
     if not self.capable() or not (self.offroad() or _onroad_ok(self.onroad_ok, key)):
-      raise PermissionError("Offroad supported device required")
+      raise status_text.NotAllowedHere("Offroad supported device required")
+
+  def _write(self, key, value):
+    """Blocking write, then the store's cache is dropped (phase3_stopping_settings._commit): Params.put is asynchronous
+    by default, so a read-back right after a plain put() sees the OLD value."""
+    if not write_blocking(self.store, key, value):
+      raise SettingWriteError("Preference write refused by the store")
 
   def set(self, key, value):
     self.guard(key)
@@ -165,17 +187,17 @@ class DevicePreferences:
       if not lo <= value <= hi or abs((value - lo) / step - round((value - lo) / step)) > 1e-6:
         raise ValueError("Preference outside historical range/step")
       text = str(round(value, 1)) if step < 1 else str(int(value))
-      self.store.put(key, text)
+      self._write(key, text)
       actual = self.store.raw(key)
       if actual is None or abs(float(actual) - float(value)) > 1e-6:
-        raise OSError("Preference write verification failed")
+        raise SettingWriteError("Preference write verification failed")
       return float(actual) if step < 1 else int(float(actual))
     if key not in BOOL_KEYS or type(value) is not bool:
       raise ValueError("Boolean required")
-    self.store.put_bool(key, value)
+    self._write(key, value)
     actual = self.store.raw(key)
     if actual != ("1" if value else "0"):
-      raise OSError("Preference write verification failed")
+      raise SettingWriteError("Preference write verification failed")
     return value
 
 
@@ -221,14 +243,14 @@ class DeviceControlsMenu:
 
   def set(self, key, value):
     if not self.allowed(key):
-      self.status = "Offroad supported device required; no changes made."
+      self.status = status_text.not_allowed(self.capable)
       return False
     try:
       self.prefs.set(key, value)
-      self.status = "Saved."
+      self.status = status_text.SAVED
       return True
     except Exception as exc:
-      self.status = f"Refused ({type(exc).__name__}); no success claimed."
+      self.status = status_text.failure(exc, self.capable, status_text.SAVE_FAILED, "Device Controls")
       return False
 
   def rows(self):
@@ -307,7 +329,7 @@ class DeviceControlsMenu:
 
   def run_action(self, action):
     if not self.allowed(RECORDER_CONTROL):
-      self.status = "Offroad supported device required; no changes made."
+      self.status = status_text.not_allowed(self.capable)
       return False
     if action == "start_recording":
       outcome = self.recorder_start()
@@ -353,7 +375,7 @@ def create_device_controls_layout(store=None, runtime_hooks=True, show_header=Fa
     # 0.9.7 parity: screen settings, the recorder and the (parked-only) power timers change while driving; the Device
     # Settings master and Disable Logging stay offroad only (onroad_policy.ROW_CLASS).
     onroad_ok=lambda key: onroad_policy.can_edit(onroad_policy.row_class(key, "system_device")),
-    recorder_start=lambda: ("Recording started." if recorder().engine.start() else "Recorder refused to start."),
+    recorder_start=lambda: ("Recording started." if recorder().engine.start() else status_text.RECORDER_START_FAILED),
     recorder_stop=lambda: (recorder().stop() or "Recording stopped."),
   )
 
@@ -424,7 +446,7 @@ def create_device_controls_layout(store=None, runtime_hooks=True, show_header=Fa
 
       def open_dialog():
         if not self.allowed(key):
-          menu.status = "Offroad supported device required; no changes made."
+          menu.status = status_text.not_allowed(menu.capable)
           self._dirty = True
           return
         choices = [label(v) for v in values]
@@ -480,7 +502,9 @@ def create_device_controls_layout(store=None, runtime_hooks=True, show_header=Fa
                                              menu.store.get_bool("NoLogging", DEFAULTS["NoLogging"]),
                                              callback=lambda v: switch.toggled(v), enabled=self.allows("NoLogging")),
                                  "NoLogging")
-        switch = NoLoggingSwitch(ask, save, lambda: no_logging.action_item.set_state(False))
+        # The switch settles on the read-back stored value (save() wrote with block=True and dropped the cache).
+        switch = NoLoggingSwitch(ask, save, lambda: no_logging.action_item.set_state(False),
+                                 stored=lambda: menu.store.get_bool("NoLogging", DEFAULTS["NoLogging"]))
         if runtime_hooks:
           children = [self.number("DeviceShutdown", "Device Shutdown Timer"), no_logging,
                       self.number("LowVoltageShutdown", "Low-Voltage Cutoff")]
@@ -527,7 +551,7 @@ def create_device_controls_layout(store=None, runtime_hooks=True, show_header=Fa
                                   callback=lambda: menu.run_action("stop_recording"), enabled=self.allows(RECORDER_CONTROL)),
                       "ScreenRecorderControl"),
         ]
-      items.append(text_item(lambda: tr("Status"), lambda: tr(menu.status or "Ready; no changes made")))
+      items.append(text_item(lambda: tr("Status"), lambda: status_text.status_value(menu.status, tr)))
       return Scroller(items, line_separator=True, spacing=0)
 
     def show_event(self):

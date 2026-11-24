@@ -12,6 +12,9 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
+from openpilot.common.bogpilot_store import SettingWriteError, write_blocking
+from openpilot.selfdrive.ui.bogpilot.status_text import NotAllowedHere
+
 ROOTS = {
   "driving": ("/data/media/0/realdata", "/data/media/0/realdata_HD", "/data/media/0/realdata_konik"),
   "errors": ("/data/error_logs",),
@@ -152,7 +155,7 @@ class LocalData:
 
   def guard(self, category):
     if not self.offroad() or not self.capable():
-      raise PermissionError("Offroad supported device required")
+      raise NotAllowedHere("Offroad supported device required")
     if category not in self.roots:
       raise ValueError("Unknown data category")
     if category == "recordings" and self.recording():
@@ -193,7 +196,7 @@ class LocalData:
   def storage_use(self):
     """Read-only byte totals per local data category. Never mutates files."""
     if not self.capable() or not (self.offroad() or _onroad_ok(self.onroad_ok, "data:storage_use")):
-      raise PermissionError("Offroad supported device required")
+      raise NotAllowedHere("Offroad supported device required")
     report = {}
     for category, roots in self.roots.items():
       if category not in ROOTS and category not in self.roots:
@@ -282,7 +285,7 @@ class SystemPreferences:
 
   def guard(self, op=None):
     if not self.capable() or not (self.offroad() or _onroad_ok(self.onroad_ok, op)):
-      raise PermissionError("Offroad supported device required")
+      raise NotAllowedHere("Offroad supported device required")
 
   def _backup_stats(self, raw):
     if not self.stats_backup_dir:
@@ -318,19 +321,25 @@ class SystemPreferences:
       value = float(value)
       if not lo <= value <= hi or abs((value - lo) / step - round((value - lo) / step)) > 1e-6:
         raise ValueError("Preference outside historical range/step")
-      self.store.put(key, str(round(value, 1)) if step < 1 else str(int(value)))
+      self._write(key, str(round(value, 1)) if step < 1 else str(int(value)))
     else:
       if type(value) is not bool:
         raise ValueError("Boolean required")
-      self.store.put_bool(key, value)
+      self._write(key, value)
     # ParamStore may fall back to file storage and suppress write exceptions.
     # Read back the effective store rather than reporting a registered key as working.
     actual = self.store.raw(key)
     if key in RANGES:
       if actual is None or abs(float(actual) - float(value)) > 1e-6:
-        raise OSError("Preference write verification failed")
+        raise SettingWriteError("Preference write verification failed")
     elif actual != ("1" if value else "0"):
-      raise OSError("Preference write verification failed")
+      raise SettingWriteError("Preference write verification failed")
+
+  def _write(self, key, value):
+    """Blocking write, then the store's cache is dropped (phase3_stopping_settings._commit): Params.put is asynchronous
+    by default, so a read-back right after a plain put() sees the OLD value."""
+    if not write_blocking(self.store, key, value):
+      raise SettingWriteError("Preference write refused by the store")
 
   def stats(self):
     raw = self.store.get("BogPilotStats", "") or "{}"
@@ -346,9 +355,9 @@ class SystemPreferences:
     raw = self.store.raw("BogPilotStats")
     if raw not in (None, "", "{}"):
       self._backup_stats(raw)  # durable copy first; failure refuses the reset
-    self.store.put("BogPilotStats", "{}")
+    self._write("BogPilotStats", "{}")
     if self.store.raw("BogPilotStats") != "{}":
-      raise OSError("Stats reset write verification failed")
+      raise SettingWriteError("Stats reset write verification failed")
 
   def export_stats(self, destination_dir):
     """Write a bounded BogPilotStats JSON export into an already-scoped directory.

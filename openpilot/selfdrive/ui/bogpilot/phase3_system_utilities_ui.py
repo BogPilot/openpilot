@@ -5,6 +5,7 @@ create_utilities_layout() for the Utilities child. Every destructive action uses
 ConfirmDialog. Flash Panda and Force Drive State are deliberately not offered here: nothing behind them is
 implemented, and this page never issues a panda flash or an ignition / drive-state override.
 """
+from openpilot.selfdrive.ui.bogpilot import status_text
 from openpilot.selfdrive.ui.bogpilot.phase3_system_utilities import UtilitiesActions
 
 
@@ -58,9 +59,12 @@ def create_utilities_layout(*, params=None, store=None, offroad=None, capable=No
     def allows(self, row):
       return lambda: self.allowed(row)
 
-    def attempt(self, callback, row=None):
+    def refusal(self):
+      return status_text.BUSY if self.busy else status_text.not_allowed(capable)
+
+    def attempt(self, callback, row=None, failed=status_text.ACTION_FAILED):
       if not self.allowed(row):
-        self.status = "Offroad supported device required; no changes made."
+        self.status = self.refusal()
         self._dirty = True
         return
       try:
@@ -69,18 +73,18 @@ def create_utilities_layout(*, params=None, store=None, offroad=None, capable=No
           self.status = outcome
           self._dirty = True
       except Exception as exc:
-        self.status = f"Action refused or failed ({type(exc).__name__}); no success claimed."
+        self.status = status_text.failure(exc, capable, failed, "Utilities")
         self._dirty = True
 
     def confirm(self, message, action, confirm_label, row=None):
       if not self.allowed(row):
-        self.status = "Offroad supported device required; no changes made."
+        self.status = self.refusal()
         self._dirty = True
         return
 
       def on_result(result: DialogResult):
         if result != DialogResult.CONFIRM:
-          self.status = "Cancelled; no changes made."
+          self.status = status_text.CANCELLED
           self._dirty = True
           return
         # Re-check guards after the dialog (engagement / capability may have changed).
@@ -90,7 +94,7 @@ def create_utilities_layout(*, params=None, store=None, offroad=None, capable=No
       gui_app.push_widget(dialog)
 
     def on_debug_mode(self, enabled):
-      self.attempt(lambda: actions.set_debug_mode(bool(enabled)), "DebugMode")
+      self.attempt(lambda: actions.set_debug_mode(bool(enabled)), "DebugMode", status_text.SAVE_FAILED)
 
     def _make_scroller(self):
       items = []
@@ -150,7 +154,7 @@ def create_utilities_layout(*, params=None, store=None, offroad=None, capable=No
         enabled=self.allows("LocalDebugReport"),
       ), "LocalDebugReport"))
       if show_status:
-        items.append(text_item(lambda: tr("Status"), lambda: tr(self.status or "Ready; no changes made")))
+        items.append(text_item(lambda: tr("Status"), lambda: status_text.status_value(self.status, tr)))
       return Scroller(items, line_separator=True, spacing=0)
 
     def rebuild(self):
