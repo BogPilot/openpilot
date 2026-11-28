@@ -30,6 +30,11 @@ ALERT_VOLUME_PARAM = "PromptVolume"
 # "stopped", not bad data, so they must not reset the evidence. Anything clearly backwards still does.
 V_EGO_FLOOR = -0.05
 MODEL_LENGTH_FLOOR = -1.0
+# Green Light: the model counts as releasing when it expects the car to cover this many metres per second of its
+# horizon (3 m/s average = 30 m in 10 s). Stop evidence still needs the old 5 m/s "model stopped" bound. In logged
+# stops where the car then drove off with nothing ahead, the model's last position before the launch was 19-58 m
+# (median 38 m), mostly under the old 50 m release bound, so the alert never had a chance.
+GREEN_RELEASE_M_PER_S = 3.0
 
 
 def read_enabled(store, key):
@@ -126,7 +131,7 @@ class Phase2Alerts:
     stop_light_detected = self.stop_filter >= .63 and not tracking and not s.traffic_mode
     out = []
     if s.standstill and not tracking and not s.lead_status and not s.traffic_mode:
-      releasing = not model_stopped and self.stopped_for_light
+      releasing = model_length >= GREEN_RELEASE_M_PER_S * horizon and self.stopped_for_light
       self.release_time = self.release_time + dt if releasing else 0.
       # Confirm three normal 20 Hz model frames; a single noisy release is not a cue.
       if green and self.release_time >= .15 - 1e-6 and "GreenLightAlert" not in self.fired:
