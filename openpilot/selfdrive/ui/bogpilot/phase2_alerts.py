@@ -25,6 +25,11 @@ AP1_NEVER_WRITE_KEYS = ACTIVE_ALERT_KEYS
 # Audio contract (no schema change): AudibleAlert.prompt -> warning.wav once via PromptVolume.
 ALERT_SOUND_FILE = "warning.wav"
 ALERT_VOLUME_PARAM = "PromptVolume"
+# A stopped car's filtered speed dips a hair under zero (down to about -0.012 m/s in logged stops, in 18% of stopped
+# frames) and the model's last position can be a few cm behind the car when it expects to stay stopped. Both are
+# "stopped", not bad data, so they must not reset the evidence. Anything clearly backwards still does.
+V_EGO_FLOOR = -0.05
+MODEL_LENGTH_FLOOR = -1.0
 
 
 def read_enabled(store, key):
@@ -84,7 +89,7 @@ class Phase2Alerts:
             and all(math.isfinite(v) for a in arrays for v in a)
             and all(math.isfinite(v) for v in (s.now, s.v_ego, s.d_rel, s.v_rel, s.v_lead, s.model_age, s.radar_age))
             and 0 <= s.model_age <= .25 and 0 <= s.radar_age <= .25
-            and s.v_ego >= 0 and s.model_x[-1] >= 0 and s.model_t[-1] > 2
+            and s.v_ego >= V_EGO_FLOOR and s.model_x[-1] >= MODEL_LENGTH_FLOOR and s.model_t[-1] > 2
             and all(b > a for a, b in zip(s.model_t, s.model_t[1:]))
             and (not s.lead_status or s.d_rel > 0))
 
@@ -100,7 +105,8 @@ class Phase2Alerts:
     self.last_time = s.now
     alpha = dt / (.5 + dt)
     horizon = s.model_t[-1]
-    model_length = s.model_x[-1]
+    model_length = max(s.model_x[-1], 0.)
+    v_ego = max(s.v_ego, 0.)
     model_stopped = model_length < 5 * horizon
     if not s.standstill:
       # STOP_DISTANCE is 6 m in the historical long_mpc.
@@ -114,8 +120,8 @@ class Phase2Alerts:
     # Unlike the old latch, never retain a vanished lead as usable evidence.
     tracking = self.tracking and s.lead_status
     model_time = horizon - 2
-    stop_hint = (model_stopped or model_length < s.v_ego * model_time or
-                 any(v <= .5 * s.v_ego for t, v in zip(s.model_t, s.model_v) if t > model_time))
+    stop_hint = (model_stopped or model_length < v_ego * model_time or
+                 any(v <= .5 * v_ego for t, v in zip(s.model_t, s.model_v) if t > model_time))
     self.stop_filter = 0. if s.traffic_mode else (1 - alpha) * self.stop_filter + alpha * stop_hint
     stop_light_detected = self.stop_filter >= .63 and not tracking and not s.traffic_mode
     out = []
