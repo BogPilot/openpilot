@@ -39,8 +39,10 @@ class FakeCS(SimpleNamespace):
   pass
 
 
-def cs(follow=0., traffic=False, can_valid=True):
-  return FakeCS(canValid=can_valid, bogpilot=SimpleNamespace(ap1StalkFollowS=follow, trafficModeEnabled=traffic))
+def cs(follow=0., traffic=False, can_valid=True, v_ego=None, standstill=False, gas=False, accel=False):
+  extra = {} if v_ego is None else {"vEgo": v_ego}
+  return FakeCS(canValid=can_valid, standstill=standstill, gasPressed=gas,
+                bogpilot=SimpleNamespace(ap1StalkFollowS=follow, trafficModeEnabled=traffic, accelPressed=accel), **extra)
 
 
 class FakePlanSM:
@@ -78,12 +80,12 @@ class TestDetectors(unittest.TestCase):
   # ---- force stop --------------------------------------------------------------------------------------------
   def test_force_stop_is_a_level_with_length_and_needs_engaged_fresh_plan(self):
     d = m.DriverAlerts()
-    self.assertEqual(d.update(inp(0., plan_valid=True, forcing_stop=True, forcing_length=12.5)), (("ForcingStop", 12.5),))
-    self.assertEqual(d.update(inp(.01, plan_valid=True, forcing_stop=False, forcing_length=12.5)), ())
-    self.assertEqual(d.update(inp(.02, plan_valid=False, forcing_stop=True, forcing_length=12.5)), ())
-    self.assertEqual(d.update(inp(.03, plan_valid=True, forcing_stop=True, forcing_length=12.5, warning_ok=False)), ())
+    self.assertEqual(d.update(inp(0., plan_valid=True, forcing_stop=True, forcing_length=12.5, v_ego=8.)), (("StoppingIn", 12.5),))
+    self.assertEqual(d.update(inp(.01, plan_valid=True, forcing_stop=False, forcing_length=12.5, v_ego=8.)), ())
+    self.assertEqual(d.update(inp(.02, plan_valid=False, forcing_stop=True, forcing_length=12.5, v_ego=8.)), ())
+    self.assertEqual(d.update(inp(.03, plan_valid=True, forcing_stop=True, forcing_length=12.5, warning_ok=False, v_ego=8.)), ())
     for bad in (math.nan, math.inf, -1.):
-      self.assertEqual(d.update(inp(.04, plan_valid=True, forcing_stop=True, forcing_length=bad)), ())
+      self.assertEqual(d.update(inp(.04, plan_valid=True, forcing_stop=True, forcing_length=bad, v_ego=8.)), ())
 
   # ---- follow distance --------------------------------------------------------------------------------------
   def test_follow_distance_change_holds_one_second_and_ignores_first_ready_sample(self):
@@ -226,9 +228,9 @@ class TestRuntime(unittest.TestCase):
   def test_force_stop_from_plan_and_stale_plan_silences(self):
     rt, sm = self.runtime()
     sm.publish(1.0, forcingStop=True, forcingStopLength=30.)
-    self.assertEqual(rt.update(cs(), 1.0, True), (("ForcingStop", 30.),))
+    self.assertEqual(rt.update(cs(v_ego=10.), 1.0, True), (("StoppingIn", 30.),))
     sm.idle()
-    self.assertEqual(rt.update(cs(), 1.4, True), (("ForcingStop", 30.),))
+    self.assertEqual(rt.update(cs(v_ego=10.), 1.4, True), (("StoppingIn", 30.),))
     self.assertEqual(rt.update(cs(), 1.6, True), ())                  # older than 0.5 s
     sm.alive["bogpilotPlan"] = False
     sm.publish(2.0, forcingStop=True, forcingStopLength=30.)
@@ -318,19 +320,20 @@ class TestRealAlertPath(unittest.TestCase):
     am.process_alerts(frame, clear)
 
   def test_force_stop_reaches_ui_fields_in_feet_and_meters_and_plays_prompt(self):
-    for metric, text in ((False, "Forcing the car to stop in 98.4 feet"), (True, "Forcing the car to stop in 30.0 meters")):
+    for metric, text in ((False, "Stopping in 100 ft"), (True, "Stopping in 30 m")):
       sm = FakePlanSM()
       rt = m.DriverAlertRuntime(None, FakeStore(), sm)
       am = self.ns["AlertManager"]()
       sm.publish(1.0, forcingStop=True, forcingStopLength=30.)
-      self.dispatch(rt, am, 100, 1.0, metric=metric)
+      self.dispatch(rt, am, 100, 1.0, metric=metric, car_state=cs(v_ego=12.))
       a = am.current_alert
       self.assertEqual(a.alert_text_1, text)
       self.assertEqual(a.alert_text_2, "Press the gas pedal or 'Resume' button to override")
       self.assertEqual(a.alert_size, self.ns["AlertSize"].mid)
-      self.assertEqual(a.priority, self.ns["Priority"].MID)
+      self.assertEqual(a.priority, self.ns["Priority"].LOWER)
+      self.assertEqual(a.alert_status, self.ns["AlertStatus"].userPrompt)
       self.assertEqual(a.audible_alert, self.AudibleAlert.prompt)
-      self.assertEqual(a.alert_type, "bogpilotForcingStop/warning")
+      self.assertEqual(a.alert_type, "bogpilotStoppingIn/warning")
       self.assertEqual(self.sound_for(a), ("warning.wav", 1))
 
   def test_force_stop_alert_ends_when_openpilot_stops_being_engaged(self):
@@ -338,13 +341,13 @@ class TestRealAlertPath(unittest.TestCase):
     rt = m.DriverAlertRuntime(None, FakeStore(), sm)
     am = self.ns["AlertManager"]()
     sm.publish(1.0, forcingStop=True, forcingStopLength=30.)
-    self.dispatch(rt, am, 100, 1.0)
-    self.assertEqual(am.current_alert.alert_type, "bogpilotForcingStop/warning")
+    self.dispatch(rt, am, 100, 1.0, car_state=cs(v_ego=10.))
+    self.assertEqual(am.current_alert.alert_type, "bogpilotStoppingIn/warning")
     sm.publish(1.01, forcingStop=True, forcingStopLength=29.)
-    self.dispatch(rt, am, 101, 1.01, warning_ok=False)                 # disengaged: WARNING entries are cleared
+    self.dispatch(rt, am, 101, 1.01, warning_ok=False, car_state=cs(v_ego=10.))                # disengaged: WARNING entries are cleared
     self.assertEqual(am.current_alert.alert_text_1, "")
 
-  def test_force_stop_outranks_stock_low_alerts_but_not_high_ones(self):
+  def test_stopping_alerts_never_outrank_a_stock_driver_alert(self):
     am = self.ns["AlertManager"]()
     low = self.ns["Alert"]("Steer Left", "", self.ns["AlertStatus"].normal, self.ns["AlertSize"].small,
                            self.ns["Priority"].LOW, self.ns["VisualAlert"].none, self.ns["AudibleAlert"].none, 3.)
@@ -355,12 +358,26 @@ class TestRealAlertPath(unittest.TestCase):
     sm = FakePlanSM()
     rt = m.DriverAlertRuntime(None, FakeStore(), sm)
     sm.publish(1.0, forcingStop=True, forcingStopLength=30.)
+    # stock LOW (and everything above it) is shown instead of the stopping alerts, even though ours started later
     am.add_many(100, [low])
-    self.dispatch(rt, am, 100, 1.0)
-    self.assertEqual(am.current_alert.alert_type, "bogpilotForcingStop/warning")
+    self.dispatch(rt, am, 100, 1.0, car_state=cs(v_ego=10.))
+    self.assertEqual(am.current_alert.alert_type, "preLaneChangeLeft/warning")
     am.add_many(101, [high])
-    self.dispatch(rt, am, 101, 1.01)
+    self.dispatch(rt, am, 101, 1.01, car_state=cs(v_ego=10.))
     self.assertEqual(am.current_alert.alert_type, "fcw/warning")
+    # stock MID (driver prompts) also stays on top, even when it started before ours
+    mid = self.ns["Alert"]("Driver Distracted", "", self.ns["AlertStatus"].userPrompt, self.ns["AlertSize"].mid,
+                           self.ns["Priority"].MID, self.ns["VisualAlert"].none, self.ns["AudibleAlert"].none, 3.)
+    mid.alert_type, mid.event_type = "promptDriverDistracted/warning", "warning"
+    am2 = self.ns["AlertManager"]()
+    am2.add_many(100, [mid])
+    self.dispatch(rt, am2, 101, 1.01, car_state=cs(v_ego=10.))
+    self.assertEqual(am2.current_alert.alert_type, "promptDriverDistracted/warning")
+    # the stopped hold is the same
+    am3 = self.ns["AlertManager"]()
+    am3.add_many(100, [mid])
+    self.dispatch(rt, am3, 101, 1.01, car_state=cs(v_ego=0., standstill=True))
+    self.assertEqual(am3.current_alert.alert_type, "promptDriverDistracted/warning")
 
   def test_follow_distance_text_label_and_silence(self):
     sm = FakePlanSM()
@@ -439,7 +456,7 @@ class TestRealAlertPath(unittest.TestCase):
 
   def test_every_alert_type_is_owned_ascii_and_uses_existing_sounds(self):
     seen = []
-    for name, arg in (("ForcingStop", 10.), ("AP1FollowDistance", 1.45), ("TrafficModeOn", None), ("TrafficModeOff", None),
+    for name, arg in (("StoppingIn", 10.), ("HoldingForcedStop", None), ("AP1FollowDistance", 1.45), ("TrafficModeOn", None), ("TrafficModeOff", None),
                       ("SpeedLimitChanged", None), ("LoudBlindspot", None),
                       ("TurningLeft", None), ("TurningRight", None), ("NoLaneAvailable", 2.0),
                       ("OpenpilotCrashed", None), ("CustomStartup", (m.STARTUP_MESSAGE_TOP, m.STARTUP_MESSAGE_BOTTOM))):

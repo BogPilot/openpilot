@@ -637,7 +637,8 @@ _add("QOLLongitudinal", "Quality of Life",
      default="On", default_param="QOLLongitudinal")
 _add("ForceStops", "Force Stop at \"Detected\" Stop Lights/Signs",
      "When the driving model has predicted a stop for about 1 second and there is no lead car, openpilot lowers its cruise "
-     "target so the car comes to a stop.",
+     "target so the car comes to a stop. While it does, the screen shows a \"Stopping in\" distance countdown, then \"Holding "
+     "at a forced stop\" once the car has stopped. Both clear when you press the accelerator or an acceleration button.",
      note="The model does not detect traffic lights or stop signs and may stop without a clear reason. Pressing the "
           "accelerator or an acceleration button overrides it, and it then waits 10 seconds before it can try again. " + _GB,
      default="Off", default_param="ForceStops")

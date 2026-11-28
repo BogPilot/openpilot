@@ -6,7 +6,10 @@ crash warning, and the custom startup message. This module never writes a param,
 CAN or planner value and never publishes a message. It turns facts the car, planner, manager and
 desire helper already produce into AlertManager entries.
 
-  force stop      bogpilotPlan.forcingStop / forcingStopLength (planner), WARNING, priority MID
+  stopping in     bogpilotPlan.forcingStop / forcingStopLength (planner) while the car is still moving: a distance
+                  countdown, WARNING, LOWER, one prompt chime when it starts
+  forced stop hold  the same planner flag once the car is at a standstill: "Holding at a forced stop", WARNING, LOWER,
+                  silent. Both end the moment gas or the accel button is pressed, or the planner releases the stop.
   follow distance carState.bogpilot.ap1StalkFollowS changes while it stays > 0 (AP1 stalk), PERMANENT, LOW
   Traffic Mode    carState.bogpilot.trafficModeEnabled edge, PERMANENT (shown engaged or not), LOW, prompt sound
   SL changed      bogpilotPlan.speedLimitChanged rising edge, PERMANENT, LOW, prompt sound
@@ -49,9 +52,15 @@ DRIVER_ALERT_DEFAULTS = dict.fromkeys(DRIVER_ALERT_KEYS, True)
 FOLLOW_ALERT_SECONDS = 1.0
 FOLLOW_CHANGE_EPSILON = 1e-3
 PLAN_MAX_AGE = .5            # bogpilotPlan publishes at 20 Hz
+# Forced-stop hold detection. AP1 never sets carState.standstill, so the hold is taken from wheel speed as well:
+# stopped for HOLD_ENTER_S below HOLD_ENTER_SPEED, and kept until the car is clearly moving again (HOLD_EXIT_SPEED).
+HOLD_ENTER_SPEED = 0.1       # m/s
+HOLD_EXIT_SPEED = 0.5        # m/s
+HOLD_ENTER_S = 0.5
 STAMP = "bogpilot"
 OWNED_ALERT_TYPES = (
-  f"{STAMP}ForcingStop/warning",
+  f"{STAMP}StoppingIn/warning",
+  f"{STAMP}HoldingForcedStop/warning",
   f"{STAMP}AP1FollowDistance/permanent",
   f"{STAMP}TrafficModeOn/permanent",
   f"{STAMP}TrafficModeOff/permanent",
@@ -111,6 +120,8 @@ class DriverInput:
   plan_updated: bool = False      # a new bogpilotPlan arrived since the last call
   forcing_stop: bool = False
   forcing_length: float = 0.
+  gas_pressed: bool = False       # carState.gasPressed
+  accel_pressed: bool = False     # carState.bogpilot.accelPressed (the AP1 accel button)
   slc_changed: bool = False
   blindspot_blocked: bool = False
   loud_blindspot: bool = False    # LoudBlindspotAlert saved ON
@@ -169,6 +180,29 @@ class DriverAlerts:
     self.follow_until = None
     self.prev_traffic = None
     self.prev_slc = False
+    self.still_since = None
+    self.holding = False
+
+  def _forced_stop(self, s):
+    """("HoldingForcedStop", None) once stopped, else ("StoppingIn", metres). None for unusable speed data."""
+    if not _finite(s.v_ego):
+      self.still_since = None
+      self.holding = False
+      return None
+    stopped = bool(s.standstill) or s.v_ego <= HOLD_ENTER_SPEED
+    if stopped:
+      if self.still_since is None:
+        self.still_since = s.now
+    else:
+      self.still_since = None
+    if self.holding:
+      if not (s.standstill or s.v_ego <= HOLD_EXIT_SPEED):
+        self.holding = False
+    elif self.still_since is not None and s.now - self.still_since >= HOLD_ENTER_S:
+      self.holding = True
+    if self.holding:
+      return ("HoldingForcedStop", None)
+    return ("StoppingIn", float(s.forcing_length))
 
   def update(self, s):
     out = []
@@ -184,9 +218,18 @@ class DriverAlerts:
     if s.startup:
       out.append(("CustomStartup", read_startup_messages(s.startup_top, s.startup_bottom)))
 
-    # --- force stop: level, shown for as long as the planner says it is forcing the stop -----------------
-    if s.plan_valid and s.warning_ok and s.forcing_stop and _finite(s.forcing_length) and s.forcing_length >= 0:
-      out.append(("ForcingStop", float(s.forcing_length)))
+    # --- forced stop: level, for as long as the planner says it is forcing the stop. Distance countdown while the car
+    # moves, "Holding" once it is stopped. A pedal or accel-button press ends both in the same frame (the planner
+    # releases on the next plan message, this is faster and never depends on it).
+    forced = bool(s.plan_valid and s.warning_ok and s.forcing_stop and _finite(s.forcing_length) and s.forcing_length >= 0
+                  and not (s.gas_pressed or s.accel_pressed))
+    if forced:
+      request = self._forced_stop(s)
+      if request is not None:
+        out.append(request)
+    else:
+      self.still_since = None
+      self.holding = False
 
     # --- speed limit changed: rising edge of the planner flag between two valid plan messages -----------
     if s.plan_updated or not s.plan_valid:
@@ -237,6 +280,18 @@ def _length_text(meters, metric):
   return f"{meters:.1f} meters" if metric else f"{meters * METER_TO_FOOT:.1f} feet"
 
 
+def stopping_distance_text(meters, metric):
+  """Countdown wording: whole feet / metres, rounded so the number steps cleanly instead of flickering.
+  Feet: 10 ft steps from 150 ft, 5 ft steps from 30 ft, then 1 ft. Metres: 10 m from 100 m, 5 m from 20 m, then 1 m."""
+  value = meters if metric else meters * METER_TO_FOOT
+  unit = "m" if metric else "ft"
+  if value < (0.5 if metric else 1.5):
+    return "Stopping now"
+  big, mid = (100., 20.) if metric else (150., 30.)
+  step = 10 if value >= big else 5 if value >= mid else 1
+  return f"Stopping in {max(step, int(value / step + 0.5) * step)} {unit}"
+
+
 def make_alert(name, arg=None, metric=False, event_api=None):
   """AlertManager entry for one request. Priorities and sounds follow 0.9.7 events.py.
 
@@ -248,9 +303,16 @@ def make_alert(name, arg=None, metric=False, event_api=None):
   Alert, AlertStatus, AlertSize = event_api.Alert, event_api.AlertStatus, event_api.AlertSize
   Priority, VisualAlert, AudibleAlert, ET = event_api.Priority, event_api.VisualAlert, event_api.AudibleAlert, event_api.ET
   none = VisualAlert.none
-  if name == "ForcingStop":
-    a = Alert(f"Forcing the car to stop in {_length_text(arg, metric)}", "Press the gas pedal or 'Resume' button to override",
-              AlertStatus.userPrompt, AlertSize.mid, Priority.MID, none, AudibleAlert.prompt, 1.)
+  if name == "StoppingIn":
+    # Orange user-prompt panel (the status colour BogPilot's banner keeps for prompts), one prompt chime when it starts.
+    # LOWER: below every stock driver-safety alert (LOW and up), so it can never take over from one, even on a tie.
+    a = Alert(stopping_distance_text(arg, metric), "Press the gas pedal or 'Resume' button to override",
+              AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, none, AudibleAlert.prompt, .1)
+    et = ET.WARNING
+  elif name == "HoldingForcedStop":
+    # Dark BogPilot panel (normal status), silent: the car is already stopped and the driver already knows why.
+    a = Alert("Holding at a forced stop", "Press the gas pedal or 'Resume' button to go",
+              AlertStatus.normal, AlertSize.mid, Priority.LOWER, none, AudibleAlert.none, .1)
     et = ET.WARNING
   elif name == "AP1FollowDistance":
     label = " (traffic)" if 0 < arg <= 1.0 + 1e-6 else ""
@@ -452,6 +514,7 @@ class DriverAlertRuntime:
       follow_s=follow, live_follow_s=self._live_follow(follow, now),
       traffic_mode=bool(getattr(bp, "trafficModeEnabled", False)),
       plan_valid=plan_ok, plan_updated=plan_updated, forcing_stop=forcing, forcing_length=length, slc_changed=slc,
+      gas_pressed=bool(getattr(cs, "gasPressed", False)), accel_pressed=bool(getattr(bp, "accelPressed", False)),
       blindspot_blocked=bool(blindspot_blocked), loud_blindspot=self.loud_blindspot_enabled(),
       slc_alert=read_enabled(self.store, "SpeedLimitChangedAlert"),
       left_blinker=bool(getattr(cs, "leftBlinker", False)),
