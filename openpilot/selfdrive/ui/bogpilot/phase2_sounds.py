@@ -63,6 +63,18 @@ VOLUME_ROWS: tuple[tuple[str, str, int, int], ...] = (
 VOLUME_KEYS = tuple(r[0] for r in VOLUME_ROWS)
 WARNING_FLOOR_KEYS = ("PromptVolume", "PromptDistractedVolume", "WarningSoftVolume", "WarningImmediateVolume")  # safety alert categories
 WARNING_FLOOR = 25
+# Info-row titles and values on the Alert Volume Controller page.
+# 3X: single line, 1660 px content minus 20 px padding each side, so title + value <= 1620 px
+# at ITEM_TEXT_FONT_SIZE 50, Inter-Regular, FONT_SCALE 1.242. Measured 2026-11-27:
+# "Warning minimum" + WARNING_MINIMUM_NOTE = 430.4 + 1120.3 = 1550.7 (69 px slack, no elide).
+# "Storage" + STORAGE_NOTE = 190.3 + 932.1 = 1122.4 (497.5 px slack).
+# comma 4: GreyBigButton (476 px wide, 30 px pad, 36 px Inter-Regular, FONT_SCALE 1.16) wraps the
+# value in at most two lines of 416 px. STORAGE_NOTE wraps as "Volumes saved in" /
+# "BogPilot config only." (83.8 px slack on the longer line).
+WARNING_MINIMUM_TITLE = "Warning minimum"
+WARNING_MINIMUM_NOTE = f"{WARNING_FLOOR}% floor, never below Auto; cannot be muted"
+STORAGE_TITLE = "Storage"
+STORAGE_NOTE = "Volumes saved in BogPilot config only."
 OMITTED = (
   ("CustomAlerts/GreenLightAlert/LeadDepartingAlert/LoudBlindspotAlert/SpeedLimitChangedAlert", "alertsAudio lane"),
   ("GoatScream", "skipped"),
@@ -308,13 +320,13 @@ def create_volume_layout():
       )
       attach_help(self.controller, "AlertVolumeControl")
       self.note = text_item(
-        lambda: tr("Warning minimum"),
-        lambda: tr(f"{WARNING_FLOOR}% floor, never below Auto; cannot be muted"),
+        lambda: tr(WARNING_MINIMUM_TITLE),
+        lambda: tr(WARNING_MINIMUM_NOTE),
       )
       attach_help(self.note, "AlertVolumeFloor")
       self.precedence = text_item(
-        lambda: tr("Storage"),
-        lambda: tr("File store first, then Params. Volume keys are file-only on this build."),
+        lambda: tr(STORAGE_TITLE),
+        lambda: tr(STORAGE_NOTE),
       )
       self.volumes = {}
       items = [self.controller, self.note, self.precedence]
