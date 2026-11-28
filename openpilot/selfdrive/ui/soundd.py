@@ -43,7 +43,11 @@ except Exception:  # pragma: no cover - keep stock soundd usable without the pac
     if key in ("PromptVolume", "PromptDistractedVolume", "WarningSoftVolume", "WarningImmediateVolume"):
       pct = max(pct, 25)
     frac = pct / 100.0
-    return ambient if abs(frac - 1.01) < 1e-9 else frac
+    if abs(frac - 1.01) < 1e-9:
+      return ambient
+    if key in ("PromptVolume", "PromptDistractedVolume", "WarningSoftVolume", "WarningImmediateVolume"):
+      return max(frac, ambient) if ambient == ambient and ambient > 0 else frac
+    return frac
 
 import os
 from pathlib import Path
@@ -184,6 +188,7 @@ class Soundd:
   def _bp_reload_volumes(self):
     """Live consumer: re-read file-first store; clamp percents to 0..101.
     Safety-alert floor (>=25 for Prompt, PromptDistracted, WarningSoft, WarningImmediate) remains in alert_volumes.volume_fraction / resolve_alert_gain.
+    Those four also never play below the current ambient volume (alert_volumes.ambient_floor).
     Stock warningSoft/warningImmediate ramp to MAX_VOLUME is unchanged.
     """
     self._bp_alert_volume_control = _bogpilot_bool(

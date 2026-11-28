@@ -125,8 +125,9 @@ _add("WarningImmediateVolume", "Warning Immediate Volume",
      default="Auto", range="25 to 100 percent, or Auto")
 _add("AlertVolumeFloor", "Warning minimum",
      "The warning categories cannot be muted. Prompt, Prompt Distracted, Warning Soft and Warning Immediate stay at 25 percent or "
-     "louder. This limit is enforced where the sound is played, so a lower saved value is ignored.",
-     default="25 percent", range="25 to 100 percent")
+     "louder. They also never play quieter than the automatic volume at that moment, so a slider set below the cabin-noise "
+     "level only makes them as loud as Auto. These limits are enforced where the sound is played, so a lower saved value is ignored.",
+     default="25 percent, or the automatic volume if that is louder", range="25 to 100 percent")
 
 _add("section.reset_defaults", "Reset section to defaults",
      "Sets every setting in this section back to its default, after you confirm. Settings in other sections keep their values.",

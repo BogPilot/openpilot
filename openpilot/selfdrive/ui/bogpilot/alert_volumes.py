@@ -38,6 +38,10 @@ SAFETY_FLOOR_KEYS: tuple[str, ...] = (
   "WarningImmediateVolume",
 )
 
+# Same four categories: with the Alert Volume Controller on, these also never play below the automatic volume
+# (see ambient_floor). Engage / Disengage / Refuse stay free to be quieter. Controller off = ambient for everything.
+AMBIENT_FLOOR_KEYS: tuple[str, ...] = SAFETY_FLOOR_KEYS
+
 VOLUME_PARAM_KEYS: tuple[str, ...] = (
   "EngageVolume",
   "DisengageVolume",
@@ -78,6 +82,17 @@ def volume_fraction(percent: int | float, *, key: str | None = None) -> float:
   return pct / 100.0
 
 
+def ambient_floor(gain: float, ambient: float) -> float:
+  """Raise a gain to the current automatic (ambient) volume. A bad ambient value (NaN, negative) leaves the gain alone."""
+  try:
+    amb = float(ambient)
+  except (TypeError, ValueError):
+    return gain
+  if amb != amb or amb <= 0.0:
+    return gain
+  return max(gain, amb)
+
+
 def resolve_alert_gain(
   *,
   alert_volume_control: bool,
@@ -85,10 +100,14 @@ def resolve_alert_gain(
   ambient: float,
   key: str | None = None,
 ) -> float:
-  """Gain to apply for one alert. Controller off -> ambient. 101 -> ambient. Else percent/100."""
+  """Gain to apply for one alert. Controller off -> ambient. 101 -> ambient. Else percent/100, and the safety
+  categories (prompt, warning) are raised to the ambient volume when the slider is below it."""
   if not alert_volume_control:
     return ambient
   frac = volume_fraction(percent, key=key)
   if abs(frac - 1.01) < 1e-9:
     return ambient
+  if key in AMBIENT_FLOOR_KEYS:
+    # Safety categories are never quieter than the current automatic volume, whatever the slider says.
+    return ambient_floor(frac, ambient)
   return frac

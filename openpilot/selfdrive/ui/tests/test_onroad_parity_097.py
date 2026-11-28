@@ -256,7 +256,9 @@ def test_alert_volume_floors_unchanged():
   assert av.SAFETY_FLOOR_PERCENT == 25 and av.WARNING_IMMEDIATE_MIN_PERCENT == 25
   for key in av.SAFETY_FLOOR_KEYS:
     assert av.volume_fraction(0, key=key) == 0.25
-    assert av.resolve_alert_gain(alert_volume_control=True, percent=0, ambient=0.9, key=key) == 0.25
+    # slider below the automatic volume: the 25% floor holds and the gain is lifted to the ambient volume
+    assert av.resolve_alert_gain(alert_volume_control=True, percent=0, ambient=0.9, key=key) == 0.9
+    assert av.resolve_alert_gain(alert_volume_control=True, percent=0, ambient=0.1, key=key) == 0.25
     assert ps.clamp(key, 0) == 25
   assert av.volume_fraction(0, key="EngageVolume") == 0.0
   sd = (UI / "soundd.py").read_text()
@@ -278,8 +280,10 @@ def test_onroad_volume_change_reaches_soundd_store_and_keeps_floor(drive, tmp_pa
   assert op.editor("volume")()
   # The page writes with bogpilot_store.write_text (atomic replace); soundd's _bogpilot_read_param reads the same file.
   assert write_text("PromptVolume", "0") and read_text("PromptVolume") == "0"
-  assert av.resolve_alert_gain(alert_volume_control=True, percent=int(read_text("PromptVolume")), ambient=0.5,
+  assert av.resolve_alert_gain(alert_volume_control=True, percent=int(read_text("PromptVolume")), ambient=0.1,
                                key="PromptVolume") == 0.25
+  assert av.resolve_alert_gain(alert_volume_control=True, percent=int(read_text("PromptVolume")), ambient=0.5,
+                               key="PromptVolume") == 0.5
   sd = (UI / "soundd.py").read_text()
   # soundd re-reads about once a second, only while no alert plays (unchanged).
   assert re.search(r"if self\.current_alert == AudibleAlert\.none and time\.monotonic\(\) >= self\._bp_next_reload:", sd)

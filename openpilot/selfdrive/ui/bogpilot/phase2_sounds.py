@@ -309,7 +309,7 @@ def create_volume_layout():
       attach_help(self.controller, "AlertVolumeControl")
       self.note = text_item(
         lambda: tr("Warning minimum"),
-        lambda: tr(f"{WARNING_FLOOR}% floor - Prompt, Prompt Distracted and Warning alerts cannot be muted"),
+        lambda: tr(f"{WARNING_FLOOR}% floor, never below Auto; cannot be muted"),
       )
       attach_help(self.note, "AlertVolumeFloor")
       self.precedence = text_item(
