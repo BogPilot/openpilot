@@ -80,6 +80,20 @@ def can_fingerprint(can_recv: CanRecvCallable) -> tuple[str | None, dict[int, di
   return car_fingerprint, finger
 
 
+def legacy_tesla_can_platform(finger, car_fw) -> str | None:
+  """Platform name the live CAN fingerprint selects for a legacy Tesla, the same order get_car uses: AP1 Model X/S
+  (car_fw only adds Model X EPS evidence), then Pre-AP Model S. None when neither matches."""
+  from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
+  from opendbc.car.tesla_ap1.preap.detection import detect_preap_candidate
+  try:
+    candidate = detect_ap1_candidate(finger, car_fw)
+    if candidate is None:
+      candidate = detect_preap_candidate(finger)
+  except Exception:
+    return None
+  return None if candidate is None else str(candidate)
+
+
 # **** for use live only ****
 def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_multiplexing: ObdCallback,
                 cached_params: CarParamsT | None) -> tuple[str | None, dict, str, list[CarParams.CarFw], CarParams.FingerprintSource, bool]:
@@ -89,9 +103,26 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
   ecu_rx_addrs = set()
 
   start_time = time.monotonic()
+  early_can = None
   if not skip_fw_query:
-    if cached_params is not None and cached_params.brand != "mock" and len(cached_params.carFw) > 0 and \
-       (cached_params.carVin != VIN_UNKNOWN or os.environ.get("REPLAY")) and not disable_fw_cache:
+    use_cache = cached_params is not None and cached_params.brand != "mock" and len(cached_params.carFw) > 0 and \
+                (cached_params.carVin != VIN_UNKNOWN or os.environ.get("REPLAY")) and not disable_fw_cache
+    if not use_cache and not disable_fw_cache and cached_params is not None and cached_params.brand == "tesla_ap1" and \
+       len(cached_params.carFw) > 0:
+      # Legacy Tesla (AP1 / Pre-AP) never answers the VIN query, so the check above never reuses the cache and every
+      # onroad start pays the full VIN + FW query (about 5 s). CarParamsCache is cleared at each manager start, so this
+      # only applies to a later onroad start in the same boot. Reuse it only when this start's live CAN gives the same
+      # platform as the cached one; otherwise (a different car) run the full query.
+      set_obd_multiplexing(False)
+      can_recv()
+      early_can = can_fingerprint(can_recv)
+      live_platform = legacy_tesla_can_platform(early_can[1], cached_params.carFw)
+      use_cache = live_platform is not None and live_platform == cached_params.carFingerprint
+      carlog.warning({"event": "legacy tesla cache check", "live": str(live_platform),
+                      "cached": str(cached_params.carFingerprint), "reuse": use_cache})
+      if not use_cache:
+        early_can = None
+    if use_cache:
       carlog.warning("Using cached CarParams")
       vin_rx_addr, vin_rx_bus, vin = -1, -1, cached_params.carVin
       car_fw = list(cached_params.carFw)
@@ -124,9 +155,13 @@ def fingerprint(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_mu
   fw_query_time = time.monotonic() - start_time
 
   # CAN fingerprint
-  # drain CAN socket so we get the latest messages
-  can_recv()
-  car_fingerprint, finger = can_fingerprint(can_recv)
+  if early_can is not None:
+    # already taken by the legacy Tesla cache check above, with OBD multiplexing off
+    car_fingerprint, finger = early_can
+  else:
+    # drain CAN socket so we get the latest messages
+    can_recv()
+    car_fingerprint, finger = can_fingerprint(can_recv)
 
   exact_match = True
   source = CarParams.FingerprintSource.can
