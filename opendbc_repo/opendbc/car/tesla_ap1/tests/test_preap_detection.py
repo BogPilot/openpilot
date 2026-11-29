@@ -1,7 +1,7 @@
 """Pre-AP detection and the platform/flag plumbing. AP1 must never be detected as Pre-AP."""
 from types import SimpleNamespace
 
-from opendbc.car.tesla_ap1.preap.detection import detect_preap_candidate, match_preap
+from opendbc.car.tesla_ap1.preap.detection import ap1_camera_missing, detect_preap_candidate, match_preap
 from opendbc.car.tesla_ap1.safety_flags import (FLAG_TESLA_PREAP, FLAG_TESLA_PREAP_PEDAL, dashcam_only_for_candidate,
                                                 flags_for_candidate, flags_for_preap)
 from opendbc.car.tesla_ap1.values import AP1_CHASSIS_SIGNATURE, CAR, CANBUS, TeslaAp1SafetyFlags, is_ap1_family, is_preap, match_ap1_chassis
@@ -75,3 +75,27 @@ def test_interface_params(tmp_path, monkeypatch):
     assert str(sc.safetyModel) == "tesla"
     assert sc.safetyParam == (96 if pedal else 32)
     assert str(CP.steerControlType) == "angle"
+
+
+def test_ap1_camera_missing_is_chassis_without_any_mobileye_frame():
+  assert ap1_camera_missing(fp())
+  assert ap1_camera_missing(fp({0x552: 6}))                 # a Pre-AP car with a pedal looks the same (Pre-AP is detected first)
+  for addr, length in MOBILEYE.items():
+    assert not ap1_camera_missing(fp({addr: length}))       # any one Mobileye frame on bus 2 is a camera
+  assert not ap1_camera_missing(fp(MOBILEYE))
+
+
+def test_ap1_camera_missing_needs_the_full_chassis_signature():
+  f = fp()
+  del f[CANBUS.chassis][0x45]
+  assert not ap1_camera_missing(f)
+  assert not ap1_camera_missing({})
+  assert not ap1_camera_missing(None)
+
+
+def test_ap1_camera_missing_never_changes_detection():
+  for f in (fp(), fp({0x552: 6}), fp(MOBILEYE)):
+    before = (detect_ap1_candidate(f), detect_preap_candidate(f))
+    ap1_camera_missing(f)
+    assert (detect_ap1_candidate(f), detect_preap_candidate(f)) == before
+  assert detect_ap1_candidate(fp(MOBILEYE)) == CAR.TESLA_AP1_MODELS and detect_preap_candidate(fp()) is None

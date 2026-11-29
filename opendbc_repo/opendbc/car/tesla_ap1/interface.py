@@ -12,7 +12,7 @@ from opendbc.car.tesla_ap1.preap.carcontroller import PreApCarController
 from opendbc.car.tesla_ap1.preap.carstate import PreApCarState
 from opendbc.car.tesla_ap1.preap.vdas_constants import PEDAL_LONG_K_BP, PEDAL_LONG_KI_V
 from opendbc.car.tesla_ap1.toggles import ap1_standstill_engage, disable_openpilot_long
-from opendbc.car.tesla_ap1.preap.detection import pedal_present, preap_chassis_signature
+from opendbc.car.tesla_ap1.preap.detection import ap1_camera_missing, pedal_present, preap_chassis_signature
 from opendbc.car.tesla_ap1.values import (CAR, ForcedFingerprint, TeslaAp1Flags, is_preap, match_ap1_chassis, AP1_LONG_ACTUATOR_DELAY,
                                           PREAP_LONG_ACTUATOR_DELAY, AP1_S_STEER_ACTUATOR_DELAY, AP1_X_STEER_ACTUATOR_DELAY,
                                           PREAP_STEER_ACTUATOR_DELAY)
@@ -45,8 +45,14 @@ class CarInterface(CarInterfaceBase):
     # steering behaves like autopilot. AP1 is an explicit user exception for
     # the Mobileye chassis port (HSO pause instead of blending).
     # A user-fixed model is not re-checked against the live bus (0.9.7 behavior); a detected one must match the AP1 chassis.
+    # One exception: a fixed AP1 model on a bus with the chassis signature and no Mobileye frame at all on bus 2 (a Pre-AP car,
+    # or an AP1 car without its camera) is dashcam only, with AP1_NO_CAMERA so selfdrived names the cause.
     fixed = isinstance(fingerprint, ForcedFingerprint)
-    ret.dashcamOnly = dashcam_only_for_candidate(candidate) or (not docs and not fixed and not match_ap1_chassis(fingerprint))
+    no_camera = fixed and not docs and ap1_camera_missing(fingerprint)
+    ret.dashcamOnly = (dashcam_only_for_candidate(candidate) or (not docs and not fixed and not match_ap1_chassis(fingerprint))
+                       or no_camera)
+    if no_camera:
+      ret.flags |= int(TeslaAp1Flags.AP1_NO_CAMERA)
     if candidate == CAR.TESLA_AP1_MODELX:
       # S-only CAN on a manually selected Model X stays dashcam (no output).
       ret.dashcamOnly = ret.dashcamOnly or s_contradicts_x(fingerprint)

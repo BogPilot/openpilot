@@ -1,9 +1,10 @@
-"""A user-fixed AP1 model is taken as given: no live re-check sets dashcam. 0x399 is not part of AP1 detection."""
+"""A user-fixed AP1 model is taken as given: no live re-check sets dashcam, except a chassis bus with no Mobileye frame at all on
+bus 2 (a Pre-AP car), which is dashcam only with AP1_NO_CAMERA. 0x399 is not part of AP1 detection."""
 import pytest
 from opendbc.car import gen_empty_fingerprint, structs
 from opendbc.car.tesla_ap1.interface import CarInterface
 from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
-from opendbc.car.tesla_ap1.values import AP1_CHASSIS_SIGNATURE, CAR, ForcedFingerprint, match_ap1_chassis
+from opendbc.car.tesla_ap1.values import AP1_CHASSIS_SIGNATURE, CAR, ForcedFingerprint, TeslaAp1Flags, match_ap1_chassis
 
 FP_SOURCE = structs.CarParams.FingerprintSource
 
@@ -31,14 +32,22 @@ def forced(model):
 def assert_drivable(cp):
   assert not cp.dashcamOnly
   assert str(cp.safetyConfigs[0].safetyModel) == "tesla"
+  assert not cp.flags & TeslaAp1Flags.AP1_NO_CAMERA
+
+
+def assert_no_camera_dashcam(cp):
+  assert cp.dashcamOnly and cp.flags & TeslaAp1Flags.AP1_NO_CAMERA
+  assert str(cp.safetyConfigs[0].safetyModel) == "noOutput"
+  assert not cp.openpilotLongitudinalControl
 
 
 # forced model (CarModel + ForceFingerprint), live bus not yet complete
 @pytest.mark.parametrize("finger", [
   fp(),                                                 # 0x399 has not arrived yet
   fp({0x399: 8, 0x2B9: 8, 0x488: 4}),                   # everything arrived
-  fp({}),                                               # camera messages missing
   fp({0x2B9: 8}),                                       # only one camera message so far
+  fp({0x488: 4}),
+  fp({0x399: 8}),                                       # any one Mobileye frame is enough for a fixed model
   fp(bus0=False),                                       # chassis messages missing
   gen_empty_fingerprint(),                              # nothing seen
 ])
@@ -48,6 +57,36 @@ def test_forced_ap1_is_never_dashcam_from_the_live_fingerprint(monkeypatch, fing
   assert ci.CP.fingerprintSource == FP_SOURCE.fixed
   assert_drivable(ci.CP)
   assert ci.CP.openpilotLongitudinalControl and ci.CP.safetyConfigs[0].safetyParam == 25
+
+
+# forced AP1 model on a chassis bus without any Mobileye frame on bus 2 (a Pre-AP car): dashcam with the cause flag
+@pytest.mark.parametrize("model", [CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX])
+@pytest.mark.parametrize("bus2", [{}, {0x552: 6}, {0x45: 8}])            # nothing / a Comma Pedal / stalk echo only
+def test_forced_ap1_without_any_mobileye_frame_is_dashcam(monkeypatch, model, bus2):
+  ci = select(monkeypatch, None, fp(bus2), FP_SOURCE.can, forced(model))
+  assert ci.CP.carFingerprint == model and ci.CP.fingerprintSource == FP_SOURCE.fixed
+  assert_no_camera_dashcam(ci.CP)
+
+
+def test_env_fingerprint_ap1_without_mobileye_is_also_dashcam(monkeypatch):
+  assert_no_camera_dashcam(select(monkeypatch, CAR.TESLA_AP1_MODELS, fp({}), FP_SOURCE.fixed).CP)
+
+
+def test_mobileye_on_bus0_only_does_not_count(monkeypatch):
+  finger = fp({})
+  finger[0].update({0x2B9: 8, 0x488: 4})                # DAS frames seen only on the chassis bus
+  assert_no_camera_dashcam(select(monkeypatch, None, finger, FP_SOURCE.can, forced(CAR.TESLA_AP1_MODELS)).CP)
+
+
+def test_no_camera_rule_needs_the_full_chassis_signature(monkeypatch):
+  finger = fp({})
+  del finger[0][0x370]                                  # partial chassis bus: the old fixed-model behaviour
+  assert_drivable(select(monkeypatch, None, finger, FP_SOURCE.can, forced(CAR.TESLA_AP1_MODELS)).CP)
+
+
+def test_no_camera_rule_is_not_applied_for_docs():
+  cp = CarInterface.get_params(CAR.TESLA_AP1_MODELS, ForcedFingerprint(fp({})), [], False, False, True)
+  assert not cp.flags & TeslaAp1Flags.AP1_NO_CAMERA
 
 
 def test_forced_over_a_failed_detection_keeps_model_s_params_identical_to_a_detected_car(monkeypatch):
@@ -129,8 +168,28 @@ def test_unforced_params_path_with_a_plain_dict_is_unchanged_without_chassis():
   assert not CarInterface.get_params(CAR.TESLA_AP1_MODELS, ForcedFingerprint(finger), [], False, False, False).dashcamOnly
 
 
+def test_unforced_no_mobileye_dashcam_has_no_cause_flag():
+  # a detected-path AP1 params call without Mobileye was already dashcam; it does not get the user-choice cause flag
+  cp = CarInterface.get_params(CAR.TESLA_AP1_MODELS, fp({}), [], False, False, False)
+  assert cp.dashcamOnly and not cp.flags & TeslaAp1Flags.AP1_NO_CAMERA
+
+
 def test_preap_chassis_without_mobileye_is_still_not_ap1_and_not_forced_by_0x399_removal(monkeypatch):
   finger = gen_empty_fingerprint()
   finger[0] = dict(AP1_CHASSIS_SIGNATURE)
   assert not match_ap1_chassis(finger) and detect_ap1_candidate(finger) is None
   assert select(monkeypatch, None, finger, FP_SOURCE.can).CP.brand == "mock"
+  assert_no_camera_dashcam(select(monkeypatch, None, finger, FP_SOURCE.can, forced(CAR.TESLA_AP1_MODELS)).CP)
+  preap = select(monkeypatch, None, finger, FP_SOURCE.can, forced(CAR.TESLA_PREAP_MODELS)).CP
+  assert not preap.dashcamOnly and not preap.flags & TeslaAp1Flags.AP1_NO_CAMERA
+
+
+@pytest.mark.parametrize("saved", [None, CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX, CAR.TESLA_PREAP_MODELS])
+def test_detected_ap1_is_unchanged_by_any_saved_model(monkeypatch, saved):
+  # the phase2 rule: a saved model is used only when detection returned None, so a detected AP1 car never sees the guard
+  def override(detected):
+    return (detected, False) if detected is not None or saved is None else (saved, True)
+  for finger in (fp(), fp({0x399: 8, 0x2B9: 8, 0x488: 4})):
+    ci = select(monkeypatch, None, finger, FP_SOURCE.can, override)
+    assert ci.CP.carFingerprint == CAR.TESLA_AP1_MODELS and ci.CP.fingerprintSource == FP_SOURCE.can
+    assert_drivable(ci.CP)

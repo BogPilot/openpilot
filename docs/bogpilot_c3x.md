@@ -64,6 +64,9 @@ select Model S or Model X by itself. Detection therefore works like this:
    (CAN signature or env `FINGERPRINT` win). A saved choice can never override a
    detected different car. With no car attached and no saved choice, the result is
    still "no car / MOCK". Model X AP1 from this menu has the same defaults as a detected AP1 Model X.
+   A saved (or `FINGERPRINT`) AP1 model on a car whose bus has the chassis messages but none of the Mobileye
+   frames (0x399 / 0x2B9 / 0x488 on bus 2), such as a Pre-AP car, runs as dashcam only with the alert
+   "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto". A saved Pre-AP choice is unchanged.
 
 Model X AP2 is not a platform. AP2 needs the powertrain bus and a second panda, and the signed AP1 safety mode does not implement that path. Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so it cannot be told apart on CAN. Pre-AP Model S is supported but untested on a car: no engaged drive logs exist yet (see the README's testing status).
 

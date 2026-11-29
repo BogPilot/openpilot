@@ -73,6 +73,34 @@ def test_selected_model_without_pedal_through_get_car(monkeypatch):
   assert car.CP.safetyConfigs[0].safetyParam == flags_for_preap(pedal=False)
 
 
+@pytest.mark.parametrize("pedal_bus", [None, 0, 2])
+def test_saved_preap_keeps_its_mode_and_saved_ap1_is_dashcam(monkeypatch, pedal_bus):
+  # Pre-AP chassis bus. A pedal car is detected as Pre-AP (the saved model is not used); a no-pedal car uses the saved model.
+  fp = _fp(pedal_bus)
+  monkeypatch.setattr(car_helpers, "fingerprint", lambda *a, **k: (None, fp, "0" * 17, [], structs.CarParams.FingerprintSource.can, True))
+
+  def run(saved):
+    override = lambda detected: (detected, False) if detected is not None else (saved, saved is not None)
+    return car_helpers.get_car(list, lambda msgs: None, lambda x: None, False, False, fingerprint_override=override).CP
+
+  preap = run(PREAP)
+  assert preap.carFingerprint == PREAP and not preap.dashcamOnly and not preap.flags & TeslaAp1Flags.AP1_NO_CAMERA
+  assert bool(preap.flags & TeslaAp1Flags.PREAP_NO_PEDAL) == (pedal_bus is None)
+  assert preap.safetyConfigs[0].safetyParam == flags_for_preap(pedal=pedal_bus is not None)
+  auto = run(None)
+  for model in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+    cp = run(model)
+    if pedal_bus is None:
+      assert cp.carFingerprint == model and cp.dashcamOnly and cp.flags & TeslaAp1Flags.AP1_NO_CAMERA
+      assert str(cp.safetyConfigs[0].safetyModel) == "noOutput" and not cp.openpilotLongitudinalControl
+    else:
+      assert cp.carFingerprint == PREAP and cp.safetyConfigs[0].safetyParam == preap.safetyConfigs[0].safetyParam
+  if pedal_bus is None:
+    assert auto.brand == "mock"                               # Auto with no pedal: no car, as before (no auto Pre-AP)
+  else:
+    assert auto.carFingerprint == PREAP
+
+
 def _di(r, state):
   r.base["DI_state"]["DI_cruiseState"] = _inv("DI_state", "DI_cruiseState", state)
 

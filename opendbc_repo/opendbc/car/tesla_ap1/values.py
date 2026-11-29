@@ -155,6 +155,10 @@ class TeslaAp1Flags(IntFlag):
   # Pedal (GAS_SENSOR 0x552) was on the bus at car start, so this drive runs the no-pedal mode: steering only on a pull, stock
   # cruise on the second pull. selfdrived uses it to say so.
   PREAP_NO_PEDAL = 1
+  # AP1_NO_CAMERA: an AP1 model was fixed by the user (saved CarModel or FINGERPRINT) but the car-start fingerprint has the
+  # chassis signature and no Mobileye frame on bus 2 (preap/detection.py ap1_camera_missing). The drive is dashcam only and
+  # selfdrived says why.
+  AP1_NO_CAMERA = 2
 
 
 # Chassis-only recognition is insufficient: Pre-AP shares these messages.

@@ -284,6 +284,27 @@ def preap_steer_only_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.Su
   return NormalPermanentAlert("Steering only", "Double pull for speed control")
 
 
+AP1_NO_CAMERA_FLAG = 2   # opendbc tesla_ap1/values.py TeslaAp1Flags.AP1_NO_CAMERA (CarParams.flags)
+AP1_NO_CAMERA_TEXT = ("AP1 selected but no Autopilot camera found", "Choose Pre-AP or Auto")
+
+
+def ap1_no_camera(CP: car.CarParams) -> bool:
+  return CP.brand == "tesla_ap1" and bool(int(CP.flags) & AP1_NO_CAMERA_FLAG)
+
+
+def startup_no_control_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  # A user-fixed AP1 model with no Mobileye frame on bus 2 runs as dashcam only: say why instead of the plain "Dashcam mode".
+  if ap1_no_camera(CP):
+    return StartupAlert(*AP1_NO_CAMERA_TEXT, alert_status=AlertStatus.userPrompt)
+  return StartupAlert("Dashcam mode")
+
+
+def dashcam_mode_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
+  if ap1_no_camera(CP):
+    return NormalPermanentAlert(*AP1_NO_CAMERA_TEXT, priority=Priority.LOWEST)
+  return NormalPermanentAlert("Dashcam Mode", priority=Priority.LOWEST)
+
+
 def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   branch = get_short_branch()  # Ensure get_short_branch is cached to avoid lags on startup
   if "REPLAY" in os.environ:
@@ -479,7 +500,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.startupNoControl: {
-    ET.PERMANENT: StartupAlert("Dashcam mode"),
+    ET.PERMANENT: startup_no_control_alert,
     ET.NO_ENTRY: NoEntryAlert("Dashcam mode"),
   },
 
@@ -494,8 +515,7 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.dashcamMode: {
-    ET.PERMANENT: NormalPermanentAlert("Dashcam Mode",
-                                       priority=Priority.LOWEST),
+    ET.PERMANENT: dashcam_mode_alert,
   },
 
   EventName.invalidLkasSetting: {

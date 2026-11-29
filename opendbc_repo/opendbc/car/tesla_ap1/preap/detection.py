@@ -42,6 +42,16 @@ def match_preap(fp) -> bool:
     return False
 
 
+def ap1_camera_missing(fp) -> bool:
+  """The shared AP1/Pre-AP chassis signature on bus 0 with none of the Mobileye frames (0x399 / 0x2B9 / 0x488) on bus 2.
+  A user-fixed AP1 model on such a bus has no Autopilot camera to follow (a Pre-AP car, or an AP1 car with its camera
+  harness unplugged), so the AP1 interface runs it as dashcam only. Never selects a platform."""
+  try:
+    return preap_chassis_signature(fp) and no_mobileye(fp)
+  except Exception:
+    return False
+
+
 def detect_preap_candidate(fp):
   """CAR.TESLA_PREAP_MODELS or None. Never returns an AP1 platform; AP1 detection runs first in car_helpers."""
   return CAR.TESLA_PREAP_MODELS if match_preap(fp) else None
