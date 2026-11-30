@@ -1113,17 +1113,23 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Why: a stalled sysfs read stopped deviceState for 12 to 14 s on Pre-AP cars and selfdrived raised commIssue.
 - Safety-relevant: yes (thermal protection). Stale temperatures while engaged follow `STALE_THERMAL_POLICY`
   (`openpilot/system/hardware/bg_reads.py:45`, read once at start, `stale_thermal_policy` `:254`). The default picks per car:
-  `"nap"` on Pre-AP only, `"strict"` on AP1, every other car and while the car is not known yet; setting the constant
-  overrides that. `"nap"` (Pre-AP default, as NAP): a cool held reading stays
+  `"nap"` on Pre-AP and AP1 (Model S and Model X), `"strict"` on every other car and while the car is not known yet; setting
+  the constant overrides that. `"nap"` (Pre-AP and AP1 default, as NAP): a cool held reading stays
   engaged up to about 70 s (overheated after 60 s more stale, 70 s after the last fresh reading), a warm one is overheated
-  at once. `"strict"` (AP1 and unknown-car default): overheated as soon as stale (10 s), so selfdrived's stock overheat
+  at once. `"strict"` (other-car and unknown-car default): overheated as soon as stale (10 s), so selfdrived's stock overheat
   event soft-disables an engaged car within about 10.5 s. Stock's stalled deviceState gave commIssue in 5 s.
 - Our own hardening beyond NAP (NAP has no staleness gate here): free space or memory with no fresh read for over 60 s,
   after the first read, blocks new onroad entry (startup condition `device_reads_fresh`); never forces offroad mid-drive
   (logged and kept onroad); a fresh read clears it.
 - Tests: `openpilot/system/hardware/tests/test_hardwared_loop_rate.py`, `test_bg_reads.py`, `test_stale_entry_gate.py`,
   `test_hardwared_thermal_snapshot.py` (the loop takes the temperatures and their freshness from one snapshot),
-  `test_thermal_stall_policies.py` (12 to 14.4 s thermal read stalls and a hung reader under both policies).
+  `test_thermal_stall_policies.py` (12 to 14.4 s thermal read stalls and a hung reader under both policies),
+  `test_ap1_thermal_zone_stall.py` (one stuck zone on AP1: the other zones stay fresh, a cool device stays engageable, a hot
+  reading or a zone or every zone silent past the fail-hot time still fails hot).
+- Each thermal zone has its own reader (`ZoneThermalReads`): a stuck zone holds only its own last value and the zones that
+  still answer keep publishing; the temperatures count as stale when any zone is silent for 10 s (logged by zone name as
+  `hardwared thermal zones stale`). Why AP1 moved to `"nap"`: a 13 s gpu0-usr read stall with the device at 64 to 69 C
+  published `overheated` under `"strict"` and soft-disabled an engaged AP1 car.
 - Credits: NAP.
 
 ## Pre-AP radar-valid filter: no radar points until the radar is VALID (camera leads meanwhile)

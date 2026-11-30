@@ -26,7 +26,7 @@ def check(src: str) -> None:
   snaps = [c for c in calls if c == ("snapshot", "temps")]
   assert len(snaps) == 1, f"the loop must take the temperatures from exactly one snapshot: {calls}"
   assert not [c for c in calls if c[0] in ("get", "has_value")], f"separate (non-atomic) temperature reads in the loop: {calls}"
-  assert set(c[0] for c in calls) <= {"snapshot", "age_s"}, calls
+  assert set(c[0] for c in calls) <= {"snapshot", "age_s", "log_stale_zones"}, calls
 
 
 def test_hardwared_loop_reads_temperatures_from_one_snapshot():

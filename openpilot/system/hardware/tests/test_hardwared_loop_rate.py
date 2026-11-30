@@ -423,7 +423,8 @@ def test_thermal_reader_thread_death_goes_stale_full_fan_then_fail_hot(monkeypat
       kill["armed"] = True
   h.run(6.5, during=during)
   assert kill["at"] is not None
-  assert not any(th.name == "hardwared-thermal" and th.is_alive() for th in threading.enumerate())
+  dead = "hardwared-thermal-cpu0" if bg is not None and hasattr(bg, "ZoneThermalReads") else "hardwared-thermal"
+  assert not any(th.name == dead and th.is_alive() for th in threading.enumerate())
   msgs = h.onroad_msgs()
   k0 = kill["at"]
   held = [m for m in msgs if k0 + 1.6 < m["t"] < k0 + 2.4]
@@ -495,7 +496,7 @@ def test_onroad_stale_cool_thermal_by_policy(monkeypatch, policy):
 
 
 def test_default_stale_thermal_policy_is_per_car():
-  # None = per car (test_stale_thermal_policy_scope.py): nap on Pre-AP only, strict without a known car
+  # None = per car (test_stale_thermal_policy_scope.py): nap on Pre-AP and AP1, strict without a known car
   assert bg is not None and bg.STALE_THERMAL_POLICY is None and bg.stale_thermal_policy() == "strict"
   assert "strict" in bg.STALE_THERMAL_POLICIES
 

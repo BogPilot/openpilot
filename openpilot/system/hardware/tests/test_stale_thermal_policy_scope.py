@@ -1,5 +1,6 @@
 """Stale thermal policy per car (bg_reads.stale_thermal_policy, called with hardwared's Params at start): "nap" is the default on
-Pre-AP only; AP1, any other car and an unknown car get "strict"; an explicit STALE_THERMAL_POLICY wins for every car."""
+Pre-AP and AP1 (Model S and Model X); any other car and an unknown car get "strict"; an explicit STALE_THERMAL_POLICY wins for
+every car."""
 import pathlib
 
 import pytest
@@ -33,13 +34,28 @@ def test_preap_gets_nap(params):
 
 
 @pytest.mark.parametrize("params", [FakeParams(CarModel=b"TESLA_AP1_MODELS"), FakeParams(CarModel=b"TESLA_AP1_MODELX"),
+                                    FakeParams(CarModel="TESLA_AP1_MODELS"),
                                     FakeParams(CarParamsPersistent=persistent("TESLA_AP1_MODELS")),
                                     FakeParams(CarParamsPersistent=persistent("TESLA_AP1_MODELX")),
-                                    FakeParams(CarModel=b"TOYOTA_COROLLA_TSS2"),
-                                    # CarModel says Pre-AP but the car last seen was an AP1 Model S: not Pre-AP, strict
+                                    FakeParams(CarModel=b"TESLA_AP1_MODELS", CarParamsPersistent=persistent("TESLA_AP1_MODELS")),
+                                    # CarModel says Pre-AP, the car last seen was an AP1 Model S: both get the nap rule
                                     FakeParams(CarModel=b"TESLA_PREAP_MODELS", CarParamsPersistent=persistent("TESLA_AP1_MODELS"))])
-def test_ap1_and_other_cars_get_strict(params):
+def test_ap1_gets_nap(params):
+  assert bg.STALE_THERMAL_POLICY is None
+  assert bg.stale_thermal_policy(params) == "nap"
+
+
+@pytest.mark.parametrize("params", [FakeParams(CarModel=b"TOYOTA_COROLLA_TSS2"),
+                                    FakeParams(CarParamsPersistent=persistent("TOYOTA_COROLLA_TSS2")),
+                                    # one source names another car: strict
+                                    FakeParams(CarModel=b"TESLA_AP1_MODELS", CarParamsPersistent=persistent("TOYOTA_COROLLA_TSS2"))])
+def test_other_cars_get_strict(params):
   assert bg.stale_thermal_policy(params) == "strict"
+
+
+def test_nap_fingerprints_are_the_tesla_ap1_platforms():
+  from opendbc.car.tesla_ap1.values import CAR
+  assert bg.NAP_FINGERPRINTS == {str(CAR.TESLA_PREAP_MODELS), str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX)}
 
 
 @pytest.mark.parametrize("params", [None, FakeParams(), FakeParams(CarModel=b""), FakeParams(CarParamsPersistent=persistent("MOCK")),

@@ -27,7 +27,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, ReadStaleness, StaleEntryGate, ThermalStaleness,
-                                                fail_hot_thermal_status, read_thermal_zones, stale_thermal_policy)
+                                                ZoneThermalReads, fail_hot_thermal_status, stale_thermal_policy)
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version
@@ -281,7 +281,8 @@ def hardware_thread(end_event, hw_queue) -> None:
 
   # Every slow device read runs on a background thread; the loop below only uses the cached values,
   # so a stalled sysfs read can't stop deviceState. Design from NAP, see bg_reads.py.
-  thermal_reads = BackgroundReads("thermal", {"temps": lambda: read_thermal_zones(thermal_config)}, {"temps": {}})
+  # one reader per thermal zone: a stuck zone holds only its own temperature, the others stay fresh
+  thermal_reads = ZoneThermalReads(thermal_config)
   thermal_reads.start(end_event)
   thermal_age = ThermalStaleness()
   dev_reads, dev_defaults = device_reads(system_stats)
@@ -302,7 +303,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   branch = get_short_branch()
   device_type = HARDWARE.get_device_type()  # constant; reading it every tick was a sysfs read on the loop
   # read once at start, never in the loop: "strict" goes overheated as soon as temperatures are stale, "nap" only if warm or 60 s more.
-  # Per car (bg_reads.stale_thermal_policy): nap on Pre-AP, strict on AP1, any other car and an unknown car.
+  # Per car (bg_reads.stale_thermal_policy): nap on Pre-AP and AP1, strict on any other car and an unknown car.
   strict_stale = stale_thermal_policy(params) == "strict"
   no_temps_logged = False
   first_temps_logged = False
@@ -356,6 +357,7 @@ def hardware_thread(end_event, hw_queue) -> None:
       cloudlog.event("hardwared first thermal reading", wait_s=round(time.monotonic() - loop_start, 1))
       first_temps_logged = True
     thermal_age.update(thermal_reads.age_s("temps"))
+    thermal_reads.log_stale_zones()  # names the silent zone(s); the others keep publishing fresh temperatures
     msg.deviceState = temps
     msg.deviceState.deviceType = device_type
     timer.mark("thermal")

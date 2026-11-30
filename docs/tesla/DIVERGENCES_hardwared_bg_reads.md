@@ -18,7 +18,9 @@ every car and device (hardwared is generic).
   12.6 to 12.7 s with the same commIssue, fixed by the same design.
 
 ## Ours (BogPilot implementation of NAP's design)
-- Two daemon reader threads, one for the thermal zones and one for the other device reads, each running every 0.5 s.
+- Daemon reader threads, one per thermal zone (`ZoneThermalReads`) and one for the other device reads, each running every
+  0.5 s. A stuck zone holds only its own last value; the zones that still answer stay fresh. The temperatures count as
+  stale when any zone is silent for 10 s (`hardwared thermal zones stale` names the silent zones and the fresh ones).
   The deviceState loop only takes the latest cached values and never waits on a device read. A read that raises keeps
   its last value; a read that hangs only delays fresh values.
 - Any single read over 0.25 s logs `hardwared slow read` (reader and read names, ms) or `hardwared slow thermal zone`
@@ -57,19 +59,21 @@ every car and device (hardwared is generic).
    (fail-closed: going onroad and engaging are refused) instead of a healthy-looking 100 % / 0 %. A read with no success
    for 10 s keeps its last real value and logs `hardwared device reads stale` (and `... fresh again`). NAP holds its
    cached values without a staleness log.
-9. **Stale temperatures while engaged: `"nap"` on Pre-AP, `"strict"` on AP1 and other cars.** Both behaviors are built,
+9. **Stale temperatures while engaged: `"nap"` on Pre-AP and AP1, `"strict"` on other cars.** Both behaviors are built,
    chosen once when hardwared starts by `stale_thermal_policy(params)` in `openpilot/system/hardware/bg_reads.py`: with
-   `STALE_THERMAL_POLICY = None` (the default) it is `"nap"` on a Pre-AP Model S (CarModel and the CarParamsPersistent
-   fingerprint card writes, every one that is set saying `TESLA_PREAP_MODELS`) and `"strict"` on AP1, any other car and while the car is not known yet;
+   `STALE_THERMAL_POLICY = None` (the default) it is `"nap"` on a Pre-AP Model S, AP1 Model S or AP1 Model X (CarModel and the
+   CarParamsPersistent fingerprint card writes, every one that is set naming one of `NAP_FINGERPRINTS`) and `"strict"` on any
+   other car and while the car is not known yet. AP1 was strict until a 13 s gpu0-usr read stall on a 64 to 69 C device
+   published `overheated` and soft-disabled an engaged car;
    setting the constant overrides that for every car (logged at start as `hardwared stale thermal policy`; an unknown value
    falls back to strict):
-   - `"strict"` (AP1, other cars, unknown car): as soon as the temperatures are stale (no fresh reading for
+   - `"strict"` (other cars, unknown car): as soon as the temperatures are stale (no fresh reading for
      10 s), thermalStatus is at least `overheated`, whatever the held reading. selfdrived then raises its stock
      `overheat` event: SOFT_DISABLE "System Overheated" when engaged (the stock 3 s soft-disable, then disengage) and
      NO_ENTRY otherwise; offroad it blocks going onroad. So an engaged car is disengaging within about 10.5 s of the
      last good reading (10 s plus one 0.5 s loop step). The device does not go offroad (only `critical` does that,
      as stock). Stock instead stopped deviceState, and selfdrived raised commIssue within 5 s.
-   - `"nap"` (**Pre-AP default**, NAP's design): fan 100 % from 10 s; `overheated` at once if the held reading was warm (at or above the
+   - `"nap"` (**Pre-AP and AP1 default**, NAP's design): fan 100 % from 10 s; `overheated` at once if the held reading was warm (at or above the
      overheated band's entry temperature), otherwise after 60 s more of staleness (70 s after the last fresh reading). A thermal reader that hangs
      onroad with a cool last reading therefore allows up to about 70 s engaged without fresh temperatures.
    The hang is logged by name either way (`hardwared slow thermal zone`, `hardwared thermal stale`).
@@ -96,7 +100,7 @@ every car and device (hardwared is generic).
 - Held readings keep driving the bands, a warm device fails hot as soon as its readings go stale, a cool one fails
   hot after 60 s more, and the fan runs at full the whole time. Before the first reading the device is held offroad
   with the fan at full. Stock instead stopped publishing, which selfdrived treated as commIssue within 5 s; the one
-  path that can be slower than stock is divergence 9 with the `"nap"` policy (the Pre-AP default; AP1 and other cars use strict).
+  path that can be slower than stock is divergence 9 with the `"nap"` policy (the Pre-AP and AP1 default; other cars use strict).
 - No change to panda safety, CAN, controls, selfdrived's checks or any cereal schema.
 
 ## Tests

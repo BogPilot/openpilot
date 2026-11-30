@@ -3,7 +3,7 @@
 A missing or late radar, or any non-thermal reader (free space, memory, cpu, gpu, power, brightness), can never become an
 overheat: selfdrived's overheat event comes only from deviceState.thermalStatus (selfdrived.py), deviceState is published only by
 hardwared on the device (hardwared.py PubMaster), and in hardwared the staleness that feeds fail_hot_thermal_status is
-ThermalStaleness fed by thermal_reads.age_s("temps") alone, where thermal_reads runs read_thermal_zones only. Neither file reads
+ThermalStaleness fed by thermal_reads.age_s("temps") alone, where thermal_reads (ZoneThermalReads) reads the thermal zones only. Neither file reads
 any radar message. Source checks need no messaging import, so they run anywhere."""
 import ast
 import pathlib
@@ -32,10 +32,9 @@ def test_thermal_staleness_is_fed_by_the_temperature_reader_only():
   arg = ups[0].args[0]
   assert (isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute) and arg.func.value.id == "thermal_reads"
           and arg.func.attr == "age_s" and arg.args[0].value == "temps")
-  # thermal_reads is the BackgroundReads named "thermal" with the one read "temps" -> read_thermal_zones
+  # thermal_reads is the per-zone thermal reader built from the thermal config only
   ctor = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "thermal_reads")
-  reads = ctor.value.args[1]
-  assert [k.value for k in reads.keys] == ["temps"] and "read_thermal_zones" in ast.unparse(reads.values[0])
+  assert ast.unparse(ctor.value) == "ZoneThermalReads(thermal_config)"
   # the stale inputs of fail_hot_thermal_status are thermal_age's
   fh = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "fail_hot_thermal_status"]
   assert len(fh) == 1 and ast.unparse(fh[0].args[1]) == "thermal_age.stale" and ast.unparse(fh[0].args[2]) == "thermal_age.stale_s"

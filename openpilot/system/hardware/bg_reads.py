@@ -33,12 +33,14 @@ THERMAL_STALE_S = 10.0
 # Once stale, fail hot after this much more time even if the last reading was cool.
 THERMAL_FAIL_HOT_S = 60.0
 # What stale temperatures do beyond the fan, read once when hardwared starts (stale_thermal_policy). None, the default, picks
-# per car: "nap" on a Pre-AP Model S (CarModel and the CarParamsPersistent fingerprint card writes, every one that is set
-# saying TESLA_PREAP_MODELS), "strict" on AP1 and every other car, and "strict" while the car is not known yet (first boot,
-# MOCK, a read error). Setting "nap" or "strict" here overrides that for every car:
+# per car: "nap" on the Tesla cars this fork drives (Pre-AP Model S, AP1 Model S and AP1 Model X: CarModel and the
+# CarParamsPersistent fingerprint card writes, every one that is set naming one of NAP_FINGERPRINTS), "strict" on every other
+# car and while the car is not known yet (first boot, MOCK, a read error). Setting "nap" or "strict" here overrides that for
+# every car:
 #   "nap":    as NAP: thermalStatus goes to at least overheated at once if the held reading was warm, otherwise only after
-#             THERMAL_FAIL_HOT_S more of staleness (about 70 s after the last reading). A hung reader with a cool last reading
-#             therefore stays engaged up to about 70 s, then soft-disables.
+#             THERMAL_FAIL_HOT_S more of staleness (about 70 s after the last reading). A hung zone with a cool last reading
+#             therefore stays engaged up to about 70 s, then soft-disables. The zones that still answer stay fresh
+#             (ZoneThermalReads), so the warm check sees their live temperatures.
 #   "strict": thermalStatus goes to at least overheated as soon as the temperatures are stale (THERMAL_STALE_S), whatever
 #             the held reading. Onroad that is selfdrived's overheat event: soft disable (3 s) when engaged, no entry
 #             otherwise. Offroad it blocks going onroad. The device does not go offroad (only critical does that).
@@ -152,6 +154,97 @@ def read_thermal_zones(thermal_config, clock: Callable[[], float] = time.monoton
   return temps
 
 
+def read_one_zone(zone, clock: Callable[[], float] = time.monotonic, slow_s: float = SLOW_READ_S) -> float:
+  """One thermal zone's temperature, logging the zone by name when the read is slow."""
+  t0 = clock()
+  value = zone.read()
+  dt = clock() - t0
+  if dt > slow_s:
+    cloudlog.event("hardwared slow thermal zone", error=True, zones_ms={str(getattr(zone, "name", "?")): round(dt * 1e3, 1)})
+  return value
+
+
+class ZoneThermalReads:
+  """Every thermal zone on its own background reader, so one stuck zone holds only its own temperature.
+
+  A single reader for all zones (read_thermal_zones) froze every temperature while one sysfs read hung (a 13 s
+  gpu0-usr read): the zones that still answered were held too. Here each zone has its own thread and freshness time.
+  snapshot("temps") gives the same dict as ThermalConfig.get_msg() (a stuck zone keeps its last real value), and
+  counts as a real reading only once every zone has read once. age_s("temps") is the age of the OLDEST zone, so the
+  temperatures go stale (fan 100 %, the stale policy) as soon as any one zone is silent for THERMAL_STALE_S, and a
+  zone silent for the whole fail-hot time still fails hot. Same interface as BackgroundReads for "temps".
+  """
+
+  def __init__(self, thermal_config, period_s: float = DT_HW, clock: Callable[[], float] = time.monotonic):
+    self._clock = clock
+    self._layout: list[tuple[str, list[str] | str]] = []  # (msg field, zone key or list of zone keys)
+    self._names: dict[str, str] = {}
+    self._readers: dict[str, BackgroundReads] = {}
+    for f in fields(thermal_config):
+      v = getattr(thermal_config, f.name)
+      if v is None:
+        continue
+      zones = v if isinstance(v, list) else [v]
+      keys = [f"{f.name}{i}" if isinstance(v, list) else f.name for i in range(len(zones))]
+      for key, zone in zip(keys, zones, strict=True):
+        self._names[key] = str(getattr(zone, "name", key))
+        # the zone read logs its own slow-zone line; no second "slow read" line from the reader
+        self._readers[key] = BackgroundReads(f"thermal-{key}", {key: (lambda z=zone: read_one_zone(z, clock))}, {},
+                                             period_s=period_s, slow_s=float("inf"), clock=clock)
+      self._layout.append((f.name + "TempC", keys if isinstance(v, list) else keys[0]))
+    self._stale_logged: frozenset[str] = frozenset()
+
+  @property
+  def zone_keys(self) -> list[str]:
+    return list(self._readers)
+
+  def start(self, end_event: threading.Event) -> list[threading.Thread]:
+    return [r.start(end_event) for r in self._readers.values()]
+
+  def _zone(self, key: str) -> tuple[Any, bool]:
+    return self._readers[key].snapshot(key)
+
+  def snapshot(self, key: str = "temps", default: Any = None) -> tuple[Any, bool]:
+    """(temperatures, whether every zone has a real reading). Before that, (default, False) as BackgroundReads gives."""
+    if key != "temps":
+      return default, False
+    zone = {k: self._zone(k) for k in self._readers}
+    if not all(have for _, have in zone.values()):
+      return default, False
+    temps: dict = {}
+    for field, keys in self._layout:
+      temps[field] = [zone[k][0] for k in keys] if isinstance(keys, list) else zone[keys][0]
+    return temps, True
+
+  def has_value(self, key: str = "temps") -> bool:
+    return key == "temps" and all(self._readers[k].has_value(k) for k in self._readers)
+
+  def zone_ages(self) -> dict[str, float | None]:
+    """Seconds since each zone's last real reading (None before its first), keyed by zone name."""
+    return {self._names[k]: self._readers[k].age_s(k) for k in self._readers}
+
+  def age_s(self, key: str = "temps") -> float | None:
+    """Age of the oldest zone reading, None while any zone has never read (ThermalStaleness then counts from its start)."""
+    if key != "temps" or not self._readers:
+      return None
+    ages = [self._readers[k].age_s(k) for k in self._readers]
+    return None if any(a is None for a in ages) else max(ages)
+
+  def log_stale_zones(self, stale_after_s: float | None = None) -> list[str]:
+    """Names of the zones silent for longer than THERMAL_STALE_S; logs the set when it changes."""
+    limit = THERMAL_STALE_S if stale_after_s is None else stale_after_s
+    ages = self.zone_ages()
+    stale = frozenset(n for n, a in ages.items() if a is not None and a > limit)
+    if stale != self._stale_logged:
+      if stale:
+        cloudlog.event("hardwared thermal zones stale", error=True, zones=sorted(stale),
+                       fresh=sorted(n for n in ages if n not in stale), age_s={n: round(ages[n], 1) for n in sorted(stale)})
+      else:
+        cloudlog.event("hardwared thermal zones fresh again", zones=sorted(self._stale_logged))
+      self._stale_logged = stale
+    return sorted(stale)
+
+
 class ThermalStaleness:
   """Tracks how old the cached thermal reading is, as seen by the deviceState loop.
 
@@ -252,8 +345,9 @@ class StaleEntryGate:
 
 
 def stale_thermal_policy(params=None) -> str:
-  """STALE_THERMAL_POLICY if set ("strict" if it is not a known policy), else per car from params: "nap" on Pre-AP, "strict"
-  on any other car and while the car is unknown (no params, no CarModel / persistent fingerprint, or any read error)."""
+  """STALE_THERMAL_POLICY if set ("strict" if it is not a known policy), else per car from params: "nap" on Pre-AP and AP1
+  (NAP_FINGERPRINTS), "strict" on any other car and while the car is unknown (no params, no CarModel / persistent
+  fingerprint, or any read error)."""
   if STALE_THERMAL_POLICY is not None:
     if STALE_THERMAL_POLICY in STALE_THERMAL_POLICIES:
       return STALE_THERMAL_POLICY
@@ -262,10 +356,12 @@ def stale_thermal_policy(params=None) -> str:
   if params is None:
     return "strict"
   fingerprints = [fp for fp in (_car_model(params), _persistent_fingerprint(params)) if fp]
-  return "nap" if fingerprints and all(fp == PREAP_FINGERPRINT for fp in fingerprints) else "strict"
+  return "nap" if fingerprints and all(fp in NAP_FINGERPRINTS for fp in fingerprints) else "strict"
 
 
 PREAP_FINGERPRINT = "TESLA_PREAP_MODELS"
+# Cars that get the "nap" stale rule by default: Pre-AP Model S, AP1 Model S, AP1 Model X (opendbc tesla_ap1 CAR names).
+NAP_FINGERPRINTS = frozenset((PREAP_FINGERPRINT, "TESLA_AP1_MODELS", "TESLA_AP1_MODELX"))
 
 
 def _car_model(params) -> str | None:
