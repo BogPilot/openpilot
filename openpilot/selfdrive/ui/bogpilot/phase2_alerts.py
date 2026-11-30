@@ -207,21 +207,39 @@ class Phase2AlertRuntime:
       return ()
 
 
-def add_to_alert_manager(am, frame, keys, enabled_keys=ACTIVE_ALERT_KEYS, eligible=True, event_api=None):
+# A shown Green Light / Lead Departed banner stays up at least this long (selfdrived frames, DT_CTRL = 0.01 s)
+# when only eligibility drops (moving off, forward-gear change, canValid or data freshness). Toggle off,
+# Park/Reverse or a stock alert still remove it at once.
+MIN_SHOW_FRAMES = 100
+HARD_DROP_GEARS = ("park", "reverse")
+
+
+def add_to_alert_manager(am, frame, keys, enabled_keys=ACTIVE_ALERT_KEYS, eligible=True, event_api=None, gear=None):
   """Never mask or queue behind a live stock alert, even at equal LOWEST priority.
 
   Discard optional notifications during stock alerts rather than replaying a
   stale green/lead cue later. Only this module's own entries may be removed.
+  Eligibility gates new alerts only; a shown one is kept for MIN_SHOW_FRAMES
+  after it starts, unless its toggle is off, the gear is Park/Reverse or a stock
+  alert is active.
   """
   prefix = "bogpilot"
   owned = {f"{prefix}{key}/permanent" for key in ACTIVE_ALERT_KEYS}
   stock_active = any(entry.active(frame) and entry.alert is not None and
                      (entry.alert.alert_text_1 or entry.alert.alert_text_2 or int(entry.alert.audible_alert) != 0)
                      for name, entry in am.alerts.items() if name not in owned)
-  allowed = set(enabled_keys) if eligible and not stock_active else set()
+  hard_drop = stock_active or (gear is not None and str(gear) in HARD_DROP_GEARS)
+  enabled = set(enabled_keys)
+  allowed = enabled if eligible and not hard_drop else set()
   for key in ACTIVE_ALERT_KEYS:
-    if key not in allowed:
-      am.alerts.pop(f"{prefix}{key}/permanent", None)
+    if key in allowed:
+      continue
+    name = f"{prefix}{key}/permanent"
+    entry = am.alerts.get(name)
+    held = (not hard_drop and key in enabled and entry is not None and entry.alert is not None and
+            entry.active(frame) and 0 <= frame - entry.start_frame < MIN_SHOW_FRAMES)
+    if not held:
+      am.alerts.pop(name, None)
   am.add_many(frame, [make_alert(key, event_api) for key in keys if key in allowed])
 
 
@@ -256,7 +274,7 @@ def dispatch_optional_alerts(runtime, am, frame, cs, sm, now, event_api=None):
                 and sm.all_checks(["modelV2", "radarState"])
                 and all(0 <= now - sm.recv_time[service] <= .25 for service in ("modelV2", "radarState")))
     enabled = tuple(k for k in ACTIVE_ALERT_KEYS if read_enabled(runtime.store, k))
-    add_to_alert_manager(am, frame, keys, enabled, eligible, event_api=event_api)
+    add_to_alert_manager(am, frame, keys, enabled, eligible, event_api=event_api, gear=str(cs.gearShifter))
     return True
   except Exception:
     for key in ACTIVE_ALERT_KEYS:

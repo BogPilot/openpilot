@@ -282,7 +282,10 @@ class TestPhase2Alerts(unittest.TestCase):
       am.process_alerts(22, set())
       self.assertIs(am.current_alert, ns["EmptyAlert"])
       m.add_to_alert_manager(am, 23, (key,), event_api=api)
+      # Eligibility loss keeps a shown banner for its first 1.0 s (MIN_SHOW_FRAMES), then drops it.
       m.add_to_alert_manager(am, 24, (), eligible=False, event_api=api)
+      self.assertIn(f"bogpilot{key}/permanent", am.alerts)
+      m.add_to_alert_manager(am, 23 + m.MIN_SHOW_FRAMES, (), eligible=False, event_api=api)
       self.assertIn(stock.alert_type, am.alerts)
       self.assertNotIn(f"bogpilot{key}/permanent", am.alerts)
 
