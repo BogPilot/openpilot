@@ -141,6 +141,13 @@ VISION_RISE_TOL_KPH = 15.0
 # The base map only counts as known once it has read the same value (> 0) for BASE_MAP_VALID_S (carstate.py): another
 # logged drive had fused jump 15 -> 55 0.4 s before the base map turned valid at 45.
 BASE_MAP_VALID_S = 1.0
+# Residential cap for a map guess with nothing held (start of a drive): the limit is capped at 30 mph (50 km/h) when the
+# car's map calls the road residential. UI_roadClass (UI_driverAssistMapData 0x3C8, 3|3) has no VAL_ in the DBC; the
+# meaning is INFERRED from logged bench drives matched against OSM highway classes: 1 freeway (UI_controlledAccess 1),
+# 3 ramp / expressway link, 4 primary, 5 secondary / tertiary, 6 residential. Only 6 is used.
+RESIDENTIAL_ROAD_CLASS = 6
+RESIDENTIAL_CAP_MPH = 30.0
+RESIDENTIAL_CAP_KPH = 50.0
 _UNSET = object()   # "argument not passed": the caller predates the guard, keep the old result
 
 
@@ -183,19 +190,29 @@ def _valid_hold(hold_ms) -> float:
   return hold if math.isfinite(hold) and hold > 0.0 else 0.0
 
 
-def _map_guess(candidate, hold_ms):
+def _residential(road_class) -> bool:
+  try:
+    return int(road_class) == RESIDENTIAL_ROAD_CLASS
+  except (TypeError, ValueError):
+    return False
+
+
+def _map_guess(candidate, hold_ms, road_class=None, metric=False):
   """A map guess (camera reads no sign, base map unknown or far below): keep the held limit, take a lower value."""
   hold = _valid_hold(hold_ms)
   if hold <= 0.0:
     # Nothing held yet: return the candidate, as the previous rule does (dashboard_speed_limit_ms at 5324ed6bf,
     # speed_limit.py:127-148, map / mpp value returned at :147). 0 would hand the choice to the SLC fallback,
-    # which can be higher (set speed or Experimental Mode).
+    # which can be higher (set speed or Experimental Mode). On a road the car's map calls residential (inferred
+    # class mapping, see RESIDENTIAL_ROAD_CLASS) the candidate is capped at 30 mph / 50 km/h.
+    if _residential(road_class):
+      return min(candidate, _uom_to_ms(RESIDENTIAL_CAP_KPH if metric else RESIDENTIAL_CAP_MPH, metric))
     return candidate
   return candidate if candidate < hold - 1e-3 else hold
 
 
 def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_limit_units,
-                             vision_phys=None, base_map_ms=_UNSET, hold_ms=0.0) -> float:
+                             vision_phys=None, base_map_ms=_UNSET, hold_ms=0.0, road_class=None) -> float:
   """Mobileye fused first, then UI map enum, then UI mpp. m/s or 0.
 
   Exception: a fused (camera) limit far above a plausible map limit is treated as a misread
@@ -206,6 +223,8 @@ def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_lim
     carstate passes 0 until the base map has read the same value for BASE_MAP_VALID_S.
   - vision_phys: DAS_visionOnlySpeedLimit physical value (same units and NONE / SNA codes as fused), None if stale.
   - hold_ms: the limit this function last returned for the car (m/s), held when a map guess is ignored.
+  - road_class: UI_roadClass (None if stale). A map guess with nothing held is capped at 30 mph / 50 km/h on class 6
+    (residential; the class mapping is inferred from logged drives, the DBC has no VAL_ for it).
   With a valid camera limit:
   - base map unknown: a candidate more than VISION_RISE_TOL above the camera limit returns the camera limit. The
     camera limit is used rather than 0: 0 hands the choice to the planner's SLC fallback setting, and a fallback
@@ -225,7 +244,7 @@ def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_lim
   if not base_map_unknown(base_map_ms):
     if vision > 0.0 or candidate - float(base_map_ms) <= tol + 1e-3:
       return candidate
-    return _map_guess(candidate, hold_ms)
+    return _map_guess(candidate, hold_ms, road_class, metric)
   if vision > 0.0:
     return vision if candidate - vision > tol + 1e-3 else candidate
-  return _map_guess(candidate, hold_ms)
+  return _map_guess(candidate, hold_ms, road_class, metric)

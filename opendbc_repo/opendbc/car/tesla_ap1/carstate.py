@@ -484,6 +484,8 @@ class CarState(CarStateBase):
       "vision_phys": vision if frame_fresh(cp_cam, "AutopilotStatus") else None,
       "base_map_ms": (self.base_map_ms if settled else 0.0) if fresh else None,
       "hold_ms": self.dash_hold_ms,
+      # Car map road class for the residential cap (class mapping inferred, speed_limit.RESIDENTIAL_ROAD_CLASS).
+      "road_class": cp.vl.get("UI_driverAssistMapData", {}).get("UI_roadClass") if frame_fresh(cp, "UI_driverAssistMapData") else None,
     }
 
   @staticmethod

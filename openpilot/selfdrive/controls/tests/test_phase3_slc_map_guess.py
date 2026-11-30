@@ -73,3 +73,18 @@ def test_mark_1601_main_reproduction_without_the_guard_targets_62():
   """Control: the same frames with no guard reproduce the reported 55 + 7 (main's result for this signature)."""
   out, _ = _mark_1601(Drive(guard=False))
   assert max(v for k, v in out if k == "on") == pytest.approx(62.0, abs=0.05)
+
+
+def test_drive_start_residential_guess_caps_slc_and_pull_engage_at_30_plus_offset():
+  """Nothing held yet, residential street (car map class 6, inferred), camera no sign, base map 0, map / fused 55:
+  the limit is capped at 30, so SLC and the pull engage target 30 + 5 (offset unchanged), not 55 + 7."""
+  d, v_ego = Drive(), 20 * MPH
+  d.car.s.update({"fused": 55, "vision": 0, "ui": 55, "base": 0.0, "cls": 6})
+  for _ in range(40):
+    d.tick(0.0, v_ego, cruise=False)
+  d.tick(0.0, v_ego, cruise=False, rwd=True)
+  d.tick(0.0, v_ego, cruise=False)
+  on = [d.tick(35 * MPH, v_ego, cruise=True) for _ in range(40)]
+  assert on[0] == pytest.approx(35.0, abs=0.05)
+  assert max(on) <= 35.0 + 1e-3
+  assert d.ctl.slc.target / MPH == pytest.approx(30.0, abs=1e-3)
