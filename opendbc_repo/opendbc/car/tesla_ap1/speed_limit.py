@@ -133,6 +133,14 @@ MIN_MAP_CHECK_KPH = 25.0
 # above the camera limit is replaced by the camera limit.
 VISION_RISE_TOL_MPH = 10.0
 VISION_RISE_TOL_KPH = 15.0
+# Map-guess rule. With the camera reading no sign (DAS_visionOnlySpeedLimit 0 / NONE / stale), DAS_fusedSpeedLimit only
+# echoes the GTW map about 0.2 s later (logged drives), so a fused value is no more trustworthy than a map-only one.
+# Logged drive: camera 0, base map 0, fused and GTW map 25 -> 55 on a residential street; SLC went to 55 + offset.
+# A value counts as a map guess when the camera reads no sign and the car's base map either does not know the limit or
+# is more than VISION_RISE_TOL below the value. A guess never raises the held limit; a lower value is taken at once.
+# The base map only counts as known once it has read the same value (> 0) for BASE_MAP_VALID_S (carstate.py): another
+# logged drive had fused jump 15 -> 55 0.4 s before the base map turned valid at 45.
+BASE_MAP_VALID_S = 1.0
 _UNSET = object()   # "argument not passed": the caller predates the guard, keep the old result
 
 
@@ -167,6 +175,25 @@ def base_map_unknown(base_map_ms) -> bool:
   return not math.isfinite(v) or v <= 0.0
 
 
+def _valid_hold(hold_ms) -> float:
+  try:
+    hold = float(hold_ms)
+  except (TypeError, ValueError):
+    return 0.0
+  return hold if math.isfinite(hold) and hold > 0.0 else 0.0
+
+
+def _map_guess(candidate, hold_ms):
+  """A map guess (camera reads no sign, base map unknown or far below): keep the held limit, take a lower value."""
+  hold = _valid_hold(hold_ms)
+  if hold <= 0.0:
+    # Nothing held yet: return the candidate, as the previous rule does (dashboard_speed_limit_ms at 5324ed6bf,
+    # speed_limit.py:127-148, map / mpp value returned at :147). 0 would hand the choice to the SLC fallback,
+    # which can be higher (set speed or Experimental Mode).
+    return candidate
+  return candidate if candidate < hold - 1e-3 else hold
+
+
 def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_limit_units,
                              vision_phys=None, base_map_ms=_UNSET, hold_ms=0.0) -> float:
   """Mobileye fused first, then UI map enum, then UI mpp. m/s or 0.
@@ -176,35 +203,29 @@ def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_lim
 
   Optional base-map guard (only when base_map_ms is passed; callers without it get the result above):
   - base_map_ms: UI_baseMapSpeedLimitMPS in m/s, or None when stale or missing. 0 or None = map limit unknown.
+    carstate passes 0 until the base map has read the same value for BASE_MAP_VALID_S.
   - vision_phys: DAS_visionOnlySpeedLimit physical value (same units and NONE / SNA codes as fused), None if stale.
-  - hold_ms: the limit this function last returned for the car (m/s), held when map-only values are ignored.
-  With the map limit unknown:
-  - a candidate more than VISION_RISE_TOL above a valid camera limit returns the camera limit. The camera limit
-    is used rather than 0: 0 hands the choice to the planner's SLC fallback setting, and a fallback other than
-    the previous limit goes back to the set speed or Experimental Mode, which can be higher. The camera limit is
-    the lower, car-confirmed value whatever that setting is.
-  - with no camera limit, a value that comes only from the GTW map / mpp is ignored: hold_ms is kept, except
-    that a map value below hold_ms is returned (a lower limit always wins). With nothing held (hold_ms 0 or
-    invalid) the map value is returned as before, never 0.
-  A candidate at or below the camera limit, or within the tolerance, is returned unchanged.
+  - hold_ms: the limit this function last returned for the car (m/s), held when a map guess is ignored.
+  With a valid camera limit:
+  - base map unknown: a candidate more than VISION_RISE_TOL above the camera limit returns the camera limit. The
+    camera limit is used rather than 0: 0 hands the choice to the planner's SLC fallback setting, and a fallback
+    other than the previous limit goes back to the set speed or Experimental Mode, which can be higher.
+  - base map known: the candidate, unchanged.
+  With no camera limit, the candidate (fused or map / mpp: fused only echoes the map then) is a map guess when the
+  base map is unknown or more than VISION_RISE_TOL below it: hold_ms is kept, except that a value below hold_ms is
+  returned at once (a lower limit always wins). With nothing held (hold_ms 0 or invalid) the candidate is returned,
+  never 0. A candidate the known base map agrees with (within the tolerance) is returned unchanged.
   """
-  candidate, map_only = _dashboard_candidate(fused_phys, ui_map_code, mpp_phys, ui_map_speed_limit_units)
-  if base_map_ms is _UNSET or candidate <= 0.0 or not base_map_unknown(base_map_ms):
+  candidate, _map_only = _dashboard_candidate(fused_phys, ui_map_code, mpp_phys, ui_map_speed_limit_units)
+  if base_map_ms is _UNSET or candidate <= 0.0:
     return candidate
   metric = units_are_metric(ui_map_speed_limit_units)
+  tol = _uom_to_ms(VISION_RISE_TOL_KPH if metric else VISION_RISE_TOL_MPH, metric)
   vision = fused_speed_limit_ms(vision_phys, metric)
-  if vision > 0.0:
-    tol = _uom_to_ms(VISION_RISE_TOL_KPH if metric else VISION_RISE_TOL_MPH, metric)
-    return vision if candidate - vision > tol + 1e-3 else candidate
-  if map_only:
-    try:
-      hold = float(hold_ms)
-    except (TypeError, ValueError):
-      hold = 0.0
-    if not math.isfinite(hold) or hold <= 0.0:
-      # Nothing held yet: return the candidate, as the previous rule does (dashboard_speed_limit_ms at 5324ed6bf,
-      # speed_limit.py:127-148, map / mpp value returned at :147). 0 would hand the choice to the SLC fallback,
-      # which can be higher (set speed or Experimental Mode).
+  if not base_map_unknown(base_map_ms):
+    if vision > 0.0 or candidate - float(base_map_ms) <= tol + 1e-3:
       return candidate
-    return candidate if candidate < hold - 1e-3 else hold
-  return candidate
+    return _map_guess(candidate, hold_ms)
+  if vision > 0.0:
+    return vision if candidate - vision > tol + 1e-3 else candidate
+  return _map_guess(candidate, hold_ms)

@@ -1,4 +1,5 @@
 import copy
+import math
 from collections import deque
 
 from opendbc.car import Bus, structs
@@ -13,7 +14,7 @@ from opendbc.car.tesla_ap1.pedal_signals import pedal_position
 from opendbc.car.tesla_ap1.cruise_set import cruise_set_scale, cruise_set_scale_fix_enabled
 from opendbc.car.tesla_ap1.stalk_follow import dtr_sample, follow_seconds, parse_stalk_raw
 from opendbc.car.tesla_ap1.phase3_stalk_controls import StalkControls, stalk_follow_car
-from opendbc.car.tesla_ap1.speed_limit import LIMIT_MAX_AGE_S, dashboard_speed_limit_ms, frame_fresh
+from opendbc.car.tesla_ap1.speed_limit import BASE_MAP_VALID_S, LIMIT_MAX_AGE_S, dashboard_speed_limit_ms, frame_fresh
 from opendbc.car.tesla_ap1.steer_fault import steer_fault_temporary
 from opendbc.car.tesla_ap1.steer_rate import SteerRateFallback
 from opendbc.car.tesla_ap1 import ride_height, trims
@@ -88,6 +89,9 @@ class CarState(CarStateBase):
     # drive). The dashboard limit guard reads it as unknown when 0 or older than LIMIT_MAX_AGE_S (speed_limit.py).
     self.base_map_ms = 0.0
     self.base_map_nanos = 0
+    # AP1 only. Parser time the base map started reading its current value (> 0); 0 = not valid. The guard trusts the
+    # base map only after BASE_MAP_VALID_S at one value (speed_limit.py).
+    self.base_map_valid_nanos = 0
     # AP1 only. The dashboard limit published last step, held when the guard ignores a map-only rise.
     self.dash_hold_ms = 0.0
     # AP1 openpilot long only: openpilot's own cruise set speed (op_long_set_speed.py).
@@ -451,6 +455,8 @@ class CarState(CarStateBase):
       out[bt] = pressed or left > 0
     return out
 
+  BASE_MAP_SAME_MS = 0.3   # a base map change larger than this (more than one 0.25 m/s step) restarts BASE_MAP_VALID_S
+
   def base_map_guard_args(self, cp, cp_cam):
     """Optional dashboard_speed_limit_ms args for the base-map guard. {} until a 0x238 mux 3 frame is seen.
 
@@ -460,16 +466,23 @@ class CarState(CarStateBase):
     sign = cp.vl_all.get("UI_driverAssistRoadSign", {})
     for mux, value in zip(sign.get("UI_roadSign", []), sign.get("UI_baseMapSpeedLimitMPS", []), strict=False):
       if int(mux) == 3:
-        self.base_map_ms = float(value)
-        self.base_map_nanos = int(getattr(cp, "_last_update_nanos", 0) or 0)
+        value, t = float(value), int(getattr(cp, "_last_update_nanos", 0) or 0)
+        if not (math.isfinite(value) and value > 0.0):
+          self.base_map_valid_nanos = 0
+        elif self.base_map_valid_nanos <= 0 or abs(value - self.base_map_ms) > self.BASE_MAP_SAME_MS:
+          self.base_map_valid_nanos = t
+        self.base_map_ms = value
+        self.base_map_nanos = t
     if self.base_map_nanos <= 0:
       return {}
     now = int(getattr(cp, "_last_update_nanos", 0) or 0)
     fresh = (now - self.base_map_nanos) <= LIMIT_MAX_AGE_S * 1e9
+    # Fresh but not yet BASE_MAP_VALID_S at this value: passed as 0 (unknown), so the value it would confirm is a guess.
+    settled = self.base_map_valid_nanos > 0 and (now - self.base_map_valid_nanos) >= BASE_MAP_VALID_S * 1e9 - 1
     vision = cp_cam.vl.get("AutopilotStatus", {}).get("DAS_visionOnlySpeedLimit")
     return {
       "vision_phys": vision if frame_fresh(cp_cam, "AutopilotStatus") else None,
-      "base_map_ms": self.base_map_ms if fresh else None,
+      "base_map_ms": (self.base_map_ms if settled else 0.0) if fresh else None,
       "hold_ms": self.dash_hold_ms,
     }
 

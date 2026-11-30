@@ -69,12 +69,15 @@ def test_base_map_unknown_and_no_camera_limit_ignores_map_only_values():
     # nothing held yet: the map value, as the previous rule, never 0 (0 would hand over to the SLC fallback)
     out = dashboard_speed_limit_ms(None, UI_55, 55, 0, vision_phys=vision, base_map_ms=None, hold_ms=0.0)
     assert mph(out) == pytest.approx(55.0, abs=1e-3), vision
-  # The base map known: map-only values are used as before.
+  # The base map known and agreeing (within the tolerance): map-only values are used as before.
+  out = dashboard_speed_limit_ms(None, UI_55, 55, 0, vision_phys=None, base_map_ms=BASE_25_MS * 55 / 24.6, hold_ms=25 * MPH)
+  assert mph(out) == pytest.approx(55.0, abs=1e-3)
+  # The base map known but 30 mph below the map value with no camera limit: a map guess, the held 25 is kept.
   out = dashboard_speed_limit_ms(None, UI_55, 55, 0, vision_phys=None, base_map_ms=BASE_25_MS, hold_ms=25 * MPH)
-  assert mph(out) == pytest.approx(55.0, abs=1e-3)
-  # A fused limit with no camera limit is not map-only: unchanged.
+  assert mph(out) == pytest.approx(25.0, abs=1e-3)
+  # A fused limit with no camera limit only echoes the map: also a guess, the held 25 is kept.
   out = dashboard_speed_limit_ms(55, UI_55, 55, 0, vision_phys=None, base_map_ms=0.0, hold_ms=25 * MPH)
-  assert mph(out) == pytest.approx(55.0, abs=1e-3)
+  assert mph(out) == pytest.approx(25.0, abs=1e-3)
 
 
 def test_metric_tolerance_is_15_kph():
@@ -147,7 +150,10 @@ def test_guard_never_raises_the_old_result():
       # The guard only returns the old value or a camera / held value below it; never 0 where the old rule has a limit.
       assert out <= want + 1e-6 or out == pytest.approx(hold), (f, u, m, un, vision, base, hold)
       assert not (want > 0.0 and out == 0.0), (f, u, m, un, vision, base, hold)
-      if base is not None and base > 0.0:
+      # The base map known: unchanged when the camera reads a sign or the base map agrees with the old result.
+      cam = sl.fused_speed_limit_ms(vision, sl.units_are_metric(un)) > 0.0
+      tol = sl._uom_to_ms(sl.VISION_RISE_TOL_KPH if sl.units_are_metric(un) else sl.VISION_RISE_TOL_MPH, sl.units_are_metric(un))
+      if base is not None and base > 0.0 and (cam or want - base <= tol + 1e-3):
         assert out == want
 
 
