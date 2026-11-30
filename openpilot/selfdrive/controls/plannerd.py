@@ -9,7 +9,9 @@ import openpilot.cereal.messaging as messaging
 
 
 def main():
-  config_realtime_process(7, Priority.CTRL_LOW)  # core 5 is the UI (first drive: UI 83% + plannerd + radard saturated it, radarState <16 Hz); not core 6 = camerad (SCHED_OTHER on an isolated core): modeld (FIFO 54) preempts us here, we never preempt camerad
+  # BogPilot startup: wait for CarParams and build state on the normal cores first. Pinned to core 7 at once, this
+  # process read CarParams ~0.9 s after card wrote it (modeld, FIFO 54 on core 7, starts its first frames at the same
+  # moment). Steady-state core and priority are unchanged: they are set right before the loop.
 
   cloudlog.info("plannerd is waiting for CarParams")
   params = Params()
@@ -21,6 +23,8 @@ def main():
   pm = messaging.PubMaster(['longitudinalPlan', 'driverAssistance', 'bogpilotPlan'])
   sm = messaging.SubMaster(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'],
                            poll='modelV2')
+
+  config_realtime_process(7, Priority.CTRL_LOW)  # core 5 is the UI (first drive: UI 83% + plannerd + radard saturated it, radarState <16 Hz); not core 6 = camerad (SCHED_OTHER on an isolated core): modeld (FIFO 54) preempts us here, we never preempt camerad
 
   while True:
     sm.update()
