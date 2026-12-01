@@ -11,16 +11,22 @@ DEFAULTS = {"RedesignUI": True, "BSMFlameTracks": True, "ShowAccelGraph": False,
             "LowerSpeedLimitsBox": False, "BlindSpotPath": True}
 
 
+_REGISTERED: dict = {}   # key -> the Params object to read it from, or None when the key is not registered
+
+
 def registered_value(key):
   # Only BlindSpotPath is a typed setting. Legacy redesign/flame/swap keys are
   # file-backed and must not consult a second, potentially divergent store.
   if key != "BlindSpotPath":
     return None
-  from openpilot.common.params import Params
-  params = Params()
-  if key.encode() not in params.all_keys():
-    return None
-  return params.get(key)
+  # The key registry is fixed for the life of the process: check it once, not with a new Params and a full key list
+  # every refresh.
+  if key not in _REGISTERED:
+    from openpilot.common.params import Params
+    params = Params()
+    _REGISTERED[key] = params if key.encode() in params.all_keys() else None
+  params = _REGISTERED[key]
+  return None if params is None else params.get(key)
 
 
 class FileToggles:
