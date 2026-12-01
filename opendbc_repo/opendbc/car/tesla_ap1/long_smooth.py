@@ -52,8 +52,11 @@ AP1_BRAKE_ONSET_JERK at AP1_BRAKE_URGENT_ACCEL to the full 8 m/s^3 at
 AP1_BRAKE_HARD_ACCEL, and a request at or below AP1_BRAKE_HARD_ACCEL, an FCW,
 or the LongControl stopping state passes through on the same step (urgent).
 Time to reach a falling request from 0: -0.9 in 0.45 s, -1.0 in 0.50 s,
--1.5 in 0.30 s, -1.95 in 0.26 s, -2.0 or below at once; from +1.5 add about
-0.3 s for the drive release (worst case -1.0 from +1.5 in 0.80 s). ACCEL_MIN, the planner and panda safety are unchanged.
+-1.5 in 0.30 s, -1.95 in 0.26 s, -2.0 or below at once. From +1.5 the drive
+release comes first; its soft start fades out between -0.5 and -1.0, so there is
+no step in timing at -1.0, and the brake latency guard ends any positive output
+0.12 s into a braking request (from +1.5: -0.5 in 0.38 s, -1.0 in 0.63 s,
+-1.5 in 0.43 s). ACCEL_MIN and the planner are unchanged.
 
 The jerk fields follow the ramped request (not the raw planner value), so
 they widen as the request deepens rather than snapping to 8 at the planner
@@ -83,6 +86,7 @@ import math
 
 from opendbc.car import structs
 from opendbc.car import DT_CTRL
+from opendbc.car.carlog import carlog
 from opendbc.car.tesla_ap1 import tesla_tuning as _tt   # Settings > Vehicle > Tesla Tuning (shipped value unless saved)
 
 _FCW = structs.CarControl.HUDControl.VisualAlert.fcw
@@ -165,12 +169,16 @@ AP1_GAS_HANDOFF_MAX = 2.0
 # rising edge with no stored seed still starts from current aEgo (clipped the same way).
 AP1_GAS_SEED_WINDOW = 0.5
 AP1_GAS_SEED_HOLD = 2.0
+# The seed (and the cold-engage aEgo start) is only used when the first active request is at or above 0. When the plan
+# already asks for braking, the request starts from 0 (what the DI saw on the gas-neutral frame) and the regen onset ramp
+# takes it down from there, so no drive torque is held over into a braking plan.
 # m/s^3. DAS_jerkMax below AP1_SLEW_MIN_SPEED (stock DAS sends about 1.2 at
 # standstill). DAS_jerkMin stays at AP1_FULL_JERK_LIMIT there.
 AP1_LAUNCH_JERK_MAX = _tt.get("AP1LaunchJerkMax", 1.5)
 # m/s^2. Standstill engage hold: the standby DAS_control accelMin
 # (actuator_plan.AP1_STANDBY_ACCEL_MIN), so the request stays continuous.
-AP1_STANDSTILL_ENGAGE_ACCEL = _tt.get("AP1StandbyAccelMin", -1.4)   # follows the standby accelMin
+# Never below the panda's standby floor (actuator_plan.AP1_STANDBY_ACCEL_FLOOR, -1.5; panda raw 337 = -1.52).
+AP1_STANDSTILL_ENGAGE_ACCEL = max(_tt.get("AP1StandbyAccelMin", -1.4), -1.5)   # follows the standby accelMin
 # m/s. Below this the car counts as stopped for the engage hold.
 AP1_STANDSTILL_ENGAGE_V = 0.1
 # Frames after engage in which the LongControl stopping state arms the hold.
@@ -309,14 +317,15 @@ class Ap1AccelSmoother:
       # measured accel instead of the neutral 0. FCW / urgent / hard braking
       # still pass through below because target <= hard_brake bypasses.
       if v_ego >= self.min_speed and not fcw:
-        self.last = self.gas_seed
+        # A plan that already brakes starts from 0, never from the driver's positive accel.
+        self.last = self.gas_seed if target >= 0.0 else 0.0
       self.gas_seed = None
       self._gas_hist = []
       self._seed_age = 0.0
     # Engage with no stored seed: same clip of current aEgo so a cold engage
     # on throttle does not snap the request to the plan (often 0).
     if self.last is None and v_ego >= self.min_speed and not fcw and a_ego is not None:
-      self.last = min(max(float(a_ego), 0.0), AP1_GAS_HANDOFF_MAX)
+      self.last = min(max(float(a_ego), 0.0), AP1_GAS_HANDOFF_MAX) if target >= 0.0 else 0.0
     if self.last is None or v_ego < self.min_speed:
       self.last = target
       return target
@@ -340,22 +349,77 @@ class Ap1AccelSmoother:
     """Drive release jerk (m/s^3) for a falling request while the last output is above 0."""
     frac = min(max(target / AP1_DRIVE_RELEASE_BRAKE_ACCEL, 0.0), 1.0)
     cap = self.fall_jerk + frac * max(self.brake_release_jerk - self.fall_jerk, 0.0)
-    if target < AP1_BRAKE_URGENT_ACCEL or self.release_ramp_s <= 0.0:
-      # Braking that needs more than the onset ramp: no soft start.
-      j = max(cap, brake_jerk)
+    # Braking that needs more than the onset ramp: no soft start.
+    hard = max(cap, brake_jerk)
+    if self.release_ramp_s <= 0.0:
+      j = hard
     else:
+      soft_cap = cap
       if target < 0.0:
-        cap = max(cap, brake_jerk)
+        soft_cap = max(cap, brake_jerk)
         join = min(self.last / AP1_DRIVE_RELEASE_JOIN_ACCEL, 1.0)
-        cap = brake_jerk + join * (cap - brake_jerk)
-      snap = cap / self.release_ramp_s
-      j = min(cap, self.release_j + snap * dt)
+        soft_cap = brake_jerk + join * (soft_cap - brake_jerk)
+      snap = soft_cap / self.release_ramp_s
+      j = min(soft_cap, self.release_j + snap * dt)
       if target >= 0.0:
         # Pure lift: taper off as the output reaches the request (S-curve end).
         j = min(j, math.sqrt(2.0 * snap * (self.last - target)))
       j = max(j, snap * dt)
+      # The soft start fades out between AP1_DRIVE_RELEASE_BRAKE_ACCEL (-0.5, full soft start) and AP1_BRAKE_URGENT_ACCEL
+      # (-1.0, none), so the time to reach a request never jumps at -1.0 and a deeper request is never served later.
+      w = min(max((AP1_DRIVE_RELEASE_BRAKE_ACCEL - target) / (AP1_DRIVE_RELEASE_BRAKE_ACCEL - AP1_BRAKE_URGENT_ACCEL), 0.0), 1.0)
+      j = j + w * max(hard - j, 0.0)
     self.release_j = j
     return j
+
+  def cap_last(self, value):
+    """The brake latency guard sent less than this smoother asked for: continue from what was sent."""
+    if self.last is not None and value < self.last:
+      self.last = float(value)
+      self.release_j = 0.0
+
+
+# Brake latency guard: the last stage before DAS_control. While openpilot long is active and the LongControl request is
+# below 0, a positive sent accel (drive torque) may last at most AP1_BRAKE_LATENCY_MAX_S; after that the sent accel is
+# held at 0 (the drive-release end point, no braking added) and the smoother continues from 0. 0.12 s = 12 frames at
+# 100 Hz: just over two 50 ms planner steps, so a request that flips sign for a single plan step and a normal
+# drive-release S-curve finishing do not trip it, while it stays well under the 0.35 s AP1 actuator delay. The logged
+# worst case before the seed rule was 0.2 s.
+AP1_BRAKE_LATENCY_MAX_S = 0.12
+
+
+class Ap1BrakeLatencyGuard:
+  def __init__(self, max_s=AP1_BRAKE_LATENCY_MAX_S):
+    self.max_s = max_s
+    self.overlap_s = 0.0
+    self.engaged = False      # holding at 0 in the current overlap
+    self.clamped = False      # this frame was changed
+    self.fire_count = 0       # overlaps that hit the limit since start
+    self.clamped_frames = 0
+
+  def reset(self):
+    self.overlap_s = 0.0
+    self.engaged = False
+    self.clamped = False
+
+  def update(self, request, out, active, dt=DT_CTRL):
+    """request: LongControl accel; out: the accel about to be sent. Returns the accel to send."""
+    self.clamped = False
+    if not (active and float(request) < 0.0 and float(out) > 0.0):
+      self.overlap_s = 0.0
+      self.engaged = False
+      return out
+    self.overlap_s += dt
+    if self.overlap_s <= self.max_s + 1e-9:
+      return out
+    if not self.engaged:
+      self.engaged = True
+      self.fire_count += 1
+      carlog.warning("AP1 brake latency guard: positive accel %.2f held at 0 after %.0f ms of braking request %.2f (count %d)",
+                     float(out), self.max_s * 1000.0, float(request), self.fire_count)
+    self.clamped = True
+    self.clamped_frames += 1
+    return 0.0
 
 
 def ap1_jerk_limit_target(accel):

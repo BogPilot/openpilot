@@ -21,7 +21,7 @@ from opendbc.car.tesla_ap1.epas_gate import EAC_BLOCKING_STATUS, ERR4_EPB_FRESH_
 from opendbc.car.tesla_ap1.ic_lanes import IcLanes
 from opendbc.car.tesla_ap1.hso import AP1_HANDS_ON_LEVEL, Ap1DriverYield, ap1_lat_active, ap1_steering_pressed
 from opendbc.car.tesla_ap1.override import DriverOverrideDetector, read_sensitivity_level
-from opendbc.car.tesla_ap1.long_smooth import Ap1AccelSmoother, Ap1JerkLimit, ap1_brake_urgent, ap1_fcw
+from opendbc.car.tesla_ap1.long_smooth import Ap1AccelSmoother, Ap1BrakeLatencyGuard, Ap1JerkLimit, ap1_brake_urgent, ap1_fcw
 from opendbc.car.tesla_ap1.steer_counter import Ap1SteerCounterSync
 from opendbc.car.tesla_ap1.steer_resync import Ap1SteerResync
 from opendbc.car.tesla_ap1.teslacan import TeslaCAN
@@ -86,6 +86,7 @@ class CarController(CarControllerBase):
     long_tuned = CP.carFingerprint == CAR.TESLA_AP1_MODELS or (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl))
     self.ap1_accel_smoother = Ap1AccelSmoother() if long_tuned else None
     self.ap1_jerk_limit = Ap1JerkLimit() if long_tuned else None
+    self.ap1_brake_guard = Ap1BrakeLatencyGuard() if long_tuned else None
     # Standstill engage follows the safety param: Model S, and Model X only with openpilot long (the X sets the bit only then).
     configs = list(getattr(CP, "safetyConfigs", []) or [])
     standstill_car = (CP.carFingerprint == CAR.TESLA_AP1_MODELS or
@@ -186,6 +187,10 @@ class CarController(CarControllerBase):
       accel = self.ap1_accel_smoother.update(actuators.accel, long_allowed_now, CS.out.vEgo, gas_neutral=gas_neutral,
                                              urgent=urgent, fcw=fcw,
                                              a_ego=getattr(CS.out, "aEgo", None), gas_pressed=gas_pressed)
+      # Last stage before DAS_control: positive accel may not outlast a braking request by more than 0.12 s.
+      accel = self.ap1_brake_guard.update(actuators.accel, accel, long_allowed_now and not gas_neutral)
+      if self.ap1_brake_guard.clamped:
+        self.ap1_accel_smoother.cap_last(accel)
       jerk_min, jerk_max = self.ap1_jerk_limit.update(accel, long_allowed_now, CS.out.vEgo, gas_neutral=gas_neutral,
                                                       urgent=urgent, fcw=fcw)
       jerk_limits = {"jerk_min": jerk_min, "jerk_max": jerk_max}

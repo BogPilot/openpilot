@@ -18,6 +18,7 @@ from openpilot.selfdrive.ui.bogpilot import tesla_start_values as sv
 PROBE = str(Path(__file__).with_name("tesla_tuning_probe.py"))
 S, X, P = tt.S, tt.X, tt.P
 PANDA_ACCEL_MIN, PANDA_ACCEL_MAX = -3.52, 2.0
+PANDA_STANDBY_ACCEL_MIN = -1.52   # AP1 standby DAS_control accelMin floor (raw 337)
 FORBIDDEN = re.compile(r"mass|wheelbase|steerlimit|timer|steer|panda|safety|flag", re.I)
 
 
@@ -62,7 +63,7 @@ def test_table_shape():
 
 def test_bounds_stay_inside_panda_limits():
   standby = tt.BY_KEY["AP1StandbyAccelMin"]
-  assert PANDA_ACCEL_MIN < standby.lo and standby.hi <= 0.0   # standby window is -3.52 .. 0.0 (top fixed at 0.0)
+  assert PANDA_STANDBY_ACCEL_MIN <= standby.lo and standby.hi <= 0.0   # standby window is -1.52 .. 0.0 (top fixed at 0.0)
   for k in ("AP1BrakeHardAccel", "CurveMaxDecel", "PreApPedalRegenMax"):
     assert tt.BY_KEY[k].lo >= -2.0 and tt.BY_KEY[k].hi < 0
   assert tt.BY_KEY["PreApPedalAccelMax"].hi <= 2.5 <= PANDA_ACCEL_MAX + 0.5 and tt.BY_KEY["PreApPedalAccelMax"].lo >= 1.1

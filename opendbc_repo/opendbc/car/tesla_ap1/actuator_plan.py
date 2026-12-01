@@ -61,7 +61,9 @@ ACC_CANCEL_GENERIC_SILENT = 13
 # setSpeed 0, accel [-1.4, +1.8], jerk [-0.46, +0.476] "so we can enable at
 # 0 km/h". BogPilot sends the same but with accelMax 0 (no positive request
 # while not engaged); the panda rejects any other shape while long is not allowed.
-AP1_STANDBY_ACCEL_MIN = _tt.get("AP1StandbyAccelMin", -1.4)
+# Panda floor for the standby accelMin is raw 337 (-1.52 m/s^2); never ask for less than -1.5 so every frame passes.
+AP1_STANDBY_ACCEL_FLOOR = -1.5
+AP1_STANDBY_ACCEL_MIN = max(_tt.get("AP1StandbyAccelMin", -1.4), AP1_STANDBY_ACCEL_FLOOR)
 AP1_STANDBY_ACCEL_MAX = 0.0
 AP1_STANDBY_JERK_MIN = _tt.get("AP1StandbyJerkMin", -0.46)
 AP1_STANDBY_JERK_MAX = _tt.get("AP1StandbyJerkMax", 0.476)

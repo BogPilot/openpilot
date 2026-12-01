@@ -96,11 +96,11 @@ def test_urgent_and_hard_brake_still_pass_through():
   assert s.update(-2.5, True, 15.0) == -2.5
 
 
-def test_lift_into_shallow_regen_does_not_step_the_request_to_zero():
+def test_lift_into_shallow_regen_starts_from_zero_not_the_gas_seed():
   s = Ap1AccelSmoother()
   _press(s, 1.2)
   first = s.update(-0.4, True, 15.0)
-  assert first > 1.0                           # drive-release, not a snap to 0 or 0.10
+  assert -0.1 <= first <= 0.0                  # a braking plan never inherits the driver's drive torque, and regen ramps in
 
 
 def test_cold_engage_without_aego_still_takes_the_plan():

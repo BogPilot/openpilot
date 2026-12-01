@@ -96,7 +96,7 @@ _TUNING_NOTES = {
   "AP1RiseJerk": "Model S and Model X (with openpilot longitudinal on). The panda does not limit jerk.",
   "AP1BrakeHardAccel": "Requests at or below this still pass through at once, so hard braking is never slowed. Closer to -2.0 is the shipped behavior.",
   "AP1BrakeOnsetJerk": "Braking above 8.0 m/s^3 is never held back: the jerk limit sent to the car is always 8.0 for deep braking.",
-  "AP1StandbyAccelMin": "Model S only. The standby request must stay inside the panda window of -3.52 to 0.0 m/s^2; the top stays 0.0.",
+  "AP1StandbyAccelMin": "Model S only. The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
   "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range.",

@@ -72,7 +72,7 @@ ROWS: tuple[Row, ...] = (
        "A braking request at or below this passes through with no ramp."),
   _row("AP1ComfortJerkLimit", GROUP_ACCEL, "Comfort Jerk Limit", 1.5, 0.5, 4.0, 0.1, 1, "m/s^3", AP1,
        "The jerk limit sent to the car while driving gently. It widens to 8.0 for real braking."),
-  _row("AP1StandbyAccelMin", GROUP_ACCEL, "Standby Brake Limit", -1.4, -2.5, -0.5, 0.1, 1, "m/s^2", (S,),
+  _row("AP1StandbyAccelMin", GROUP_ACCEL, "Standby Brake Limit", -1.4, -1.5, -0.5, 0.1, 1, "m/s^2", (S,),
        "The lowest accel the standstill-engage standby request allows. The top of the window stays 0.0."),
   _row("AP1StandbyJerkMin", GROUP_ACCEL, "Standby Jerk Down", -0.46, -1.0, -0.1, 0.02, 2, "m/s^3", (S,),
        "The jerk limit for falling accel in the standby request."),
