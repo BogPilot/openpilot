@@ -82,7 +82,7 @@ class _Car:
       if pedal_bus is not None and self.i % 2 == 0:
         if idx_moves:
           self.idx = (self.idx + 1) % 16
-        a, dat, _ = self.pk.make_can_msg("GAS_SENSOR", pedal_bus, {"INTERCEPTOR_GAS": 0.0, "INTERCEPTOR_GAS2": 0.0, "STATE": 0, "IDX": self.idx})
+        a, dat, _ = self.pk.make_can_msg("GAS_SENSOR", pedal_bus, {"INTERCEPTOR_GAS": 0.0, "INTERCEPTOR_GAS2": 0.1015936256 * (self.idx % 2), "STATE": 0, "IDX": self.idx})
         frames.append((a, dat, pedal_bus))
       for p in self.parsers.values():
         p.update([(self.nanos, frames)])
