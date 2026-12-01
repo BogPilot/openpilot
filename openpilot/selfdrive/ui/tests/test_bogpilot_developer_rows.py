@@ -107,83 +107,13 @@ class TestReadings(unittest.TestCase):
     self.assertEqual(SM.chip_reading(device(), "cpu", fresh=True), SM.Reading("20%", "good"))
     self.assertEqual(SM.chip_reading(device(), "gpu", fresh=True, gpu_percent=gpu(90.0)).level, "danger")
 
-  def test_clock_stats_parsing(self):
-    self.assertEqual(SM.GPU_CLOCK_STATS_PATH, "/sys/class/kgsl/kgsl-3d0/gpu_clock_stats")
-    self.assertEqual(SM.parse_clock_stats("0 683370072 0 0 0 0 4354\n"), 683374426)
-    self.assertEqual(SM.parse_clock_stats(b"1 2 3"), 6)
-    self.assertEqual(SM.parse_clock_stats("0"), 0)
-    for bad in ("", "  ", "a b", "1 -2", "1.5 2", None, 5):
-      self.assertIsNone(SM.parse_clock_stats(bad), bad)
-
-  def _reader(self, d, text="0 1000 0"):
-    f = Path(d) / "gpu_clock_stats"
-    f.write_text(text)
-    t = [0]
-    return f, t, SM.GpuClockStats(str(f), clock_us=lambda: t[0])
-
-  def test_delta_math_first_sample_dash_and_clamp(self):
-    with tempfile.TemporaryDirectory() as d:
-      f, t, r = self._reader(d, "0 1000 0")
-      self.assertIsNone(r.percent())                       # first sample: no window yet
-      t[0] = 1_000_000
-      f.write_text("0 501000 0")                           # 500 ms busy in 1 s
-      self.assertEqual(r.percent(), 50.0)
-      t[0] = 2_000_000
-      f.write_text("100000 501000 400000")                 # sum grows by 500 ms across levels
-      self.assertEqual(r.percent(), 50.0)
-      t[0] = 3_000_000
-      f.write_text("100000 501000 400000")                 # idle second is a real 0
-      self.assertEqual(r.percent(), 0.0)
-      t[0] = 4_000_000
-      f.write_text("100000 9501000 400000")                # more busy than wall time: clamp
-      self.assertEqual(r.percent(), 100.0)
-
-  def test_reset_wrap_clock_back_missing_and_garbage_restart_the_window(self):
-    with tempfile.TemporaryDirectory() as d:
-      f, t, r = self._reader(d, "0 5000000 0")
-      r.percent()
-      t[0] = 1_000_000
-      f.write_text("0 10 0")                               # counter went down: reset or wrap
-      self.assertIsNone(r.percent())
-      t[0] = 2_000_000
-      f.write_text("0 500010 0")
-      self.assertEqual(r.percent(), 50.0)                  # the next window is fresh
-      t[0] = 1_500_000                                     # monotonic clock cannot go back; if it did, no value
-      self.assertIsNone(r.percent())
-      t[0] = 3_000_000
-      f.write_text("garbage")
-      self.assertIsNone(r.percent())
-      f.unlink()
-      self.assertIsNone(r.percent())                       # missing file
-      f.write_text("0 100 0")
-      self.assertIsNone(r.percent())                       # first sample again after a gap
-      t[0] = 4_000_000
-      f.write_text("0 250100 0")
-      self.assertEqual(r.percent(), 25.0)
-      self.assertIsNone(SM.GpuClockStats(d).percent())     # a directory is unreadable
-
-  def test_rapid_repeat_reads_keep_the_last_value(self):
-    with tempfile.TemporaryDirectory() as d:
-      f, t, r = self._reader(d, "0 0 0")
-      r.percent()
-      t[0] = 500_000
-      f.write_text("0 250000 0")
-      self.assertEqual(r.percent(), 50.0)
-      t[0] = 500_000 + SM.GPU_MIN_SAMPLE_US - 1
-      f.write_text("0 400000 0")
-      self.assertEqual(r.percent(), 50.0)                  # a tap redraw does not make a tiny noisy window
-      t[0] = 1_000_000
-      self.assertEqual(r.percent(), 30.0)                  # 150000 us more over 500 ms, since the first window ended
-
-  def test_chip_reading_from_the_reader_and_unavailable_is_a_dash(self):
-    with tempfile.TemporaryDirectory() as d:
-      f, t, r = self._reader(d, "0 0 0")
-      self.assertEqual(SM.chip_reading(device(), "gpu", fresh=True, gpu_percent=lambda: SM.read_gpu_percent(r)), SM.Reading())
-      t[0] = 1_000_000
-      f.write_text("0 730000 0")
-      self.assertEqual(SM.chip_reading(device(), "gpu", fresh=True, gpu_percent=lambda: SM.read_gpu_percent(r)),
-                       SM.Reading("73%", "warning"))
-    self.assertEqual(SM.chip_reading(device(), "gpu", fresh=True, gpu_percent=lambda: None), SM.Reading())
+  def test_gpu_comes_from_device_state(self):
+    self.assertEqual(SM.read_gpu_percent(device(gpuUsagePercent=73)), 73.0)
+    no_gpu = SimpleNamespace(maxTempC=50, thermalStatus=0, cpuUsagePercent=[10, 30], memoryUsagePercent=41)
+    self.assertIsNone(SM.read_gpu_percent(no_gpu))                         # no field: a dash, never a made-up 0
+    self.assertEqual(SM.chip_reading(device(gpuUsagePercent=73), "gpu", fresh=True), SM.Reading("73%", "warning"))
+    self.assertEqual(SM.chip_reading(no_gpu, "gpu", fresh=True), SM.Reading())
+    self.assertFalse(hasattr(SM, "GpuClockStats"))                         # the UI has no kgsl reader of its own
 
   def test_unavailable_is_never_zero(self):
     self.assertEqual(SM.chip_reading(device(), "gpu", fresh=False), SM.Reading())

@@ -136,10 +136,14 @@ class Sidebar(Widget):
     self._recording_audio = ui_state.recording_audio
     self._sample_modeld_load(sm)
     if not (sm.valid["deviceState"] and sm.alive["deviceState"]):
-      self._update_hardware_metrics(None, fresh=False)
-      self._net_type = NETWORK_TYPES[NetworkType.none]
-      self._net_strength = 0
+      # No live deviceState: show unknown once on the change, not every frame (the per-frame path re-read params and files)
+      if getattr(self, "_device_state_live", None) is not False:
+        self._device_state_live = False
+        self._update_hardware_metrics(None, fresh=False)
+        self._net_type = NETWORK_TYPES[NetworkType.none]
+        self._net_strength = 0
       return
+    self._device_state_live = True
     if not sm.updated['deviceState']:
       return
 
@@ -205,7 +209,7 @@ class Sidebar(Widget):
     if not hasattr(self, "_power_status"):
       self._power_status = MetricData(tr_noop("POWER"), "--", Colors.GRAY)
     try:
-      power = power_reading() if not hasattr(self, "_power_read") else self._power_read()
+      power = power_reading(device_state, fresh=fresh) if not hasattr(self, "_power_read") else self._power_read()
     except Exception:
       power = Reading()
     self._power_status.update(self._power_status.label, power.value, colors.get(power.level, Colors.GRAY))

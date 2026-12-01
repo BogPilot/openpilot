@@ -1,6 +1,6 @@
 """Upper sidebar box: Temp (default) or Power, chosen by tapping it (SidebarUpperSlot file choice).
 
-The same choice is used offroad and onroad. Power is read from sysfs microwatts, not from deviceState.powerDrawW.
+The same choice is used offroad and onroad. Power is deviceState.powerDrawW; the UI never reads the power monitor itself.
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,82 +26,31 @@ def files(tmp_path, monkeypatch):
   return tmp_path
 
 
-@pytest.fixture
-def power_cache():
-  cache = [None]
-  yield cache
-  sm.clear_power_path_cache()
+# --- power_reading: deviceState.powerDrawW only ---
+
+def test_power_reading_formats_watts():
+  assert sm.power_reading(device(powerDrawW=12.345), fresh=True) == Reading("12.35 W", "good")
+  assert sm.power_reading(device(powerDrawW=0.0), fresh=True) == Reading("0.00 W", "good")
 
 
-def _write_power(path: Path, text) -> Path:
-  path.parent.mkdir(parents=True, exist_ok=True)
-  path.write_text(text)
-  return path
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, None, "5"])
+def test_power_reading_unknown_or_invalid_is_dashes(value):
+  assert sm.power_reading(device(powerDrawW=value), fresh=True) == Reading()
 
 
-# --- power_reading ---
-
-def test_power_reading_formats_microwatts(tmp_path, power_cache):
-  path = _write_power(tmp_path / "power1_input", "12345678")
-  assert sm.power_reading(path=str(path), scan_glob="", cache=power_cache) == Reading("12.35 W", "good")
-  path.write_text("0\n")
-  assert sm.power_reading(path=str(path), scan_glob="", cache=power_cache) == Reading("0.00 W", "good")
+def test_power_reading_stale_or_missing_device_state_is_dashes():
+  assert sm.power_reading(device(powerDrawW=3.0), fresh=False) == Reading()
+  assert sm.power_reading(None, fresh=True) == Reading()
+  assert sm.power_reading(device(), fresh=True) == Reading()          # no powerDrawW field at all
 
 
-@pytest.mark.parametrize("payload", [None, "", "abc", "-1", "-1000", "12.35", "1e6"])
-def test_power_reading_unreadable_is_dashes(tmp_path, power_cache, payload):
-  if payload is None:
-    path = tmp_path / "missing" / "power1_input"
-  else:
-    path = _write_power(tmp_path / "power1_input", payload)
-  assert sm.power_reading(path=str(path), scan_glob="", cache=power_cache) == Reading()
+def test_power_reading_never_opens_a_file(monkeypatch):
+  import builtins
 
-
-def test_power_reading_directory_is_dashes(tmp_path, power_cache):
-  path = tmp_path / "power1_input"
-  path.mkdir()
-  assert sm.power_reading(path=str(path), scan_glob="", cache=power_cache) == Reading()
-
-
-def test_power_reading_injectable_read(power_cache):
-  assert sm.power_reading(read=lambda p: "2500000", path="/not/used", scan_glob="", cache=power_cache) == Reading("2.50 W", "good")
-  def boom(_path):
-    raise OSError("missing")
-  assert sm.power_reading(read=boom, path="/not/used", scan_glob="", cache=power_cache) == Reading()
-
-
-def test_power_reading_prefers_primary_path(tmp_path, power_cache):
-  primary = _write_power(tmp_path / "hwmon1" / "power1_input", "1000000")
-  _write_power(tmp_path / "hwmon2" / "power1_input", "9000000")
-  got = sm.power_reading(path=str(primary), scan_glob=str(tmp_path / "hwmon*" / "power1_input"), cache=power_cache)
-  assert got == Reading("1.00 W", "good")
-  assert power_cache[0] == str(primary)
-
-
-def test_power_reading_scans_when_primary_missing(tmp_path, power_cache):
-  _write_power(tmp_path / "hwmon2" / "power1_input", "5000000")
-  _write_power(tmp_path / "hwmon3" / "power1_input", "9000000")
-  missing = tmp_path / "hwmon1" / "power1_input"
-  got = sm.power_reading(path=str(missing), scan_glob=str(tmp_path / "hwmon*" / "power1_input"), cache=power_cache)
-  assert got == Reading("5.00 W", "good")  # first readable in sorted order
-  assert power_cache[0].endswith("hwmon2/power1_input")
-
-
-def test_power_reading_cached_failure_rescans_once(tmp_path, power_cache):
-  first = _write_power(tmp_path / "hwmon2" / "power1_input", "5000000")
-  second = _write_power(tmp_path / "hwmon3" / "power1_input", "9000000")
-  missing = tmp_path / "hwmon1" / "power1_input"
-  glob = str(tmp_path / "hwmon*" / "power1_input")
-  assert sm.power_reading(path=str(missing), scan_glob=glob, cache=power_cache) == Reading("5.00 W", "good")
-  first.write_text("nope")  # still readable, but unparsable: cached path stays, result is --
-  assert sm.power_reading(path=str(missing), scan_glob=glob, cache=power_cache) == Reading()
-  assert power_cache[0] == str(first)
-  # Make the cached path unreadable so the next call rescans.
-  first.unlink()
-  first.mkdir()
-  got = sm.power_reading(path=str(missing), scan_glob=glob, cache=power_cache)
-  assert got == Reading("9.00 W", "good")
-  assert power_cache[0] == str(second)
+  def no_open(*a, **k):
+    raise AssertionError("the sidebar opened a file for power")
+  monkeypatch.setattr(builtins, "open", no_open)
+  assert sm.power_reading(device(powerDrawW=1.5), fresh=True) == Reading("1.50 W", "good")
 
 
 # --- the choice ---
@@ -351,3 +300,37 @@ def test_draw_does_not_reread_power(files, monkeypatch):
   s._draw_metrics(m.rl.Rectangle(0, 0, 300, 1080))
   s._draw_metrics(m.rl.Rectangle(0, 0, 300, 1080))
   assert reads["n"] == after_update
+
+
+def test_no_live_device_state_updates_once_not_every_frame(files, monkeypatch):
+  from openpilot.selfdrive.ui.layouts import sidebar as m
+  s = _sidebar(m, files)
+  calls = []
+  s._update_hardware_metrics = lambda ds, fresh: calls.append(fresh)
+  s._update_network_status = s._update_temperature_status = lambda ds: None
+  s._update_panda_status = lambda: None
+  state = {"live": False, "updated": False}
+  class FakeSM:
+    valid = {"deviceState": True}
+
+    @property
+    def alive(self):
+      return {"deviceState": state["live"]}
+
+    @property
+    def updated(self):
+      return {"deviceState": state["updated"], "modelV2": False}
+
+    def __getitem__(self, key):
+      return device()
+  monkeypatch.setattr(m, "ui_state", SimpleNamespace(sm=FakeSM(), recording_audio=False))
+  for _ in range(30):
+    s._update_state()
+  assert calls == [False]                       # once on the change, not 30 times
+  state.update(live=True, updated=True)
+  s._update_state()
+  assert calls == [False, True]
+  state.update(live=False, updated=False)
+  for _ in range(30):
+    s._update_state()
+  assert calls == [False, True, False]

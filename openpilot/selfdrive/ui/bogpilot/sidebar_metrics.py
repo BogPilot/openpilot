@@ -8,9 +8,10 @@ The two metric slots follow 0.9.7: the chip slot shows CPU or GPU, the memory sl
 used (one at a time, the first enabled in that order).
 
 The upper box is Temp (status / the one unit set by Metric Units: °C when metric, °F when not) by default and can show Power instead (SidebarUpperSlot, a file choice saved
-by tapping it). Power is read from /sys/class/hwmon/hwmon1/power1_input (microwatts / 1e6, displayed as ``%.2f W``),
-with a fallback existence scan of hwmon*/power1_input when that path is missing or unreadable. A missing or unreadable
-file shows "--". The same choice applies offroad and onroad. Power is opt-in; a missing file keeps the current temp mode.
+by tapping it). Power is deviceState.powerDrawW (hardwared's power monitor reading, displayed as ``%.2f W``); the UI
+never reads the power monitor itself (it shares an I2C bus with the speaker amplifier, and a hung bus blocked the UI
+thread). Stale deviceState or an unknown reading (NaN) shows "--". The same choice applies offroad and onroad. Power is
+opt-in; a missing file keeps the current temp mode.
 
 Onroad the chip slot is replaced by the vehicle status box. That box can show CPU, then GPU, instead (SidebarVehicleSlot, a file
 choice saved by tapping it): the same CPU reading and colours as the offroad CPU box. Vehicle status is the default, and
@@ -288,101 +289,16 @@ def upper_cycle(fahrenheit: bool) -> tuple:
   return (*temp_cycle(fahrenheit), "power")
 
 
-POWER_PATH = "/sys/class/hwmon/hwmon1/power1_input"
-POWER_SCAN_GLOB = "/sys/class/hwmon/hwmon*/power1_input"
-_POWER_CACHE: list = [None]
-
-
-def clear_power_path_cache() -> None:
-  _POWER_CACHE[0] = None
-
-
-def _power_text(raw) -> Reading:
-  if isinstance(raw, (bytes, bytearray)):
-    raw = raw.decode("utf-8", "replace")
-  if not isinstance(raw, str):
-    return Reading()
-  text = raw.strip()
-  if not text:
+def power_reading(device_state, *, fresh: bool) -> Reading:
+  """deviceState.powerDrawW as '12.35 W', or '--' when deviceState is stale or hardwared could not read the power
+  monitor (NaN). The UI makes no power monitor read of its own."""
+  if not fresh or device_state is None:
     return Reading()
   try:
-    microwatts = int(text, 10)
-  except ValueError:
-    return Reading()
-  if microwatts < 0:
-    return Reading()
-  try:
-    watts = microwatts / 1e6
-  except OverflowError:
-    return Reading()
-  if not math.isfinite(watts):
+    watts = _number(device_state.powerDrawW, 0, 1e4)
+  except (AttributeError, ValueError, TypeError, OverflowError):
     return Reading()
   return Reading(f"{watts:.2f} W", "good")
-
-
-def _open_power_file(path: str, read):
-  if read is not None:
-    return read(path)
-  with open(path, encoding="utf-8") as f:
-    return f.read()
-
-
-def _try_power_path(path: str, read) -> Reading | None:
-  """A Reading if the path could be opened (including a '--' parse), or None if it could not."""
-  try:
-    raw = _open_power_file(path, read)
-  except (OSError, TypeError, ValueError):
-    return None
-  return _power_text(raw)
-
-
-def _scan_power_paths(scan_glob: str) -> list:
-  import glob
-  return sorted(p for p in glob.glob(scan_glob) if p)
-
-
-def power_reading(read=None, path: str = POWER_PATH, *, scan_glob: str = POWER_SCAN_GLOB, cache=None) -> Reading:
-  """Current power draw from sysfs microwatts, or '--' when unreadable.
-
-  Tries `path` first (hwmon1, the same path as hardware.get_current_power_draw). If that path is missing or
-  unreadable, scans scan_glob for the first readable power1_input (existence only; no chip name). The resolved
-  path is cached in `cache` (a one-element list; the module cache is used when cache is None). A later failure
-  of the cached path clears it and scans once more. Does not use read_param_file's default of 0, and does not
-  read deviceState.powerDrawW.
-  """
-  store = _POWER_CACHE if cache is None else cache
-  tried: set = set()
-
-  def from_path(candidate: str):
-    if not candidate or candidate in tried:
-      return None
-    tried.add(candidate)
-    got = _try_power_path(candidate, read)
-    if got is None:
-      return None
-    store[0] = candidate
-    return got
-
-  cached = store[0] if store else None
-  if cached:
-    got = from_path(cached)
-    if got is not None:
-      return got
-    store[0] = None
-
-  got = from_path(path)
-  if got is not None:
-    return got
-
-  if scan_glob:
-    for candidate in _scan_power_paths(scan_glob):
-      got = from_path(candidate)
-      if got is not None:
-        return got
-
-  if store:
-    store[0] = None
-  return Reading()
 
 
 def upper_slot_choice(text):
@@ -440,80 +356,23 @@ def slot_flags_from_params(params) -> dict:
   return slot_flags(read_bool, read_raw, lambda key: read_chip_file())
 
 
-GPU_CLOCK_STATS_PATH = "/sys/class/kgsl/kgsl-3d0/gpu_clock_stats"   # Adreno (comma 3X and comma 4): busy microseconds per power level
-GPU_MIN_SAMPLE_US = 200_000   # a repeat read sooner than this (a tap redraw) keeps the last value instead of a tiny noisy window
-
-
-def parse_clock_stats(raw) -> "int | None":
-  """Total GPU busy microseconds: the sum of the per-power-level counters in gpu_clock_stats; None if unreadable."""
-  if isinstance(raw, (bytes, bytearray)):
-    raw = raw.decode("utf-8", "replace")
-  if not isinstance(raw, str):
-    return None
-  parts = raw.split()
-  if not parts:
-    return None
+def read_gpu_percent(device_state) -> "float | None":
+  """GPU busy percent from deviceState.gpuUsagePercent (hardwared reads the kgsl gpu_clock_stats counters every 0.5 s);
+  None (a dash) when it is missing. The UI makes no kgsl read of its own."""
   try:
-    values = [int(p, 10) for p in parts]
-  except ValueError:
+    return float(device_state.gpuUsagePercent)
+  except (AttributeError, TypeError, ValueError):
     return None
-  return None if any(v < 0 for v in values) else sum(values)
-
-
-class GpuClockStats:
-  """GPU busy percent from deltas of gpu_clock_stats over monotonic wall time. The old gpubusy counter only refreshes under a
-  load-sampling devfreq governor, and comma pins the governor to performance, so it is frozen at 0. gpu_clock_stats keeps
-  counting whatever the governor is. None (a dash) on the first sample, a missing or malformed file, or a counter reset
-  or wrap; the next read starts a new window."""
-
-  def __init__(self, path: str = GPU_CLOCK_STATS_PATH, clock_us=None):
-    import time
-    self.path = path
-    self._clock_us = clock_us or (lambda: time.monotonic_ns() // 1000)
-    self._prev = None   # (wall_us, busy_us)
-    self._last = None
-
-  def percent(self) -> "float | None":
-    try:
-      with open(self.path, encoding="utf-8") as f:
-        busy = parse_clock_stats(f.read())
-    except (OSError, ValueError):
-      busy = None
-    if busy is None:
-      self._prev = self._last = None
-      return None
-    now = self._clock_us()
-    prev = self._prev
-    if prev is None:
-      self._prev = (now, busy)
-      return None
-    wall = now - prev[0]
-    if wall <= 0 or busy < prev[1]:           # clock went backwards or counter reset / wrapped
-      self._prev, self._last = (now, busy), None
-      return None
-    if wall < GPU_MIN_SAMPLE_US:
-      return self._last
-    self._last = max(0.0, min(100.0, 100.0 * (busy - prev[1]) / wall))
-    self._prev = (now, busy)
-    return self._last
-
-
-_GPU_READER = GpuClockStats()
-
-
-def read_gpu_percent(reader: "GpuClockStats | None" = None) -> "float | None":
-  """Busy percent since the previous call (shared reader); None (shown as a dash) when it cannot be known. Never a made-up zero."""
-  return (reader or _GPU_READER).percent()
 
 
 def chip_reading(device_state, which: str, *, fresh: bool, gpu_percent=None) -> Reading:
-  """CPU (mean per-core load) or GPU usage; unavailable on stale / malformed data. GPU comes from kgsl gpu_clock_stats deltas
-  (read_gpu_percent), not the frozen gpubusy counter."""
+  """CPU (mean per-core load) or GPU usage; unavailable on stale / malformed data. GPU is deviceState.gpuUsagePercent
+  (read_gpu_percent), which hardwared takes from the kgsl gpu_clock_stats deltas, not the frozen gpubusy counter."""
   if not fresh or device_state is None:
     return Reading()
   try:
     if which == "gpu":
-      value = read_gpu_percent() if gpu_percent is None else gpu_percent()
+      value = read_gpu_percent(device_state) if gpu_percent is None else gpu_percent()
       return Reading() if value is None else _usage(_number(value, 0, 100))
     loads = [_number(v, 0, 100) for v in device_state.cpuUsagePercent]
     return _usage(sum(loads) / len(loads)) if loads else Reading()
