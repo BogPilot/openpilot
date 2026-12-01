@@ -97,16 +97,19 @@ static bool tesla_ap1_op_recently_sent(uint32_t last_ts, bool seen, uint32_t tim
   return recent;
 }
 
-// Standstill experiment: one 0x2b9 shape accepted while longitudinal is not allowed.
-// Raw accel: 0.04 * raw - 15.
+// Standstill engage: one 0x2b9 shape accepted only while controls are not allowed (disengaged).
+// Raw accel: 0.04 * raw - 15. The upper accel limit must be exactly 0.0 (inactive_accel, no positive and no
+// both-negative request), and the lower limit must lie in [-1.52, 0.0] m/s^2 (raw 337 .. 375). The car side
+// sends -1.4 (raw 340) by default; -1.5 packs to raw 337 or 338 depending on rounding, so raw 337 keeps a
+// small margin under -1.5 while refusing anything deeper.
 static bool tesla_ap1_standby_frame(const CANPacket_t *msg, int raw_accel_min, int raw_accel_max) {
+  const int TESLA_AP1_STANDBY_MIN_ACCEL = 337;  // -1.52 m/s^2
   int set_speed = msg->data[0] | ((msg->data[1] & 0x0FU) << 8);
   int acc_state = msg->data[1] >> 4;
   int aeb_event = msg->data[2] & 0x03U;
   bool ok = (set_speed == 0) && ((acc_state == 0) || (acc_state == 4)) && (aeb_event == 0);
-  ok = ok && (raw_accel_max >= TESLA_AP1_LONG_LIMITS.min_accel) && (raw_accel_max <= TESLA_AP1_LONG_LIMITS.inactive_accel);
-  ok = ok && (raw_accel_min >= TESLA_AP1_LONG_LIMITS.min_accel) && (raw_accel_min <= TESLA_AP1_LONG_LIMITS.inactive_accel);
-  ok = ok && (raw_accel_min <= raw_accel_max);
+  ok = ok && (raw_accel_max == TESLA_AP1_LONG_LIMITS.inactive_accel);
+  ok = ok && (raw_accel_min >= TESLA_AP1_STANDBY_MIN_ACCEL) && (raw_accel_min <= TESLA_AP1_LONG_LIMITS.inactive_accel);
   return ok;
 }
 
@@ -318,7 +321,12 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
 
       int raw_accel_max = ((msg->data[6] & 0x1FU) << 4) | (msg->data[5] >> 4);
       int raw_accel_min = ((msg->data[5] & 0x0FU) << 5) | (msg->data[4] >> 3);
-      bool standby_ok = tesla_ap1_standstill && !get_longitudinal_allowed() &&
+      // As stock: both accel limits negative could make the car reverse after it comes to a standstill.
+      if ((raw_accel_max < TESLA_AP1_LONG_LIMITS.inactive_accel) && (raw_accel_min < TESLA_AP1_LONG_LIMITS.inactive_accel)) {
+        violation = true;
+      }
+      // The standby shape only while disengaged. Engaged with the gas pressed gets the stock rule (inactive accel only).
+      bool standby_ok = tesla_ap1_standstill && !controls_allowed &&
                         tesla_ap1_standby_frame(msg, raw_accel_min, raw_accel_max);
       if (!standby_ok) {
         violation |= longitudinal_accel_checks(raw_accel_max, TESLA_AP1_LONG_LIMITS);

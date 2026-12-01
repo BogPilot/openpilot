@@ -60,12 +60,14 @@ class TestTeslaAp1Standstill(unittest.TestCase):
       das_control(accel_max=0.04), das_control(accel_max=1.8),
       das_control(accel_min=0.04, accel_max=0.04),
       das_control(accel_min=-4.0),
+      das_control(accel_min=-3.5),
+      das_control(accel_min=-1.56),
       das_control(accel_min=0.0, accel_max=-0.4),
+      das_control(accel_min=-1.4, accel_max=-0.2),
     ]
     for d in bad:
       self.assertFalse(self.tx(d), d.hex())
-    for d in (das_control(accel_min=-3.5), das_control(accel_min=0.0, accel_max=0.0),
-              das_control(accel_min=-1.4, accel_max=-0.2)):
+    for d in (das_control(accel_min=-1.52), das_control(accel_min=-1.5), das_control(accel_min=0.0, accel_max=0.0)):
       self.assertTrue(self.tx(d), d.hex())
 
   def test_standby_rejected_during_stock_aeb(self):
