@@ -15,7 +15,7 @@ from openpilot.selfdrive.car.preap_card_step import PREAP_ENGAGE_SET_REFRESH_S, 
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.car import DT_CTRL, structs
-from opendbc.car.tesla_ap1.phase3_stalk_controls import apply_experimental_toggle, twist_follow_on, experimental_supported
+from opendbc.car.tesla_ap1.phase3_stalk_controls import apply_experimental_toggle, twist_follow_on, experimental_supported, PendingExperimental
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
@@ -173,6 +173,8 @@ class Car:
 
     self.is_metric = self.params.get_bool("IsMetric")
     self.experimental_mode = self.params.get_bool("ExperimentalMode")
+    # AP1 stalk hold: the flip is used at once and kept against params_thread re-reads until the saved value matches.
+    self.experimental_pending = PendingExperimental()
     self.ap1_cluster_lift = bool(self.CP.brand == "tesla_ap1" and self.CP.carFingerprint != "TESLA_PREAP_MODELS" and self.CP.openpilotLongitudinalControl)
     # Pre-AP with pedal (pcmCruise=False): 0.9.7 SetSpeedLimit engage set from a fresh posted limit.
     self.preap_engage_set_limit = None
@@ -288,9 +290,14 @@ class Car:
     # Update carState from CAN. Physical buttons/cancel remain untouched.
     CS = self.CI.update(can_list)
 
-    mode = apply_experimental_toggle(self.params, self.CP, CS, started)
+    # Flip from the mode in use, not a param read that may still hold the old value while a write waits on the disk.
+    mode = apply_experimental_toggle(self.params, self.CP, CS, started, current=self.experimental_mode)
     if mode is not None:
-      self.experimental_mode = mode
+      pending = getattr(self, "experimental_pending", None)
+      if pending is not None:
+        pending.flip_into(mode, self, "experimental_mode")
+      else:
+        self.experimental_mode = mode
 
     stalk_traffic = None
     if self.ap1_stalk_traffic is not None and twist_follow_on(self.CI.CS):
@@ -564,7 +571,8 @@ class Car:
       if use_10hz_distance_button(self.CP.carFingerprint):
         self.onroad_distance_button = self.params.get_bool("OnroadDistanceButtonPressed")
       self.is_metric = self.params.get_bool("IsMetric")
-      self.experimental_mode = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
+      saved_experimental = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
+      self.experimental_pending.resolve_into(saved_experimental, self, "experimental_mode")
       # Pre-AP engage set: keep the SetSpeedLimit toggles snapshot fresh here, not on the engage frame in the step.
       # Once a second, not at 10 Hz: it is a few dozen param reads and the toggles only change in Settings.
       if self.preap_engage_set_limit is not None:

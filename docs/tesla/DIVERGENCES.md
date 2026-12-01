@@ -1412,3 +1412,14 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Safety-relevant: yes. Cheddar drives from its `action` head (accel and curvature) instead of the plan-derived path the stock model uses, so it needs bench and route validation before it is offered. Controls, car code and panda are unchanged.
 - Tests: `openpilot/common/tests/test_bogpilot_models_contract.py`; `test_bogpilot_models_registry.py` (an extra state queue is now rejected); `openpilot/selfdrive/modeld/tests/test_bogpilot_action_head.py`.
 - Credits: comma.ai openpilot (MIT) for Cheddar (b3ab22efe) and the modeld behavior this check follows.
+
+## AP1 stalk hold: Experimental Mode switches on the hold's frame
+- Platforms: AP1 Model S, and AP1 Model X with openpilot longitudinal (the cars with the long pull / long push). Pre-AP has no such gesture and is unchanged.
+- Reference behavior: BogPilot 0.9.7 and earlier builds of this tree save `ExperimentalMode` when the hold completes, and every process picks the new value up from the param. Stock 0.11.2 has no stalk hold; its UI button writes the param the same way.
+- Our behavior: the hold detector is unchanged (`ExperimentalHold`, default 1.23 s, one switch per hold, the engage pull never counts, re-arm after 0.1 s in neutral). On the carState frame the hold completes:
+  - card flips from its own in-memory mode (`apply_experimental_toggle(..., current=self.experimental_mode)`), saves the param once with the same non blocking put, and uses the new value at once.
+  - selfdrived flips its published `selfdriveState.experimentalMode` on that same frame (`SelfdriveD.ap1_stalk_experimental`, same gate as card through `experimental_hold_flips`; only a fresh carState counts). The UI button, path colour and the planner follow `selfdriveState`.
+  - `PendingExperimental` (`opendbc_repo/opendbc/car/tesla_ap1/phase3_stalk_controls.py`) keeps the flipped value against the 10 Hz `params_thread` re-reads in both processes until the saved param has changed to it (each pending flip in turn), or for at most `PENDING_TIMEOUT_S` = 5 s after the last flip, after which the saved value is used again.
+- Why: a non blocking param write is visible only after its fsync. In the Nov 30 bench logs the detector fired 1.23-1.25 s into every hold, but while engaged the published mode switched 0.35-3.2 s later, usually after the stalk was released, so the switch looked tied to the release. Parked holds already switched within 0.07 s.
+- Safety-relevant: the mode now switches at the hold time the driver chose instead of up to ~3 s later. No change to the detector, engagement, the stalk buttons, set speed, tap rules, controls limits, the panda or CAN. A write that never lands reverts to the saved value after 5 s.
+- Tests: `openpilot/selfdrive/selfdrived/tests/test_ap1_stalk_experimental_pending.py`.

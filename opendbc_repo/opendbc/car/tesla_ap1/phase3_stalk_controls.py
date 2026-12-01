@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import threading
 import time
 
 AP1 = 'TESLA_AP1_MODELS'
@@ -299,7 +300,23 @@ def experimental_hold_unconfirmed(params, cp, cs, started):
     return True
 
 
-def apply_experimental_toggle(params, cp, cs, started):
+def experimental_hold_flips(params, cp, cs, started):
+  """True on the carState frame where a completed hold switches ExperimentalMode.
+
+  The same gate apply_experimental_toggle uses, without writing anything. selfdrived uses it to flip its published
+  experimentalMode on that frame instead of waiting for the saved param to come back from the disk.
+  """
+  if not (getattr(cs.bogpilot, "ap1StalkPullToggle", False) or getattr(cs.bogpilot, "ap1StalkFwdToggle", False)):
+    return False
+  if not (started and experimental_supported(cp) and cs.canValid):
+    return False
+  try:
+    return bool(params.get_bool("ExperimentalModeConfirmed")) and not cem_is_on(params)
+  except Exception:
+    return False
+
+
+def apply_experimental_toggle(params, cp, cs, started, current=None):
   """Actual card-side permission and persistence; never forces longitudinal.
 
   When Conditional Experimental Mode is on, the hold flips the CEStatus override
@@ -308,6 +325,10 @@ def apply_experimental_toggle(params, cp, cs, started):
   This runs in card's 100 Hz step, so the value is saved once with a non blocking put (Params' own
   writer thread does the fsync), like selfdrived saves LongitudinalPersonality on a button press.
   The returned value is used at once; nothing in the step waits on the disk.
+
+  current: the caller's in-memory mode (card passes its own value). The saved param can still hold the old
+  value while an earlier non blocking write is waiting on the disk, so a second hold inside that window must
+  flip from what is shown, not from the file. None reads the param (older callers).
   """
   if not (getattr(cs.bogpilot, "ap1StalkPullToggle", False) or getattr(cs.bogpilot, "ap1StalkFwdToggle", False)):
     return None
@@ -321,6 +342,61 @@ def apply_experimental_toggle(params, cp, cs, started):
     except Exception:
       return None
     return None
-  value = not params.get_bool("ExperimentalMode")
+  value = not (params.get_bool("ExperimentalMode") if current is None else bool(current))
   params.put_bool("ExperimentalMode", value)
   return value
+
+
+# A non blocking param write becomes visible to other processes only after its fsync, which took 0.35-3.2 s on the
+# bench comma while engaged (Nov 30 logs). Past this the saved value wins again, so a lost write can never leave the
+# shown mode and the saved param disagreeing.
+PENDING_TIMEOUT_S = 5.0
+
+
+class PendingExperimental:
+  """In-memory Experimental Mode flip from a stalk hold, kept against stale param re-reads.
+
+  flip_into() runs on the hold's frame (card / selfdrived step) and sets the shown value at once.
+  resolve_into() runs in the 10 Hz params thread with the value just read from the param. Each flip expects one
+  write to land; a write landing shows up as the saved value changing. While flips are pending the shown value stays
+  the last flip, so the old value still on disk never shows again. Pending clears when the saved value has changed to
+  each expected value in turn (one flip: saved now matches it), or PENDING_TIMEOUT_S after the last flip, when the
+  saved value is used. Both write the attribute under one lock, so a params thread read from before the flip can
+  never overwrite it afterwards.
+  """
+  def __init__(self, timeout_s=PENDING_TIMEOUT_S, clock=time.monotonic):
+    self.timeout_s = float(timeout_s)
+    self.clock = clock
+    self.expected = []      # flips whose write has not been seen yet, oldest first
+    self.since = None       # time of the last flip
+    self.last_saved = None  # last value resolve_into() was given
+    self._lock = threading.Lock()
+
+  @property
+  def pending(self):
+    return bool(self.expected)
+
+  def flip_into(self, value, obj, attr, now=None):
+    now = self.clock() if now is None else now
+    value = bool(value)
+    with self._lock:
+      if self.last_saved is None:
+        self.last_saved = bool(getattr(obj, attr, not value))
+      self.expected.append(value)
+      self.since = now
+      setattr(obj, attr, value)
+    return value
+
+  def resolve_into(self, saved, obj, attr, now=None):
+    now = self.clock() if now is None else now
+    saved = bool(saved)
+    with self._lock:
+      if self.expected:
+        if saved != self.last_saved and saved == self.expected[0]:
+          self.expected.pop(0)              # the oldest pending write has landed
+        if now - self.since >= self.timeout_s:
+          self.expected.clear()             # a write never landed (or the param changed elsewhere): saved wins
+      self.last_saved = saved
+      shown = self.expected[-1] if self.expected else saved
+      setattr(obj, attr, shown)
+    return shown

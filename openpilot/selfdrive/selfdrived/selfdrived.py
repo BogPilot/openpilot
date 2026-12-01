@@ -177,6 +177,9 @@ class SelfdriveD:
     self.logged_comm_issue = None
     self.not_running_prev = None
     self.experimental_mode = False
+    # AP1 stalk hold: published at once on the hold's frame, kept against params_thread re-reads until the saved value matches.
+    from opendbc.car.tesla_ap1.phase3_stalk_controls import PendingExperimental
+    self.experimental_pending = PendingExperimental()
     self.personality = self.params.get("LongitudinalPersonality", return_default=True)
     # AP1 stalk twist -> personality: used here at once, written to Params once after the ring rests (phase3_following).
     self.ap1_personality = None
@@ -670,8 +673,26 @@ class SelfdriveD:
       self.pm.send('onroadEvents', ce_send)
     self.events_prev = self.events.names.copy()
 
+  def ap1_stalk_experimental(self, CS):
+    """AP1 long pull/push: switch the published experimentalMode on the carState frame the hold completes.
+
+    card saves the param on that same frame, but the non blocking write is only visible after its fsync (0.35-3.2 s while
+    engaged on the bench comma), so waiting for params_thread showed the switch late, often after the stalk was released.
+    Only a fresh carState counts: data_sample() hands back CS_prev when none arrived, and that must not flip again.
+    """
+    if self.CP.brand != "tesla_ap1" or CS is self.CS_prev:
+      return
+    from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_flips
+    started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
+    if experimental_hold_flips(self.params, self.CP, CS, started):
+      self.experimental_pending.flip_into(not self.experimental_mode, self, "experimental_mode")
+
   def step(self):
     CS = self.data_sample()
+    try:
+      self.ap1_stalk_experimental(CS)
+    except Exception:
+      cloudlog.exception("selfdrived: AP1 stalk experimental failed")
     if self.ap1_personality is not None:
       try:
         from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step
@@ -692,7 +713,12 @@ class SelfdriveD:
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
-      self.experimental_mode = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
+      saved_experimental = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
+      pending = getattr(self, "experimental_pending", None)
+      if pending is None:
+        self.experimental_mode = saved_experimental
+      else:
+        pending.resolve_into(saved_experimental, self, "experimental_mode")
       stored = self.params.get("LongitudinalPersonality", return_default=True)
       sync = self.ap1_personality
       self.personality = stored if sync is None else sync.resolve(stored, time.monotonic())
