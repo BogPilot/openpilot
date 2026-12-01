@@ -10,6 +10,8 @@ from opendbc.car.tesla_ap1.preap.pedal_feedback import PEDAL_TIMEOUT_MS
 from opendbc.car.tesla_ap1.tests.test_preap_carstate_controller import CLOCK, Rig, _params_dir  # noqa: F401  (autouse fixture)
 from opendbc.car.tesla_ap1.values import CANBUS
 
+GAS2_LSB = 0.1015936256   # one raw step of GAS_SENSOR.INTERCEPTOR_GAS2 (tesla_ap1_can.dbc)
+
 
 class PedalRig(Rig):
   """The shared Rig plus a Comma Pedal that sends GAS_SENSOR on the cam bus (pedal CAN bus 2, the default)."""
@@ -21,7 +23,8 @@ class PedalRig(Rig):
   def pedal_frame(self, advance=True, **extra):
     if advance:
       self.idx = (self.idx + 1) % 16
-    values = {"INTERCEPTOR_GAS": 10.0, "INTERCEPTOR_GAS2": 10.0, "STATE": 0, "IDX": self.idx}
+    # the second channel moves one raw step every frame, like a real sensor (a bit-identical pair for 1 s is a frozen pedal)
+    values = {"INTERCEPTOR_GAS": 10.0, "INTERCEPTOR_GAS2": 10.0 + GAS2_LSB * (self.idx % 2), "STATE": 0, "IDX": self.idx}
     values.update(extra)
     addr, dat, _ = self.packer.make_can_msg("GAS_SENSOR", 0, values)
     self.parsers[Bus.cam].update([(self.nanos, [(addr, dat, CANBUS.autopilot_chassis)])])
