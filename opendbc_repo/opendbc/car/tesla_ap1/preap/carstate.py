@@ -12,7 +12,8 @@ the AP1 CarState (cited in docs/tesla/PREAP_PORT.md, issue list in the port note
 - steerFaultTemporary is always False (EAC_INHIBITED + TMP_FAULT is the normal idle without an AP ECU).
 - brake = BrakeMessage OR DI_brakePedal. gasPressed comes from the interceptor when the pedal is the gas source.
 - stockAeb is False, acc_state 0, no cluster/BSM/steer-counter (no stock DAS to follow).
-- preapPedalNotResponding: pedal longitudinal on and the Comma Pedal counter has not moved for 0.5 s (missing or stale stream).
+- preapPedalNotResponding: pedal longitudinal on and the Comma Pedal counter has not moved for 0.5 s (missing or stale stream),
+  or both pedal sensor channels have stayed bit-identical for 1 s while the counter keeps moving (frozen readings).
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ from opendbc.car.tesla_ap1.preap.params import PreApParamKeys, get_bool, remove_
 from opendbc.car.tesla_ap1.preap.stalk_retrofit import StalkRetrofitDetector
 from opendbc.car.tesla_ap1.stalk_follow import dtr_sample, follow_seconds, parse_stalk_raw
 from opendbc.car.tesla_ap1.preap.pedal_feedback import PedalFeedback
+from opendbc.car.carlog import carlog
 
 OPTIONAL = float('nan')   # 0.9.7 frequency 0 (never marks the message missing)
 PREAP_EPAS_NOT_ACTIVE = ("EAC_INHIBITED", "EAC_AVAILABLE", "SNA")   # carState.bogpilot.preapEpasNotActive (DBC VAL_ 880 names)
@@ -194,6 +196,7 @@ class PreApCarState(CarStateBase):
     pedal_cp = cp if self.pedal_bus == CANBUS.chassis else cp_cam
     idx_all = pedal_cp.vl_all.get("GAS_SENSOR", {}).get("IDX", [])
     gas_all = pedal_cp.vl_all.get("GAS_SENSOR", {}).get("INTERCEPTOR_GAS", [])
+    gas2_all = pedal_cp.vl_all.get("GAS_SENSOR", {}).get("INTERCEPTOR_GAS2", [])
     if len(idx_all):
       last = int(idx_all[-1])
       if self._preap_pedal_last_idx is None or last != self._preap_pedal_last_idx:
@@ -205,12 +208,18 @@ class PreApCarState(CarStateBase):
       # units (tesla_ap1_can.dbc:938). Any frame of this update counts, as each one updates the panda's gas_pressed.
       self.preap_panda_gas_pressed = max(float(g) for g in gas_all) > PANDA_GAS_PRESSED_DBC
     gas_sensor = pedal_cp.vl.get("GAS_SENSOR", {}) or {}
-    self.pedal.update(gas_sensor, now_ms)
+    # every frame of this update feeds the frozen-value detector (pedal_feedback.PEDAL_FROZEN_MS), not only the newest one
+    frames = tuple(zip(gas_all, gas2_all)) if len(gas_all) == len(gas2_all) else None
+    was_frozen = self.pedal.frozen
+    self.pedal.update(gas_sensor, now_ms, frames)
+    if self.pedal.frozen != was_frozen:
+      carlog.warning(f"preap pedal: sensor readings {'frozen' if self.pedal.frozen else 'moving again'}")
     self.pedal.update_torque(cp.vl.get("DI_torque1", {}) or {})
     self.pedal_interceptor_value = float(self.pedal.interceptor_value)
     self.pedal_timeout = bool(self.pedal.timeout)
-    # A pedal that stops talking is no longer "detected" (UI status and cruise availability follow).
-    if self.preap_pedal_detected and self.pedal_timeout and not len(idx_all):
+    # A pedal that stops talking is no longer "detected" (UI status and cruise availability follow). Frozen readings are a fault of
+    # a pedal that still talks: it stays detected (no PedalDetected flapping), and pedal_timeout makes it unavailable instead.
+    if self.preap_pedal_detected and self.pedal.counter_timeout and not len(idx_all):
       self.preap_pedal_detected = False
     self._mirror_pedal_status()
 
@@ -518,7 +527,8 @@ class PreApCarState(CarStateBase):
     # path). ap1_events.py debounces it into preapEpasNotSteering only while lateral is wanted and the driver is not steering.
     fp_ret.preapEpasNotActive = self.eac_status in PREAP_EPAS_NOT_ACTIVE
     fp_ret.preapPedalFailCause = int(self.pedal_fail_cause) if self.pedal_unavailable else 0
-    # Pedal longitudinal wanted but the Comma Pedal stream is missing, or its counter has not moved for PEDAL_TIMEOUT_MS (stale).
+    # Pedal longitudinal wanted but the Comma Pedal stream is missing, or its counter has not moved for PEDAL_TIMEOUT_MS (stale),
+    # or its readings are frozen (both channels bit-identical for PEDAL_FROZEN_MS, pedal_feedback.py).
     # The panda requires the 0x552 stream (steering stops with it), so openpilot says "Pedal Not Responding" (ap1_events.py).
     fp_ret.preapPedalNotResponding = bool(self.pedal_long and self.pedal_timeout)
     return ret
