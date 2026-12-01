@@ -223,3 +223,43 @@ def test_snapshot_value_and_freshness_agree():
   assert r.snapshot("temps", {}) == ({}, False)
   r.run_once()
   assert r.snapshot("temps", {}) == ({"cpuTempC": [50.0]}, True)
+
+
+def test_power_draw_value_only_fresh_real_numbers():
+  assert bg.power_draw_value(1.5, True, 0.3) == 1.5
+  assert bg.power_draw_value(1.5, True, bg.POWER_FRESH_S + 0.1) is None
+  assert bg.power_draw_value(None, True, 0.1) is None
+  assert bg.power_draw_value(1.5, False, None) is None
+  assert bg.power_draw_value(float("nan"), True, 0.1) is None
+
+
+def test_power_save_worker_init_first_then_latest_state():
+  calls = []
+  w = bg.PowerSaveWorker(lambda: calls.append("init"), lambda on: calls.append(on))
+  w.run_init()
+  w.request(False)
+  assert w.run_pending() is True
+  w.request(False)
+  assert w.run_pending() is False          # same state is not re-sent
+  w.request(True)
+  w.request(False)                         # latest request wins while nothing ran
+  assert w.run_pending() is False
+  w.request(True)
+  assert w.run_pending() is True
+  assert calls == ["init", False, True]
+
+
+def test_power_save_worker_request_never_blocks_on_a_hung_step():
+  import threading as _t
+  import time as _time
+  release = _t.Event()
+  w = bg.PowerSaveWorker(lambda: release.wait(5.0), lambda on: None)
+  end = _t.Event()
+  w.start(end)
+  t0 = _time.monotonic()
+  for i in range(20):
+    w.request(bool(i & 1))
+  assert _time.monotonic() - t0 < 0.05
+  release.set()
+  end.set()
+  w.thread.join(2.0)

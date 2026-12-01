@@ -118,6 +118,10 @@ class HardwareBase(ABC):
   def get_current_power_draw(self):
     return 0
 
+  def read_current_power_draw(self) -> float | None:
+    """Current power draw in W, or None when it could not be read (never a made-up 0 W)."""
+    return self.get_current_power_draw()
+
   def get_som_power_draw(self):
     return 0
 

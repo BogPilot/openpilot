@@ -205,3 +205,51 @@ class TestPowerMonitoring(OpenpilotTestCase):
                                        offroad_timestamp,
                                        started_seen), \
                     f"Should shutdown after {DELAY_SHUTDOWN_TIME_S} seconds offroad time"
+
+
+class TestPowerMonitoringCurrentPower(OpenpilotTestCase):
+  """hardwared passes its background power reading; None (unknown) integrates nothing and never reads inline."""
+
+  def setup_method(self):
+    self._fixture("mocker").patch("time.monotonic", mock_time_monotonic)
+    class _StockStore:
+      def get_bool(self, *a, **k):
+        return False
+      def raw(self, *a, **k):
+        return None
+    from unittest import mock as _mock
+    _p = _mock.patch("openpilot.system.hardware.power_monitoring.bp_device_store", lambda: _StockStore())
+    _p.start()
+    self.addCleanup(_p.stop)
+
+  def test_unknown_power_integrates_nothing_and_does_not_read(self, mocker):
+    read = mocker.patch("openpilot.system.hardware.power_monitoring.HARDWARE.get_current_power_draw", side_effect=AssertionError)
+    pm = PowerMonitoring()
+    for _ in range(10):
+      pm.calculate(GOOD_VOLTAGE, False, current_power=None)
+    assert pm.get_power_used() == 0
+    read.assert_not_called()
+
+  def test_gap_is_integrated_by_the_next_real_reading(self):
+    set_mock_time(0.)
+    pm = PowerMonitoring()
+    pm.calculate(GOOD_VOLTAGE, False, current_power=None)   # first tick sets the start time
+    for _ in range(9):
+      pm.calculate(GOOD_VOLTAGE, False, current_power=None)
+    t_first = pm.last_measurement_time                     # kept through the unknown ticks
+    pm.calculate(GOOD_VOLTAGE, False, current_power=3.6e3)   # 3.6 kW: 1e6 uWh per second of gap
+    t_last = pm.last_measurement_time
+    assert t_last - t_first >= 9
+    assert abs(pm.get_power_used() - 1e6 * (t_last - t_first)) < 1
+
+  def test_passed_power_matches_inline_read(self, mocker):
+    mocker.patch("openpilot.system.hardware.power_monitoring.HARDWARE.get_current_power_draw", return_value=2.0)
+    set_mock_time(0.)
+    a = PowerMonitoring()
+    for _ in range(5):
+      a.calculate(GOOD_VOLTAGE, False)
+    set_mock_time(0.)
+    b = PowerMonitoring()
+    for _ in range(5):
+      b.calculate(GOOD_VOLTAGE, False, current_power=2.0)
+    assert a.get_power_used() == b.get_power_used() > 0

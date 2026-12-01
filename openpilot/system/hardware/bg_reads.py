@@ -17,6 +17,7 @@ thermal and bms power reads blocking for 12.6 to 12.7 s. This file is
 BogPilot's own implementation of that design; see
 docs/tesla/DIVERGENCES_hardwared_bg_reads.md for the differences.
 """
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -433,3 +434,76 @@ class LoopStepTimer:
     cloudlog.event("hardwared slow loop", error=True, total_ms=round(total * 1e3, 1),
                    steps_ms={k: round(v * 1e3, 1) for k, v in self.steps.items()})
     return True
+
+
+# The power reading counts as current for this long after its last successful read (the reader runs every DT_HW).
+POWER_FRESH_S = 2.0
+
+
+def power_draw_value(value: Any, has_value: bool, age_s: float | None, fresh_s: float = POWER_FRESH_S) -> float | None:
+  """The power draw to publish: the last reading if it is a real number read within fresh_s, else None (unknown)."""
+  if not has_value or value is None or age_s is None or age_s > fresh_s:
+    return None
+  try:
+    value = float(value)
+  except (TypeError, ValueError):
+    return None
+  return value if math.isfinite(value) else None
+
+
+class PowerSaveWorker:
+  """Runs the hardware init once, then each requested power save state, on one daemon thread and in order.
+
+  Both talk to the speaker amplifier over I2C (HARDWARE.initialize_hardware and HARDWARE.set_power_save). When that bus
+  hangs, every transfer waits for the kernel's I2C timeout and the amplifier code retries, which held hardwared's loop
+  (and so deviceState) for tens of seconds. Here the loop only posts the state it wants and never waits: the latest
+  request wins, a state equal to the one already applied is not re-sent, and the first request is always applied (stock
+  applies it on the first loop).
+  """
+
+  def __init__(self, init_fn: Callable[[], Any] | None, set_fn: Callable[[bool], Any]):
+    self._init_fn = init_fn
+    self._set_fn = set_fn
+    self._cond = threading.Condition()
+    self._wanted: bool | None = None
+    self.applied: bool | None = None
+    self.initialized = False
+    self.thread: threading.Thread | None = None
+
+  def request(self, enabled: bool) -> None:
+    with self._cond:
+      self._wanted = bool(enabled)
+      self._cond.notify()
+
+  def _run(self, step: str, fn: Callable[[], Any]) -> None:
+    try:
+      fn()
+    except Exception:
+      cloudlog.exception(f"hardwared {step} failed")   # keep the thread alive for the next request
+
+  def run_init(self) -> None:
+    if self._init_fn is not None and not self.initialized:
+      self._run("initialize_hardware", self._init_fn)
+    self.initialized = True
+
+  def run_pending(self, timeout: float | None = 0.0) -> bool:
+    """Apply the latest request if it differs from the applied state. Returns True if a state was applied."""
+    with self._cond:
+      if self._wanted is None or self._wanted == self.applied:
+        self._cond.wait(timeout)
+      wanted = self._wanted
+      if wanted is None or wanted == self.applied:
+        return False
+    self._run("set_power_save", lambda: self._set_fn(wanted))
+    self.applied = wanted
+    return True
+
+  def _loop(self, end_event: threading.Event) -> None:
+    self.run_init()
+    while not end_event.is_set():
+      self.run_pending(timeout=DT_HW)
+
+  def start(self, end_event: threading.Event) -> threading.Thread:
+    self.thread = threading.Thread(target=self._loop, args=(end_event,), name="hardwared-power-save", daemon=True)
+    self.thread.start()
+    return self.thread

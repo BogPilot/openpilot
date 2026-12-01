@@ -1,3 +1,4 @@
+import math
 import time
 import threading
 
@@ -32,6 +33,9 @@ MIN_ON_TIME_S = 3600
 DELAY_SHUTDOWN_TIME_S = 300 # Wait at least DELAY_SHUTDOWN_TIME_S seconds after offroad_time to shutdown.
 VOLTAGE_SHUTDOWN_MIN_OFFROAD_TIME_S = 60
 
+READ_INLINE = object()   # calculate(): read the power draw inline (stock)
+
+
 class PowerMonitoring:
   def __init__(self):
     self.params = Params()
@@ -49,7 +53,9 @@ class PowerMonitoring:
     self.car_battery_capacity_uWh = max((CAR_BATTERY_CAPACITY_uWh / 10), car_battery_capacity_uWh)
 
   # Calculation tick
-  def calculate(self, voltage: float | None, ignition: bool):
+  # current_power: hardwared passes its background power reading (None when unknown) so this tick never reads the power
+  # monitor inline; left out, the power is read here as stock does.
+  def calculate(self, voltage: float | None, ignition: bool, current_power: float | None | object = READ_INLINE):
     try:
       now = time.monotonic()
 
@@ -89,7 +95,11 @@ class PowerMonitoring:
           self.last_measurement_time = now
       else:
         # Get current power draw somehow
-        current_power = HARDWARE.get_current_power_draw()
+        if current_power is READ_INLINE:
+          current_power = HARDWARE.get_current_power_draw()
+        if current_power is None or not math.isfinite(current_power):
+          # unknown power: integrate nothing now; the next real reading covers the whole gap (last_measurement_time is kept)
+          return
 
         # Do the integration
         self._perform_integration(now, current_power)

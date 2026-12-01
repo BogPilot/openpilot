@@ -47,10 +47,10 @@ every car and device (hardwared is generic).
    event names differ (`hardwared slow read` with a `reader` field instead of `hardwared slow sysfs read`).
 5. Not ported (not approved or out of scope): NAP's 10 s deviceState/managerState commIssue window in selfdrived (ours
    keeps the stock checks), NAP's Force Offroad feature, and NAP's NetworkManager D-Bus read in hw_state_thread.
-6. Still inline on the deviceState loop, as in stock and NAP: the offroad power integration (`PowerMonitoring.calculate`
-   reads the current power draw with ignition off only), `HARDWARE.set_power_save` on a change of state, the
-   `/dev/kmsg` engaged line when selfdriveState updates, Params reads and writes, and the panda/chestnut USB state
-   handling. The device type is read once before the loop (it is constant), not every tick.
+6. Still inline on the deviceState loop, as in stock and NAP: the `/dev/kmsg` engaged line when selfdriveState updates,
+   Params reads and writes, and the panda/chestnut USB state handling. The device type is read once before the loop (it
+   is constant), not every tick. No longer inline (see "Speaker amplifier and power monitor I2C" below): the hardware
+   init, `HARDWARE.set_power_save` and the offroad power integration's power read.
 7. No temperatures before the first real thermal reading: the temperature filters are not fed (so they seed from the
    first real reading, like stock, instead of from 0 C), the fan runs at 100 % and thermalStatus is at least
    `overheated`, so the device can't go onroad on missing temperatures. NAP feeds empty temperatures until its first
@@ -121,3 +121,26 @@ every car and device (hardwared is generic).
   thermal zones match `ThermalConfig.get_msg()`, the real 10 s / 60 s thresholds (also after a reader thread dies, with
   an injected monotonic clock), device-read staleness, and the loop timer.
 - Credits: NAP (design, thresholds and the fail-hot rule).
+
+## Speaker amplifier and power monitor I2C
+
+Why: on a comma 3X, the speaker amplifier and the INA231 power monitor share one I2C bus (bus 0). When that bus hangs,
+every transfer waits for the kernel's I2C timeout (about 0.5 s) and the stock amplifier code retries 15 times with a
+growing backoff. A bench cold boot showed hardwared stuck about 29 s in the hardware init and 54 s in its first power save
+step (no deviceState for 83 s, so going onroad waited until +96 s and the sidebar had no network state), a 24.8 s stall
+when ignition went off, and deviceState at about 1 Hz offroad because the power integration read the power monitor
+inline. Stock 0.11.2 makes all of these calls inline as well; NAP leaves them inline (item 6 of NAP's list above).
+
+Ours:
+- `PowerSaveWorker` (bg_reads.py) runs `HARDWARE.initialize_hardware()` once and then each requested power save state on
+  its own thread, in that order. The loop only posts the state it wants (on a change and on the first loop, as stock);
+  the latest request wins and a state equal to the applied one is not re-sent. The amplifier code itself (retries
+  included) is unchanged. No new log lines.
+- The power draw has its own reader thread (`power`), separate from the other device reads, and is not an onroad entry
+  condition. It uses `HARDWARE.read_current_power_draw()`, which is None when the file can't be read (stock's
+  `get_current_power_draw` returns 0 W on a failed read).
+- `deviceState.powerDrawW` is the reading when it is a real number read within the last 2 s (`POWER_FRESH_S`), and NaN
+  otherwise: unknown, never a held or made-up value.
+- `PowerMonitoring.calculate` takes that same reading. When it is unknown nothing is integrated and the measurement start
+  time is kept, so the next real reading integrates the whole gap (the stock inline read did the same over a slow read).
+  Without the argument it still reads inline as stock (its stock tests are unchanged).

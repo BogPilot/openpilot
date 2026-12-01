@@ -26,8 +26,9 @@ from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
-from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, ReadStaleness, StaleEntryGate, ThermalStaleness,
-                                                ZoneThermalReads, fail_hot_thermal_status, stale_thermal_policy)
+from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, PowerSaveWorker, ReadStaleness,
+                                                StaleEntryGate, ThermalStaleness, ZoneThermalReads, fail_hot_thermal_status,
+                                                power_draw_value, stale_thermal_policy)
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version
@@ -218,14 +219,13 @@ def device_reads(system_stats) -> tuple[dict, dict]:
     "gpu": lambda: HARDWARE.get_gpu_usage_percent(),
     "screen_brightness": lambda: HARDWARE.get_screen_brightness(),
     "booted": read_booted,
-    "power_draw": lambda: HARDWARE.get_current_power_draw(),
     "som_power_draw": lambda: HARDWARE.get_som_power_draw(),
   }
   # Before the first real read, free space and memory are fail-closed placeholders, never "healthy":
   # 0 % free blocks going onroad (free_space startup condition) and both make selfdrived refuse to engage.
   defaults = {
     "free_space": 0.0, "memory": 100.0, "cpu": [], "gpu": 0., "screen_brightness": 0,
-    "booted": False, "power_draw": 0., "som_power_draw": 0.,
+    "booted": False, "som_power_draw": 0.,
   }
   return reads, defaults
 
@@ -276,7 +276,10 @@ def hardware_thread(end_event, hw_queue) -> None:
   uptime_onroad: float = params.get("UptimeOnroad", return_default=True)
   last_uptime_ts: float = time.monotonic()
 
-  HARDWARE.initialize_hardware()
+  # The hardware init and every power save change talk to the speaker amplifier over I2C; a hung bus held this loop (no
+  # deviceState) for tens of seconds. They run in order on their own thread; the loop only posts the wanted state.
+  power_save = PowerSaveWorker(HARDWARE.initialize_hardware, HARDWARE.set_power_save)
+  power_save.start(end_event)
   thermal_config = HARDWARE.get_thermal_config()
 
   # Every slow device read runs on a background thread; the loop below only uses the cached values,
@@ -289,6 +292,10 @@ def hardware_thread(end_event, hw_queue) -> None:
   dev = BackgroundReads("device", dev_reads, dev_defaults)
   dev.start(end_event)
   dev_age = ReadStaleness("device")
+  # The power monitor (INA231) shares an I2C bus with the speaker amplifier. Its own reader, so a hung bus only makes
+  # the power reading unknown and never delays the other device reads; it is not an onroad entry condition.
+  power = BackgroundReads("power", {"power_draw": HARDWARE.read_current_power_draw}, {})
+  power.start(end_event)
   entry_gate = StaleEntryGate()
   # startup only: let the first readings land so the first deviceState isn't built from defaults
   first_wait_end = time.monotonic() + FIRST_READ_WAIT_S
@@ -505,7 +512,7 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     should_pwrsave = not onroad_conditions["ignition"] and msg.deviceState.screenBrightnessPercent < 1e-3
     if should_pwrsave != pwrsave or (count == 0):
-      HARDWARE.set_power_save(should_pwrsave)
+      power_save.request(should_pwrsave)   # applied on the power save thread; never waits on the amplifier's I2C bus
     pwrsave = should_pwrsave
 
     if should_start:
@@ -531,10 +538,14 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # Offroad power monitoring
     voltage = None if peripheralState.pandaType == log.PandaState.PandaType.unknown else peripheralState.voltage
-    power_monitor.calculate(voltage, onroad_conditions["ignition"])
+    power_raw, power_read = power.snapshot("power_draw")
+    power_age = power.age_s("power_draw")
+    power_w = power_draw_value(power_raw, power_read, power_age)
+    power_monitor.calculate(voltage, onroad_conditions["ignition"], current_power=power_w)
     msg.deviceState.offroadPowerUsageUwh = power_monitor.get_power_used()
     msg.deviceState.carBatteryCapacityUwh = max(0, power_monitor.get_car_battery_capacity())
-    msg.deviceState.powerDrawW = dev.get("power_draw", 0.)
+    # NaN when the power monitor can't be read (or its last reading is older than POWER_FRESH_S): unknown, never 0 W
+    msg.deviceState.powerDrawW = float("nan") if power_w is None else power_w
     msg.deviceState.somPowerDrawW = dev.get("som_power_draw", 0.)
 
     # Check if we need to shut down

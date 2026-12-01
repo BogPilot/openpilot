@@ -48,7 +48,7 @@ class FakePM:
   def send(self, service, msg):
     ds = msg.deviceState
     self.sent.append({"t": time.monotonic(), "started": ds.started, "thermalStatus": ds.thermalStatus,
-                      "fan": ds.fanSpeedPercentDesired, "maxTempC": ds.maxTempC, "somPowerDrawW": ds.somPowerDrawW,
+                      "fan": ds.fanSpeedPercentDesired, "maxTempC": ds.maxTempC, "somPowerDrawW": ds.somPowerDrawW, "powerDrawW": ds.powerDrawW,
                       "cpuTempC": list(ds.cpuTempC), "freeSpacePercent": ds.freeSpacePercent,
                       "memoryUsagePercent": ds.memoryUsagePercent})
 
@@ -311,8 +311,9 @@ def test_slow_loop_iteration_logs_each_step(monkeypatch):
   assert hit[0]["total_ms"] >= hit[0]["steps_ms"]["sm_update"] and len(hit[0]["steps_ms"]) >= 2
 
 
-BLOCKING_READS = {"get_msg", "get_som_power_draw", "get_current_power_draw", "get_gpu_usage_percent", "get_screen_brightness",
-                  "booted", "get_available_percent", "memory_usage_percent", "cpu_usage_percent", "get_device_type"}
+BLOCKING_READS = {"get_msg", "get_som_power_draw", "get_current_power_draw", "read_current_power_draw", "get_gpu_usage_percent",
+                  "get_screen_brightness", "booted", "get_available_percent", "memory_usage_percent", "cpu_usage_percent",
+                  "get_device_type", "set_power_save", "initialize_hardware"}
 
 
 def test_device_state_loop_makes_no_direct_device_reads():
@@ -541,3 +542,39 @@ def test_device_reader_thread_death_is_logged_and_goes_stale(monkeypatch):
   assert died and died[0]["reader"] == "device"
   stale = [kw for _, name, kw in h.events if name == "hardwared device reads stale"]
   assert stale and "gpu" in stale[0]["keys"]
+
+
+def test_amplifier_i2c_hang_never_holds_device_state(monkeypatch):
+  # A hung I2C bus: the hardware init (amplifier config) blocks 6 s and the first power save change 12 s.
+  # deviceState must start after the normal startup wait and keep 2 Hz while both are stuck.
+  h = Harness(monkeypatch, zones(45.0))
+  init_hang, save_hang = OneHang(6.0), OneHang(12.0)
+  init_hang.arm()
+  save_hang.arm()
+  monkeypatch.setattr(hwd.HARDWARE, "initialize_hardware", init_hang)
+  monkeypatch.setattr(hwd.HARDWARE, "set_power_save", lambda on: save_hang())
+  h.run(8.0)
+  msgs = h.pm.sent
+  assert msgs, "no deviceState while the amplifier was hung"
+  assert msgs[0]["t"] - h.t0 < 3.0, f"first deviceState after {msgs[0]['t'] - h.t0:.1f} s"
+  rate, gap = rate_and_gap(msgs)
+  print(f"AMP_HANG n={len(msgs)} rate_hz={rate:.3f} max_gap_s={gap:.3f}")
+  assert rate >= 1.9 and gap < 0.6
+  init_hang.release.set()
+  save_hang.release.set()
+
+
+def test_power_reading_unknown_is_nan_not_zero(monkeypatch):
+  # the power monitor can't be read (read_current_power_draw gives None): powerDrawW is NaN, never a made-up 0 W
+  h = Harness(monkeypatch, zones(45.0))
+  monkeypatch.setattr(hwd.HARDWARE, "get_current_power_draw", lambda: None)
+  h.run(3.0)
+  vals = [m["powerDrawW"] for m in h.pm.sent]
+  assert vals and all(v != v for v in vals), vals
+
+
+def test_power_reading_published_when_readable(monkeypatch):
+  h = Harness(monkeypatch, zones(45.0))
+  h.run(3.0)
+  vals = [m["powerDrawW"] for m in h.pm.sent]
+  assert vals and abs(vals[-1] - 1.1) < 1e-6, vals

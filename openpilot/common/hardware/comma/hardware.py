@@ -250,6 +250,11 @@ class HardwareComma(HardwareBase):
   def get_current_power_draw(self):
     return (self.read_param_file("/sys/class/hwmon/hwmon1/power1_input", int) / 1e6)
 
+  def read_current_power_draw(self) -> float | None:
+    # same file as get_current_power_draw, but a failed read (e.g. the power monitor's I2C bus timing out) is None, not 0 W
+    raw = self.read_param_file("/sys/class/hwmon/hwmon1/power1_input", int, default=None)
+    return None if raw is None else raw / 1e6
+
   def get_som_power_draw(self):
     return (self.read_param_file("/sys/class/power_supply/bms/voltage_now", int) * self.read_param_file("/sys/class/power_supply/bms/current_now", int) / 1e12)
 
