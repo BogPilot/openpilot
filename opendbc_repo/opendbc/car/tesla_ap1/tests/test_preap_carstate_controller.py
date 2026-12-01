@@ -285,7 +285,9 @@ def _act(accel):
 
 # ---- end to end: stalk -> CarState -> (controlsd-style CC) -> CarController -> 0x551 ----
 def _pedal_frame(rig, idx, raw=0.8, state=0, bus=2):
-  addr, dat, _ = rig.packer.make_can_msg("GAS_SENSOR", bus, {"INTERCEPTOR_GAS": raw, "INTERCEPTOR_GAS2": raw * 2, "STATE": state, "IDX": idx % 16})
+  # the second channel moves one raw step every frame, like a real sensor (a bit-identical pair for 1 s is a frozen pedal)
+  gas2 = raw * 2 + 0.1015936256 * (idx % 2)
+  addr, dat, _ = rig.packer.make_can_msg("GAS_SENSOR", bus, {"INTERCEPTOR_GAS": raw, "INTERCEPTOR_GAS2": gas2, "STATE": state, "IDX": idx % 16})
   rig._pending_pedal = getattr(rig, "_pending_pedal", [])
   rig._pending_pedal.append((bus, addr, dat))
 
