@@ -74,10 +74,26 @@ def di_state():
   return pkt(0x368, bytearray(8))
 
 
-def pedal_sensor(val, bus=0):
+_PEDAL_IDX = [0]
+
+
+def pedal_checksum(d):
+  """GAS_SENSOR byte 5: byte sum of the address bytes (0x05, 0x52) and bytes 0-4 (Comma Pedal firmware, tesla_ap1_can.dbc)."""
+  return (0x05 + 0x52 + sum(d[:5])) & 0xFF
+
+
+def pedal_sensor(val, bus=0, idx=None, state=0, checksum=None):
+  """A GAS_SENSOR frame as the pedal sends it: the counter advances on every call unless idx is given, checksum is valid unless given."""
+  if idx is None:
+    _PEDAL_IDX[0] = (_PEDAL_IDX[0] + 1) % 16
+    idx = _PEDAL_IDX[0]
   d = bytearray(6)
   d[0] = (val >> 8) & 0xFF
   d[1] = val & 0xFF
+  d[2] = ((val // 2) >> 8) & 0xFF
+  d[3] = (val // 2) & 0xFF
+  d[4] = ((state & 0x0F) << 4) | (idx & 0x0F)
+  d[5] = pedal_checksum(d) if checksum is None else checksum
   return pkt(0x552, d, bus)
 
 

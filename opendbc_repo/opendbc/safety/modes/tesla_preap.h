@@ -10,7 +10,8 @@
 // redistributions); AP1 rate tables as in Tinkla / BogGyver @ 501c7de.
 // Stricter than both references on purpose (see DIVERGENCES): the brake is read, steering through the brake needs an armed latch,
 // EAC_FAULT drops controls, STW_ACTN_RQ (0x45) may only send CANCEL, DAS_control (0x2b9) is not whitelisted, the pedal command is
-// capped at 2500, and the pedal sensor bus is latched to the first bus it is seen on. Optional Bosch radar
+// capped at 2500, the pedal sensor bus is latched to the first bus it is seen on, and the pedal sensor counter and checksum
+// are checked (an invalid pedal blocks every enabled pedal command). Optional Bosch radar
 // GTW (flags 256/128) is off by default. With flag 256 the GTW stays silent until the host has sent the full 0x560 donor
 // config (NAP 604b9c49); 0x560 is consumed here and never put on the car, and is ignored while engaged (stricter than NAP).
 // The only UDS path is a read-only F190 allow-list on bus 1 (0x641), disengaged only (NAP 347ac59b / edd064aa).
@@ -23,6 +24,18 @@
 static bool tesla_preap = false;
 static bool tesla_preap_pedal = false;
 static int tesla_preap_pedal_bus = -1;  // G3: first bus the GAS_SENSOR (0x552) is seen on, as in NAP / BogPilot na-preap
+// GAS_SENSOR (0x552) integrity on the latched bus. The Comma Pedal firmware sends byte 4 = STATE << 4 | IDX (4-bit counter, +1
+// per frame) and byte 5 = byte sum of the two address bytes and bytes 0-4 (tesla_ap1_can.dbc GAS_SENSOR; the same sum the pedal
+// checks on 0x551). Every frame on the latched bus is checked: a wrong checksum makes the pedal invalid until a frame with a good
+// one arrives; counter errors use the same saturating tolerance as the generic rx checks (+1 per frame whose IDX is not the last
+// plus one, -1 per frame that is, invalid at MAX_WRONG_COUNTERS), as the gas interceptor checks did in older upstream openpilot.
+// A frame that fails the checksum never drives gas_pressed. While the pedal is invalid every enabled GAS_COMMAND (0x551) is
+// blocked; steering is not affected (the pedal is only the gas source on this port). The stock rx check entry keeps watching
+// the 0x552 rate. Invalid at init until the first frame with a good checksum.
+static bool tesla_preap_pedal_checksum_ok = false;
+static bool tesla_preap_pedal_idx_seen = false;
+static uint8_t tesla_preap_pedal_last_idx = 0U;
+static int tesla_preap_pedal_wrong_counters = 0;
 
 // Bosch radar GTW. tesla_preap_radar_emulation is set only when this is the Pre-AP mode and flag 256 is set.
 // Flag 128 without 256 is a no-op (position stays 0, no can_send). epas_type is 0 until a 0x560 record 0 sets it (NAP inits it to 0).
@@ -147,6 +160,32 @@ static void tesla_preap_stalk(const CANPacket_t *msg) {
   tesla_preap_lever_engage_prev = (lever == 2);
 }
 
+static uint8_t tesla_preap_pedal_checksum(const CANPacket_t *msg) {
+  uint8_t sum = (uint8_t)((msg->addr & 0xFFU) + ((msg->addr >> 8U) & 0xFFU));
+  for (int i = 0; i < 5; i++) {
+    sum += msg->data[i];
+  }
+  return sum;
+}
+
+static void tesla_preap_pedal_integrity(const CANPacket_t *msg) {
+  tesla_preap_pedal_checksum_ok = (GET_LEN(msg) == 6U) && (tesla_preap_pedal_checksum(msg) == msg->data[5]);
+  if (tesla_preap_pedal_checksum_ok) {
+    const uint8_t idx = msg->data[4] & 0x0FU;
+    if (tesla_preap_pedal_idx_seen) {
+      const uint8_t expected = (tesla_preap_pedal_last_idx + 1U) & 0x0FU;
+      tesla_preap_pedal_wrong_counters += (idx == expected) ? -1 : 1;
+      tesla_preap_pedal_wrong_counters = SAFETY_CLAMP(tesla_preap_pedal_wrong_counters, 0, MAX_WRONG_COUNTERS);
+    }
+    tesla_preap_pedal_idx_seen = true;
+    tesla_preap_pedal_last_idx = idx;
+  }
+}
+
+static bool tesla_preap_pedal_valid(void) {
+  return tesla_preap_pedal_checksum_ok && (tesla_preap_pedal_wrong_counters < MAX_WRONG_COUNTERS);
+}
+
 static void tesla_preap_rx_hook(const CANPacket_t *msg) {
   // Comma Pedal GAS_SENSOR (0x552), bus 0 or 2: the interceptor is the gas source when the pedal flag is set
   if (tesla_preap_pedal && (msg->addr == 0x552U)) {
@@ -154,8 +193,11 @@ static void tesla_preap_rx_hook(const CANPacket_t *msg) {
       tesla_preap_pedal_bus = (int)msg->bus;
     }
     if ((int)msg->bus == tesla_preap_pedal_bus) {   // a second 0x552 source on the other bus never drives gas_pressed
-      const int pedal_val = (msg->data[0] << 8) | msg->data[1];
-      gas_pressed = (pedal_val > 650);
+      tesla_preap_pedal_integrity(msg);
+      if (tesla_preap_pedal_checksum_ok) {
+        const int pedal_val = (msg->data[0] << 8) | msg->data[1];
+        gas_pressed = (pedal_val > 650);
+      }
     }
   }
 
@@ -398,7 +440,8 @@ static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
       violation = true;
     } else if (pedal_enable) {
       // No pedal while the brake is pressed, whatever else is allowed (steering may continue through a brake press, the pedal may not)
-      violation |= !get_longitudinal_allowed() || brake_pressed || (raw_gas_cmd > max_enabled_raw_gas_cmd);
+      // and no pedal while its GAS_SENSOR fails the counter or checksum check (tesla_preap_pedal_valid)
+      violation |= !get_longitudinal_allowed() || brake_pressed || !tesla_preap_pedal_valid() || (raw_gas_cmd > max_enabled_raw_gas_cmd);
     } else {
       violation |= (raw_gas_cmd > max_disabled_raw_gas_cmd);
     }
@@ -434,6 +477,10 @@ static safety_config tesla_preap_init_config(uint16_t param) {
   tesla_preap_angle_active = false;
   tesla_preap_angle_active_ts = 0U;
   tesla_preap_pedal_bus = -1;
+  tesla_preap_pedal_checksum_ok = false;
+  tesla_preap_pedal_idx_seen = false;
+  tesla_preap_pedal_last_idx = 0U;
+  tesla_preap_pedal_wrong_counters = 0;
 
   static const CanMsg TESLA_PREAP_TX_MSGS[] = {
     {0x488, 0, 4, .check_relay = false},  // DAS_steeringControl
