@@ -118,6 +118,10 @@ class Harness:
     monkeypatch.setattr(H, "get_screen_brightness", lambda: 50)
     monkeypatch.setattr(H, "booted", lambda: True)
     monkeypatch.setattr(H, "set_power_save", lambda on: None)
+    monkeypatch.setattr(H, "initialize_hardware_except_amp", lambda: None)
+    monkeypatch.setattr(H, "init_amplifier", lambda: True)
+    monkeypatch.setattr(H, "set_amp_power_save", lambda on: True)
+    monkeypatch.setattr(H, "set_cpu_power_save", lambda on: None)
     monkeypatch.setattr(hwd, "get_usb_state", list)
     monkeypatch.setattr(hwd, "get_short_branch", lambda: "test")
     monkeypatch.setattr(hwd, "set_offroad_alert_if_changed", lambda name, show, extra_text=None: self.alerts.append((name, show, extra_text)))
@@ -313,7 +317,8 @@ def test_slow_loop_iteration_logs_each_step(monkeypatch):
 
 BLOCKING_READS = {"get_msg", "get_som_power_draw", "get_current_power_draw", "read_current_power_draw", "get_gpu_usage_percent",
                   "get_screen_brightness", "booted", "get_available_percent", "memory_usage_percent", "cpu_usage_percent",
-                  "get_device_type", "set_power_save", "initialize_hardware"}
+                  "get_device_type", "set_power_save", "initialize_hardware", "set_amp_power_save", "init_amplifier"}
+# set_cpu_power_save is on the loop on purpose (sysfs only, as stock): the cores must be online before going onroad.
 
 
 def test_device_state_loop_makes_no_direct_device_reads():
@@ -551,8 +556,8 @@ def test_amplifier_i2c_hang_never_holds_device_state(monkeypatch):
   init_hang, save_hang = OneHang(6.0), OneHang(12.0)
   init_hang.arm()
   save_hang.arm()
-  monkeypatch.setattr(hwd.HARDWARE, "initialize_hardware", init_hang)
-  monkeypatch.setattr(hwd.HARDWARE, "set_power_save", lambda on: save_hang())
+  monkeypatch.setattr(hwd.HARDWARE, "init_amplifier", init_hang)
+  monkeypatch.setattr(hwd.HARDWARE, "set_amp_power_save", lambda on: save_hang())
   h.run(8.0)
   msgs = h.pm.sent
   assert msgs, "no deviceState while the amplifier was hung"

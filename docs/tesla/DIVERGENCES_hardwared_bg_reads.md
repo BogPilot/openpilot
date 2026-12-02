@@ -49,8 +49,9 @@ every car and device (hardwared is generic).
    keeps the stock checks), NAP's Force Offroad feature, and NAP's NetworkManager D-Bus read in hw_state_thread.
 6. Still inline on the deviceState loop, as in stock and NAP: the `/dev/kmsg` engaged line when selfdriveState updates,
    Params reads and writes, and the panda/chestnut USB state handling. The device type is read once before the loop (it
-   is constant), not every tick. No longer inline (see "Speaker amplifier and power monitor I2C" below): the hardware
-   init, `HARDWARE.set_power_save` and the offroad power integration's power read.
+   is constant), not every tick. No longer inline (see "Speaker amplifier and power monitor I2C" below): the speaker
+   amplifier setup and its power save step, and the offroad power integration's power read. The rest of the hardware
+   init and the CPU power save step (big cluster online/offline, governors, IRQs) stay inline, as stock.
 7. No temperatures before the first real thermal reading: the temperature filters are not fed (so they seed from the
    first real reading, like stock, instead of from 0 C), the fan runs at 100 % and thermalStatus is at least
    `overheated`, so the device can't go onroad on missing temperatures. NAP feeds empty temperatures until its first
@@ -132,10 +133,24 @@ when ignition went off, and deviceState at about 1 Hz offroad because the power 
 inline. Stock 0.11.2 makes all of these calls inline as well; NAP leaves them inline (item 6 of NAP's list above).
 
 Ours:
-- `PowerSaveWorker` (bg_reads.py) runs `HARDWARE.initialize_hardware()` once and then each requested power save state on
-  its own thread, in that order. The loop only posts the state it wants (on a change and on the first loop, as stock);
-  the latest request wins and a state equal to the applied one is not re-sent. The amplifier code itself (retries
-  included) is unchanged. No new log lines.
+- `PowerSaveWorker` (bg_reads.py) runs the amplifier setup (`HARDWARE.init_amplifier()`) once and then each requested
+  amplifier power save state (`HARDWARE.set_amp_power_save()`) on its own thread, in that order. The loop only posts the
+  state it wants (on a change and on the first loop, as stock); the latest request wins and a state equal to the applied
+  one is not re-sent. The amplifier code itself (retries included) is unchanged.
+- Only the amplifier (I2C) work is on that thread. `HardwareComma.set_power_save` is split into `set_amp_power_save` and
+  `set_cpu_power_save` (stock's code, same writes; `set_power_save` still calls both in stock order), and
+  `initialize_hardware` into `init_amplifier` and `initialize_hardware_except_amp`. hardwared calls
+  `initialize_hardware_except_amp()` inline before its loop and `set_cpu_power_save()` inline in the loop, as stock does
+  with the whole calls. Why: camerad pins itself to core 6 when it starts onroad and aborts if that core is offline;
+  with the CPU step on the thread, a power save on step at boot could still be running (or not yet applied) when the car
+  went onroad, and camerad aborted.
+- Differences from stock in that path: (1) the CPU step runs before the onroad decision in the same loop iteration
+  (stock runs it a few lines after; same iteration, so the same deviceState), so `started` is never published with the
+  big cluster offline; (2) the amplifier half no longer runs first: the cores come online without waiting for the
+  amplifier (stock waited for it, and a hung amplifier bus delayed going onroad by tens of seconds); (3) going onroad
+  (and staying onroad) also needs the CPU step to have been written as "not power save"; a write that raises is logged
+  (`hardwared CPU power save step failed`) and tried again on the next loop, and the device stays offroad until it works
+  (stock would have crashed hardwared on that exception, so it never went onroad either).
 - The power draw has its own reader thread (`power`), separate from the other device reads, and is not an onroad entry
   condition. It uses `HARDWARE.read_current_power_draw()`, which is None when the file can't be read (stock's
   `get_current_power_draw` returns 0 W on a failed read).

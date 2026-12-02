@@ -459,13 +459,14 @@ AMP_RETRY_AT_S = (30.0, 90.0, 300.0)
 
 
 class PowerSaveWorker:
-  """Runs the hardware init once, then each requested power save state, on one daemon thread and in order.
+  """Runs the amplifier setup once, then each requested amplifier power save state, on one daemon thread and in order.
 
-  Both talk to the speaker amplifier over I2C (HARDWARE.initialize_hardware and HARDWARE.set_power_save). When that bus
+  Both talk to the speaker amplifier over I2C (HARDWARE.init_amplifier and HARDWARE.set_amp_power_save). When that bus
   hangs, every transfer waits for the kernel's I2C timeout and the amplifier code retries, which held hardwared's loop
   (and so deviceState) for tens of seconds. Here the loop only posts the state it wants and never waits: the latest
   request wins, a state equal to the one already applied is not re-sent, and the first request is always applied (stock
-  applies it on the first loop).
+  applies it on the first loop). The CPU half of power save (big cluster online/offline, governors, IRQs) is not here:
+  hardwared writes it inline, before it decides to go onroad.
 
   It also tracks whether the amplifier is set up, because a failed setup leaves it in global shutdown: alert sounds are then
   silent and nothing else notices. A step that returns False failed (None and True succeeded; an exception failed). The
@@ -520,7 +521,7 @@ class PowerSaveWorker:
 
   def run_init(self) -> None:
     if self._init_fn is not None and not self.initialized:
-      self._enable_result(self._run("initialize_hardware", self._init_fn))
+      self._enable_result(self._run("amplifier setup", self._init_fn))
     self.initialized = True
 
   def run_pending(self, timeout: float | None = 0.0) -> bool:
@@ -534,7 +535,7 @@ class PowerSaveWorker:
       if not wanted and self.applied:
         # ignition on after a power save: the amplifier is wanted up again, a new episode
         self._amp_since, self._amp_ok, self._amp_tries = self._clock(), False, 0
-    ok = self._run("set_power_save", lambda: self._set_fn(wanted))
+    ok = self._run("amplifier power save", lambda: self._set_fn(wanted))
     if wanted:
       with self._cond:
         self._amp_since, self._amp_ok = None, True     # amplifier off by design: episode closed, the result is ignored

@@ -73,6 +73,10 @@ def run_gate(argv):
   hw.get_som_power_draw = som
   hw.booted = lambda: True
   hw.set_power_save = lambda on: None
+  hw.initialize_hardware_except_amp = lambda: None
+  hw.init_amplifier = lambda: True
+  hw.set_amp_power_save = lambda on: True
+  hw.set_cpu_power_save = lambda on: None
   hwd.get_usb_state = list
 
   end = threading.Event()

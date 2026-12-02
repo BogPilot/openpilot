@@ -143,6 +143,14 @@ class HardwareBase(ABC):
   def set_power_save(self, powersave_enabled):
     pass
 
+  def set_amp_power_save(self, powersave_enabled) -> bool:
+    """The speaker amplifier half of set_power_save (I2C). True if it worked or there is nothing to do."""
+    return True
+
+  def set_cpu_power_save(self, powersave_enabled):
+    """The CPU half of set_power_save: big cluster online/offline, governors and IRQs (sysfs only)."""
+    pass
+
   def get_gpu_usage_percent(self):
     return 0
 
@@ -153,6 +161,10 @@ class HardwareBase(ABC):
     return {}
 
   def initialize_hardware(self):
+    pass
+
+  def initialize_hardware_except_amp(self):
+    """initialize_hardware without the speaker amplifier setup (sysfs, IRQ and process setup only)."""
     pass
 
   def init_amplifier(self) -> bool:

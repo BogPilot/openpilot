@@ -299,10 +299,13 @@ def use_flag_pm(monkeypatch, h):
 
 def hang_the_amp(monkeypatch, h, init_calls, amp_hang):
   use_flag_pm(monkeypatch, h)
-  monkeypatch.setattr(hwd.HARDWARE, "initialize_hardware", lambda: False)
-  monkeypatch.setattr(hwd.HARDWARE, "set_power_save", lambda on: False)
+  monkeypatch.setattr(hwd.HARDWARE, "set_amp_power_save", lambda on: False)
+  first = {"done": False}
 
   def init_amp():
+    if not first["done"]:            # the first call is the setup at start (fails at once); later ones are the retries
+      first["done"] = True
+      return False
     init_calls.append(time.monotonic())
     amp_hang()
     return False
@@ -338,14 +341,14 @@ def test_flags_and_offroad_alert_clear_as_soon_as_a_retry_succeeds(monkeypatch):
   h = Harness(monkeypatch, zones(45.0))
   calls = []
   hang_the_amp(monkeypatch, h, calls, lambda: None)
-  results = iter([False, True])
+  results = iter([False, False, True])   # the setup at start, then the 1.5 s retry fails and the 2.5 s one works
   monkeypatch.setattr(hwd.HARDWARE, "init_amplifier", lambda: (calls.append(time.monotonic()), next(results, True))[1])
   h.run(5.0)
   msgs = h.pm.sent
   f = first(msgs, "fault", h.t0)
   assert f is not None and f < 1.8
   assert not msgs[-1]["fault"] and not msgs[-1]["esc"]               # cleared
-  assert len(calls) == 2                                              # 1.5 s fails, 2.5 s succeeds, no 3.5 s
+  assert len(calls) == 3                                              # start, 1.5 s fails, 2.5 s succeeds, no 3.5 s
   states = [a[1] for a in h.alerts if a[0] == "Offroad_AudioAmpFailure"]
   assert True in states and states[-1] is False
 
@@ -354,8 +357,8 @@ def test_working_amp_never_raises_anything(monkeypatch):
   shorten(monkeypatch)
   h = Harness(monkeypatch, zones(45.0))
   use_flag_pm(monkeypatch, h)
-  monkeypatch.setattr(hwd.HARDWARE, "initialize_hardware", lambda: True)
-  monkeypatch.setattr(hwd.HARDWARE, "set_power_save", lambda on: True)
+  monkeypatch.setattr(hwd.HARDWARE, "init_amplifier", lambda: True)
+  monkeypatch.setattr(hwd.HARDWARE, "set_amp_power_save", lambda on: True)
   h.run(3.5)
   assert h.pm.sent and not any(m["fault"] or m["esc"] for m in h.pm.sent)
   assert not [a for a in h.alerts if a[0] == "Offroad_AudioAmpFailure" and a[1]]

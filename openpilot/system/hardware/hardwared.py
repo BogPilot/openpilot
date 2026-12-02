@@ -274,6 +274,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   in_car = False
   engaged_prev = False
   pwrsave = False
+  cpu_pwrsave: bool | None = None   # the CPU power save state last written (None: not written yet, or the write failed)
   offroad_cycle_count = 0
 
   params = Params()
@@ -283,9 +284,13 @@ def hardware_thread(end_event, hw_queue) -> None:
   uptime_onroad: float = params.get("UptimeOnroad", return_default=True)
   last_uptime_ts: float = time.monotonic()
 
-  # The hardware init and every power save change talk to the speaker amplifier over I2C; a hung bus held this loop (no
+  # The amplifier setup and its power save step talk to the speaker amplifier over I2C; a hung bus held this loop (no
   # deviceState) for tens of seconds. They run in order on their own thread; the loop only posts the wanted state.
-  power_save = PowerSaveWorker(HARDWARE.initialize_hardware, HARDWARE.set_power_save, amp_fn=HARDWARE.init_amplifier)
+  # The rest of the hardware init and the CPU power save step (big cluster online/offline, governors, IRQs) are sysfs
+  # writes and stay inline, as stock: camerad and modeld pin to cores 6 and 7 when they start, so the cores must be
+  # online before deviceState says started.
+  HARDWARE.initialize_hardware_except_amp()
+  power_save = PowerSaveWorker(HARDWARE.init_amplifier, HARDWARE.set_amp_power_save, amp_fn=HARDWARE.init_amplifier)
   power_save.start(end_event)
   thermal_config = HARDWARE.get_thermal_config()
 
@@ -494,10 +499,26 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # BogPilot: no comma registration/cloud account gate for onroad (local-only build).
 
+    # Power save, before the onroad decision: the CPU step is written inline here, so going onroad below always sees the
+    # big cluster online. The amplifier step is only posted to the power save thread and never waits on its I2C bus.
+    should_pwrsave = not onroad_conditions["ignition"] and msg.deviceState.screenBrightnessPercent < 1e-3
+    if should_pwrsave != pwrsave or (count == 0) or cpu_pwrsave is None:
+      try:
+        HARDWARE.set_cpu_power_save(should_pwrsave)
+        cpu_pwrsave = should_pwrsave
+      except Exception:
+        cloudlog.exception("hardwared CPU power save step failed")
+        cpu_pwrsave = None              # unknown core state: tried again next loop, and no onroad until it works
+      power_save.request(should_pwrsave)
+    pwrsave = should_pwrsave
+    timer.mark("power_save")
+
     # Handle offroad/onroad transition
     should_start = all(onroad_conditions.values())
     if started_ts is None:
       should_start = should_start and all(startup_conditions.values())
+    # never onroad (or stay onroad) while the big cluster is offline or in an unknown state
+    should_start = should_start and cpu_pwrsave is False
 
     if should_start != should_start_prev or (count == 0):
       params.put_bool("IsEngaged", False, block=True)
@@ -516,11 +537,6 @@ def hardware_thread(end_event, hw_queue) -> None:
         pass
 
     timer.mark("engaged")
-
-    should_pwrsave = not onroad_conditions["ignition"] and msg.deviceState.screenBrightnessPercent < 1e-3
-    if should_pwrsave != pwrsave or (count == 0):
-      power_save.request(should_pwrsave)   # applied on the power save thread; never waits on the amplifier's I2C bus
-    pwrsave = should_pwrsave
 
     if should_start:
       off_ts = None

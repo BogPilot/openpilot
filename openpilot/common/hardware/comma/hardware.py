@@ -308,13 +308,24 @@ class HardwareComma(HardwareBase):
       return 0
 
   def set_power_save(self, powersave_enabled):
-    # amplifier, 100mW at idle
+    # stock order: the amplifier, then the CPU config. hardwared calls the two halves separately (the CPU half inline).
+    amp_ok = self.set_amp_power_save(powersave_enabled)
+    self.set_cpu_power_save(powersave_enabled)
+    return amp_ok
+
+  def set_amp_power_save(self, powersave_enabled) -> bool:
+    # amplifier, 100mW at idle. I2C: can wait on a hung bus, so hardwared runs this on its power save thread.
     amp_ok = True
     if self.amplifier is not None:
       amp_ok = bool(self.amplifier.set_global_shutdown(amp_disabled=powersave_enabled))
       if not powersave_enabled:
         # the full configuration ends by switching the amplifier on, so it alone says whether the amplifier is up
         amp_ok = bool(self.amplifier.initialize_configuration())
+    return amp_ok
+
+  def set_cpu_power_save(self, powersave_enabled):
+    # sysfs only (no I2C): hardwared runs this inline, so the big cluster is online before it goes onroad
+    # (camerad and modeld pin to cores 6 and 7).
 
     # *** CPU config ***
 
@@ -341,7 +352,6 @@ class HardwareComma(HardwareBase):
     camera_irqs = ("a5", "cci", "cpas_camnoc", "cpas-cdm", "csid", "ife", "csid-lite", "ife-lite")
     for n in camera_irqs:
       affine_irq(6, n)
-    return amp_ok
 
   def get_gpu_usage_percent(self, path='/sys/class/kgsl/kgsl-3d0/gpu_clock_stats', now_us=None):
     # gpubusy only refreshes under a load-sampling devfreq governor and is frozen with "performance", so use deltas of
@@ -374,6 +384,11 @@ class HardwareComma(HardwareBase):
 
   def initialize_hardware(self):
     amp_ok = self.init_amplifier()
+    self.initialize_hardware_except_amp()
+    return amp_ok
+
+  def initialize_hardware_except_amp(self):
+    # everything in the stock hardware init but the amplifier: sysfs, IRQ and process setup, no I2C. hardwared runs it inline.
 
     # Allow hardwared to write engagement status to kmsg
     subprocess.run("sudo chmod a+w /dev/kmsg", shell=True)
@@ -421,7 +436,6 @@ class HardwareComma(HardwareBase):
       subprocess.call(["sudo", "taskset", "-pc", "3", pid])
     except subprocess.CalledProcessError as e:
       print(str(e))
-    return amp_ok
 
   def get_modem_data_usage(self):
     ms = self.get_modem_state()
