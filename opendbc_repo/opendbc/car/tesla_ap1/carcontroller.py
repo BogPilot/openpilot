@@ -232,6 +232,7 @@ class CarController(CarControllerBase):
                                   CS.out.gearShifter == GearShifter.drive,
                                   bool(getattr(CS, "stock_ap_active", False))) if (ap1 and self.ap1_standstill) else False,
       v_ego_raw=float(getattr(CS.out, "vEgoRaw", CS.out.vEgo)),  # lateral-accel bound input (stage 1)
+      angle_session_start=ap1 and self.ap1_cmd_deg is None,   # last 0x488 was not ANGLE: start at the measured wheel
     )
     self.apply_angle_last = plan.apply_angle_last
     steer = plan.steer

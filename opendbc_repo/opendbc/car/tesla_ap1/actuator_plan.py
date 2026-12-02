@@ -249,7 +249,7 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
                         epas_error=None, eac_fault=False, hands_on_level=0,
                         eac_status=None, soft_start=False, driver_yield=False, gas_pressed=False,
                         steer_tick=None, standby=False, steer_session=None, lat_session=None, epas_yield=False,
-                        tmp_fault_probe=False, v_ego_raw=None):
+                        tmp_fault_probe=False, v_ego_raw=None, angle_session_start=False):
   """Same steering branches CarController.update had before this function existed.
 
   Disengaged lateral: no steering frame. Sending type-NONE 0x488 while
@@ -266,6 +266,10 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
   longitudinal_command_allowed is true, or as the neutral frame (accelMin =
   accelMax = 0, set speed = v_ego) when ap1_gas_neutral is true. Otherwise an
   inactive long plan is empty.
+
+  angle_session_start: the last 0x488 sent was not an ANGLE frame (or none was sent). The first ANGLE frame of a steering
+  session then goes out at the measured wheel (lateral-accel bound only), which is where the panda puts its rate reference
+  while openpilot is not steering; the rate limit starts from there on the next frame.
 
   steer_tick (AP1, steer_counter.Ap1SteerCounterSync) replaces the frame % 2
   cadence and (frame // 2) % 16 counter so 0x488 follows the stock DAS phase
@@ -303,7 +307,12 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
     steer_send, steer_counter = bool(steer_tick.send), int(steer_tick.counter) % 16
 
   if steer_send:
-    if hold_measured:
+    if (hold_measured or (lkas_enabled and not hands_pause)) and angle_session_start:
+      # First ANGLE frame of a session: the measured wheel, which is the panda rate reference while not steering.
+      apply_angle = limit_lat_accel_angle(measured_angle_deg, v_ego if v_ego_raw is None else v_ego_raw)
+      apply_angle_last = apply_angle
+      steer = SteerCommand(apply_angle, True, steer_counter)
+    elif hold_measured:
       # Measured ANGLE: EPAS inhibit recovery, latched 6/3, a latched code 4 request, or engage soft-start.
       apply_angle = _ap1_limited_angle(measured_angle_deg, last_angle_deg, measured_angle_deg, v_ego, v_ego_raw)
       apply_angle_last = apply_angle

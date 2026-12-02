@@ -157,7 +157,10 @@ class PreApCarController(CarControllerBase):
                                            bool(getattr(CS, "eac_fault", False)), refusing)
     lat_active = ap1_lat_active(CC.latActive, hands) and not driver_yield and not epas_yield and not refusing
     requested = self.ap1_ramp.update(lat_active, float(CS.out.steeringAngleDeg), float(actuators.steeringAngleDeg))
-    if lat_active:
+    if lat_active and self.ap1_cmd_deg is None:
+      # First ANGLE frame of a session: the measured wheel, where the panda keeps its rate reference while not steering.
+      angle = limit_lat_accel_angle(float(CS.out.steeringAngleDeg), float(getattr(CS.out, "vEgoRaw", CS.out.vEgo)))
+    elif lat_active:
       angle = apply_std_steer_angle_limits(requested, self.apply_angle_last, CS.out.vEgo, CarControllerParams)
       # +/- 20 deg around the measured wheel (as AP1), then the lateral-accel bound last so the panda bound always holds.
       angle = clip_to_measured_wheel(angle, float(CS.out.steeringAngleDeg))
