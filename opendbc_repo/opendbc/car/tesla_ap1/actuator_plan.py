@@ -341,8 +341,12 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
         longitudinal_addrs = (DAS_CONTROL_CHASSIS, DAS_CONTROL_POWERTRAIN)
   elif standby and chassis_das_only:
     # AP1 standstill experiment: standby DAS_control on the stock counters.
+    # Accelerator pressed: accelMin 0 too. The Tesla follows the pedal, so the standby braking value does nothing then, and
+    # the panda takes only 0 once it has controls allowed with the gas pressed: the DI reports cruise on a few ms before
+    # CarControl.enabled, so for one step this frame goes out while the panda is already engaged.
+    standby_min = 0.0 if gas_pressed else AP1_STANDBY_ACCEL_MIN
     while len(das_counters) > 0:
-      longitudinal.append(LongCommand(ACC_ON, 0.0, AP1_STANDBY_ACCEL_MIN, AP1_STANDBY_ACCEL_MAX, das_counters.popleft(),
+      longitudinal.append(LongCommand(ACC_ON, 0.0, standby_min, AP1_STANDBY_ACCEL_MAX, das_counters.popleft(),
                                       AP1_STANDBY_JERK_MIN, AP1_STANDBY_JERK_MAX))
     if longitudinal:
       longitudinal_addrs = (DAS_CONTROL_CHASSIS,)
