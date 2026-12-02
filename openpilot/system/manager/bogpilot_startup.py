@@ -258,6 +258,12 @@ def after_defaults(params, *, file_root: Path | None = None, startup: StartupRes
   except Exception as exc:
     result.errors.append(f"legacy-tesla-ce-off: {type(exc).__name__}")
   try:
+    from openpilot.common.bogpilot_ap1_profile import apply_preap_adaptive_lead_on_once
+    changed = apply_preap_adaptive_lead_on_once(params, bogpilot_dir=directory)
+    result.events.append(f"preap-adaptive-lead:{len(changed)}")
+  except Exception as exc:
+    result.errors.append(f"preap-adaptive-lead: {type(exc).__name__}")
+  try:
     from openpilot.common.bogpilot_ap1_profile import force_ap1x_op_long_on_once
     forced = force_ap1x_op_long_on_once(params, bogpilot_dir=directory)
     result.events.append(f"ap1x-long-on:{int(forced)}")

@@ -8,7 +8,8 @@ large positive request by the cruise path while the lead path settles, which giv
 toggle on, the final planner accel is capped by a speed table, blended in by how close the lead is, so the car stops
 lunging at a slower lead. It only ever lowers a POSITIVE request. Braking is never touched.
 
-Off (AdaptiveAccelLead = 0, the default) the planner never calls this module: zero behaviour change.
+Off (AdaptiveAccelLead = 0, the registry default; the Pre-AP Model S gets 1 once, bogpilot_ap1_profile.py) the planner never
+calls this module: zero behaviour change.
 """
 from __future__ import annotations
 

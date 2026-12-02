@@ -59,4 +59,4 @@ def test_help_text_exists_and_says_what_it_limits():
   entry = toggle_help.HELP[KEY]
   text = " ".join([entry.what, entry.note, entry.when])
   assert "close" in text.lower() and "braking" in text.lower() and "NAP" in entry.note
-  assert entry.default == "Off"
+  assert entry.default == "Off on the AP1 Model S and AP1 Model X, On on the Pre-AP Model S"   # Pre-AP: one-time On

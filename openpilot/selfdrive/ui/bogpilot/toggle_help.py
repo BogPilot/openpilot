@@ -509,7 +509,7 @@ _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      when="If the car surges toward a slower car ahead, or you feel gas then regen then gas in traffic.",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
-     default="Off", default_param="AdaptiveAccelLead")
+     default="Off on the AP1 Model S and AP1 Model X, On on the Pre-AP Model S", default_param="AdaptiveAccelLead")
 _add("CurveSpeedController", "Curve Speed Control",
      "Slows the car before a curve so it is already at a comfortable cornering speed when the turn starts. It reads curves "
      "from the camera and, with Map Curve Speed on, from the downloaded maps, and uses the lower of your learned cornering "

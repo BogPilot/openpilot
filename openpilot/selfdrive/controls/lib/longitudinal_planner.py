@@ -310,7 +310,7 @@ class LongitudinalPlanner:
     return min(a_target, out)
 
   def _apply_lead_accel_cap(self, sm, a_target, v_ego, t_follow, profile_limits=None):
-    """AdaptiveAccelLead (legacy Teslas, default off): cap a positive request near a lead. Unchanged when off or on any error."""
+    """AdaptiveAccelLead (legacy Teslas; on by default on Pre-AP, off on AP1): cap a positive request near a lead. Unchanged when off or on any error."""
     la = self.long_accel
     if la is None or a_target <= 0.0:
       return a_target

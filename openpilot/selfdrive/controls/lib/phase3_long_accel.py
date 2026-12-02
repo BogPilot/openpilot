@@ -85,7 +85,7 @@ class Profiles:
   acceleration: int = 0
   deceleration: int = 0
   human: bool = False
-  adaptive_lead: bool = False   # AdaptiveAccelLead: lead-aware accel cap (lead_accel_cap.py); off by default
+  adaptive_lead: bool = False   # AdaptiveAccelLead: lead-aware accel cap (lead_accel_cap.py); registry default off, Pre-AP one-time on
 
   @classmethod
   def read(cls, store, platform=None):
