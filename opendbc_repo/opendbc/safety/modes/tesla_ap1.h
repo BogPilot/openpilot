@@ -73,6 +73,12 @@ static uint32_t tesla_ap1_last_steer_tx_ts = 0;
 static uint32_t tesla_ap1_last_long_tx_ts = 0;
 static bool tesla_ap1_steer_tx_seen = false;
 static bool tesla_ap1_long_tx_seen = false;
+// Last 0x488 openpilot sent was an ANGLE frame, and when. While openpilot is not steering (NONE frames, or no ANGLE frame
+// for TESLA_AP1_ANGLE_IDLE_US) the rate reference follows the measured wheel, so every steering
+// session starts from the wheel and not from the last command of the previous one.
+#define TESLA_AP1_ANGLE_IDLE_US 250000U
+static bool tesla_ap1_angle_active = false;
+static uint32_t tesla_ap1_angle_active_ts = 0U;
 
 #define TESLA_AP1_CLUSTER_LEN 3
 static uint32_t tesla_ap1_cluster_tx_ts[TESLA_AP1_CLUSTER_LEN] = {0U, 0U, 0U};
@@ -128,9 +134,11 @@ static void tesla_ap1_rx_hook(const CANPacket_t *msg) {
     tesla_ap1_epas_tmp_fault_ready = !epas_status_refuses && (epas_eac_error == 4);
     tesla_ap1_epas_rate_req_ready = (epas_eac_status == 1) && (epas_eac_error == 7);
 
-    // While disengaged, openpilot sends no 0x488, so resync desired_angle_last
-    // to the measured wheel. Rate tables unchanged once controls_allowed.
-    if (!controls_allowed) {
+    // While disengaged, or engaged but not steering, resync desired_angle_last to the measured wheel. Rate tables unchanged
+    // while openpilot is steering.
+    const bool angle_idle = !tesla_ap1_angle_active ||
+                            (safety_get_ts_elapsed(microsecond_timer_get(), tesla_ap1_angle_active_ts) > TESLA_AP1_ANGLE_IDLE_US);
+    if (!controls_allowed || angle_idle) {
       desired_angle_last = angle_meas_new;
     }
   }
@@ -277,6 +285,22 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
     bool steer_control_enabled = (steer_control_type != 0) &&  // NONE
                                  (steer_control_type != 3);    // DISABLED
 
+    // First ANGLE frame after openpilot was not steering: the reference is the latest EPAS angle the panda has, and the car
+    // side can still have the one before it (0x370 is 25 Hz). The reference is then whichever of the two is closer to the command.
+    const bool session_start = steer_control_enabled && controls_allowed &&
+                               (!tesla_ap1_angle_active ||
+                                (safety_get_ts_elapsed(microsecond_timer_get(), tesla_ap1_angle_active_ts) > TESLA_AP1_ANGLE_IDLE_US));
+    if (session_start) {
+      const int meas_prev = SAFETY_CLAMP(angle_meas.values[1], -TESLA_AP1_STEERING_LIMITS.max_angle,
+                                         TESLA_AP1_STEERING_LIMITS.max_angle);
+      const int diff_prev = desired_angle - meas_prev;
+      const int diff_last = desired_angle - desired_angle_last;
+      const int dist_prev = (diff_prev < 0) ? -diff_prev : diff_prev;
+      const int dist_last = (diff_last < 0) ? -diff_last : diff_last;
+      if (dist_prev < dist_last) {
+        desired_angle_last = meas_prev;
+      }
+    }
     // Lateral-jerk bound and message count (stage 2). Before the table check, which moves the rate reference.
     const bool jerk_violation = steer_angle_jerk_check(desired_angle, steer_control_enabled, controls_allowed,
                                                        TESLA_AP1_STEERING_LIMITS, TESLA_LEGACY_LAT_ACCEL_PARAMS);
@@ -285,6 +309,10 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
     }
     if (jerk_violation) {
       violation = true;
+      steer_angle_reset_to_meas(TESLA_AP1_STEERING_LIMITS);
+    }
+    // Not steering (NONE / DISABLED): the reference is the measured wheel, not this frame, so the next session starts there.
+    if (!steer_control_enabled) {
       steer_angle_reset_to_meas(TESLA_AP1_STEERING_LIMITS);
     }
     // Lateral-accel bound and +-360 deg on ANGLE commands (stage 1; the rate tables above are unchanged).
@@ -371,6 +399,12 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
     tx = false;
   }
 
+  if (addr == 0x488) {
+    const int sent_type = msg->data[2] >> 6;
+    tesla_ap1_angle_active = (sent_type != 0) && (sent_type != 3);
+    tesla_ap1_angle_active_ts = microsecond_timer_get();
+  }
+
   if (tx) {
     if (addr == 0x488) {
       tesla_ap1_last_steer_tx_ts = microsecond_timer_get();
@@ -454,6 +488,8 @@ static safety_config tesla_ap1_init_config(uint16_t param) {
   tesla_ap1_epb_eac_allow = false;
   tesla_ap1_epb_eac_allow_ts = 0U;
   tesla_ap1_steer_tx_seen = false;
+  tesla_ap1_angle_active = false;
+  tesla_ap1_angle_active_ts = 0U;
   tesla_ap1_long_tx_seen = false;
   tesla_ap1_last_steer_tx_ts = 0;
   tesla_ap1_last_long_tx_ts = 0;

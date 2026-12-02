@@ -61,6 +61,10 @@ static bool tesla_preap_steer_brake_seen = false;
 // Hands high or the EPAS refusing: controls_allowed and the cruise latch are cleared (NAP and BogPilot na-preap do the same),
 // so a takeover ends the session and re-engaging needs a new stalk pull. ANGLE is also rejected while this holds.
 static bool tesla_preap_epas_blocking = false;
+// Last 0x488 openpilot sent was an ANGLE frame, and when (same rule as tesla_ap1_angle_active).
+#define TESLA_PREAP_ANGLE_IDLE_US 250000U
+static bool tesla_preap_angle_active = false;
+static uint32_t tesla_preap_angle_active_ts = 0U;
 
 static void tesla_preap_epas_state(const CANPacket_t *msg) {
   const int hands_on_level = msg->data[4] >> 6;     // EPAS_handsOnLevel
@@ -201,10 +205,12 @@ static void tesla_preap_rx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // Observe a lost prerequisite on every frame (the latch must not outlive it), and while steering has no permission at all keep the
-  // rate-limit reference on the measured wheel.
+  // Observe a lost prerequisite on every frame (the latch must not outlive it), and while steering has no permission at all, or
+  // openpilot is not steering, keep the rate-limit reference on the measured wheel.
   const bool steer_allowed = tesla_preap_steer_allowed();
-  if ((msg->bus == 0U) && (msg->addr == 0x370U) && (!steer_allowed || tesla_preap_epas_blocking)) {
+  const bool angle_idle = !tesla_preap_angle_active ||
+                          (safety_get_ts_elapsed(microsecond_timer_get(), tesla_preap_angle_active_ts) > TESLA_PREAP_ANGLE_IDLE_US);
+  if ((msg->bus == 0U) && (msg->addr == 0x370U) && (!steer_allowed || tesla_preap_epas_blocking || angle_idle)) {
     desired_angle_last = angle_meas.values[0];
   }
 }
@@ -326,6 +332,22 @@ static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
     if (steer_control_enabled && tesla_preap_epas_blocking) {
       violation = true;   // never ANGLE while hands are high or the EPAS is refusing
     }
+    // First ANGLE frame after openpilot was not steering: the reference is the latest EPAS angle the panda has, and the car
+    // side can still have the one before it (0x370 is 25 Hz). The reference is then whichever of the two is closer to the command.
+    const bool session_start = steer_control_enabled && lateral_allowed &&
+                               (!tesla_preap_angle_active ||
+                                (safety_get_ts_elapsed(microsecond_timer_get(), tesla_preap_angle_active_ts) > TESLA_PREAP_ANGLE_IDLE_US));
+    if (session_start) {
+      const int meas_prev = SAFETY_CLAMP(angle_meas.values[1], -TESLA_PREAP_STEERING_LIMITS.max_angle,
+                                         TESLA_PREAP_STEERING_LIMITS.max_angle);
+      const int diff_prev = desired_angle - meas_prev;
+      const int diff_last = desired_angle - desired_angle_last;
+      const int dist_prev = (diff_prev < 0) ? -diff_prev : diff_prev;
+      const int dist_last = (diff_last < 0) ? -diff_last : diff_last;
+      if (dist_prev < dist_last) {
+        desired_angle_last = meas_prev;
+      }
+    }
     // Lateral-jerk bound and message count (stage 2). Before the table check, which moves the rate reference.
     const bool jerk_violation = steer_angle_jerk_check(desired_angle, steer_control_enabled, lateral_allowed,
                                                        TESLA_PREAP_STEERING_LIMITS, TESLA_LEGACY_LAT_ACCEL_PARAMS);
@@ -344,9 +366,11 @@ static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
     if (steer_control_type > 1) {
       violation = true;
     }
-    if (jerk_violation) {
+    if (jerk_violation || !steer_control_enabled) {
       steer_angle_reset_to_meas(TESLA_PREAP_STEERING_LIMITS);
     }
+    tesla_preap_angle_active = steer_control_enabled;
+    tesla_preap_angle_active_ts = microsecond_timer_get();
   }
 
   if (addr == 0x214) {
@@ -407,6 +431,8 @@ static safety_config tesla_preap_init_config(uint16_t param) {
   tesla_preap_steer_armed = false;
   tesla_preap_steer_brake_seen = false;
   tesla_preap_epas_blocking = false;
+  tesla_preap_angle_active = false;
+  tesla_preap_angle_active_ts = 0U;
   tesla_preap_pedal_bus = -1;
 
   static const CanMsg TESLA_PREAP_TX_MSGS[] = {
