@@ -144,6 +144,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     preapRadarNotReady @114;  # Pre-AP pedal: radar not ready, speed control on camera leads (warning only, never no-entry or disable)
     radarDataInvalid @115;  # Pre-AP only: radar parser invalid while frames arrive, after a short first-contact/resume grace
     preapEpasNotSteering @116;  # Pre-AP: engaged with lateral wanted, EPAS not ACTIVE for 2 s (unpatched or refusing EPAS). Warning only
+    audioAmpFault @117;  # speaker amplifier setup not done for 120 s (deviceState.audioAmpFault): silent permanent warning, never blocks engaging
+    audioAmpFaultEscalated @118;  # still not done after 300 s: the same message again, once, for a few seconds (IC chime where the car has a path)
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;
@@ -432,6 +434,10 @@ struct DeviceState @0xa4d8b5af2aa492eb {
   # usb
   chestnutPresent @51 :Bool;
   usbState @52 :UsbState;
+  # BogPilot: speaker amplifier setup (hardwared PowerSaveWorker). audioAmpFault: the setup is still not done 120 s after it was
+  # wanted. audioAmpFaultEscalated: still not done after 300 s. Both clear as soon as the setup succeeds.
+  audioAmpFault @53 :Bool;
+  audioAmpFaultEscalated @54 :Bool;
 
   networkType @22 :NetworkType;
   networkInfo @31 :NetworkInfo;

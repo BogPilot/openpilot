@@ -309,10 +309,12 @@ class HardwareComma(HardwareBase):
 
   def set_power_save(self, powersave_enabled):
     # amplifier, 100mW at idle
+    amp_ok = True
     if self.amplifier is not None:
-      self.amplifier.set_global_shutdown(amp_disabled=powersave_enabled)
+      amp_ok = bool(self.amplifier.set_global_shutdown(amp_disabled=powersave_enabled))
       if not powersave_enabled:
-        self.amplifier.initialize_configuration()
+        # the full configuration ends by switching the amplifier on, so it alone says whether the amplifier is up
+        amp_ok = bool(self.amplifier.initialize_configuration())
 
     # *** CPU config ***
 
@@ -339,6 +341,7 @@ class HardwareComma(HardwareBase):
     camera_irqs = ("a5", "cci", "cpas_camnoc", "cpas-cdm", "csid", "ife", "csid-lite", "ife-lite")
     for n in camera_irqs:
       affine_irq(6, n)
+    return amp_ok
 
   def get_gpu_usage_percent(self, path='/sys/class/kgsl/kgsl-3d0/gpu_clock_stats', now_us=None):
     # gpubusy only refreshes under a load-sampling devfreq governor and is frozen with "performance", so use deltas of
@@ -364,9 +367,13 @@ class HardwareComma(HardwareBase):
     self._gpu_prev, self._gpu_last = (now, busy), max(0.0, min(100.0, 100.0 * (busy - prev[1]) / wall))
     return self._gpu_last
 
+  def init_amplifier(self) -> bool:
+    if self.amplifier is None:
+      return True
+    return bool(self.amplifier.initialize_configuration())
+
   def initialize_hardware(self):
-    if self.amplifier is not None:
-      self.amplifier.initialize_configuration()
+    amp_ok = self.init_amplifier()
 
     # Allow hardwared to write engagement status to kmsg
     subprocess.run("sudo chmod a+w /dev/kmsg", shell=True)
@@ -414,6 +421,7 @@ class HardwareComma(HardwareBase):
       subprocess.call(["sudo", "taskset", "-pc", "3", pid])
     except subprocess.CalledProcessError as e:
       print(str(e))
+    return amp_ok
 
   def get_modem_data_usage(self):
     ms = self.get_modem_state()

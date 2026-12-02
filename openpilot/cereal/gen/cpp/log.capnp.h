@@ -144,6 +144,8 @@ enum class EventName_91f1992a1f77fb03: uint16_t {
   PREAP_RADAR_NOT_READY,
   RADAR_DATA_INVALID,
   PREAP_EPAS_NOT_STEERING,
+  AUDIO_AMP_FAULT,
+  AUDIO_AMP_FAULT_ESCALATED,
 };
 CAPNP_DECLARE_ENUM(EventName, 91f1992a1f77fb03);
 CAPNP_DECLARE_SCHEMA(d692e23d1a247d99);
@@ -5655,6 +5657,10 @@ public:
   inline bool hasUsbState() const;
   inline  ::cereal::UsbState::Reader getUsbState() const;
 
+  inline bool getAudioAmpFault() const;
+
+  inline bool getAudioAmpFaultEscalated() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -5828,6 +5834,12 @@ public:
   inline  ::cereal::UsbState::Builder initUsbState();
   inline void adoptUsbState(::capnp::Orphan< ::cereal::UsbState>&& value);
   inline ::capnp::Orphan< ::cereal::UsbState> disownUsbState();
+
+  inline bool getAudioAmpFault();
+  inline void setAudioAmpFault(bool value);
+
+  inline bool getAudioAmpFaultEscalated();
+  inline void setAudioAmpFaultEscalated(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -28443,6 +28455,34 @@ inline void DeviceState::Builder::adoptUsbState(
 inline ::capnp::Orphan< ::cereal::UsbState> DeviceState::Builder::disownUsbState() {
   return ::capnp::_::PointerHelpers< ::cereal::UsbState>::disown(_builder.getPointerField(
       ::capnp::bounded<10>() * ::capnp::POINTERS));
+}
+
+inline bool DeviceState::Reader::getAudioAmpFault() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<198>() * ::capnp::ELEMENTS);
+}
+
+inline bool DeviceState::Builder::getAudioAmpFault() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<198>() * ::capnp::ELEMENTS);
+}
+inline void DeviceState::Builder::setAudioAmpFault(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<198>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool DeviceState::Reader::getAudioAmpFaultEscalated() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<199>() * ::capnp::ELEMENTS);
+}
+
+inline bool DeviceState::Builder::getAudioAmpFaultEscalated() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<199>() * ::capnp::ELEMENTS);
+}
+inline void DeviceState::Builder::setAudioAmpFaultEscalated(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<199>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool DeviceState::ThermalZone::Reader::hasName() const {

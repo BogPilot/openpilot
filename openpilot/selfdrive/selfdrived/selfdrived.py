@@ -28,6 +28,7 @@ from openpilot.selfdrive.ui.bogpilot.phase2_driver_alerts import create_driver_a
 from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
+from openpilot.selfdrive.selfdrived.audio_amp_alert import AudioAmpAlert
 
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
@@ -191,6 +192,7 @@ class SelfdriveD:
     self.recalibrating_seen = False
     self.dm_lockout_set = False
     self.dm_uncertain_alerted = False
+    self.audio_amp_alert = AudioAmpAlert()
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
@@ -327,6 +329,11 @@ class SelfdriveD:
       self.events.add(EventName.outOfSpace)
     if self.sm['deviceState'].memoryUsagePercent > 90 and not SIMULATION:
       self.events.add(EventName.lowMemory)
+
+    # Speaker amplifier setup not done (hardwared sets the flags): silent warning, never blocks engaging
+    for event_name in self.audio_amp_alert.update(self.sm.frame, self.sm.updated['deviceState'],
+                                                  self.sm['deviceState'].audioAmpFault, self.sm['deviceState'].audioAmpFaultEscalated):
+      self.events.add(event_name)
 
     # Alert if fan isn't spinning for 5 seconds
     if self.sm['peripheralState'].pandaType != log.PandaState.PandaType.unknown:

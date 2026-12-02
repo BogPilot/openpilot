@@ -1084,6 +1084,23 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.MID, VisualAlert.steerRequired, AudibleAlert.promptRepeat, .2),
   },
 
+  # Speaker amplifier setup not done (deviceState.audioAmpFault, see selfdrived/audio_amp_alert.py). A failed setup leaves the
+  # amplifier in global shutdown: alert sounds are silent. The text is the same at 120 s (permanent, silent) and at 300 s
+  # (the escalated burst, once). No NO_ENTRY / WARNING / disable entry on purpose: it never blocks engaging.
+  EventName.audioAmpFault: {
+    ET.PERMANENT: NormalPermanentAlert("Audio amp power issue", "Alert sounds may not play. Fully power cycle the comma."),
+  },
+
+  # The escalated burst: LOW priority, below every real warning (so a real hands-on nag wins). steerRequired + prompt is what
+  # the AP1 cluster turns into the Tesla IC chime and hold-wheel prompt while engaged; Pre-AP has no cluster path (comma only).
+  EventName.audioAmpFaultEscalated: {
+    ET.PERMANENT: Alert(
+      "Audio amp power issue",
+      "Alert sounds may not play. Fully power cycle the comma.",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.LOW, VisualAlert.steerRequired, AudibleAlert.prompt, .2),
+  },
+
   EventName.preapSpeedBlocked: {
     ET.WARNING: preap_speed_blocked_alert,
   },

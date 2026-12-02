@@ -78,7 +78,7 @@ class FakeSM:
       "deviceState": SimpleNamespace(
         chestnutPresent=False, thermalStatus=ThermalStatus.ok,
         freeSpacePercent=50, memoryUsagePercent=10, fanSpeedPercentDesired=0,
-        started=False),
+        audioAmpFault=False, audioAmpFaultEscalated=False, started=False),
       "modelV2": SimpleNamespace(
         meta=SimpleNamespace(
           laneChangeState=log.LaneChangeState.off,

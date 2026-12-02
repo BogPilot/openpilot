@@ -155,6 +155,10 @@ class HardwareBase(ABC):
   def initialize_hardware(self):
     pass
 
+  def init_amplifier(self) -> bool:
+    """Set up the speaker amplifier once. True if it is set up, or if this device has no amplifier to set up."""
+    return True
+
   def reset_internal_panda(self):
     pass
 

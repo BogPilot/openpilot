@@ -451,6 +451,13 @@ def power_draw_value(value: Any, has_value: bool, age_s: float | None, fresh_s: 
   return value if math.isfinite(value) else None
 
 
+# The speaker amplifier setup, from the time it was wanted (hardwared start, or an ignition-on enable after a power save):
+AMP_FAULT_S = 120.0     # not done yet: deviceState.audioAmpFault (silent permanent warning on the comma, offroad alert)
+AMP_ESCALATE_S = 300.0  # still not done: deviceState.audioAmpFaultEscalated (the warning again, once, IC chime where there is a path)
+# Extra setup tries after a failed one, seconds after the setup was wanted. Bounded: these three, then stop.
+AMP_RETRY_AT_S = (30.0, 90.0, 300.0)
+
+
 class PowerSaveWorker:
   """Runs the hardware init once, then each requested power save state, on one daemon thread and in order.
 
@@ -459,31 +466,61 @@ class PowerSaveWorker:
   (and so deviceState) for tens of seconds. Here the loop only posts the state it wants and never waits: the latest
   request wins, a state equal to the one already applied is not re-sent, and the first request is always applied (stock
   applies it on the first loop).
+
+  It also tracks whether the amplifier is set up, because a failed setup leaves it in global shutdown: alert sounds are then
+  silent and nothing else notices. A step that returns False failed (None and True succeeded; an exception failed). The
+  amplifier is wanted up from hardwared start, and again from each ignition-on enable after a power save; that is one
+  "episode". While the episode's latest enable attempt has not succeeded:
+    - after AMP_RETRY_AT_S[i] seconds the amplifier setup is tried again (amp_fn), three times, then it stops trying;
+    - fault_level() is 1 from AMP_FAULT_S and 2 from AMP_ESCALATE_S, and 0 as soon as an attempt succeeds.
+  A power save (amplifier off by design) closes the episode: level 0, and a failed power save step is ignored.
+  Reading the level is only a clock comparison, no hardware access.
   """
 
-  def __init__(self, init_fn: Callable[[], Any] | None, set_fn: Callable[[bool], Any]):
+  def __init__(self, init_fn: Callable[[], Any] | None, set_fn: Callable[[bool], Any],
+               amp_fn: Callable[[], Any] | None = None, clock: Callable[[], float] = time.monotonic):
     self._init_fn = init_fn
     self._set_fn = set_fn
+    self._amp_fn = amp_fn
+    self._clock = clock
     self._cond = threading.Condition()
     self._wanted: bool | None = None
     self.applied: bool | None = None
     self.initialized = False
     self.thread: threading.Thread | None = None
+    self._amp_ok = init_fn is None                     # nothing to set up
+    self._amp_since: float | None = clock()            # None: no episode (power save)
+    self._amp_tries = 0
 
   def request(self, enabled: bool) -> None:
     with self._cond:
       self._wanted = bool(enabled)
       self._cond.notify()
 
-  def _run(self, step: str, fn: Callable[[], Any]) -> None:
+  def fault_level(self) -> int:
+    """0: fine (or in power save). 1: setup not done for AMP_FAULT_S. 2: not done for AMP_ESCALATE_S."""
+    with self._cond:
+      if self._amp_since is None or self._amp_ok:
+        return 0
+      age = self._clock() - self._amp_since
+    return 2 if age >= AMP_ESCALATE_S else (1 if age >= AMP_FAULT_S else 0)
+
+  def _run(self, step: str, fn: Callable[[], Any]) -> bool:
     try:
-      fn()
+      result = fn()
     except Exception:
       cloudlog.exception(f"hardwared {step} failed")   # keep the thread alive for the next request
+      return False
+    return result is not False
+
+  def _enable_result(self, ok: bool) -> None:
+    with self._cond:
+      if self._amp_since is not None:
+        self._amp_ok = ok
 
   def run_init(self) -> None:
     if self._init_fn is not None and not self.initialized:
-      self._run("initialize_hardware", self._init_fn)
+      self._enable_result(self._run("initialize_hardware", self._init_fn))
     self.initialized = True
 
   def run_pending(self, timeout: float | None = 0.0) -> bool:
@@ -494,14 +531,33 @@ class PowerSaveWorker:
       wanted = self._wanted
       if wanted is None or wanted == self.applied:
         return False
-    self._run("set_power_save", lambda: self._set_fn(wanted))
+      if not wanted and self.applied:
+        # ignition on after a power save: the amplifier is wanted up again, a new episode
+        self._amp_since, self._amp_ok, self._amp_tries = self._clock(), False, 0
+    ok = self._run("set_power_save", lambda: self._set_fn(wanted))
+    if wanted:
+      with self._cond:
+        self._amp_since, self._amp_ok = None, True     # amplifier off by design: episode closed, the result is ignored
+    else:
+      self._enable_result(ok)
     self.applied = wanted
+    return True
+
+  def run_retry(self) -> bool:
+    """One extra amplifier setup try if the episode is failing and the next AMP_RETRY_AT_S time has come."""
+    with self._cond:
+      if (self._amp_fn is None or self._amp_since is None or self._amp_ok or self._amp_tries >= len(AMP_RETRY_AT_S)
+          or self._clock() - self._amp_since < AMP_RETRY_AT_S[self._amp_tries]):
+        return False
+      self._amp_tries += 1
+    self._enable_result(self._run("amplifier setup retry", self._amp_fn))
     return True
 
   def _loop(self, end_event: threading.Event) -> None:
     self.run_init()
     while not end_event.is_set():
       self.run_pending(timeout=DT_HW)
+      self.run_retry()
 
   def start(self, end_event: threading.Event) -> threading.Thread:
     self.thread = threading.Thread(target=self._loop, args=(end_event,), name="hardwared-power-save", daemon=True)

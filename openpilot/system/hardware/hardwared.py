@@ -123,6 +123,13 @@ def set_offroad_alert_if_changed(offroad_alert: str, show_alert: bool, extra_tex
   prev_offroad_states[offroad_alert] = (show_alert, extra_text)
   set_offroad_alert(offroad_alert, show_alert, extra_text)
 
+def set_amp_offroad_alert(level: int):
+  """Offroad_AudioAmpFailure from level 1 (amplifier setup not done for 120 s); from level 2 (300 s) it says so too."""
+  try:
+    set_offroad_alert_if_changed("Offroad_AudioAmpFailure", level >= 1, " Still not fixed after 5 minutes." if level >= 2 else None)
+  except Exception:
+    pass   # a libparams_c.so built before this key existed must never stop deviceState
+
 def touch_thread(end_event):
   count = 0
 
@@ -278,7 +285,7 @@ def hardware_thread(end_event, hw_queue) -> None:
 
   # The hardware init and every power save change talk to the speaker amplifier over I2C; a hung bus held this loop (no
   # deviceState) for tens of seconds. They run in order on their own thread; the loop only posts the wanted state.
-  power_save = PowerSaveWorker(HARDWARE.initialize_hardware, HARDWARE.set_power_save)
+  power_save = PowerSaveWorker(HARDWARE.initialize_hardware, HARDWARE.set_power_save, amp_fn=HARDWARE.init_amplifier)
   power_save.start(end_event)
   thermal_config = HARDWARE.get_thermal_config()
 
@@ -547,6 +554,13 @@ def hardware_thread(end_event, hw_queue) -> None:
     # NaN when the power monitor can't be read (or its last reading is older than POWER_FRESH_S): unknown, never 0 W
     msg.deviceState.powerDrawW = float("nan") if power_w is None else power_w
     msg.deviceState.somPowerDrawW = dev.get("som_power_draw", 0.)
+
+    # Speaker amplifier setup not done (the power save worker tracks it): a failed setup leaves it silent. Level 1 from 120 s,
+    # 2 from 300 s, 0 as soon as the setup succeeds. Only a clock comparison here, never the I2C bus.
+    amp_level = power_save.fault_level()
+    msg.deviceState.audioAmpFault = amp_level >= 1
+    msg.deviceState.audioAmpFaultEscalated = amp_level >= 2
+    set_amp_offroad_alert(amp_level)
 
     # Check if we need to shut down
     if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
