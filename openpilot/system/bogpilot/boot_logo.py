@@ -6,6 +6,16 @@ kept in sync for older AGNOS. This is a userspace file write on the
 AGNOS root filesystem (system partition remounted read-write only for
 the copy), not a splash-partition flash.
 
+Device types: AGNOS ships one 2160x1080 /usr/comma/bg.png for every device and
+magic.py scales it to the panel width (width x width/2, centered), so the comma
+four (mici, 536x240 panel) shows the same image scaled down. bg.png is written
+for tici, tizi and mici; the old bg.jpg weston splash only for tici and tizi.
+Unknown device types are skipped.
+
+The installer runs `python3 openpilot/system/bogpilot/boot_logo.py install`
+right after install so the image shows on the first boot; manager startup
+repeats it as a backup (a no-op when the image is already current).
+
 Off-device runs, including unit tests, are a no-op. Failures are logged
 and never block manager startup. The root filesystem is remounted
 read-write only for the copy, then restored to its previous options.
@@ -35,11 +45,31 @@ STOCK_BG_PNG_SHA256 = "a00615fa3128a693e44bafce86e651f351174cb20e4efe1dec7d9dafe
 BG_PNG_TARGET = Path("/usr/comma/bg.png")
 DEFAULT_TARGET = Path("/usr/comma/bg.jpg")
 ROOT_MOUNT = Path("/")
+DEVICE_MODEL_PATH = Path("/sys/firmware/devicetree/base/model")
+OLD_SPLASH_DEVICES = ("tici", "tizi")
+BG_PNG_DEVICES = ("tici", "tizi", "mici")
+# an explicit target with no device given keeps the original comma 3X behavior
+LEGACY_DEVICE = "tizi"
 ASSETS = Path(__file__).resolve().parents[2] / "selfdrive" / "assets" / "images"
 BOOT_LOGO_NAME = "bogpilot_boot_logo.png"
 STOCK_BG_NAME = "stock_bg.jpg"
 BOOT_BG_PNG_NAME = "bogpilot_bg.png"
 STOCK_BG_PNG_NAME = "stock_bg.png"
+
+
+def device_type(model_path: Path = DEVICE_MODEL_PATH) -> str | None:
+  """Device codename from the devicetree model, same rule as openpilot's hardware.py ("comma tizi" -> "tizi")."""
+  try:
+    model = model_path.read_bytes().decode(errors="ignore").strip("\x00").strip()
+  except OSError:
+    return None
+  return model.split("comma ")[-1] if model else None
+
+
+def _resolve_device(device: str | None, default_target: bool) -> str | None:
+  if device is not None:
+    return device
+  return device_type() if default_target else LEGACY_DEVICE
 
 
 def sha256_file(path: Path) -> str:
@@ -201,8 +231,10 @@ def _replace(source: Path, expected_sha: str, target: Path, ops: BootLogoOps, su
 
 
 def install_boot_logo(*, target: Path | None = None, source: Path | None = None,
-                      on_device: bool | None = None, ops: BootLogoOps | None = None) -> str:
+                      on_device: bool | None = None, ops: BootLogoOps | None = None,
+                      device: str | None = None) -> str:
   try:
+    default_target = target is None
     if target is None:
       target = DEFAULT_TARGET
       if on_device is None:
@@ -211,6 +243,9 @@ def install_boot_logo(*, target: Path | None = None, source: Path | None = None,
       on_device = True
     if not on_device:
       return "skipped-off-device"
+    dev = _resolve_device(device, default_target)
+    if dev not in OLD_SPLASH_DEVICES:
+      return f"skipped-device-{dev or 'unknown'}"
     return _replace(source or boot_logo_path(), BOOT_LOGO_SHA256, target, ops or default_ops(), "installed")
   except Exception:
     log.exception("boot logo install failed")
@@ -235,9 +270,11 @@ def restore_stock_boot_logo(*, target: Path | None = None, source: Path | None =
 
 
 def install_boot_bg_png(*, target: Path | None = None, source: Path | None = None,
-                        on_device: bool | None = None, ops: BootLogoOps | None = None) -> str:
+                        on_device: bool | None = None, ops: BootLogoOps | None = None,
+                        device: str | None = None) -> str:
   """Same guarded root-remount replace as install_boot_logo, for /usr/comma/bg.png (the file AGNOS 19.x magic.py shows)."""
   try:
+    default_target = target is None
     if target is None:
       target = BG_PNG_TARGET
       if on_device is None:
@@ -246,6 +283,9 @@ def install_boot_bg_png(*, target: Path | None = None, source: Path | None = Non
       on_device = True
     if not on_device:
       return "skipped-off-device"
+    dev = _resolve_device(device, default_target)
+    if dev not in BG_PNG_DEVICES:
+      return f"skipped-device-{dev or 'unknown'}"
     return _replace(source or boot_bg_png_path(), BOOT_BG_PNG_SHA256, target, ops or default_ops(), "installed")
   except Exception:
     log.exception("boot bg.png install failed")
@@ -267,3 +307,23 @@ def restore_stock_boot_bg_png(*, target: Path | None = None, source: Path | None
   except Exception:
     log.exception("stock boot bg.png restore failed")
     return "failed"
+
+
+def main(argv: list[str] | None = None) -> int:
+  """`boot_logo.py install` or `boot_logo.py restore`. Prints the result per file and never fails the caller."""
+  args = sys.argv[1:] if argv is None else argv
+  cmd = args[0] if args else "install"
+  if cmd == "install":
+    results = {"bg.jpg": install_boot_logo(), "bg.png": install_boot_bg_png()}
+  elif cmd == "restore":
+    results = {"bg.jpg": restore_stock_boot_logo(), "bg.png": restore_stock_boot_bg_png()}
+  else:
+    print("usage: boot_logo.py [install|restore]")
+    return 2
+  print(f"device={device_type() or 'unknown'} " + " ".join(f"{k}={v}" for k, v in results.items()))
+  return 0
+
+
+if __name__ == "__main__":
+  logging.basicConfig(level=logging.INFO)
+  sys.exit(main())

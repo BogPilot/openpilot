@@ -231,3 +231,55 @@ def test_install_and_restore_bg_png_roundtrip(tmp_path):
   assert bl.install_boot_bg_png(target=target, source=source, ops=ops) == "already-current"
   assert bl.restore_stock_boot_bg_png(target=target, source=stock, ops=ops) == "restored"
   assert bl.sha256_file(target) == STOCK_PNG and ops.options == "ro,relatime"
+
+
+def test_device_type_reads_devicetree_model(tmp_path):
+  model = tmp_path / "model"
+  model.write_bytes(b"comma tizi\x00")
+  assert bl.device_type(model) == "tizi"
+  model.write_bytes(b"comma mici\x00")
+  assert bl.device_type(model) == "mici"
+  model.write_bytes(b"\x00")
+  assert bl.device_type(model) is None
+  assert bl.device_type(tmp_path / "missing") is None
+
+
+def test_bg_png_installs_on_comma_four_and_three_x(tmp_path):
+  stock = bl.stock_bg_png_path()
+  for device in ("tizi", "mici"):
+    ops = RecordingOps()
+    target = tmp_path / f"bg_{device}.png"
+    target.write_bytes(stock.read_bytes())
+    assert bl.install_boot_bg_png(target=target, source=bl.boot_bg_png_path(), ops=ops, device=device) == "installed"
+    assert bl.sha256_file(target) == BG_PNG
+
+
+def test_unknown_device_is_skipped(tmp_path):
+  ops = RecordingOps()
+  target = tmp_path / "bg.png"
+  target.write_bytes(bl.stock_bg_png_path().read_bytes())
+  assert bl.install_boot_bg_png(target=target, source=bl.boot_bg_png_path(), ops=ops, device="pc") == "skipped-device-pc"
+  assert ops.remounts == [] and ops.copies == []
+  assert bl.sha256_file(target) == STOCK_PNG
+
+
+def test_old_weston_splash_skipped_on_comma_four(tmp_path, assets):
+  logo, _ = assets
+  ops = RecordingOps()
+  target = tmp_path / "bg.jpg"
+  target.write_bytes(b"stale-background")
+  assert bl.install_boot_logo(target=target, source=logo, ops=ops, device="mici") == "skipped-device-mici"
+  assert ops.remounts == [] and ops.copies == []
+
+
+def test_cli_is_noop_off_device(capsys):
+  assert bl.main(["install"]) == 0
+  out = capsys.readouterr().out
+  assert "bg.jpg=skipped-off-device" in out and "bg.png=skipped-off-device" in out
+  assert bl.main(["restore"]) == 0
+  assert bl.main(["bogus"]) == 2
+
+
+def test_installer_runs_boot_background_step():
+  installer = Path(bl.__file__).resolve().parents[2] / "selfdrive" / "ui" / "installer" / "installer.cc"
+  assert "openpilot/system/bogpilot/boot_logo.py install" in installer.read_text()
