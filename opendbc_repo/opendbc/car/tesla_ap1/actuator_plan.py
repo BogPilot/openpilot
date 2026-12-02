@@ -25,17 +25,19 @@ import numpy as np
 clip = np.clip
 from opendbc.car.tesla_ap1.epas_gate import EAC_BLOCKING_STATUS
 from opendbc.car.tesla_ap1.hso import AP1_HANDS_ON_LEVEL
-from opendbc.car.tesla_ap1.lateral_limits import limit_lat_accel_angle, panda_rate_ceiling
+from opendbc.car.tesla_ap1.lateral_limits import limit_lat_accel_angle, max_jerk_angle_step_deg, panda_rate_ceiling
 from opendbc.car.tesla_ap1.steer_fault import AP1_LATCHED_ANGLE_ERRORS
 from opendbc.car.tesla_ap1 import tesla_tuning as _tt
 from opendbc.car.tesla_ap1.values import CarControllerParams
 
 
 def apply_std_steer_angle_limits(apply_angle, apply_angle_last, v_ego, LIMITS):
-  """0.9.7 openpilot angle rate limiter (speed-interpolated up/down tables) for AP1 and Pre-AP, capped below the panda tables."""
+  """0.9.7 openpilot angle rate limiter (speed-interpolated up/down tables) for AP1 and Pre-AP, capped below the panda tables
+  and at the lateral-jerk ceiling (one step per 0x488 frame)."""
   steer_up = apply_angle_last * apply_angle >= 0. and abs(apply_angle) > abs(apply_angle_last)
   rate_limits = LIMITS.ANGLE_RATE_LIMIT_UP if steer_up else LIMITS.ANGLE_RATE_LIMIT_DOWN
-  angle_rate_lim = min(np.interp(v_ego, rate_limits.speed_bp, rate_limits.angle_v), panda_rate_ceiling(v_ego, steer_up))
+  angle_rate_lim = min(np.interp(v_ego, rate_limits.speed_bp, rate_limits.angle_v), panda_rate_ceiling(v_ego, steer_up),
+                       max_jerk_angle_step_deg(v_ego))
   return float(np.clip(apply_angle, apply_angle_last - angle_rate_lim, apply_angle_last + angle_rate_lim))
 
 # safety_tesla.h tesla_tx_hook: type 0 is NONE and type 3 is DISABLED.

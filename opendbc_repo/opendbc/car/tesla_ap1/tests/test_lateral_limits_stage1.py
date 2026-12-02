@@ -83,7 +83,7 @@ def test_rate_trim_only_lowers_and_is_min_of_old_and_panda():
       start = 5.0  # away from the 0 corner
       out = apply_std_steer_angle_limits(start + 1e3 if up else start - 1e3, start, v, OLD)
       step = abs(out - start)
-      assert step == pytest.approx(min(cur, ceil), abs=1e-6), (v, up)
+      assert step == pytest.approx(min(cur, ceil, LL.max_jerk_angle_step_deg(v)), abs=1e-6), (v, up)
       assert step <= cur + 1e-9
 
 
@@ -233,7 +233,8 @@ def test_host_rate_steps_are_accepted_by_the_panda_and_old_windows_are_refused(p
         tbl_new = LL.panda_rate_ceiling(v, up)
         lim = OLD.ANGLE_RATE_LIMIT_UP if up else OLD.ANGLE_RATE_LIMIT_DOWN
         old_step = float(np.interp(v, lim.speed_bp, lim.angle_v))
-        for step, must_accept in ((min(tbl_new, old_step), True), (old_step, None)):
+        # the host step now also carries the lateral-jerk ceiling (stage 2)
+        for step, must_accept in ((min(tbl_new, old_step, LL.max_jerk_angle_step_deg(v)), True), (old_step, None)):
           counts = round(step * 10)
           target = sign * (base + counts if up else base - counts)
           ok = _panda_accepts(cls, v, sign * base, target)
@@ -243,3 +244,31 @@ def test_host_rate_steps_are_accepted_by_the_panda_and_old_windows_are_refused(p
             closed_windows += 1
   # the old host tables only exceeded the panda allowance below ~1.7 m/s (calc); above that the trim just adds the CAN-step margin
   assert closed_windows > 0, "expected the panda to refuse the old host step somewhere (the window this change closes)"
+
+
+def test_jerk_ceiling_agrees_with_the_stock_vehicle_model_and_only_lowers():
+  # stage 2: opendbc get_max_angle_delta_vm with the legacy Model S model at 50 Hz (STEER_STEP 2 at 100 Hz)
+  from opendbc.car import scale_tire_stiffness_per_mass
+  from opendbc.car.lateral import AngleSteeringLimitsVM, get_max_angle_delta_vm
+  from opendbc.car.vehicle_model import VehicleModel
+  wb = LL.LEGACY_S_WHEELBASE
+  tf, tr = scale_tire_stiffness_per_mass(wb, wb / 2, 1.0)
+  CP = structs.CarParams.new_message(wheelbase=wb, centerToFront=wb / 2, steerRatio=LL.LEGACY_S_STEER_RATIO, tireStiffnessFrontPerMass=tf,
+                                     tireStiffnessRearPerMass=tr, rotationalInertiaPerMass=1.0)
+  VM = VehicleModel(CP)
+  limits = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(360), STEER_STEP=2)
+  for v in SPEEDS[2:]:
+    assert LL.max_jerk_angle_step_deg(v) == pytest.approx(get_max_angle_delta_vm(v, VM, limits), rel=2e-3), v
+  # about 46 / 20 / 13 deg/s at 15 / 25 / 35 m/s; the host step never exceeds the old tables
+  for v, dps in ((15.0, 45.7), (25.0, 19.8), (35.0, 12.6)):
+    assert LL.max_jerk_angle_step_deg(v) * LL.STEER_FRAME_HZ == pytest.approx(dps, abs=0.3)
+  for v in SPEEDS:
+    for up in (True, False):
+      start = 5.0
+      out = apply_std_steer_angle_limits(start + 1e3 if up else start - 1e3, start, v, OLD)
+      assert abs(out - start) <= LL.max_jerk_angle_step_deg(v) + 1e-9
+
+
+def test_steer_frame_rate_matches_the_panda_headers():
+  for name in ("tesla_ap1.h", "tesla_preap.h"):
+    assert f".frequency = {int(LL.STEER_FRAME_HZ)}U" in _header(name), name
