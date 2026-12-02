@@ -1,7 +1,7 @@
 """0x560 path, end to end in libsafety (test only, no safety change): the host's 0x560 records on bus 0 are consumed by
 tesla_preap_tx_hook (the donor config is applied) and refused, so the board's can_send never queues them for a transceiver;
 on buses 1 and 2 they are not on the TX list, refused and not applied. The panda's own bus-1 gateway frames never use 0x560.
-Other safety modes: NOOUTPUT and ELM327 refuse 0x560; ALLOUTPUT would pass it, and the host stream only runs while a panda
+Other safety modes: NOOUTPUT and ELM327 refuse 0x560; ALLOUTPUT is not in the mode table, and the host stream only runs while a panda
 reports the car's safety model and param (radar_donor.py RadarDonorStream: no 0x560 without link.safety_ok)."""
 import pytest
 
@@ -75,12 +75,18 @@ def test_panda_gateway_frames_never_use_0x560():
   assert frames and all(f[0] != RADAR_VIN_ADDR and f[1] == 1 for f in frames)
 
 
-@pytest.mark.parametrize("mode,passes", [("noOutput", False), ("elm327", False), ("allOutput", True)])
+@pytest.mark.parametrize("mode,passes", [("noOutput", False), ("elm327", False)])
 def test_other_safety_modes(mode, passes):
   assert lib.set_safety_hooks(int(getattr(CarParams.SafetyModel, mode)), 0) == 0
   lib.init_tests()
   addr, dat = _records("")[0]
   assert bool(lib.safety_tx_hook(pkt(addr, bytearray(dat), 0))) is passes
+
+
+def test_all_output_cannot_be_set_so_0x560_is_refused():
+  assert lib.set_safety_hooks(int(CarParams.SafetyModel.allOutput), 0) == -1
+  addr, dat = _records("")[0]
+  assert not lib.safety_tx_hook(pkt(addr, bytearray(dat), 0))
 
 
 def test_host_stream_needs_the_panda_in_the_cars_mode():

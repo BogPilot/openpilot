@@ -17,7 +17,7 @@ def can_printer():
   time.sleep(1)
 
   p.can_clear(0xFFFF)
-  p.set_safety_mode(CarParams.SafetyModel.allOutput)
+  p.set_safety_mode(CarParams.SafetyModel.noOutput)
 
   start = sec_since_boot()
   lp = sec_since_boot()

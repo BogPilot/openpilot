@@ -58,7 +58,8 @@ For example, to receive CAN messages:
 >>> panda = Panda()
 >>> panda.can_recv()
 ```
-And to send one on bus 0:
+And to send one on bus 0 (upstream firmware; BogPilot's panda has no `allOutput` mode, so there only a car mode's own
+messages or ELM327 diagnostic frames can be sent):
 ``` python
 >>> from opendbc.car.structs import CarParams
 >>> panda.set_safety_mode(CarParams.SafetyModel.allOutput)

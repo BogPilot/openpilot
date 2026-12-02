@@ -1244,7 +1244,8 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
   ELM327, allOutput, noOutput, silent or another param. The stream runs in any gear, including a card start already in Drive,
   only while disengaged, and only until src-129 gateway echoes show the gateway is open; it starts again if those echoes stop
   or the panda re-inits. Panda safety is unchanged. Details: `docs/tesla/DIVERGENCES_preap_radar_donor_vin.md` section 2.
-- Why: in allOutput or ELM327 the panda does not consume 0x560, so it could reach the car bus. Holding the stream for Park
+- Why: in ELM327 the panda does not consume 0x560 (allOutput, which would pass it, is no longer in the mode table), so it
+  could reach the car bus. Holding the stream for Park
   after a start already in Drive left the gateway closed for the whole drive.
 - Safety-relevant: yes (keeps a config frame off the car bus; a closed gateway is warning-only).
 - Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_mode_gates.py`,
@@ -1423,3 +1424,16 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Why: a non blocking param write is visible only after its fsync. In the Nov 30 bench logs the detector fired 1.23-1.25 s into every hold, but while engaged the published mode switched 0.35-3.2 s later, usually after the stalk was released, so the switch looked tied to the release. Parked holds already switched within 0.07 s.
 - Safety-relevant: the mode now switches at the hold time the driver chose instead of up to ~3 s later. No change to the detector, engagement, the stalk buttons, set speed, tap rules, controls limits, the panda or CAN. A write that never lands reverts to the saved value after 5 s.
 - Tests: `openpilot/selfdrive/selfdrived/tests/test_ap1_stalk_experimental_pending.py`.
+
+## Panda: no all-output mode in the safety mode table
+- Platforms: every car (panda firmware and the host libsafety / libpanda test builds).
+- Reference behavior: upstream opendbc registers `SAFETY_ALLOUTPUT` (17) in the `ALLOW_DEBUG` block of `safety.h`; one set-safety-mode
+  request turns on TX of any message on any bus with controls allowed (param 1 also forwards bus 0 and bus 2).
+- Our behavior: the entry and its hooks are removed (`safety.h`, `modes/defaults.h`, `declarations.h`). A request for mode 17 finds no
+  table entry and the board falls back to SILENT, in every build. `#define SAFETY_ALLOUTPUT 17U` and the `car.capnp` enum stay, so logs
+  and tools still decode it. ELM327, NOOUTPUT, SILENT and the car modes are unchanged.
+- Why: the shipped firmware is a debug build; no request should open an unrestricted TX mode on it.
+- Safety-relevant: yes (removes a whitelist-free TX mode). pandad never sets it (SILENT, NOOUTPUT, ELM327, car mode).
+- Tests: `opendbc_repo/opendbc/safety/tests/test_defaults.py` (`test_all_output_is_not_in_the_mode_table`),
+  `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_0x560_path.py`, `panda/tests/usbprotocol/test_comms.py` (now ELM327 frames).
+  `openpilot/selfdrive/pandad/tests/test_pandad_loopback.py` is skipped. Upstream HITL tests that set allOutput are not run by BogPilot.

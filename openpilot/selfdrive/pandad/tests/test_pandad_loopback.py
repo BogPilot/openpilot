@@ -72,6 +72,7 @@ def send_random_can_messages(sendcan, count):
   return sent_msgs
 
 
+@unittest.skip("needs SAFETY_ALLOUTPUT, which is not in BogPilot's panda mode table")
 class TestBoarddLoopback(OpenpilotTestCase):
   COMMA_HARDWARE_TEST = True
   @classmethod

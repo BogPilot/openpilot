@@ -30,9 +30,18 @@ def random_can_messages(n, bus=None):
   return msgs
 
 
+def random_diag_messages(n, bus):
+  # 8-byte ISO 15765-4 frames, the only TX ELM327 allows (SAFETY_ALLOUTPUT is not in BogPilot's mode table)
+  msgs = []
+  for _ in range(n):
+    address = random.choice((0x700 | random.randint(0, 0xFF), 0x18DA00F1 | (random.randint(0, 0xFF) << 8), 0x18DB33F1))
+    msgs.append((address, bytes(random.getrandbits(8) for _ in range(8)), bus))
+  return msgs
+
+
 class TestPandaComms(unittest.TestCase):
   def setUp(self):
-    lpp.set_safety_hooks(CarParams.SafetyModel.allOutput, 0)
+    lpp.set_safety_hooks(CarParams.SafetyModel.elm327, 0)
     lpp.comms_can_reset()
 
   def test_tx_queues(self):
@@ -79,7 +88,7 @@ class TestPandaComms(unittest.TestCase):
 
   def test_comms_reset_tx(self):
     # store some test messages in the queue
-    test_msg = (0x100, b"test", 0)
+    test_msg = (0x7E0, b"testtest", 0)
     packed = pack_can_buffer([test_msg for _ in range(100)], chunk=True)
 
     # write a small chunk such that we have some overflow
@@ -107,7 +116,7 @@ class TestPandaComms(unittest.TestCase):
     for bus in range(3):
       with self.subTest(bus=bus):
         for _ in range(100):
-          msgs = random_can_messages(200, bus=bus)
+          msgs = random_diag_messages(200, bus)
           packed = pack_can_buffer(msgs)
 
           # Simulate USB bulk chunks

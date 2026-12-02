@@ -351,7 +351,6 @@ extern const safety_hooks chrysler_hooks;
 extern const safety_hooks chrysler_cusw_hooks;
 extern const safety_hooks elm327_hooks;
 extern const safety_hooks nooutput_hooks;
-extern const safety_hooks alloutput_hooks;
 extern const safety_hooks ford_hooks;
 extern const safety_hooks gm_hooks;
 extern const safety_hooks honda_nidec_hooks;

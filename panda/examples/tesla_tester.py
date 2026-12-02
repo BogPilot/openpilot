@@ -11,8 +11,8 @@ def tesla_tester():
   body_bus_num = 1  # My TDC to OBD adapter has PT on bus0 BDY on bus1 and CH on bus2
   p.set_can_speed_kbps(body_bus_num, body_bus_speed)
 
-  # Now set the panda from its default of SAFETY_SILENT (read only) to SAFETY_ALLOUTPUT
-  # Careful, as this will let us send any CAN messages we want (which could be very bad!)
+  # Upstream sets SAFETY_ALLOUTPUT here to send any CAN message. BogPilot's panda has no such mode, so this example
+  # needs a local development build that keeps it; on a BogPilot panda the sends below are refused.
   print("Setting Panda to output mode...")
   p.set_safety_mode(CarParams.SafetyModel.allOutput)
 
