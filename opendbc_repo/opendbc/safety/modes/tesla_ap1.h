@@ -80,6 +80,14 @@ static bool tesla_ap1_long_tx_seen = false;
 static bool tesla_ap1_angle_active = false;
 static uint32_t tesla_ap1_angle_active_ts = 0U;
 
+// Gas onset: the car side learns of a press from the same DI_torque1 signal, one CarState later than the panda. For
+// TESLA_AP1_GAS_ONSET_GRACE_US after the panda first sees the press, one DAS_control frame that asks for no acceleration
+// (accelMax exactly 0.0, accelMin in [-1.52, 0.0] m/s^2) still passes while controls are allowed. 20 ms is half the
+// 25 Hz DAS_control period, so at most one frame. Any positive request is refused from the first pressed frame, as before.
+#define TESLA_AP1_GAS_ONSET_GRACE_US 20000U
+static bool tesla_ap1_gas_onset_open = false;
+static uint32_t tesla_ap1_gas_onset_ts = 0U;
+
 #define TESLA_AP1_CLUSTER_LEN 3
 static uint32_t tesla_ap1_cluster_tx_ts[TESLA_AP1_CLUSTER_LEN] = {0U, 0U, 0U};
 static bool tesla_ap1_cluster_tx_seen[TESLA_AP1_CLUSTER_LEN] = {false, false, false};
@@ -166,7 +174,15 @@ static void tesla_ap1_rx_hook(const CANPacket_t *msg) {
 
     // DI_torque1 (0x108): gas pressed
     if (msg->addr == 0x108U) {
-      gas_pressed = (msg->data[6] != 0U);
+      const bool pressed = (msg->data[6] != 0U);
+      if (pressed && !gas_pressed) {
+        tesla_ap1_gas_onset_open = true;
+        tesla_ap1_gas_onset_ts = microsecond_timer_get();
+      }
+      if (!pressed) {
+        tesla_ap1_gas_onset_open = false;
+      }
+      gas_pressed = pressed;
     }
 
     // BrakeMessage (0x20a)
@@ -363,7 +379,17 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
       // The standby shape only while disengaged. Engaged with the gas pressed gets the stock rule (inactive accel only).
       bool standby_ok = tesla_ap1_standstill && !controls_allowed &&
                         tesla_ap1_standby_frame(msg, raw_accel_min, raw_accel_max);
-      if (!standby_ok) {
+      // Gas onset grace (see TESLA_AP1_GAS_ONSET_GRACE_US): one frame, no acceleration asked, controls allowed.
+      const int TESLA_AP1_GAS_ONSET_MIN_ACCEL = 337;  // -1.52 m/s^2, the standby floor
+      const bool gas_onset_ok = controls_allowed && gas_pressed_prev && tesla_ap1_gas_onset_open &&
+                                (safety_get_ts_elapsed(microsecond_timer_get(), tesla_ap1_gas_onset_ts) <= TESLA_AP1_GAS_ONSET_GRACE_US) &&
+                                (raw_accel_max == TESLA_AP1_LONG_LIMITS.inactive_accel) &&
+                                (raw_accel_min >= TESLA_AP1_GAS_ONSET_MIN_ACCEL) &&
+                                (raw_accel_min <= TESLA_AP1_LONG_LIMITS.inactive_accel);
+      if (gas_onset_ok) {
+        tesla_ap1_gas_onset_open = false;
+      }
+      if (!standby_ok && !gas_onset_ok) {
         violation |= longitudinal_accel_checks(raw_accel_max, TESLA_AP1_LONG_LIMITS);
         violation |= longitudinal_accel_checks(raw_accel_min, TESLA_AP1_LONG_LIMITS);
       }
@@ -490,6 +516,8 @@ static safety_config tesla_ap1_init_config(uint16_t param) {
   tesla_ap1_steer_tx_seen = false;
   tesla_ap1_angle_active = false;
   tesla_ap1_angle_active_ts = 0U;
+  tesla_ap1_gas_onset_open = false;
+  tesla_ap1_gas_onset_ts = 0U;
   tesla_ap1_long_tx_seen = false;
   tesla_ap1_last_steer_tx_ts = 0;
   tesla_ap1_last_long_tx_ts = 0;

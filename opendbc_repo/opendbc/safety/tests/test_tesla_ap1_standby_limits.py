@@ -90,6 +90,7 @@ class TestTeslaAp1StandbyLimits(unittest.TestCase):
 
   def test_engaged_with_gas_only_inactive(self):
     self.init(allowed=True, speed_mph=60.0, gas=True)
+    l.set_timer(1000 + 25_000)                                      # past the 20 ms gas-onset window (test_tesla_ap1_gas_onset)
     self.assertFalse(self.tx(das_control(accel_min=-3.52)))         # the old hole
     self.assertFalse(self.tx(das_control()))                        # standby shape is not for an engaged car
     self.assertFalse(self.tx(das_control(set_speed_kph=50, accel_min=-1.0)))
