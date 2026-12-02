@@ -10,7 +10,7 @@ import math
 import time
 
 from pathlib import Path
-from opendbc.car.tesla_ap1.preap.accel_limits import get_preap_accel_limits
+from opendbc.car.tesla_ap1.preap.accel_limits import cap_preap_accel_request, get_preap_accel_limits
 from opendbc.car.tesla_ap1.preap.engagement import Mode
 from opendbc.car.tesla_ap1.preap.pedal_authority import (
   ENGAGE_GRACE_FRAMES,
@@ -258,6 +258,9 @@ class PreAPLongController:
             accel_request = max(0.0, min(accel_request, accel_cap))
             accel_effort_limits = (0.0, accel_cap)
             pedal_ramp_rate_up = ENGAGE_GRACE_PEDAL_RAMP_RATE_UP
+          else:
+            # After the ramp the same envelope stays the ceiling, at the current speed (NAP-style profile peak 0.9-1.1 m/s^2).
+            accel_request = cap_preap_accel_request(accel_request, CS.out.vEgo, self._personality())
 
           self.prev_pedal_di = self.vdas.update(
             accel_request, CS.out.vEgo, self.prev_pedal_di,
