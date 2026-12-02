@@ -18,6 +18,7 @@ What's new
 * Tesla AP1 and Pre-AP steering: how fast the wheel turns is also held to the stock lateral jerk limit, in openpilot and in the panda. At highway speed the wheel returns toward center more gently (about 20 deg/s at 55 mph instead of 40)
 * Tesla AP1 and Pre-AP: each steering session starts from the measured wheel angle, so the first steering command after a pause is no longer refused
 * Panda: the unrestricted all-output debug mode is removed from the firmware. The panda is reflashed once on the next update
+* comma 4: the driver camera now shows while the car is in reverse, as it does on the comma 3X, when Show Driver Camera When In Reverse is on (it is on by default). Touches are ignored while it is up, alerts still show over it, and leaving reverse returns to the road view
 
 Earlier update
 =======================
