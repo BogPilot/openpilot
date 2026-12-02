@@ -1,5 +1,7 @@
 What's new
 =======================
+* BogPilot installer: a stalled download is stopped after 60 s and tried again (up to 3 times), a failed install shows the reason on the screen and returns to setup instead of freezing, and on a new or freshly flashed comma 4 the install no longer stops at 10%: if updating the stored openpilot fails, it downloads a clean copy
+* Boot image: the installer sets the BogPilot boot image, so it shows from the first boot after installing. Startup still checks it on every boot. The comma 4 uses the same image, scaled by AGNOS to its screen
 * Alert sounds: with the Alert Volume Controller on, Prompt and Warning alerts never play quieter than the automatic volume, whatever their slider says. Engage, Disengage and Refuse sounds can still be set quieter
 * Forced stops: while openpilot brings the car to a forced stop, the screen counts down the distance ("Stopping in 150 ft"), then shows "Holding at a forced stop" until you press the gas pedal or Resume
 * Speaker amplifier: when it fails to start, alert sounds could be silent with no warning. openpilot now tries again, and after 2 minutes shows "Audio amp power issue / Alert sounds may not play. Fully power cycle the comma." on the screen and as an offroad alert. It never blocks engaging
