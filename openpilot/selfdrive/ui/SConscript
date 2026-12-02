@@ -13,12 +13,10 @@ if GetOption('extras') and arch == "comma_arm64":
 
   raylib_libs = common + ["raylib_comma", "GLESv2", "EGL", "gbm", "drm"]
 
-  release = "release3"
+  # BogPilot installers: the git URL is in installer.cc, the branch is set here
   installers = [
-    ("openpilot", release),
-    ("openpilot_test", f"{release}-staging"),
-    ("openpilot_nightly", "nightly"),
-    ("openpilot_internal", "nightly-dev"),
+    ("bogpilot", "bogpilot-tesla"),
+    ("bogpilot_fix", "bogpilot-tesla-fix"),
   ]
 
   cont = raylib_env.Command("installer/continue_openpilot.o", "installer/continue_openpilot.sh",
@@ -31,8 +29,6 @@ if GetOption('extras') and arch == "comma_arm64":
                               "ld -r -b binary -o $TARGET $SOURCE")
   for name, branch in installers:
     d = {'BRANCH': f"'\"{branch}\"'"}
-    if "internal" in name:
-      d['INTERNAL'] = "1"
 
     obj = raylib_env.Object(f"installer/installers/installer_{name}.o", ["installer/installer.cc"], CPPDEFINES=d)
     f = raylib_env.Program(f"installer/installers/installer_{name}", [obj, cont, inter, inter_bold, inter_light], LIBS=raylib_libs)
