@@ -111,6 +111,7 @@ class LateralStage1Mixin:
         # measured wheel one degree inside the bound so the rate window is never the reason for a result
         for cmd, ok in ((bound - 3, True), (bound + 3, False)):
           self.setup_car(mph * MPH, sign * (bound - 10) / 10.0)
+          l.set_desired_angle_last(sign * cmd)   # last command already there: neither rate check is the reason (stage 2)
           self.assertEqual(self.tx(sign * cmd), ok, (mph, sign, cmd, bound))
 
   def test_a_violation_puts_the_rate_reference_back_on_the_wheel(self):

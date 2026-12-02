@@ -272,13 +272,20 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
         {2., 7., 17.},
         {9., 5., 4.5}
       },
-      .frequency = 20U,  // DAS_steeringControl ~20 Hz on AP1
+      .frequency = 50U,  // DAS_steeringControl is sent at 50 Hz on AP1 (every second 100 Hz CarController step)
     };
     bool steer_control_enabled = (steer_control_type != 0) &&  // NONE
                                  (steer_control_type != 3);    // DISABLED
 
+    // Lateral-jerk bound and message count (stage 2). Before the table check, which moves the rate reference.
+    const bool jerk_violation = steer_angle_jerk_check(desired_angle, steer_control_enabled, controls_allowed,
+                                                       TESLA_AP1_STEERING_LIMITS, TESLA_LEGACY_LAT_ACCEL_PARAMS);
     if (steer_angle_cmd_checks(desired_angle, steer_control_enabled, TESLA_AP1_STEERING_LIMITS)) {
       violation = true;
+    }
+    if (jerk_violation) {
+      violation = true;
+      steer_angle_reset_to_meas(TESLA_AP1_STEERING_LIMITS);
     }
     // Lateral-accel bound and +-360 deg on ANGLE commands (stage 1; the rate tables above are unchanged).
     if (steer_angle_lat_accel_check(desired_angle, steer_control_enabled, controls_allowed, TESLA_AP1_STEERING_LIMITS,

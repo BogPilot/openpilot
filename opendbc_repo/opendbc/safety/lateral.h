@@ -438,3 +438,30 @@ bool steer_angle_lat_accel_check(int desired_angle, bool steer_control_enabled, 
   }
   return violation;
 }
+
+// BogPilot legacy Tesla (AP1 / Pre-AP) lateral stage 2: lateral-jerk bound on the change of an ANGLE command from the last one,
+// and the real-time message count, for the modes whose rate is otherwise limited only by the lookup tables. Same jerk constant,
+// vehicle model and fudged speed as steer_angle_cmd_checks_vm, symmetric up and down, per command frame at limits.frequency.
+// Tightening only. Reads desired_angle_last and does not move it: call it before the table check (which moves it), and on a
+// violation put the reference back on the measured wheel with steer_angle_reset_to_meas().
+bool steer_angle_jerk_check(int desired_angle, bool steer_control_enabled, bool lateral_allowed, const AngleSteeringLimits limits,
+                            const AngleSteeringParams params) {
+  static const float MAX_LATERAL_JERK = 3.0 + (EARTH_G * AVERAGE_ROAD_ROLL);  // ~3.6 m/s^3
+
+  bool violation = false;
+  if (lateral_allowed && steer_control_enabled) {
+    const float fudged_speed = SAFETY_MAX((vehicle_speed.min / VEHICLE_SPEED_FACTOR) - 1.0, 1.0);
+    const float curvature_factor = get_curvature_factor(fudged_speed, params);
+    const float max_curvature_rate_sec = MAX_LATERAL_JERK / (fudged_speed * fudged_speed);
+    const float max_angle_rate_sec = get_angle_from_curvature(max_curvature_rate_sec, curvature_factor, params);
+    const float max_angle_delta = max_angle_rate_sec / (float)limits.frequency;
+    const int max_angle_delta_can = (max_angle_delta * limits.angle_deg_to_can) + 1.;
+    violation |= safety_max_limit_check(desired_angle, desired_angle_last + max_angle_delta_can, desired_angle_last - max_angle_delta_can);
+    violation |= rt_angle_rate_limit_check(limits);
+  }
+  return violation;
+}
+
+void steer_angle_reset_to_meas(const AngleSteeringLimits limits) {
+  desired_angle_last = SAFETY_CLAMP(angle_meas.values[0], -limits.max_angle, limits.max_angle);
+}

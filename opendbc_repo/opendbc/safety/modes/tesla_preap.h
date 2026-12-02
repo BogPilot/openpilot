@@ -326,6 +326,12 @@ static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
     if (steer_control_enabled && tesla_preap_epas_blocking) {
       violation = true;   // never ANGLE while hands are high or the EPAS is refusing
     }
+    // Lateral-jerk bound and message count (stage 2). Before the table check, which moves the rate reference.
+    const bool jerk_violation = steer_angle_jerk_check(desired_angle, steer_control_enabled, lateral_allowed,
+                                                       TESLA_PREAP_STEERING_LIMITS, TESLA_LEGACY_LAT_ACCEL_PARAMS);
+    if (jerk_violation) {
+      violation = true;
+    }
     if (steer_angle_cmd_checks_with_lateral_permission(desired_angle, steer_control_enabled, TESLA_PREAP_STEERING_LIMITS, lateral_allowed) ||
         (desired_angle < -TESLA_PREAP_STEERING_LIMITS.max_angle) || (desired_angle > TESLA_PREAP_STEERING_LIMITS.max_angle)) {
       violation = true;
@@ -337,6 +343,9 @@ static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
     }
     if (steer_control_type > 1) {
       violation = true;
+    }
+    if (jerk_violation) {
+      steer_angle_reset_to_meas(TESLA_PREAP_STEERING_LIMITS);
     }
   }
 

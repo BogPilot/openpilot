@@ -57,9 +57,10 @@ def steer_cmd(angle_can, control_type=1):
 
 SPEED_MPS = 8.0
 # At SPEED_MPS=8, decoded speed rounds to 8001 (factor 1000) so fudged_speed=7.001;
-# interpolate yields int deltas 40 up / 50 down (not the exact-breakpoint 41/51).
-DELTA_UP = 40
-DELTA_DOWN = 50
+# interpolate yields int deltas 40 up / 50 down (not the exact-breakpoint 41/51). The lateral-jerk bound (stage 2) allows
+# int(191.4 deg/s / 50 * 10 + 1) = 39 counts at that fudged speed in both directions, so the normal window is 39 / 39.
+DELTA_UP = 39
+DELTA_DOWN = 39
 STANDBY = 1
 ENABLED = 2
 

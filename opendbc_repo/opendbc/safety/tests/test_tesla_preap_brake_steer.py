@@ -45,7 +45,7 @@ class TestBrakeKeepsSteering(BrakeSteerCase):
   def test_brake_press_keeps_steering_and_blocks_the_pedal(self):
     self.engaged_then_braked()
     self.assertTrue(self.tx(steer(0)), "steering carries on through the press")
-    self.assertTrue(self.tx(steer(20)))
+    self.assertTrue(self.tx(steer(15)))   # 1.5 deg: inside the tables and the lateral-jerk bound (17 counts at 12 m/s)
     self.assertFalse(self.tx(pedal_cmd(1500, True)), "enabled pedal blocked")
     self.assertTrue(self.tx(pedal_cmd(0, False)), "disabled (idle) pedal frames still go out")
     self.assertTrue(self.tx(pedal_cmd(400, False)))
@@ -73,7 +73,7 @@ class TestBrakeKeepsSteering(BrakeSteerCase):
   def test_rate_limits_and_angle_cap_still_apply_through_the_press(self):
     self.engaged_then_braked()
     self.assertTrue(self.tx(steer(0)))
-    self.assertTrue(self.tx(steer(30)))
+    self.assertTrue(self.tx(steer(15)))
     self.assertFalse(self.tx(steer(600)), "a 60 deg jump in one command is a rate violation")
     self.assertFalse(self.tx(steer(3601)), "past the 360 deg cap")
 
