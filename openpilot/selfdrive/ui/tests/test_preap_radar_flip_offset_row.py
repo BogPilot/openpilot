@@ -102,5 +102,25 @@ class TestPreApRadarFlipOffset(unittest.TestCase):
       self.assertFalse(self.model.visible(key))
 
 
+  def test_shown_at_every_tuning_level(self):
+    from openpilot.selfdrive.ui.bogpilot import tuning_level
+    for key in (RADAR_FLIP, RADAR_OFFSET):
+      self.assertIsNone(tuning_level.row_level(key))
+      for level in range(tuning_level.MINIMAL, tuning_level.DEVELOPER + 1):
+        self.assertTrue(tuning_level.row_visible(key, level), (key, level))
+
+
+  def test_in_the_vehicle_controls_page_the_3x_and_comma_4_menus_share(self):
+    # The comma 4 menu (mici BogPilotLayoutMici) is built from the same menu_sections() as the comma 3X, so one check covers both.
+    from openpilot.selfdrive.ui.layouts.settings.bogpilot import menu_sections
+    mici_source = (Path(__file__).parents[1] / "mici/layouts/settings/bogpilot/layout.py").read_text()
+    self.assertIn("menu_sections()", mici_source)
+    vehicle = next(s for s in menu_sections() if s.key == "vehicle")
+    pill = next(p for p in vehicle.pills if p.key == "vehicle_settings")
+    self.assertIsNone(pill.visible)                               # the pill is not tied to the car
+    page = next(p for p in pill.pages if p.key == "vehicle_controls")
+    self.assertIn(RADAR_FLIP, page.controls)
+
+
 if __name__ == "__main__":
   unittest.main()

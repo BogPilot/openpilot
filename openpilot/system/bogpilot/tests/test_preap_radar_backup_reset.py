@@ -1,4 +1,5 @@
 """Pre-AP Bosch radar toggles: in the durable backup, never touched by Reset to Stock (sandbox only)."""
+import base64
 import json
 import tempfile
 import unittest
@@ -70,6 +71,28 @@ class TestPreApRadarBackupReset(unittest.TestCase):
         for k in RADAR_KEYS:
           self.assertEqual((self.files / k).read_bytes(), on)
           self.assertNotIn(k, params.values)
+
+
+  def test_flip_radar_and_radar_offset_are_in_the_backup_and_never_reset(self):
+    from opendbc.car.tesla_ap1.preap.params import PreApParamKeys as K
+    mount_keys = (K.RADAR_FLIP, K.RADAR_OFFSET)
+    self.assertEqual(mount_keys, ("TeslaRadarUpsideDown", "TeslaRadarOffset"))
+    for k in mount_keys:
+      self.assertIn(k, sb.FILE_KEYS)
+      for scope in (tr.RESET_KEYS, tr.FILE_RESET_KEYS, tr.FILE_CHOICE_RESET_KEYS, tr.UNSET_ALL, tr.reset_defaults(), tr.shipping_defaults()):
+        self.assertNotIn(k, scope)
+    (self.files / "TeslaRadarUpsideDown").write_bytes(b"1")
+    (self.files / "TeslaRadarOffset").write_bytes(b"-0.12")
+    result = sb.backup_settings(SandboxParams(self.root / "params"), file_root=self.files, backup_root=self.root / "backups")
+    self.assertTrue(result, result.error)
+    entries = sb.read_snapshot(result.path)["entries"]
+    self.assertEqual(entries["TeslaRadarUpsideDown"], {"store": "file", "value": "MQ=="})
+    self.assertEqual(entries["TeslaRadarOffset"], {"store": "file", "value": base64.b64encode(b"-0.12").decode()})
+    params = TypedParams({tr.REQUEST_KEY: True})
+    reset = tr.reset_requested(params, self.files, backup=lambda: "durable-test-receipt")
+    self.assertEqual(reset.status, "completed", reset)
+    self.assertEqual((self.files / "TeslaRadarUpsideDown").read_bytes(), b"1")
+    self.assertEqual((self.files / "TeslaRadarOffset").read_bytes(), b"-0.12")
 
 
 if __name__ == "__main__":
