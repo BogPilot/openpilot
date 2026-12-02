@@ -179,14 +179,16 @@ class TestReleaseNotes(unittest.TestCase):
     low = md.lower()
     self.assertIn("what's new", low)
     for phrase in (
-      "map curve speed",
-      "available when offroad",
+      "alert volume controller",
+      "stopping in 150 ft",
+      "audio amp power issue",
+      "couldn't save, try again",
       "pre-ap",
-      "steer ratio of 14.0",
-      "settings saved in the background",
-      "loggerd",
-      "fewer writes",
-      "5 mbit/s",
+      "no autopilot camera found",
+      "green light and lead departed",
+      "30 mph (50 km/h)",
+      "lateral jerk",
+      "all-output debug mode",
     ):
       self.assertIn(phrase, low, msg=f"missing {phrase!r}")
     # First section is this fork's notes, not the older upstream block.

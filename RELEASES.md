@@ -1,5 +1,24 @@
 What's new
 =======================
+* Alert sounds: with the Alert Volume Controller on, Prompt and Warning alerts never play quieter than the automatic volume, whatever their slider says. Engage, Disengage and Refuse sounds can still be set quieter
+* Forced stops: while openpilot brings the car to a forced stop, the screen counts down the distance ("Stopping in 150 ft"), then shows "Holding at a forced stop" until you press the gas pedal or Resume
+* Speaker amplifier: when it fails to start, alert sounds could be silent with no warning. openpilot now tries again, and after 2 minutes shows "Audio amp power issue / Alert sounds may not play. Fully power cycle the comma." on the screen and as an offroad alert. It never blocks engaging
+* Device Controls, System Settings and Utilities: a setting that did save no longer reports a failed save. The status rows read Saved, Available when parked, Not supported on this device or Couldn't save, try again
+* Tesla AP1 and Pre-AP: a later drive in the same boot starts about 5 s sooner. The car's firmware list is reused when the car on the bus is the same one
+* Tesla AP1 Model S and Model X: an AP1 model chosen by hand on a car with no Autopilot camera now runs dashcam only and says "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto"
+* Temperature: one stuck sensor no longer makes the comma report overheating. On the AP1 Model S and Model X, a cool device with stale readings waits 60 s more before it counts as overheated, as Pre-AP already did
+* Green Light and Lead Departed: the alerts now work at most stops (tiny speed noise while stopped no longer resets them), Green Light catches more drive-offs, and a shown banner stays up for at least 1 s after the car moves off
+* Tesla AP1 dashboard speed limit: a map guess no longer replaces a held limit with a much higher one, and on a residential road with no held limit a map guess is capped at 30 mph (50 km/h)
+* Tesla AP1 stalk hold: Experimental Mode switches during the hold itself, without waiting for the setting to save
+* comma 3X sidebar: power and GPU readings come from the device status and show a dash when unknown. A stuck amplifier or power monitor can no longer hold up the device status
+* Tesla AP1 with openpilot Longitudinal: no drive torque is carried into a braking plan, the release from drive into braking is smoother, and drive torque can last at most 0.12 s while openpilot asks for braking
+* Tesla AP1: pressing the accelerator while engaging from a stop no longer gets one command refused by the panda
+* Tesla AP1 and Pre-AP steering: how fast the wheel turns is also held to the stock lateral jerk limit, in openpilot and in the panda. At highway speed the wheel returns toward center more gently (about 20 deg/s at 55 mph instead of 40)
+* Tesla AP1 and Pre-AP: each steering session starts from the measured wheel angle, so the first steering command after a pause is no longer refused
+* Panda: the unrestricted all-output debug mode is removed from the firmware. The panda is reflashed once on the next update
+
+Earlier update
+=======================
 * Map Curve Speed: when mapd briefly stops reporting a curve, such as when it moves to the next road, openpilot keeps slowing for that curve for up to 3 s instead of letting go at once, so the car no longer speeds up into the curve and then brakes late
 * Software update: the update button is greyed out and reads "available when offroad" while the car is on, on the comma 3X and the comma 4. Updates only run with the car off
 * Tesla AP1 Model S and Pre-AP Model S: steering starts from a steer ratio of 14.0 (was 15.0), where it settled on real Model S drives. A ratio the car already learned is kept. The AP1 Model X stays at 16.8, and the panda steering limits are unchanged
@@ -15,8 +34,6 @@ What's new
 * Tesla AP1 Model S and Model X now share the same defaults. Both use the one Disable openpilot Longitudinal Control setting, off by default, so openpilot Longitudinal with engage from a stop is on for both. The Model X also gets the rest of the Model S setup profile and the same section resets. A stock TACC choice saved on a Model X is kept. Steering values, Model X regen stop numbers and the Model X Very Low height stay car specific
 * Tesla AP1 Model S with Disable openpilot Longitudinal Control on now starts in the same steering only safety mode as the Model X, so openpilot can never send speed commands while stock TACC is in use
 
-Earlier update
-=======================
 * Pre-AP with the comma pedal: openpilot now cancels the car's own cruise control only when it is really on, so engaging no longer adds an extra stalk message that could give a single windshield wipe with the wipers in Auto
 * Tesla AP1 Model S, and Model X with openpilot Longitudinal: turning the stalk follow distance ring while engaged no longer brings up a Communication Issue alert, and the driving personality on screen follows the ring right away. The new personality is saved once, 0.3 s after the ring stops
 
