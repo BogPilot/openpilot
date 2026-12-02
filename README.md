@@ -21,6 +21,8 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 > **comma 4:** a BogPilot driving screen and menus for the comma 4 are included, but they have never run on a real comma 4.
 > They are checked only with automated tests. See the warning below.
 >
+> Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
+>
 > **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
 > For a comma 3 and an AP1 Model S, use the `bogpilot-tesla-0.9.7` branch (AGNOS 10.1):
 > `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
