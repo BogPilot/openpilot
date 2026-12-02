@@ -1,9 +1,12 @@
+import time
+
 import pyray as rl
 import openpilot.cereal.messaging as messaging
 from openpilot.selfdrive.ui.mici.layouts.home import MiciHomeLayout
 from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsLayout
 from openpilot.selfdrive.ui.mici.layouts.offroad_alerts import MiciOffroadAlerts
 from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import AugmentedRoadView
+from openpilot.selfdrive.ui.bogpilot.reverse_camera import ReverseCameraController, enabled_from, is_stock_reverse_gear_screen, read_gear
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.mici.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
@@ -25,6 +28,12 @@ class MiciMainLayout(Scroller):
     self._prev_standstill = False
     self._onroad_time_delay: float | None = None
     self._setup = False
+
+    # BogPilot: driver camera while reversing (0.9.7 DriverCamera), same controller as the comma 3X layout
+    self._reverse = ReverseCameraController()
+    self._reverse_view = None
+    self._reverse_active = False
+    self._visual_store = None
 
     # Initialize widgets
     self._home_layout = MiciHomeLayout()
@@ -100,8 +109,36 @@ class MiciMainLayout(Scroller):
         self._scroller.scroll_to(self._rect.width)
       self._setup = True
 
+    if self._update_reverse_camera():
+      # 0.9.7: driver view full screen, touches ignored (the scroller is not rendered, so it sees none); onroad view resumes on exit
+      self._reverse_view.render(self._rect)
+      # Stock alerts stay over the cabin view (audio is soundd, untouched), except the informational
+      # reverseGear/permanent screen the driver camera replaces; disable / no-entry reverseGear alerts still show.
+      if not is_stock_reverse_gear_screen(ui_state.sm):
+        self._car_onroad_layout._alert_renderer.render(self._rect)
+      return
+
     # Render
     super()._render(self._rect)
+
+  def _update_reverse_camera(self) -> bool:
+    if self._visual_store is None:
+      from openpilot.common.bogpilot_store import ParamStore
+      self._visual_store = ParamStore(cache_ttl=2.0)
+    # Only while this layout is the screen being shown (not under settings or another page pushed on top) and not body
+    showing = ui_state.started and not ui_state.is_body and gui_app.get_active_widget() is self
+    in_reverse, fresh = read_gear(ui_state.sm, time.monotonic())
+    active = self._reverse.update(showing, enabled_from(self._visual_store), in_reverse, fresh)
+    if active and not self._reverse_active:
+      if self._reverse_view is None:
+        from openpilot.selfdrive.ui.mici.onroad.reverse_camera_view import MiciReverseDriverCameraView
+        self._reverse_view = MiciReverseDriverCameraView()
+        self._reverse_view.set_rect(rl.Rectangle(0, 0, gui_app.width, gui_app.height))
+      self._reverse_view.show_event()
+    elif self._reverse_active and not active:
+      self._reverse_view.hide_event()
+    self._reverse_active = active
+    return active
 
   def _handle_transitions(self):
     # Don't pop if onboarding
