@@ -7,7 +7,7 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X.
+openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
 
 </div>
 
@@ -16,10 +16,11 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 
 > [!IMPORTANT]
 > **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
-> Install URL for the comma 3X: `installer.comma.ai/BogPilot/bogpilot-tesla`
+> It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
+> Install URL: `installer.bogpilot.app/bogpilot-tesla`
 >
-> **comma 4:** a BogPilot driving screen and menus for the comma 4 are included, but they have never run on a real comma 4.
-> They are checked only with automated tests. See the warning below.
+> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
+> Pre-Autopilot Model S are untested on the comma 4.
 >
 > Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
 >
@@ -28,8 +29,10 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 > `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
 
 > [!WARNING]
-> **comma 4 support is untested on real hardware.** The developer does not have a comma 4. If you try it, expect
-> problems and report them in GitHub Issues. The supported device is the comma 3X.
+> **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
+> If you try either, expect problems and report them in GitHub Issues.
+> The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
+> the supported device for every car in the table below.
 
 [![BogPilot on a legacy Model S (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster.png)](https://github.com/user-attachments/assets/bd31ac4c-b7e6-4b28-ac7b-2f897dcfb026)
 
@@ -39,10 +42,12 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 
 | Car | Platform | Steering | Speed control | Road testing so far |
 |---|---|---|---|---|
-| Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car |
+| Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
 | Model S and Model X, Autopilot 2 | none | no | no | **Not supported.** An AP2 car is never treated as AP1 |
+
+**Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
@@ -134,10 +139,10 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: a comma 3X on AGNOS 19.9 and a harness for your car.
+Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
-1. On the comma 3X setup screen, choose custom software and enter:
-   `installer.comma.ai/BogPilot/bogpilot-tesla`
+1. On the setup screen, choose custom software and enter:
+   `installer.bogpilot.app/bogpilot-tesla`
 2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
@@ -172,7 +177,7 @@ Read this before you drive.
   longitudinal. Some Model X comfort and stop values are still provisional.
 - **Pre-AP Model S:** drive tested on several Pre-AP cars with drive logs, with and without the Comma Pedal. The Bosch
   radar retrofit is drive tested on Pre-AP cars that have it; final confirmation is pending.
-- **comma 4:** never run on real hardware.
+- **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 - Each build is checked with the openpilot and opendbc test suites, including all 48 panda safety test files, before
   release.
 
