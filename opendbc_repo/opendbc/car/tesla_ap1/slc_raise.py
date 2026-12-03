@@ -201,6 +201,21 @@ def step_1_ms(speed_ms: float, direction: int, round_whole: bool = False, is_met
   return (value + float(direction)) * to_ms
 
 
+
+def cap_at_latch_ms(value_ms: float, latch_ms: float | None) -> float:
+  """Never let a target or set go above the driver's tap latch.
+
+  CSC and a lead may still go below. None or a non-positive latch means there is no ceiling.
+  """
+  v = float(value_ms)
+  if latch_ms is None or not math.isfinite(v):
+    return v
+  ceiling = float(latch_ms)
+  if not (math.isfinite(ceiling) and ceiling > 0.0):
+    return v
+  return min(v, ceiling)
+
+
 class Ap1RaiseHoldoff:
   """AP1 raise gate: engage stalk type + tip set authority (no DECEL holdoff).
 
@@ -293,6 +308,21 @@ class Ap1RaiseHoldoff:
     if float(self.tip_ms) > 0.0:
       return float(self.tip_ms)
     return max(float(self._session_set_ms), 0.0)
+
+  @property
+  def tap_latch_ms(self) -> float:
+    """The travel-speed ceiling after a stalk tap, or 0 if there is none.
+
+    An engaged tip, or a sticky set from a tap engage. A pull re-arms SLC (no ceiling). An unclassified
+    rolling engage may sticky-latch vEgo, but that is not a tap latch and must not cap a passthrough set.
+    """
+    if float(self.tip_ms) > 0.0:
+      return float(self.tip_ms)
+    if self.sticky_vego and self.engage_kind == "tap" and float(self.latched_vego_ms) > 0.0:
+      return float(self.latched_vego_ms)
+    if (not self.sticky_vego) and float(self.tip_ms) <= 0.0 and self.engage_kind == "tap" and float(self._session_set_ms) > 0.0:
+      return float(self._session_set_ms)
+    return 0.0
 
   def forget_engage(self):
     """Drop the remembered engage action (cruise off, cancel, brake, any disengage)."""

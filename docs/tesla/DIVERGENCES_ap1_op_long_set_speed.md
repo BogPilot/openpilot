@@ -135,7 +135,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   CSC, a lead, Experimental, plain cruise with SLC off). AP1 Model S / X use it in `Ap1RaiseHoldoff._latch_tap`, Pre-AP
   with pedal in `VCruiseHelper._update_v_cruise_tesla_detent`; Pre-AP Auto Speed adopts that car-layer set in the planner
   instead of stepping it again. No held repeats and no deep step while moving. The latch holds through lower and higher
-  posted limits until a pull re-arms SLC. A tap with the gas pressed latches the pressed speed. A planner forced stop may
+  posted limits until a pull re-arms SLC. After a latch, no controller may command a target or set above it (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart or resume, the cluster display, the pedal or AP1 openpilot-long path). CSC and a lead may still go below. Pressing the gas after a latch does not raise the set; only another tap does. A tap with the gas pressed latches the pressed speed. A planner forced stop may
   still slow the car (an up tap cancels it), and forceDecel is applied after the stalk set. Device independent (comma 3X
   and comma 4). Tests: `test_tap_latch_travel_speed.py`.
 - Stopped (vEgo < 0.1 m/s), the older rules below stay.

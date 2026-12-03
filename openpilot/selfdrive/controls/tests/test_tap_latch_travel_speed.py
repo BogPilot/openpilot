@@ -57,9 +57,9 @@ def tap(ctl, sm, car_set, v, kind, spd, ticks=1, **kw):
   return out
 
 
-def school_zone(model):
+def school_zone(model, **vals):
   """SLC engaged by a pull in a 25 zone: 25 + 5 (default band offset) = 30."""
-  ctl, sm = ctl_for(model)
+  ctl, sm = ctl_for(model, **vals)
   assert engage(ctl, sm, 25 * MPH, 25 * MPH, 25 * MPH) == pytest.approx(30 * MPH, abs=1e-3)
   assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=25 * MPH, n=20) == pytest.approx(30 * MPH, abs=1e-3)
   return ctl, sm
@@ -358,3 +358,114 @@ def test_ap1_holdoff_direct_engaged_deep_down_from_slc():
   h.update(True, True, False, False, 30 * MPH, 14 * MPH, current_set_ms=30 * MPH, tip_full=True, cruise_on=True)
   assert h.tip_ms == pytest.approx(14 * MPH)
   assert math.isfinite(h.tip_ms)
+
+# ---------------- after a latch, nothing may command a set or target above it ----------------
+
+def test_cap_at_latch_helper():
+  assert slc_raise.cap_at_latch_ms(20 * MPH, 14 * MPH) == pytest.approx(14 * MPH)
+  assert slc_raise.cap_at_latch_ms(10 * MPH, 14 * MPH) == pytest.approx(10 * MPH)
+  assert slc_raise.cap_at_latch_ms(20 * MPH, 0.0) == pytest.approx(20 * MPH)
+  assert slc_raise.cap_at_latch_ms(20 * MPH, None) == pytest.approx(20 * MPH)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_higher_slc_limit_cannot_raise_the_latch(model):
+  """A higher posted limit after the latch must not lift the set (SLC raise used to, after a pull)."""
+  ctl, sm = school_zone(model)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  for limit in (35 * MPH, 45 * MPH, 70 * MPH):
+    assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=limit, n=40) == pytest.approx(14 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_set_with_gas_pedal_does_not_raise_the_set_after_a_latch(model):
+  """Default SLC override (Set With Gas Pedal): gas after a latch may speed the car up, but the set stays at 14."""
+  ctl, sm = school_zone(model, SLCOverride="1")
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "up", 16, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  during = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=True, n=20)
+  after = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=False, n=20)
+  assert during == pytest.approx(14 * MPH, abs=1e-3)
+  assert after == pytest.approx(14 * MPH, abs=1e-3)
+  assert ctl.slc.overridden_speed <= 14 * MPH + 1e-3
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_gas_held_while_long_is_not_ours_does_not_raise_the_set(model):
+  ctl, sm = school_zone(model, SLCOverride="1")
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  during = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=True, long_active=False, n=40)
+  after = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=False, long_active=True, n=20)
+  assert during == pytest.approx(14 * MPH, abs=1e-3)
+  assert after == pytest.approx(14 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_max_set_speed_override_returns_to_the_latch(model):
+  ctl, sm = school_zone(model, SLCOverride="2")
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "up", 4, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=True, n=10)
+  assert run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, n=10) == pytest.approx(14 * MPH, abs=1e-3)
+  assert ctl.slc.overridden_speed <= 14 * MPH + 1e-3
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_experimental_fallback_cannot_raise_the_latch(model):
+  """No posted limit + Experimental fallback: the planner may go experimental, but the set stays at the latch."""
+  ctl, sm = school_zone(model, SLCFallback="1")
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  out = run(ctl, sm, 25 * MPH, 14 * MPH, limit=0.0, n=20)
+  assert out == pytest.approx(14 * MPH, abs=1e-3)
+  assert ctl.experimental_mode is True
+
+
+def test_experimental_and_lead_depart_cruise_accel_does_not_exceed_the_latch():
+  """The cruise candidate (and the e2e-boosted one) tracks the latched v_cruise; at the latch it does not accelerate.
+  A lead departing is the same cruise candidate returning to that set."""
+  from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
+  cp = NS(steerRatio=15.0, wheelbase=2.96)
+  latch = 14 * MPH
+  for e2e in (True, False):
+    at = get_cruise_accel(e2e, latch, latch, 0.0, 0.0, cp, DT, -0.3, True)
+    assert at <= 0.05
+    approaching = get_cruise_accel(e2e, latch, 10 * MPH, 0.0, 0.0, cp, DT, -0.3, True)
+    assert approaching > 0.0
+
+
+def test_csc_recovery_returns_to_the_latch_not_above():
+  """CSC may drop the displayed plan set below the latch, then recover to the latch, never above it."""
+  from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
+  csc = Ap1CurveSpeed(CPS["AP1_S"], store=FakeStore())
+  latch = 14 * MPH
+  assert csc._inactive(latch, True) == pytest.approx(latch)
+  assert csc.v_cruise_out == pytest.approx(latch)
+  csc.controlling = True
+  csc.target = 10 * MPH
+  csc.v_cruise_out = min(csc.target, latch)
+  assert csc.v_cruise_out < latch
+  assert csc._inactive(latch, False) == pytest.approx(latch)
+  assert csc.v_cruise_out == pytest.approx(latch)
+
+
+def test_cluster_follow_plan_shows_the_latch_not_a_higher_engage_set():
+  """AP1 openpilot long: the IC digit follows the plan set (the latch), not a higher car-layer / DI engage set."""
+  plan = NS(vCruise=14 * MPH)
+  shown = sc.cluster_set_kph(30 * sc.MS_TO_KPH, plan, True, follow_plan=True)
+  assert shown == pytest.approx(14 * MPH * sc.MS_TO_KPH, abs=1e-6)
+
+
+def test_preap_auto_speed_higher_limit_keeps_the_latch():
+  t = onroad_toggles(FakeStore(SpeedLimitController="1", SLCPriority1="Dashboard"), CP_PREAP)
+  ctl = sc.Ap1SpeedControl(CP_PREAP, toggles_fn=lambda: t, clock=lambda: 0.0, adopted=True, auto_speed=True)
+  sm = Sm()
+  engage(ctl, sm, 14 * MPH, 25 * MPH, 30 * MPH)
+  latch = 14 * MPH
+  run(ctl, sm, latch, 14 * MPH, limit=25 * MPH, up=True, dn=False, spd=16)
+  run(ctl, sm, latch, 14 * MPH, limit=25 * MPH)
+  assert run(ctl, sm, latch, 14 * MPH, limit=25 * MPH) == pytest.approx(latch, abs=1e-3)
+  assert run(ctl, sm, latch, 14 * MPH, limit=55 * MPH, n=40) == pytest.approx(latch, abs=1e-3)
+
+
+def test_preap_gas_without_a_tap_does_not_raise_the_helper_set():
+  h = pa.make(30)
+  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.2)], v_ego=14 * MPH)) == [14]
+  assert pa.stepped(pa.drive(h, [(0, 0.5)], gas=True, v_ego=36 * MPH)) == [14]

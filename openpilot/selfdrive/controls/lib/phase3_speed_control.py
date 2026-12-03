@@ -43,7 +43,7 @@ import math
 import time
 
 from openpilot.common.bogpilot_checkpoint import RATE_LIMITED_INTERVAL_S, Checkpoint
-from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, Ap1SlcLimitGuard, ap1_cruise_ms, TAP_LATCHES_CURRENT_SPEED
+from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, Ap1SlcLimitGuard, ap1_cruise_ms, TAP_LATCHES_CURRENT_SPEED, cap_at_latch_ms
 
 DT_MDL = 0.05                 # common/realtime.DT_MDL
 CRUISING_SPEED = 5.0          # 0.9.7 bogpilot_variables.CRUISING_SPEED (== bogpilot_csc.CRUISING_SPEED)
@@ -71,7 +71,11 @@ LOOKAHEAD_MIN_LIMIT_MPH = 15.0
 LOOKAHEAD_MIN_LIMIT_MS = LOOKAHEAD_MIN_LIMIT_MPH * MPH_TO_MS
 TOGGLE_CACHE_S = 1.0
 INACTIVE_SOURCE = ""          # published while SLC is not controlling (0.9.7 used "None" for "active, no source")
-# Driver rule: a stalk tap latches the travel speed (slc_raise.tap_travel_latch_ms) and that set HOLDS through lower
+# Driver rule: a stalk tap latches the travel speed (slc_raise.tap_travel_latch_ms) and that set is a hard ceiling:
+# no controller (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart / resume, cruise resume) may
+# command a target or set above it until a pull re-arms SLC or the driver taps again. CSC and a lead may still go
+# below. The gas overrides while pressed and does not raise the set afterward, unless the driver taps with the gas
+# pressed (that re-latches the pressed speed). The set HOLDS through lower
 # AND higher posted limits (school zones too) until the driver re-arms SLC with a stalk pull; no limit lowers it.
 # A planner forced stop can still stop the car (an up tap cancels it); it does not change the set.
 SLC_ACK = "Phase3SpeedLimitEnabled"   # adoption marker (file store; written only by configure())
@@ -515,13 +519,19 @@ class SpeedLimitController:
       self.speed_limit_changed_timer = 0.0
       self.unconfirmed_speed_limit = 0.0
 
-  def update_override(self, v_cruise, v_cruise_diff, v_ego, v_ego_diff, gas_pressed, enabled, driver_set_ms=None):
+  def update_override(self, v_cruise, v_cruise_diff, v_ego, v_ego_diff, gas_pressed, enabled, driver_set_ms=None,
+                      ceiling_ms=None):
     """Gas override of the SLC target (0.9.7 speed_limit_controller.py:344-356 @568fea947).
 
     driver_set_ms: None = Max Set Speed returns to v_cruise (0.9.7: v_cruise is the driver's cruise set).
     A number = the set the driver chose (> 0), or 0 for none: then Max Set Speed returns to the current
     limit + offset. AP1 openpilot long passes it because there v_cruise is the car-layer engage latch, which after a
     pull is the engage-time limit + offset and is never refreshed on a limit change.
+
+    ceiling_ms: a tap latch (driver_set_ms when it is a held tip / sticky set). The gas may still speed the car up
+    while pressed, but the override must not become a set above this ceiling. A later tap with the gas pressed
+    re-latches at the pressed speed (the holdoff updates the latch first). None / 0 = no ceiling (SLC tracking
+    after a pull still uses Set With Gas Pedal / Max Set Speed as before).
     """
     t = self.t
     self.override_slc = self.overridden_speed > self.target + self.offset > 0
@@ -544,6 +554,10 @@ class SpeedLimitController:
       self.source = "None"
     else:
       self.overridden_speed = 0.0
+    if ceiling_ms is not None:
+      self.overridden_speed = cap_at_latch_ms(self.overridden_speed, ceiling_ms)
+      if self.overridden_speed <= 0.0:
+        self.override_slc = False
 
 
 def _time_validated(now_dt) -> bool:
@@ -814,7 +828,10 @@ class Ap1SpeedControl:
       # AP1 openpilot long: Max Set Speed returns to a set the driver chose (tap latch / tip), else to the current
       # limit + offset, never to the engage-time limit + offset still held in carState.vCruise after a pull.
       driver_set = float(self.holdoff.driver_set_ms) if self._ap1_op_long else None
-      self.slc.update_override(v_cruise, v_cruise_diff, v_ego, v_ego_diff, gas, enabled, driver_set_ms=driver_set)
+      latch_ms = float(self.holdoff.tap_latch_ms)
+      latch_ms = latch_ms if math.isfinite(latch_ms) and latch_ms > 0.0 else 0.0
+      self.slc.update_override(v_cruise, v_cruise_diff, v_ego, v_ego_diff, gas, enabled, driver_set_ms=driver_set,
+                               ceiling_ms=latch_ms or None)
       # AP1: ignore bogus <15 mph limits, confirm sudden big drops (e.g. a 5 mph blip).
       self.slc_target, self.slc_offset = self.guard.update(self.slc.target, self.slc.offset, dt)
     else:
@@ -859,6 +876,9 @@ class Ap1SpeedControl:
       # plan (and the IC lift from it) never shows a ~vEgo/2 DI_cruiseSet seed. Raises only, never lowers.
       if slc_on and cruise_on and math.isfinite(v_ego) and v_ego > 0.0 and v_cruise < v_ego:   # SLC off: passthrough as before
         v_cruise = float(v_ego)
+      held_ms = float(self.holdoff.tap_latch_ms)
+      if math.isfinite(held_ms) and held_ms > 0.0:
+        v_cruise = cap_at_latch_ms(v_cruise, held_ms)
       self.v_cruise_out = float(v_cruise)
       return self.v_cruise_out
 
@@ -926,8 +946,9 @@ class Ap1SpeedControl:
     # SLC off (taps_only): a tap latch is a set the planner owns; bogpilotPlan stays valid so the IC shows it.
     self.tap_latched = bool(taps_only and tip_ms > 0.0)
     if tip_ms > 0 and slc_on:
-      # Max Set Speed gas override returns to the software tip set.
-      self.slc.overridden_speed = tip_ms if tip_dir < 0 else max(float(self.slc.overridden_speed), tip_ms)
+      # The tipped / latched set is the override too: never keep a leftover Set With Gas Pedal or SLC
+      # override above the latch (an up tap used to take max(previous, tip)).
+      self.slc.overridden_speed = tip_ms
       self._tip_override_active = True
     elif self._tip_override_active:
       self.slc.overridden_speed = 0.0
@@ -941,6 +962,12 @@ class Ap1SpeedControl:
     if not math.isfinite(out):
       return self._inactive(v_cruise)
     self.v_cruise_out = float(min(max(out, 0.0), V_CRUISE_MAX_MS))
+    # Hard ceiling: after a tap latch, nothing in this module may publish a set or override above it.
+    latch_ms = float(self.holdoff.tap_latch_ms)
+    if math.isfinite(latch_ms) and latch_ms > 0.0:
+      self.v_cruise_out = cap_at_latch_ms(self.v_cruise_out, latch_ms)
+      if self.slc.overridden_speed > 0.0:
+        self.slc.overridden_speed = cap_at_latch_ms(self.slc.overridden_speed, latch_ms)
     return self.v_cruise_out
 
   @property
