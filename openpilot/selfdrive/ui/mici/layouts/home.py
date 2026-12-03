@@ -8,6 +8,7 @@ from openpilot.cereal import log
 import pyray as rl
 from collections.abc import Callable
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.mici.widgets.upload_stats_chip import UploadStatsChip
 from openpilot.system.ui.widgets.layouts import HBoxLayout
 from openpilot.system.ui.widgets.icon_widget import IconWidget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
@@ -18,6 +19,8 @@ from openpilot.common.version import RELEASE_BRANCHES
 HEAD_BUTTON_FONT_SIZE = 40
 HOME_PADDING = 8
 ALERTS_ZONE_WIDTH = 180
+UPLOAD_CHIP_TOP, UPLOAD_CHIP_BOTTOM = 8, 92   # above the version line, right of the logo
+UPLOAD_CHIP_GAP = 16
 
 NetworkType = log.DeviceState.NetworkType
 
@@ -143,6 +146,10 @@ class MiciHomeLayout(Widget):
 
     self._alerts_pill = AlertsPill()
 
+    # Custom Log Upload Stats (BogPilot > Appearance, default off): a small upload rate / segments-left readout for a
+    # manually installed rsync or Nextcloud uploader, same gating and data as the comma 3X home card. Hidden otherwise.
+    self._upload_chip = UploadStatsChip()
+
     self._status_bar_layout = HBoxLayout([
       IconWidget("icons_mici/settings.png", (48, 48), opacity=0.9),
       NetworkIcon(),
@@ -221,6 +228,12 @@ class MiciHomeLayout(Widget):
     text_pos = rl.Vector2(self.rect.x - 2 + HOME_PADDING, self.rect.y - 16)
     self._openpilot_label.set_position(text_pos.x, text_pos.y)
     self._openpilot_label.render()
+
+    if self._upload_chip.refresh():
+      chip_x = text_pos.x + self._openpilot_label.text_width + UPLOAD_CHIP_GAP
+      chip_right = self.rect.x + self.rect.width - HOME_PADDING
+      self._upload_chip.render(rl.Rectangle(chip_x, self.rect.y + UPLOAD_CHIP_TOP, chip_right - chip_x,
+                                            UPLOAD_CHIP_BOTTOM - UPLOAD_CHIP_TOP))
 
     if self._version_text is not None:
       # release branch
