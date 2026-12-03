@@ -177,30 +177,45 @@ class TestAp1Stalk(unittest.TestCase):
     self.assertAlmostEqual(run(ctl, sm, 10.0, 15 * MPH, limit=35 * MPH, n=5), 15 * MPH, places=4)
     self.assertAlmostEqual(run(ctl, sm, 10.0, 15 * MPH, limit=35 * MPH, rwd=True), 40 * MPH, places=4)  # pull clears
 
-  def test_engaged_tips_plus_minus_one_and_next5(self):
+  def test_engaged_taps_latch_travel_speed(self):
+    """Moving: every tap latches the travel speed (was +1 / prev 5 / next 5 from the SLC set 50)."""
     ctl, sm = make(), Sm()
     self.engage(ctl, sm, 20.0, 45 * MPH, rwd=True)               # set 50
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 51 * MPH, places=3)
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 45 * MPH, places=3)   # 44.7 mph -> 45
     run(ctl, sm, 10.0, 20.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, dn=True, spd=8), prev_5_ms(51 * MPH), places=3)  # 50
-    run(ctl, sm, 10.0, 20.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=4), next_5_ms(50 * MPH), places=3)  # 55
-    run(ctl, sm, 10.0, 20.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, limit=25 * MPH, n=3), 55 * MPH, places=3)      # tip holds
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 40 * MPH, places=3)    # 40.3 mph -> 40
+    run(ctl, sm, 10.0, 18.0)
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, up=True, spd=4), 50 * MPH, places=3)    # 50.1 mph -> 50
+    run(ctl, sm, 10.0, 22.4)
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, limit=25 * MPH, n=3), 50 * MPH, places=3)      # tap holds
+
+  def test_stopped_tips_plus_minus_one_and_next5(self):
+    """Stopped (vEgo 0) with a set: the older +1 / prev 5 / next 5 steps from the set stay."""
+    ctl, sm = make(), Sm()
+    self.engage(ctl, sm, 20.0, 45 * MPH, rwd=True)               # set 50
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 0.0, up=True, spd=16), 51 * MPH, places=3)
+    run(ctl, sm, 10.0, 0.0)
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 0.0, dn=True, spd=8), prev_5_ms(51 * MPH), places=3)  # 50
+    run(ctl, sm, 10.0, 0.0)
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 0.0, up=True, spd=4), next_5_ms(50 * MPH), places=3)  # 55
 
   def test_tip_hold_repeat_and_floor(self):
     ctl, sm = make(), Sm()
     self.engage(ctl, sm, 3 * MPH, 0.0, dn=True)                  # sticky 3 mph
-    run(ctl, sm, 10.0, 3 * MPH, dn=True, spd=32)
-    run(ctl, sm, 10.0, 3 * MPH)
-    run(ctl, sm, 10.0, 3 * MPH, dn=True, spd=32)
-    run(ctl, sm, 10.0, 3 * MPH)
-    out = run(ctl, sm, 10.0, 3 * MPH, dn=True, spd=32)
+    run(ctl, sm, 10.0, 0.0, dn=True, spd=32)                       # stopped: the -1 steps (moving taps latch the speed)
+    run(ctl, sm, 10.0, 0.0)
+    run(ctl, sm, 10.0, 0.0, dn=True, spd=32)
+    run(ctl, sm, 10.0, 0.0)
+    out = run(ctl, sm, 10.0, 0.0, dn=True, spd=32)
     self.assertAlmostEqual(ctl.holdoff.tip_ms, 1 * MPH, places=4)   # floor 1 mph, never 0
     ctl2, sm2 = make(), Sm()
     self.engage(ctl2, sm2, 20.0, 45 * MPH, rwd=True)
-    run(ctl2, sm2, 10.0, 20.0, up=True, spd=16, n=int(0.45 / DT) + 2)
-    self.assertAlmostEqual(ctl2.holdoff.tip_ms, 52 * MPH, places=3)  # 50 mph set, 0.5 s shallow hold: +1 on the press, +1 repeat at 0.35 s, never a +5
+    run(ctl2, sm2, 10.0, 0.0, up=True, spd=16, n=int(0.45 / DT) + 2)
+    self.assertAlmostEqual(ctl2.holdoff.tip_ms, 52 * MPH, places=3)  # stopped, 50 mph set, 0.5 s shallow hold: +1, +1 repeat at 0.35 s, never a +5
+    ctl3, sm3 = make(), Sm()
+    self.engage(ctl3, sm3, 20.0, 45 * MPH, rwd=True)
+    run(ctl3, sm3, 10.0, 20.0, up=True, spd=16, n=int(0.45 / DT) + 2)
+    self.assertAlmostEqual(ctl3.holdoff.tip_ms, 45 * MPH, places=3)  # moving: the same hold is one travel-speed latch, no repeat
     self.assertGreater(out, 0)
 
   def test_disengage_clears_and_cap(self):
@@ -772,12 +787,12 @@ class TestMaxSetSpeedGasOverride(unittest.TestCase):
     self._engage(ctl, sm, 45 * MPH, 45, v_set, rwd=True)
     run(ctl, sm, v_set, 45 * MPH, limit=45 * MPH, up=True, spd=16)
     tipped = run(ctl, sm, v_set, 45 * MPH, limit=45 * MPH)
-    self.assertAlmostEqual(tipped, 51 * MPH, places=3)
+    self.assertAlmostEqual(tipped, 45 * MPH, places=3)   # the up tap latched the travel speed (was +1 from the set 50)
     out = [run(ctl, sm, v_set, 45 * MPH, limit=35 * MPH) for _ in range(int(3.0 / DT))]
-    self.assertAlmostEqual(out[-1], 51 * MPH, places=3)
+    self.assertAlmostEqual(out[-1], 45 * MPH, places=3)
     for long_active_on_gas in (False, True):
       after = self._gas_then_release(ctl, sm, v_set, 35, 55, long_active_on_gas)
-      self.assertAlmostEqual(after[-1], 51 * MPH, places=3)
+      self.assertAlmostEqual(after[-1], 45 * MPH, places=3)
 
 
 class TestEngageSetWithSlcOff(unittest.TestCase):
@@ -834,9 +849,8 @@ class TestHeldGasPassThrough(unittest.TestCase):
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, rwd=True, cruise=False)
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, cruise=False)
     self.assertAlmostEqual(run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH), 40 * MPH, places=4)
-    for _ in range(4):   # deep down tips: 40 -> 35 -> 30 -> 25 -> 20
-      run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)
-      run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
+    run(ctl, sm, v_set, 20 * MPH, limit=35 * MPH, dn=True, spd=8)   # one deep down tap at 20 mph latches 20 (was 4 taps 40-35-30-25-20)
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
     self.assertAlmostEqual(run(ctl, sm, v_set, 22 * MPH, limit=35 * MPH), 20 * MPH, places=3)
     out = [run(ctl, sm, v_set, 22 * MPH, limit=25 * MPH) for _ in range(int(3.0 / DT))]
     self.assertAlmostEqual(out[-1], 20 * MPH, places=3)
@@ -870,9 +884,8 @@ class TestHeldGasPassThrough(unittest.TestCase):
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, rwd=True, cruise=False)
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, cruise=False)
     run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
-    for _ in range(4):   # deep down tips: 40 -> 35 -> 30 -> 25 -> 20
-      run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)
-      run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
+    run(ctl, sm, v_set, 20 * MPH, limit=35 * MPH, dn=True, spd=8)   # one deep down tap at 20 mph latches 20 (was 4 taps 40-35-30-25-20)
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
     run(ctl, sm, v_set, 22 * MPH, limit=25 * MPH, n=int(3.0 / DT))
     return v_set, 25, 20 * MPH
 

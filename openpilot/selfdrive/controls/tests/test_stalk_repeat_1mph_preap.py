@@ -1,5 +1,7 @@
 """Shared stalk-tip hold-repeat rule, Tesla Pre-AP with pedal (VCruiseHelper, pcmCruise=False, 100 Hz card step).
-Same detent state machine as AP1 openpilot long (opendbc tesla_ap1/stalk_repeat.py); the stock 50-tick +-5 long press is not used."""
+Same detent state machine as AP1 openpilot long (opendbc tesla_ap1/stalk_repeat.py); the stock 50-tick +-5 long press is not used.
+Since the travel-speed tap rule these steps are the STOPPED rules (vEgo below LATCH_MIN_MS), so cs() defaults to vEgo 0. While
+moving every tap latches the travel speed instead (test_tap_latch_travel_speed.py)."""
 import pytest
 
 from openpilot.common.constants import CV
@@ -21,7 +23,7 @@ def make(set_mph=50, metric=False, fingerprint="TESLA_PREAP_MODELS"):
   return h
 
 
-def cs(lever, standstill=False, gas=False, v_ego=20.0):
+def cs(lever, standstill=False, gas=False, v_ego=0.0):
   return NS(cruiseState=NS(available=True, standstill=standstill, speed=0.0, speedCluster=0.0), bogpilot=NS(spdCtrlLvr=lever),
             buttonEvents=[], gasPressed=gas, vEgo=v_ego)
 

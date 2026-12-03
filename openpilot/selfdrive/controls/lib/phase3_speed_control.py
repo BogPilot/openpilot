@@ -43,7 +43,7 @@ import math
 import time
 
 from openpilot.common.bogpilot_checkpoint import RATE_LIMITED_INTERVAL_S, Checkpoint
-from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, Ap1SlcLimitGuard, ap1_cruise_ms
+from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, Ap1SlcLimitGuard, ap1_cruise_ms, TAP_LATCHES_CURRENT_SPEED
 
 DT_MDL = 0.05                 # common/realtime.DT_MDL
 CRUISING_SPEED = 5.0          # 0.9.7 bogpilot_variables.CRUISING_SPEED (== bogpilot_csc.CRUISING_SPEED)
@@ -71,6 +71,9 @@ LOOKAHEAD_MIN_LIMIT_MPH = 15.0
 LOOKAHEAD_MIN_LIMIT_MS = LOOKAHEAD_MIN_LIMIT_MPH * MPH_TO_MS
 TOGGLE_CACHE_S = 1.0
 INACTIVE_SOURCE = ""          # published while SLC is not controlling (0.9.7 used "None" for "active, no source")
+# Driver rule: a stalk tap latches the travel speed (slc_raise.tap_travel_latch_ms) and that set HOLDS through lower
+# AND higher posted limits (school zones too) until the driver re-arms SLC with a stalk pull; no limit lowers it.
+# A planner forced stop can still stop the car (an up tap cancels it); it does not change the set.
 SLC_ACK = "Phase3SpeedLimitEnabled"   # adoption marker (file store; written only by configure())
 SLC_KEYS = ("SpeedLimitController", "SLCFallback", "SLCOverride", *[f"Offset{i}" for i in range(1, 8)],
             "SLCConfirmation", "SLCConfirmationLower", "SLCConfirmationHigher", "ShowSLCOffset",
@@ -752,6 +755,7 @@ class Ap1SpeedControl:
   # ---- outputs ----
   def _reset_outputs(self):
     self.active = False
+    self.tap_latched = False
     self.slc_target = 0.0
     self.slc_offset = 0.0
     self.v_cruise_out = 0.0
@@ -772,10 +776,16 @@ class Ap1SpeedControl:
   def update(self, sm, v_cruise: float, v_ego: float, dt: float = DT_MDL) -> float:
     """v_cruise (m/s, already min(carState.vCruise, V_CRUISE_MAX)) -> SLC / stalk set (m/s)."""
     self._previous_limit_tick(sm)
+    self.tap_latched = False
     t = self.toggles() if self.ap1 else None
     if t is not None and self._preap_auto:
       t = preap_auto_fallback_toggles(t)
-    if t is None or not self._adopted or not getattr(t, "speed_limit_controller", False) or not getattr(t, "slc_platform", self.ap1):
+    slc_on = bool(t is not None and self._adopted and getattr(t, "speed_limit_controller", False) and
+                  getattr(t, "slc_platform", self.ap1))
+    # SLC off on AP1 S / X openpilot long: stalk taps still set the speed here (they were a no-op: the passthrough
+    # dropped them). No limits, no SLC fields, no vEgo floor; everything else in the passthrough is unchanged.
+    taps_only = bool(not slc_on and t is not None and self._ap1_op_long and TAP_LATCHES_CURRENT_SPEED)
+    if not slc_on and not taps_only:
       return self._inactive(v_cruise)
     if not _service_ok(sm, "carState") or not math.isfinite(v_cruise) or not math.isfinite(v_ego):
       return self._inactive(v_cruise)
@@ -798,15 +808,20 @@ class Ap1SpeedControl:
       steering_deg = float(CS.steeringAngleDeg) - float(sm["vehicleParameters"].angleOffsetDeg)
     except Exception:
       steering_deg = 0.0
-    self.slc.update_limits(dashboard_limit_ms(bp.dashboardSpeedLimit), v_cruise, enabled, up, dn, long_active, dt=dt,
-                           v_ego=max(float(v_ego), 0.0), steering_deg=steering_deg if math.isfinite(steering_deg) else 0.0)
-    # AP1 openpilot long: Max Set Speed returns to a set the driver chose (tap latch / tip), else to the current
-    # limit + offset, never to the engage-time limit + offset still held in carState.vCruise after a pull.
-    driver_set = float(self.holdoff.driver_set_ms) if self._ap1_op_long else None
-    self.slc.update_override(v_cruise, v_cruise_diff, v_ego, v_ego_diff, gas, enabled, driver_set_ms=driver_set)
-    # AP1: ignore bogus <15 mph limits, confirm sudden big drops (e.g. a 5 mph blip).
-    self.slc_target, self.slc_offset = self.guard.update(self.slc.target, self.slc.offset, dt)
-    self.active = True
+    if slc_on:
+      self.slc.update_limits(dashboard_limit_ms(bp.dashboardSpeedLimit), v_cruise, enabled, up, dn, long_active, dt=dt,
+                             v_ego=max(float(v_ego), 0.0), steering_deg=steering_deg if math.isfinite(steering_deg) else 0.0)
+      # AP1 openpilot long: Max Set Speed returns to a set the driver chose (tap latch / tip), else to the current
+      # limit + offset, never to the engage-time limit + offset still held in carState.vCruise after a pull.
+      driver_set = float(self.holdoff.driver_set_ms) if self._ap1_op_long else None
+      self.slc.update_override(v_cruise, v_cruise_diff, v_ego, v_ego_diff, gas, enabled, driver_set_ms=driver_set)
+      # AP1: ignore bogus <15 mph limits, confirm sudden big drops (e.g. a 5 mph blip).
+      self.slc_target, self.slc_offset = self.guard.update(self.slc.target, self.slc.offset, dt)
+    else:
+      self.slc_target, self.slc_offset = 0.0, 0.0
+      self.slc.overridden_speed = 0.0
+      self.slc.override_slc = False
+    self.active = slc_on
 
     cruise_on = bool(CS.cruiseState.enabled)
     if self._sd_enabled_prev and not enabled:
@@ -842,7 +857,7 @@ class Ap1SpeedControl:
       # Gas-held engage (longActive 0 while the gas is down, or the few ticks before longActive is seen): the
       # pass-through is carState.vCruise. Floor it at vEgo, the same floor as the long branch below, so the
       # plan (and the IC lift from it) never shows a ~vEgo/2 DI_cruiseSet seed. Raises only, never lowers.
-      if cruise_on and math.isfinite(v_ego) and v_ego > 0.0 and v_cruise < v_ego:
+      if slc_on and cruise_on and math.isfinite(v_ego) and v_ego > 0.0 and v_cruise < v_ego:   # SLC off: passthrough as before
         v_cruise = float(v_ego)
       self.v_cruise_out = float(v_cruise)
       return self.v_cruise_out
@@ -851,14 +866,15 @@ class Ap1SpeedControl:
     # or Tesla's 8-10 mph ACC minimum (both below CRUISING_SPEED, so min()
     # would keep that seed). Start the software set at vEgo; sticky / tip /
     # SLC raise still apply below. Does not change stalk reads or carState.vCruise.
-    if engaged and math.isfinite(v_ego) and v_ego > 0.0 and v_cruise < v_ego:
+    car_layer_set = float(v_cruise)   # Pre-AP Auto Speed: the set VCruiseHelper already latched from a tap (before the floor)
+    if slc_on and engaged and math.isfinite(v_ego) and v_ego > 0.0 and v_cruise < v_ego:
       v_cruise = float(v_ego)
 
     csc_target = v_cruise  # current planner applies AP1 CSC afterwards (min only)
-    posted = max(self.slc.overridden_speed, self.slc_target + self.slc_offset)
+    posted = max(self.slc.overridden_speed, self.slc_target + self.slc_offset) if slc_on else 0.0
     # Look-ahead is a v_cruise ceiling only. It must not go through handle_limit_change
     # (posted target stays Dashboard). Skip it while a gas / max-set override is in charge.
-    if not self.slc.override_slc:
+    if slc_on and not self.slc.override_slc:
       next_lim = float(self.slc.next_speed_limit)
       next_posted = (next_lim + offset_for(next_lim, t)) if next_lim >= 1.0 else 0.0
       ceil = lookahead_ceiling_ms(
@@ -882,7 +898,7 @@ class Ap1SpeedControl:
     hold.is_metric = bool(getattr(t, "is_metric", False))
     if self._ap1_op_long:
       hold.tap_from_zero_ms = self._tap_from_zero.ms()
-    if hold.sticky_vego and float(hold.latched_vego_ms) > 0.0:
+    if hold.sticky_vego and float(hold.latched_vego_ms) > 0.0 and not taps_only:
       set_hint = float(hold.latched_vego_ms)
     elif float(hold.tip_ms) > 0.0:
       set_hint = float(hold.tip_ms)
@@ -891,10 +907,25 @@ class Ap1SpeedControl:
       if slc_desired >= CRUISING_SPEED:
         set_hint = max(set_hint, float(slc_desired))
     spd = int(_finite(bp.spdCtrlLvr))
-    allow_raise, sticky = hold.update(engaged and cruise_on, dn, up, rwd, float(self.slc_target), float(v_ego),
+    # Pre-AP Auto Speed: VCruiseHelper (cruise.py detent) already applied this tap with the same travel-speed latch.
+    # Feeding the same edge to the holdoff would apply it twice (it was a double step: light up 51 -> 52, deep 55 -> 60).
+    # Adopt the car-layer set as the tip; a pull still clears it and re-arms SLC.
+    preap_consume = bool(self._preap_auto and engaged and cruise_on)
+    allow_raise, sticky = hold.update(engaged and cruise_on,
+                                      False if preap_consume else dn,
+                                      False if preap_consume else up,
+                                      rwd, float(self.slc_target), float(v_ego),
                                       current_set_ms=set_hint, dt=dt, tip_full=spd in (4, 8), cruise_on=cruise_on)
+    if preap_consume and (up or dn) and not rwd and math.isfinite(car_layer_set) and car_layer_set > 0.0:
+      hold.sticky_vego = False
+      hold.tip_ms = car_layer_set
+      hold.tip_dir = 1 if up else -1
+      sticky = None
+      allow_raise = False
     tip_ms, tip_dir = float(hold.tip_ms), int(hold.tip_dir)
-    if tip_ms > 0:
+    # SLC off (taps_only): a tap latch is a set the planner owns; bogpilotPlan stays valid so the IC shows it.
+    self.tap_latched = bool(taps_only and tip_ms > 0.0)
+    if tip_ms > 0 and slc_on:
       # Max Set Speed gas override returns to the software tip set.
       self.slc.overridden_speed = tip_ms if tip_dir < 0 else max(float(self.slc.overridden_speed), tip_ms)
       self._tip_override_active = True
@@ -902,6 +933,8 @@ class Ap1SpeedControl:
       self.slc.overridden_speed = 0.0
       self._tip_override_active = False
       slc_desired = max(0.0, float(self.slc_target) + float(self.slc_offset)) - v_ego_diff
+    if taps_only:
+      sticky = None   # SLC off: no engage latch here (carState.vCruise already is the car-layer engage set); taps only
     out = ap1_cruise_ms(out, sticky, tip_ms, allow_raise, slc_desired, self.slc_target, CRUISING_SPEED, False, csc_target,
                         sticky_zero_is_none=self._ap1_op_long)
 

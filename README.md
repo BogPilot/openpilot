@@ -129,8 +129,10 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - AP1 Model S and Model X openpilot longitudinal uses a 0.35 s actuator delay; Pre-AP stays at 0.4 s.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
   resets, downloads and pedal calibration still need Park or the car off.
-- Holding the stalk tip in the first detent changes the set speed by 1 every 0.2 s after a short pause, like native AP1
-  TACC. The deep detent steps to the next 5.
+- A tap up or down on the cruise stalk always sets your current speed, light or deep, on AP1 Model S and Model X with
+  openpilot Longitudinal and on Pre-AP with the pedal. The tapped speed holds through speed limit changes until a stalk
+  pull hands the speed back to the Speed Limit Controller. While stopped, the first detent changes the set speed by 1
+  and the deep detent steps to the next 5.
 - AP1 steering recovers from temporary power steering faults (code 4 at any speed above about 0.7 mph, and a latched
   code 7) without a power cycle.
 - New panda firmware (updates itself on the first start after updating): steering commands are limited to a safe

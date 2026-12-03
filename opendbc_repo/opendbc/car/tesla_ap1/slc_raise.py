@@ -20,8 +20,13 @@ Engage / tip policy (simplified):
     feed continuous stalk *levels* (carstate.button_states via bogpilotCarState
     accelPressed / decelPressed / resumePressed), not 10 ms buttonEvents —
     bogpilot_vcruise samples at 20 Hz and misses short holds.
-  - While engaged, stalk UP/DN only adjust the software set the same way both
-    directions (+1 / next-5 up, −1 / next-lower-5 down). Tip base is the current
+  - While engaged and moving, a stalk UP or DN tap (light or deep, every tap) latches
+    the current travel speed in a whole display unit (tap_travel_latch_ms), whatever
+    controls the set (SLC, CSC, a lead, Experimental, a forced stop). It holds through
+    lower and higher posted limits until a pull re-arms SLC. No +-1 / next-5 steps
+    and no held repeats while moving. At a standstill (vEgo < LATCH_MIN_MS) the
+    older rules stay: tap from 0 = AP1TapFromZeroMs, else +-1 / next-5 from the set
+    (+1 / next-5 up, −1 / next-lower-5 down). Tip base is the current
     software set (sticky latch / tip_ms / raised set). Sticky still wins first
     (never max(plan, SLC) while sticky — logged drives). After RWD raise, vcruise
     floors set_hint with slc_desired (no tip seed — SLC tracking, logged drive) so
@@ -55,6 +60,13 @@ V_CRUISE_UNSET_KPH = 255.0
 V_CRUISE_UNSET_MS = V_CRUISE_UNSET_KPH * CV.KPH_TO_MS
 # OP cruise ceiling (drive_helpers.V_CRUISE_MAX); overlay above this is nonsense.
 V_CRUISE_MAX_MPH = 145.0 * CV.KPH_TO_MPH
+
+# Driver rule: a stalk tap up or down always latches the CURRENT travel speed at once, on every legacy Tesla (AP1 Model S
+# and Model X openpilot long here, Pre-AP pedal in selfdrive/car/cruise.py through the same helper), on the comma 3X and
+# comma 4 alike, whatever is controlling the speed. Light and deep taps are the same; a held lever does not step. The
+# latch holds through posted limits until a stalk pull re-arms SLC. Only a planner forced stop may slow the car below it.
+TAP_LATCHES_CURRENT_SPEED = True
+LATCH_MIN_MS = 0.1   # below this the car is stopped: the standstill tap rules stay (latching 0 would be no set)
 
 
 def is_ap1(fingerprint: str | None) -> bool:
@@ -135,6 +147,20 @@ def round_latch_ms(speed_ms: float, is_metric: bool = False) -> float:
   back = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
   whole = math.floor(round(v * unit, 4) + 0.5)
   return float(whole) * back if whole > 0 else v
+
+
+def tap_travel_latch_ms(v_ego_ms: float, is_metric: bool = False) -> float | None:
+  """The one stalk tap rule for every legacy Tesla: the set a tap gives while moving, in m/s.
+
+  The current travel speed in a whole display unit, rounded half-up (round_latch_ms, the same rounding as the tap
+  engage latch and Pre-AP's capture), capped at the cruise maximum. None while stopped (vEgo < LATCH_MIN_MS) or with
+  the rule off; the caller then keeps its standstill rules. No device, model or mode input on purpose."""
+  if not TAP_LATCHES_CURRENT_SPEED:
+    return None
+  v = float(v_ego_ms)
+  if not (math.isfinite(v) and v >= LATCH_MIN_MS):
+    return None
+  return min(round_latch_ms(v, is_metric), V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
 
 
 def next_5_ms(speed_ms: float, round_whole: bool = False, is_metric: bool = False) -> float:
@@ -284,6 +310,17 @@ class Ap1RaiseHoldoff:
     self._tip_repeated = False
     self._tip_rpt.reset()
 
+  def _latch_tap(self, v_ego_ms: float) -> bool:
+    """Engaged tap while moving: latch the current travel speed (tap_travel_latch_ms). The press is then done: no
+    deep upgrade and no held repeats. False while stopped; the caller keeps the standstill rules."""
+    latched = tap_travel_latch_ms(v_ego_ms, self.is_metric)
+    if latched is None:
+      return False
+    self.tip_ms = min(float(latched), self.V_CRUISE_MAX_MS)
+    self._tip_base_ms = self.tip_ms
+    self._tip_upgraded = True
+    return True
+
   def _dn_set_ms(self, base_ms: float, candidate_ms: float) -> float:
     """Clamp a decrease: never below TIP_MIN when the base is at or above it,
     and never raise a latch that is already below TIP_MIN (still > 0)."""
@@ -355,6 +392,8 @@ class Ap1RaiseHoldoff:
         if self.tap_from_zero_ms > 0.0 and base <= 0.0 and float(v_ego_ms) < 0.1:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
+        elif self._latch_tap(v_ego_ms):
+          pass   # moving: the tap latches the current travel speed (light or deep), SLC / CSC / a lead no matter
         elif base <= 0.0:
           # Rolling with no existing set: latch vEgo in a whole display unit (v6; was exact; no 5 mph rounding, no tap-from-0).
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)
@@ -377,6 +416,8 @@ class Ap1RaiseHoldoff:
         if self.tap_from_zero_ms > 0.0 and base <= 0.0 and float(v_ego_ms) < 0.1:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
+        elif self._latch_tap(v_ego_ms):
+          pass   # moving: a down tap latches the current travel speed too (SLC 30 at 14 mph -> 14, not 25 or 29)
         elif base <= 0.0:
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)   # v6: whole display unit, as the tip-up latch above
           self._tip_upgraded = True

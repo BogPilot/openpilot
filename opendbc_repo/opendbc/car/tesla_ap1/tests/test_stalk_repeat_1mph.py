@@ -1,7 +1,11 @@
 """Shared stalk-tip hold-repeat rule, AP1 openpilot long side (Ap1RaiseHoldoff at the 20 Hz planner tick) and the state machine itself.
 
 Light (16 up / 32 down): +-1 on the press, then after 0.35 s +-1 every 0.2 s while held. Deep (4 up / 8 down): one step to the next /
-previous 5, never repeats. Light -> deep mid-press: one upgrade to 5, never repeats. Release resets."""
+previous 5, never repeats. Light -> deep mid-press: one upgrade to 5, never repeats. Release resets.
+
+Since the travel-speed tap rule (slc_raise.tap_travel_latch_ms) these steps are the STOPPED rules of the holdoff (vEgo below
+LATCH_MIN_MS), so the holdoff cases below run at V_HOLD = 0. While moving every tap latches the travel speed instead
+(test_ap1_moving_*)."""
 import pytest
 
 from opendbc.car.common.conversions import Conversions as CV
@@ -11,6 +15,8 @@ from opendbc.car.tesla_ap1.stalk_repeat import (DEEP_DOWN, DEEP_UP, INITIAL_S, L
 
 MPH = CV.MPH_TO_MS
 DT = 0.05
+V_HOLD = 0.0          # stopped: the step / repeat rules apply (moving taps latch the travel speed)
+V_MOVING = 20.0       # 44.7 mph -> a tap latches 45
 
 
 def run_machine(seq, dt=0.01):
@@ -89,7 +95,7 @@ def make_hold(base_mph=50, round_whole=True, metric=False):
   h = Ap1RaiseHoldoff(round_whole=round_whole, is_metric=metric)
   base = base_mph * MPH
   for _ in range(3):
-    h.update(True, False, False, False, base, 20.0, current_set_ms=base, dt=DT, cruise_on=True)
+    h.update(True, False, False, False, base, V_HOLD, current_set_ms=base, dt=DT, cruise_on=True)
   return h
 
 
@@ -101,7 +107,7 @@ def drive_hold(h, seq, base_mph=50):
     up, dn, deep = lever in (LIGHT_UP, DEEP_UP), lever in (LIGHT_DOWN, DEEP_DOWN), lever in (DEEP_UP, DEEP_DOWN)
     for _ in range(int(round(secs / DT))):
       hint = h.tip_ms if h.tip_ms > 0 else base
-      h.update(True, dn, up, False, base, 20.0, current_set_ms=hint, dt=DT, tip_full=deep, cruise_on=True)
+      h.update(True, dn, up, False, base, V_HOLD, current_set_ms=hint, dt=DT, tip_full=deep, cruise_on=True)
       out.append(round(h.tip_ms / MPH, 3))
   return out
 
@@ -194,7 +200,7 @@ def test_ap1_whole_unit_rounding_of_the_base_with_repeats():
   out = []
   for up in [True] * 10 + [False] * 4:
     hint = h.tip_ms if h.tip_ms > 0 else base
-    h.update(True, False, up, False, base, 20.0, current_set_ms=hint, dt=DT, tip_full=False, cruise_on=True)
+    h.update(True, False, up, False, base, V_HOLD, current_set_ms=hint, dt=DT, tip_full=False, cruise_on=True)
     out.append(round(h.tip_ms / MPH, 3))
   assert stepped(out) == [51, 52]
 
@@ -204,13 +210,47 @@ def test_ap1_metric_repeat_steps_one_kph():
   base = 80 * CV.KPH_TO_MS
   h = Ap1RaiseHoldoff(round_whole=True, is_metric=True)
   for _ in range(3):
-    h.update(True, False, False, False, base, 20.0, current_set_ms=base, dt=DT, cruise_on=True)
+    h.update(True, False, False, False, base, V_HOLD, current_set_ms=base, dt=DT, cruise_on=True)
   out = []
   for up in [True] * 10 + [False] * 4:
     hint = h.tip_ms if h.tip_ms > 0 else base
-    h.update(True, False, up, False, base, 20.0, current_set_ms=hint, dt=DT, tip_full=False, cruise_on=True)
+    h.update(True, False, up, False, base, V_HOLD, current_set_ms=hint, dt=DT, tip_full=False, cruise_on=True)
     out.append(round(h.tip_ms * CV.MS_TO_KPH, 3))
   assert stepped(out) == [81, 82]
+
+
+def drive_moving(h, seq, base_mph=50, v=V_MOVING):
+  base = base_mph * MPH
+  out = []
+  for lever, secs in seq:
+    up, dn, deep = lever in (LIGHT_UP, DEEP_UP), lever in (LIGHT_DOWN, DEEP_DOWN), lever in (DEEP_UP, DEEP_DOWN)
+    for _ in range(int(round(secs / DT))):
+      hint = h.tip_ms if h.tip_ms > 0 else base
+      h.update(True, dn, up, False, base, v, current_set_ms=hint, dt=DT, tip_full=deep, cruise_on=True)
+      out.append(round(h.tip_ms / MPH, 3))
+  return out
+
+
+@pytest.mark.parametrize("seq", [
+  [(LIGHT_UP, 0.30), (0, 1.0)], [(LIGHT_DOWN, 0.30), (0, 1.0)], [(LIGHT_UP, 1.20), (0, 0.5)], [(LIGHT_DOWN, 1.20), (0, 0.5)],
+  [(DEEP_UP, 1.5), (0, 0.5)], [(DEEP_DOWN, 0.2), (0, 0.5)], [(LIGHT_UP, 0.3), (DEEP_UP, 1.5), (0, 0.3)],
+  [(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)], [(LIGHT_UP, 0.40), (0, 0.10), (LIGHT_UP, 0.40), (0, 0.5)],
+], ids=["light_up", "light_dn", "light_up_held", "light_dn_held", "deep_up_held", "deep_dn", "light_then_deep_up",
+        "light_held_then_deep_dn", "two_held_taps"])
+def test_ap1_moving_every_tap_latches_the_travel_speed(seq):
+  """Moving (44.7 mph), set 50: light, deep, held, light then deep, repeated: always 45, never a step or a repeat."""
+  h = make_hold(50)
+  assert stepped(drive_moving(h, seq)) == [45]
+
+
+def test_ap1_moving_metric_latch_is_whole_kph():
+  h = Ap1RaiseHoldoff(round_whole=True, is_metric=True)
+  base = 80 * CV.KPH_TO_MS
+  for _ in range(3):
+    h.update(True, False, False, False, base, base, current_set_ms=base, dt=DT, cruise_on=True)
+  for up in [True] * 10 + [False] * 4:
+    h.update(True, False, up, False, base, 61.6 * CV.KPH_TO_MS, current_set_ms=h.tip_ms or base, dt=DT, cruise_on=True)
+  assert h.tip_ms * CV.MS_TO_KPH == pytest.approx(62)
 
 
 def test_ap1_tip_while_fully_disengaged_still_latches_and_does_not_step():

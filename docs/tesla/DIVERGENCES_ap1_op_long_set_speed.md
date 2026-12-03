@@ -129,15 +129,24 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   7.9 kph) (`test_ap1_op_long_set_speed.py`).
 - Credits: Tinkla/BogGyver (vEgo latch).
 
-### AP1: stalk set-speed tips (deep 5 mph, shallow ±1, rolling exact vEgo)
-- Our behavior, already in `slc_raise.Ap1RaiseHoldoff` (0.9.7 `bogpilot_vcruise` / `slc_raise`): while moving with an
+### AP1 and Pre-AP: stalk set-speed tips (moving: travel-speed latch; stopped: deep 5 mph, shallow ±1)
+- Driver rule (2026-12): while moving, every engaged tap, up or down, light or deep, latches the current travel speed in
+  a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the engage latch), whatever controls the set (SLC,
+  CSC, a lead, Experimental, plain cruise with SLC off). AP1 Model S / X use it in `Ap1RaiseHoldoff._latch_tap`, Pre-AP
+  with pedal in `VCruiseHelper._update_v_cruise_tesla_detent`; Pre-AP Auto Speed adopts that car-layer set in the planner
+  instead of stepping it again. No held repeats and no deep step while moving. The latch holds through lower and higher
+  posted limits until a pull re-arms SLC. A tap with the gas pressed latches the pressed speed. A planner forced stop may
+  still slow the car (an up tap cancels it), and forceDecel is applied after the stalk set. Device independent (comma 3X
+  and comma 4). Tests: `test_tap_latch_travel_speed.py`.
+- Stopped (vEgo < 0.1 m/s), the older rules below stay.
+- Our behavior, in `slc_raise.Ap1RaiseHoldoff` (0.9.7 `bogpilot_vcruise` / `slc_raise`): while stopped with an
   existing openpilot set, a deep tip (SpdCtrlLvr 4/8, or a 0.45 s hold) goes to the next or previous multiple of 5 mph
   (`next_5_ms` / `prev_5_ms`); a shallow tip (16/32) is ±1 mph (`step_1_ms`). A rolling tap or engage with no existing
-  set latches exact vEgo (no 5 mph rounding). Only a true standstill tap uses the tap-from-0 setting. True standstill
+  set latches the whole-unit vEgo (no 5 mph rounding). Only a true standstill tap uses the tap-from-0 setting. True standstill
   matches CarState (`vEgo < 0.1` m/s). A DN tip must never raise the set: decrease paths use
   `min(base, max(candidate, TIP_MIN_MS))` (`slc_raise.Ap1RaiseHoldoff._dn_set_ms`), so a crawl latch below the 1 mph
   floor (for example 0.5 kph) stays at that latch and stays above 0, rather than being lifted to 1 mph. A normal DN
-  from 37 mph is still 35 (deep) or 36 (shallow).
+  from 37 mph is still 35 (deep) or 36 (shallow) while stopped.
 - Tests: `test_ap1_stalk_set_rules.py` (including `test_dn_tip_from_crawl_latch_does_not_raise` and
   `test_normal_dn_from_37_goes_to_35_or_36`), `test_engaged_tips_plus_minus_one_and_next5` (`test_phase3_speed_control.py`).
 - Credits: BogPilot 0.9.7 slc_raise / bogpilot_vcruise (deep vs shallow tips and the vEgo latch).

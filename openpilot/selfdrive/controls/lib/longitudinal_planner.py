@@ -356,7 +356,8 @@ class LongitudinalPlanner:
     # CSC report for the cluster's CSC MAX slot; valid only while AP1 CSC is on with fresh inputs.
     msg = messaging.new_message('bogpilotPlan')
     la = self.long_accel
-    msg.valid = bool(self.curve_speed.valid or self.speed_control.active or (la is not None and la.conditions is not None) or
+    msg.valid = bool(self.curve_speed.valid or self.speed_control.active or getattr(self.speed_control, "tap_latched", False) or
+                     (la is not None and la.conditions is not None) or
                      (self.force_stop_result is not None and self.force_stop_result.forcing_stop))
     self.curve_speed.fill(msg.bogpilotPlan)
     self.speed_control.fill(msg.bogpilotPlan)

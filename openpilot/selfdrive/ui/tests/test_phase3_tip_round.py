@@ -37,19 +37,25 @@ def test_metric_steps_in_whole_kmh():
   assert step_1_ms(81.4 * KMH, +1, round_whole=True, is_metric=True) == pytest.approx(82 * KMH)
 
 
-def tip(h, v, up=True, full=True, base_ms=None):
-  h.update(True, False, False, False, 0.0, v, current_set_ms=v, dt=0.05)
+def tip(h, v, up=True, full=True, base_ms=None, v_ego=None):
+  # v is the set; v_ego defaults to v. A tap while moving latches the travel speed, so the
+  # rounding toggle only changes steps made while stopped (v_ego=0.0).
+  v_ego = v if v_ego is None else v_ego
+  h.update(True, False, False, False, 0.0, v_ego, current_set_ms=v, dt=0.05)
   args = dict(current_set_ms=base_ms if base_ms is not None else v, dt=0.05, tip_full=full)
-  h.update(True, not up, up, False, 0.0, v, **args)
+  h.update(True, not up, up, False, 0.0, v_ego, **args)
   return h.tip_ms
 
 
 def test_holdoff_class_default_off_and_attributes_drive_it():
   assert Ap1RaiseHoldoff().round_whole is False       # the helper class itself is legacy; the planner sets it from the pref
   h = Ap1RaiseHoldoff(); h.round_whole = True
-  assert tip(h, 14.8 * MPH) == pytest.approx(20 * MPH)
+  assert tip(h, 14.8 * MPH, v_ego=0.0) == pytest.approx(20 * MPH)    # stopped: rounded step
   h = Ap1RaiseHoldoff()
-  assert tip(h, 14.8 * MPH) == pytest.approx(15 * MPH)
+  assert tip(h, 14.8 * MPH, v_ego=0.0) == pytest.approx(15 * MPH)    # stopped: legacy step
+  for rnd in (True, False):                                           # moving: the tap latches 14.8 -> 15 either way
+    h = Ap1RaiseHoldoff(); h.round_whole = rnd
+    assert tip(h, 14.8 * MPH) == pytest.approx(15 * MPH)
 
 
 # ---- toggle: default ON, saved value kept ----
@@ -143,8 +149,9 @@ def engage_with_up_tip(ctl, sm, v_ego, limit):
   return ctl.update(sm, 10.0, v_ego, DT)
 
 
-# v6: the tip-engage latch itself is a whole display unit (14.8 -> 15 mph), so the +5 gives 20 with or without AP1TipRoundSet
-@pytest.mark.parametrize("pref,expected", [(True, 20 * MPH), (False, 20 * MPH)])
+# The tip-engage latch is a whole display unit (14.8 -> 15 mph). A deep tap up while moving latches the
+# travel speed again (15), with or without AP1TipRoundSet.
+@pytest.mark.parametrize("pref,expected", [(True, 15 * MPH), (False, 15 * MPH)])
 def test_planner_full_tip_up_from_fractional_latch(pref, expected):
   ctl, sm = make(), Sm()
   ctl._tip_round_fixed, ctl._tip_round = pref, pref
@@ -179,4 +186,4 @@ def test_tip_round_does_not_change_pull_or_whole_number_tips():
     out = ctl.update(sm, 10.0, 20.0, DT)
     assert out == pytest.approx(55 * MPH)                           # pull hand-over unchanged
     sm.set(v_ego=20.0, limit=50 * MPH, cruise=True, long_active=True, dn=True, spd=8)
-    assert ctl.update(sm, 10.0, 20.0, DT) == pytest.approx(50 * MPH)   # whole-number set: same 5 step either way
+    assert ctl.update(sm, 10.0, 20.0, DT) == pytest.approx(45 * MPH)   # moving tap: latches 20 m/s -> 45 mph either way

@@ -1,4 +1,5 @@
-"""Stalk set-speed rules: deep (next/prev 5 mph), shallow (±1 mph), rolling exact vEgo, standstill tap-from-0."""
+"""Stalk set-speed rules. Moving: every tap latches the travel speed (whole mph / km/h). Stopped (vEgo < LATCH_MIN_MS): deep
+(next/prev 5 mph), shallow (±1 mph) from the set, standstill tap-from-0."""
 import pytest
 
 from opendbc.car.common.conversions import Conversions as CV
@@ -35,34 +36,35 @@ def _hold(v_ego=20 * MPH, current=37 * MPH, tap_from_zero=True):
 
 
 def test_deep_up_down_from_non_multiple_and_exact_multiple():
-  h = _hold(current=37 * MPH)
-  h.update(True, False, True, False, 0.0, 20 * MPH, current_set_ms=37 * MPH, dt=DT, tip_full=True)
+  """Stopped with a set (the step rules); moving taps latch the travel speed (test_moving_tap_latches_travel_speed)."""
+  h = _hold(v_ego=0.0, current=37 * MPH)
+  h.update(True, False, True, False, 0.0, 0.0, current_set_ms=37 * MPH, dt=DT, tip_full=True)
   assert h.tip_ms == pytest.approx(40 * MPH)
-  h.update(True, False, False, False, 0.0, 20 * MPH, current_set_ms=40 * MPH, dt=DT)
-  h.update(True, True, False, False, 0.0, 20 * MPH, current_set_ms=40 * MPH, dt=DT, tip_full=True)
+  h.update(True, False, False, False, 0.0, 0.0, current_set_ms=40 * MPH, dt=DT)
+  h.update(True, True, False, False, 0.0, 0.0, current_set_ms=40 * MPH, dt=DT, tip_full=True)
   assert h.tip_ms == pytest.approx(35 * MPH)
 
-  h = _hold(current=40 * MPH)
-  h.update(True, False, True, False, 0.0, 20 * MPH, current_set_ms=40 * MPH, dt=DT, tip_full=True)
+  h = _hold(v_ego=0.0, current=40 * MPH)
+  h.update(True, False, True, False, 0.0, 0.0, current_set_ms=40 * MPH, dt=DT, tip_full=True)
   assert h.tip_ms == pytest.approx(45 * MPH)
-  h.update(True, False, False, False, 0.0, 20 * MPH, current_set_ms=45 * MPH, dt=DT)
-  h.update(True, True, False, False, 0.0, 20 * MPH, current_set_ms=45 * MPH, dt=DT, tip_full=True)
+  h.update(True, False, False, False, 0.0, 0.0, current_set_ms=45 * MPH, dt=DT)
+  h.update(True, True, False, False, 0.0, 0.0, current_set_ms=45 * MPH, dt=DT, tip_full=True)
   assert h.tip_ms == pytest.approx(40 * MPH)
   # deep from an exact multiple 40 goes to 35
-  h.update(True, False, False, False, 0.0, 20 * MPH, current_set_ms=40 * MPH, dt=DT)
+  h.update(True, False, False, False, 0.0, 0.0, current_set_ms=40 * MPH, dt=DT)
   # reset tip by using current 40 after clearing? tip_ms is still 40; deep down from 40:
   # After 45->40, tip is 40. Need another cycle from exact 40 down to 35.
-  h2 = _hold(current=40 * MPH)
-  h2.update(True, True, False, False, 0.0, 20 * MPH, current_set_ms=40 * MPH, dt=DT, tip_full=True)
+  h2 = _hold(v_ego=0.0, current=40 * MPH)
+  h2.update(True, True, False, False, 0.0, 0.0, current_set_ms=40 * MPH, dt=DT, tip_full=True)
   assert h2.tip_ms == pytest.approx(35 * MPH)
 
 
-def test_shallow_plus_minus_one_while_moving_with_a_set():
-  h = _hold(current=37 * MPH)
-  h.update(True, False, True, False, 0.0, 20 * MPH, current_set_ms=37 * MPH, dt=DT, tip_full=False)
+def test_shallow_plus_minus_one_while_stopped_with_a_set():
+  h = _hold(v_ego=0.0, current=37 * MPH)
+  h.update(True, False, True, False, 0.0, 0.0, current_set_ms=37 * MPH, dt=DT, tip_full=False)
   assert h.tip_ms == pytest.approx(38 * MPH)
-  h.update(True, False, False, False, 0.0, 20 * MPH, current_set_ms=38 * MPH, dt=DT)
-  h.update(True, True, False, False, 0.0, 20 * MPH, current_set_ms=38 * MPH, dt=DT, tip_full=False)
+  h.update(True, False, False, False, 0.0, 0.0, current_set_ms=38 * MPH, dt=DT)
+  h.update(True, True, False, False, 0.0, 0.0, current_set_ms=38 * MPH, dt=DT, tip_full=False)
   assert h.tip_ms == pytest.approx(37 * MPH)
 
 
@@ -128,11 +130,19 @@ def test_dn_tip_from_crawl_latch_does_not_raise():
   assert h.tip_ms <= v
 
 
-def test_normal_dn_from_37_goes_to_35_or_36():
-  h = _hold(current=37 * MPH)
-  h.update(True, True, False, False, 0.0, 20 * MPH, current_set_ms=37 * MPH, dt=DT, tip_full=True)
+def test_normal_dn_from_37_goes_to_35_or_36_while_stopped():
+  h = _hold(v_ego=0.0, current=37 * MPH)
+  h.update(True, True, False, False, 0.0, 0.0, current_set_ms=37 * MPH, dt=DT, tip_full=True)
   assert h.tip_ms == pytest.approx(35 * MPH)
 
-  h = _hold(current=37 * MPH)
-  h.update(True, True, False, False, 0.0, 20 * MPH, current_set_ms=37 * MPH, dt=DT, tip_full=False)
+  h = _hold(v_ego=0.0, current=37 * MPH)
+  h.update(True, True, False, False, 0.0, 0.0, current_set_ms=37 * MPH, dt=DT, tip_full=False)
   assert h.tip_ms == pytest.approx(36 * MPH)
+
+
+@pytest.mark.parametrize("dn,up,deep", [(True, False, True), (True, False, False), (False, True, True), (False, True, False)])
+def test_moving_tap_latches_travel_speed(dn, up, deep):
+  """Set 37, moving at 20.4 mph: any tap gives 20 (was 35 / 36 / 40 / 38)."""
+  h = _hold(current=37 * MPH)
+  h.update(True, dn, up, False, 0.0, 20.4 * MPH, current_set_ms=37 * MPH, dt=DT, tip_full=deep)
+  assert h.tip_ms == pytest.approx(20 * MPH)

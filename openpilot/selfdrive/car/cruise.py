@@ -183,11 +183,15 @@ class VCruiseHelper:
 
   def _update_v_cruise_tesla_detent(self, CS, enabled, is_metric):
     """Tesla Pre-AP pedal set speed from the raw SpdCtrlLvr detent (BogPilot 0.11.2).
+    Moving: every tap, up or down, light or deep, latches the current travel speed (opendbc tesla_ap1
+    slc_raise.tap_travel_latch_ms, the same helper and rounding as AP1 Model S / X), with the gas pressed too (the pressed
+    speed). A held lever does not step from it. Stopped (vEgo < LATCH_MIN_MS) the older rules below stay:
     Light (16 up / 32 down): +-1 display unit on the press, then after 0.35 s +-1 every 0.2 s while held.
     Deep (4 up / 8 down), or light then deep: one step to the next / previous 5, never repeats. Release resets.
     Whole display unit rounding of the base before every step. The stock guards stay: no change if long was not ours when the lever
     went down, none on a resume tip out of standstill, and a down tip with the gas pressed never goes below vEgo."""
     from opendbc.car.tesla_ap1.stalk_repeat import lever_to_dir_deep
+    from opendbc.car.tesla_ap1.slc_raise import tap_travel_latch_ms
     bp = getattr(CS, "bogpilot", None)
     try:
       lvr = int(getattr(bp, "spdCtrlLvr", 0) or 0)
@@ -212,8 +216,13 @@ class VCruiseHelper:
       if ev in ("press_light", "press_deep"):
         standstill = bool(CS.cruiseState.standstill)
         ok = bool(enabled) and not (direction > 0 and standstill)
-        self._tesla_press = {"ok": ok, "base_units": cur_units(), "dir": direction}
-      if not self._tesla_press["ok"]:
+        latch_ms = tap_travel_latch_ms(float(getattr(CS, "vEgo", 0.0) or 0.0), bool(is_metric)) if ok else None
+        self._tesla_press = {"ok": ok, "base_units": cur_units(), "dir": direction, "latched": latch_ms is not None}
+        if latch_ms is not None:
+          # Moving: the tap latches the current travel speed and the press is done (no deep step, no repeats).
+          self.v_cruise_kph = float(np.clip(round(latch_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+          continue
+      if not self._tesla_press["ok"] or self._tesla_press.get("latched"):
         continue
       cur = cur_units()
       if ev == "press_light":

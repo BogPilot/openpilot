@@ -119,7 +119,8 @@ def test_first_engage_of_a_drive_is_unchanged_current_speed_or_limit():
 def test_pull_re_engage_restores_the_last_set_not_current_speed_or_limit():
   s = Sim()
   _first_full_at(s, 50.0)
-  assert s.tip(LIGHT_UP) == 51.0                   # +1 in speed control: the stored set follows it
+  s.v = 51.2
+  assert s.tip(LIGHT_UP) == 51.0                   # a tap latches the travel speed: the stored set follows it
   s.cancel()
   s.v = 38.0
   assert s.pull_engage(limit_kph=65 * MPH) == 51.0     # the HUD shows the set the double pull will use
@@ -179,11 +180,11 @@ def test_from_stop_toggle_on_sets_the_from_stop_speed_and_wins_over_restore_at_a
   s.v = 50.0
   s.pull_engage()
   assert s.double_pull_full() == 15.0               # moving: restores the last set (15) as usual
-  assert s.tip(LIGHT_UP, secs=0.05) == 16.0
+  assert s.tip(LIGHT_UP, secs=0.05) == 50.0         # a tap latches the travel speed
   s.cancel()
   s.v = 0.0
   s.pull_engage()
-  assert s.double_pull_full() == 15.0               # at a stop: the from-stop speed, not the restored 16
+  assert s.double_pull_full() == 15.0               # at a stop: the from-stop speed, not the restored 50
   s.cancel()
   s.v = 30.0
   s.pull_engage()
@@ -220,13 +221,13 @@ def test_zero_set_tips_step_from_the_current_speed_and_never_lift_on_a_down_tip(
   s3.pull_engage()
   s3.double_pull_full()
   s3.v = 22.0                                       # the driver drove off on the accelerator; the set is still 0
-  assert s3.tip(LIGHT_UP) == 23.0                   # NAP max(set, current) + 1
+  assert s3.tip(LIGHT_UP) == 22.0                   # moving: the tap latches the travel speed (was NAP max(set, current) + 1)
   s4 = Sim()
   s4.v = 0.0
   s4.pull_engage()
   s4.double_pull_full()
   s4.v = 22.0
-  assert s4.tip(DEEP_UP) == 25.0
+  assert s4.tip(DEEP_UP) == 22.0                    # deep too (was the next 5)
 
 
 def test_auto_speed_on_engages_the_automatic_speed_never_restores():
@@ -234,7 +235,7 @@ def test_auto_speed_on_engages_the_automatic_speed_never_restores():
   limit = 55 * MPH
   first = _first_full_at(s, 47.0, limit_kph=limit)
   assert first == round(int(round(limit)) / MPH, 1)
-  assert s.tip(LIGHT_UP) == 56.0                    # +1 from the whole-mph base (55.3 -> 55 + 1), as before
+  assert s.tip(LIGHT_UP) == 47.0                    # the tap latches the travel speed (was +1 from the limit set: 56)
   s.cancel()
   s.v = 40.0
   s.pull_engage(limit_kph=limit)
@@ -299,18 +300,19 @@ def test_new_drive_starts_empty():
   assert _first_full_at(s2, 33.0) == 33.0
 
 
-def test_hold_repeat_and_deep_detent_start_from_the_restored_set():
+def test_taps_after_a_restore_latch_the_travel_speed_and_that_set_is_restored():
   s = Sim()
   _first_full_at(s, 50.0)
   s.cancel()
   s.v = 30.0
   s.pull_engage()
   assert s.double_pull_full() == 50.0
-  assert s.tip(LIGHT_UP, secs=1.2) == 56.0          # press +1, then after 0.35 s +1 every 0.2 s: 51..56
-  assert s.tip(DEEP_UP) == 60.0                     # deep: next multiple of 5
+  assert s.tip(LIGHT_UP, secs=1.2) == 30.0          # moving: a held tap latches the travel speed once (was 51..56)
+  s.v = 33.4
+  assert s.tip(DEEP_UP) == 33.0                     # deep too (was the next 5)
   s.cancel()
   s.pull_engage()
-  assert s.double_pull_full() == 60.0               # and that adjusted set is what the next re-engage restores
+  assert s.double_pull_full() == 33.0               # and that set is what the next re-engage restores
 
 
 def test_metric_restore_is_exact():
