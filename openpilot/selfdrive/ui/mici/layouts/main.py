@@ -13,6 +13,8 @@ from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.scroller import Scroller
 from openpilot.system.ui.lib.application import gui_app
+from openpilot.system.ui.lib.scroll_panel2 import MIN_DRAG_PIXELS
+from openpilot.selfdrive.ui.onroad.bogpilot.c4_layout import TAP_DRAG_PX
 
 
 ONROAD_DELAY = 2.5  # seconds
@@ -56,6 +58,10 @@ class MiciMainLayout(Scroller):
     ])
     self._scroller.set_reset_scroll_at_show(False)
 
+    # comma 4: a press that starts on the personality or record button needs a longer drag than the stock 12 px to turn
+    # into a page swipe (a fingertip landing near the screen edge shifts more than that)
+    self._scroller.scroll_panel.set_drag_threshold(self._drag_threshold)
+
     # Disable scrolling when onroad is interacting with bookmark
     self._scroller.set_scrolling_enabled(lambda: not self._car_onroad_layout.is_swiping_left())
 
@@ -91,6 +97,11 @@ class MiciMainLayout(Scroller):
 
     device.add_interactive_timeout_callback(self._on_interactive_timeout)
     ui_state.add_on_body_changed_callbacks(self._on_body_changed)
+
+  def _drag_threshold(self, press_pos) -> float:
+    if ui_state.started and not ui_state.is_body and self._car_onroad_layout.in_tap_zone((press_pos.x, press_pos.y)):
+      return TAP_DRAG_PX
+    return MIN_DRAG_PIXELS
 
   def _scroll_to(self, layout: Widget):
     layout_x = int(layout.rect.x)

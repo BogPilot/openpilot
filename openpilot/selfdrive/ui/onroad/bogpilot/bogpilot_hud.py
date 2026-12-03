@@ -813,12 +813,16 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     except Exception:
       cloudlog.exception("comma 4 record button failed")
 
+  def bp_c4_tap_zone(self, x, y) -> bool:
+    """True when (x, y), relative to the road view, is inside the personality or record button's tap zone."""
+    return bool(self.bp_c4) and C4.in_tap_zone(x, y, record=bool(self.bp_c4_rec))
+
   def bp_c4_handle_tap(self, x, y, write=None) -> bool:
     """Personality button tap on the comma 4 (same step as the wide layout: Relaxed -> Standard -> Aggressive ->
     Relaxed, ignored in Traffic Mode). Returns True when the tap was the button's."""
     if not self.bp_c4:
       return False
-    if self.bp_c4_rec and C4.in_rect(C4.record_rect(), x, y):
+    if self.bp_c4_rec and C4.in_rect(C4.record_tap_rect(), x, y):
       try:
         (write or (lambda *_: _recorder().toggle()))("ScreenRecorderToggle", None)
       except Exception:

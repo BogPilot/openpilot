@@ -54,6 +54,20 @@ class GuiScrollPanel2:
     self._velocity = 0.0  # pixels per second
     self._velocity_buffer: deque[float] = deque(maxlen=12 if COMMA_HARDWARE else 6)
     self._enabled: bool | Callable[[], bool] = True
+    # Optional: the drag threshold (px) for a press that starts at a given screen position. A press that starts on a
+    # small tap target gets a larger threshold so a fingertip that shifts while it lands is still a tap, not a scroll.
+    self._drag_threshold: Callable[[rl.Vector2], float] | None = None
+
+  def set_drag_threshold(self, threshold: Callable[[rl.Vector2], float] | None) -> None:
+    self._drag_threshold = threshold
+
+  def _drag_pixels(self) -> float:
+    if self._drag_threshold is None or self._initial_click_event is None:
+      return MIN_DRAG_PIXELS
+    try:
+      return max(float(self._drag_threshold(self._initial_click_event.pos)), MIN_DRAG_PIXELS)
+    except Exception:
+      return MIN_DRAG_PIXELS
 
   def set_enabled(self, enabled: bool | Callable[[], bool]) -> None:
     self._enabled = enabled
@@ -163,16 +177,17 @@ class GuiScrollPanel2:
     elif self._state == ScrollState.PRESSED:
       initial_click_pos = self._get_mouse_pos(cast(MouseEvent, self._initial_click_event))
       diff = abs(mouse_pos - initial_click_pos)
+      drag_px = self._drag_pixels()
       if mouse_event.left_released:
         # Special handling for down and up clicks across two frames
         # TODO: not sure what that means or if it's accurate anymore
         if out_of_bounds:
           self._state = ScrollState.AUTO_SCROLL
-        elif diff <= MIN_DRAG_PIXELS:
+        elif diff <= drag_px:
           self._state = ScrollState.STEADY
         else:
           self._state = ScrollState.MANUAL_SCROLL
-      elif diff > MIN_DRAG_PIXELS:
+      elif diff > drag_px:
         self._state = ScrollState.MANUAL_SCROLL
 
     elif self._state == ScrollState.MANUAL_SCROLL:

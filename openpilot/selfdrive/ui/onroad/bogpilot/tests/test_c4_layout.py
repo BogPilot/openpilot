@@ -43,7 +43,9 @@ class TestPositions(unittest.TestCase):
 
   def test_personality_button(self):
     self.assertEqual(C4.personality_rect(), (8, 192, 48, 232))
-    self.assertEqual(C4.personality_tap_rect(), (4, 188, 52, 236))
+    self.assertEqual(C4.personality_tap_rect(), (0, 168, 80, 240))
+    r, t = C4.personality_rect(), C4.personality_tap_rect()      # the tap zone surrounds the painted button
+    self.assertTrue(t[0] <= r[0] and t[1] <= r[1] and t[2] >= r[2] and t[3] >= r[3])
 
   def test_gauge_hard_left_above_button(self):
     g = C4.gauge_rect()

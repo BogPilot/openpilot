@@ -41,7 +41,12 @@ ALERT_TEXT_ZONE = (4, 0, 472, 118)
 # Personality button (also the personality indicator): 40 px disc, far lower left, 48 x 48 tap target.
 PERSONALITY_CX, PERSONALITY_CY = 28, 212
 PERSONALITY_D = 40
-PERSONALITY_TAP = 48
+PERSONALITY_TAP = 48                               # the old exact tap target (kept for reference; PERSONALITY_HIT is used)
+# Tap targets. At 300 PPI a 48 px target is 4 mm, smaller than a fingertip, and the buttons sit 4 / 8 px from the screen
+# edge where the touch panel is least accurate. A tap that missed the 48 px target fell through to the stock "tap the
+# road view" action (slide to the home / settings page). The hit zones run to the screen edge and inward, so a tap
+# anywhere around the button is the button's.
+PERSONALITY_HIT = (0, 168, 80, 240)
 PERSONALITY_STRIPE_W, PERSONALITY_STRIPE_H, PERSONALITY_STRIPE_PITCH = 18, 4, 8
 
 # Three-bar pedal gauge, hard left directly above the personality button: brake | regen | accel.
@@ -54,6 +59,11 @@ GAUGE_SCALE = 0.5                                  # pedal_gauge3 design scale h
 REC_CX, REC_CY = SCREEN_W - 28, 212
 REC_D = 40
 REC_SRC_D = 124                              # style.REC_DIAMETER (wide layout)
+REC_HIT = (456, 168, 536, 240)               # tap target, 80 x 72 to the screen edge (see PERSONALITY_HIT)
+
+# Tap vs drag: the stock scroller turns any press that moves more than 12 px (1 mm) into a page swipe. A press that
+# starts in a tap zone must move this far before it counts as a swipe (a swipe across the screen is hundreds of px).
+TAP_DRAG_PX = 40
 
 # Lane changes: no custom arrows; the stock lane-change alert draws its own turn-signal arrows.
 
@@ -121,8 +131,17 @@ def personality_rect():
 
 
 def personality_tap_rect():
-  r = PERSONALITY_TAP / 2
-  return (PERSONALITY_CX - r, PERSONALITY_CY - r, PERSONALITY_CX + r, PERSONALITY_CY + r)
+  return PERSONALITY_HIT
+
+
+def record_tap_rect():
+  return REC_HIT
+
+
+def in_tap_zone(x, y, record: bool = True) -> bool:
+  """True when (x, y) (screen px) is inside a button's tap zone: the personality button, and the record button when
+  it is on."""
+  return in_rect(personality_tap_rect(), x, y) or (record and in_rect(record_tap_rect(), x, y))
 
 
 def record_rect():

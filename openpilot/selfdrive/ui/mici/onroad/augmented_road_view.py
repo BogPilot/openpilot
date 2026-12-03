@@ -1,3 +1,4 @@
+import math
 import numpy as np
 import pyray as rl
 from openpilot.cereal import log
@@ -17,6 +18,7 @@ from openpilot.common.transformations.camera import DEVICE_CAMERAS, DeviceCamera
 from openpilot.common.transformations.orientation import rot_from_euler
 from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_hud import BogPilotMiciHudRenderer
 from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_model import BogPilotMiciModelRenderer
+from openpilot.selfdrive.ui.onroad.bogpilot.c4_layout import TAP_DRAG_PX
 from enum import IntEnum
 
 OpState = log.SelfdriveState.OpenpilotState
@@ -164,6 +166,7 @@ class AugmentedRoadView(CameraView):
     self._cached_matrix: np.ndarray | None = None
     self._content_rect = rl.Rectangle()
     self._last_click_time = 0.0
+    self._press_pos: tuple[float, float] | None = None
 
     # Bookmark icon with swipe gesture
     self._bookmark_icon = BookmarkIcon(bookmark_callback)
@@ -195,9 +198,32 @@ class AugmentedRoadView(CameraView):
     else:
       self._offroad_label.set_text("start the car to\nuse openpilot")
 
+  def _handle_mouse_press(self, mouse_pos: MousePos):
+    super()._handle_mouse_press(mouse_pos)
+    self._press_pos = (mouse_pos.x, mouse_pos.y)
+
+  def in_tap_zone(self, screen_pos) -> bool:
+    """True when a press at this screen position starts in a comma 4 button's tap zone (the main layout gives such a
+    press a larger drag threshold, so landing a fingertip near the screen edge is not a page swipe)."""
+    return self._hud_renderer.bp_c4_tap_zone(screen_pos[0] - self._rect.x, screen_pos[1] - self._rect.y)
+
+  def _is_zone_tap(self, mouse_pos: MousePos) -> bool:
+    """Press and release both inside a tap zone, moved less than the tap-vs-drag distance."""
+    press = self._press_pos
+    if press is None:
+      return False
+    x0, y0 = press[0] - self._rect.x, press[1] - self._rect.y
+    x1, y1 = mouse_pos.x - self._rect.x, mouse_pos.y - self._rect.y
+    return (self._hud_renderer.bp_c4_tap_zone(x0, y0) and self._hud_renderer.bp_c4_tap_zone(x1, y1) and
+            math.hypot(x1 - x0, y1 - y0) <= TAP_DRAG_PX)
+
   def _handle_mouse_release(self, mouse_pos: MousePos):
+    # A tap inside a button's zone is the button's, even if the bookmark swipe saw a small leftward slip
+    zone_tap = self._is_zone_tap(mouse_pos)
+    if zone_tap:
+      self._bookmark_icon.interacting()   # clear the slip
     # Don't trigger click callback if bookmark was triggered
-    if not self._bookmark_icon.interacting():
+    if zone_tap or not self._bookmark_icon.interacting():
       # comma 4 BogPilot layout: the personality button takes its own taps
       if self._hud_renderer.bp_c4_handle_tap(mouse_pos.x - self._rect.x, mouse_pos.y - self._rect.y):
         return
