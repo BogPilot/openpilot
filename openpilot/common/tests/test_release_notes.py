@@ -179,7 +179,8 @@ class TestReleaseNotes(unittest.TestCase):
     low = md.lower()
     self.assertIn("what's new", low)
     for phrase in (
-      "always sets your current speed",
+      "sets your current speed and leaves the speed limit controller",
+      "fade now runs from 120",
       "alert volume controller",
       "stopping in 150 ft",
       "audio amp power issue",
