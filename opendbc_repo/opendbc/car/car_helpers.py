@@ -12,6 +12,7 @@ from opendbc.car.values import BRANDS
 from opendbc.car.vin import get_vin, is_valid_vin, VIN_UNKNOWN
 
 FRAME_FINGERPRINT = 100  # 1s
+LAST_CAR_CONFIG: bytes | None = None
 
 
 def load_interfaces(brand_names):
@@ -42,6 +43,10 @@ interfaces = load_interfaces(interface_names)
 def can_fingerprint(can_recv: CanRecvCallable) -> tuple[str | None, dict[int, dict]]:
   finger = gen_empty_fingerprint()
   candidate_cars = {i: all_legacy_fingerprint_cars() for i in [0, 1]}  # attempt fingerprint on both bus 0 and 1
+  # BogPilot: the first Tesla GTW_carConfig payload on bus 0 (Pre-AP no-pedal detection, tesla_ap1/preap/detection.py)
+  global LAST_CAR_CONFIG
+  LAST_CAR_CONFIG = None
+  from opendbc.car.tesla_ap1.preap.detection import GTW_CAR_CONFIG, needs_car_config
   frame = 0
   car_fingerprint = None
   done = False
@@ -57,6 +62,8 @@ def can_fingerprint(can_recv: CanRecvCallable) -> tuple[str | None, dict[int, di
           if can.src not in finger:
             finger[can.src] = {}
           finger[can.src][can.address] = len(can.dat)
+          if can.src == 0 and can.address == GTW_CAR_CONFIG and LAST_CAR_CONFIG is None:
+            LAST_CAR_CONFIG = bytes(can.dat)
 
         for b in candidate_cars:
           # Ignore extended messages and VIN query response.
@@ -71,7 +78,9 @@ def can_fingerprint(can_recv: CanRecvCallable) -> tuple[str | None, dict[int, di
           car_fingerprint = candidate_cars[b][0]
 
       # bail if no cars left or we've been waiting for more than 2s
-      failed = (all(len(cc) == 0 for cc in candidate_cars.values()) and frame > FRAME_FINGERPRINT) or frame > 200
+      # BogPilot: a no-pedal Pre-AP candidate waits for its 1 Hz 0x398 (still capped at 200 frames, about 2 s)
+      waiting = LAST_CAR_CONFIG is None and needs_car_config(finger)
+      failed = (all(len(cc) == 0 for cc in candidate_cars.values()) and frame > FRAME_FINGERPRINT and not waiting) or frame > 200
       succeeded = car_fingerprint is not None
       done = failed or succeeded
 
@@ -192,8 +201,8 @@ def get_car(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_multip
     detected_ap1 = detect_ap1_candidate(fingerprints, car_fw)
     if detected_ap1 is None:
       # Pre-AP Model S: AP1 detection first; only a positive Comma Pedal + no-Mobileye signature selects it.
-      from opendbc.car.tesla_ap1.preap.detection import detect_preap_candidate
-      detected_ap1 = detect_preap_candidate(fingerprints)
+      from opendbc.car.tesla_ap1.preap.detection import car_config, detect_preap_candidate
+      detected_ap1 = detect_preap_candidate(fingerprints, car_config(LAST_CAR_CONFIG) if LAST_CAR_CONFIG else None)
     if detected_ap1 is not None:
       candidate = detected_ap1
       source = CarParams.FingerprintSource.can
