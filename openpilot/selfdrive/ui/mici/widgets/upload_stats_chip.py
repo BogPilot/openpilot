@@ -1,4 +1,4 @@
-"""comma 4 offroad home: small Custom Log Upload Stats readout (top right, beside the BogPilot logo).
+"""comma 4 offroad home: small Custom Log Upload Stats readout (lower-right open space).
 
 The comma 3X home card (widgets/bogpilot_upload_stats.py) scaled down for the 536x240 screen. It draws the same View
 from selfdrive/ui/bogpilot/upload_stats.py, so it is gated the same way and reads nothing new:
@@ -29,7 +29,7 @@ def _tone(view: US.View):
 
 
 def chip_lines(view: US.View) -> list[tuple[str, int, object, rl.Color]]:
-  """(text, px, weight, colour), top to bottom: the comma 3X card's rate / pending / note, in at most three short lines."""
+  """(text, px, weight, colour), top to bottom: rate, backlog, and ETA or "all sent". The "growing" note is omitted to save space."""
   out = [(view.rate + " \u2191", RATE_PX, W.BOLD, WHITE)]
   if view.backlog_size is None:
     return out                                    # backlog scan missing or stale: the rate alone
@@ -38,7 +38,7 @@ def chip_lines(view: US.View) -> list[tuple[str, int, object, rl.Color]]:
     return out
   left = (view.backlog_segments or "").split(" ")[0]
   out.append((f"{view.backlog_size} \u00b7 {left} left", BODY_PX, W.DEMI, WHITE))
-  if view.backlog_note:
+  if view.backlog_note and view.backlog_note != "growing":
     out.append((view.backlog_note, NOTE_PX, W.DEMI, _tone(view)))
   return out
 
@@ -55,22 +55,22 @@ def fit_lines(lines, max_w: float):
 
 
 def paint(view: US.View | None, rect: rl.Rectangle) -> rl.Rectangle | None:
-  """Right-aligned lines from the top of `rect`. Returns the drawn bounds, or None when nothing is drawn."""
+  """Right-aligned, bottom-aligned lines in `rect` (the lower-right open space). Returns the drawn bounds, or None."""
   if view is None:
     return None
   ls = fit_lines(chip_lines(view), rect.width)
   if not ls:
     return None
-  y = rect.y
-  right = rect.x + rect.width
-  widest = 0.0
+  total_h = sum(px for _, px, _, _ in ls) + LINE_GAP * (len(ls) - 1)
+  y = rect.y + max(0.0, rect.height - total_h)
+  top, right, widest = y, rect.x + rect.width, 0.0
   for text, px, weight, color in ls:
     w = text_width(text, px, weight)
     y += px
     draw_text(text, right - w, y, px, color, weight)
     y += LINE_GAP
     widest = max(widest, w)
-  return rl.Rectangle(right - widest, rect.y, widest, y - LINE_GAP - rect.y)
+  return rl.Rectangle(right - widest, top, widest, total_h)
 
 
 class UploadStatsChip(Widget):

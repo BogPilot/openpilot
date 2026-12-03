@@ -44,10 +44,15 @@ def _texts(chip_mod, line):
   return [t for t, *_ in chip_mod.chip_lines(US.make_view(US.parse(line), NOW))]
 
 
-def test_lines_match_the_3x_card_content(chip_mod):
+def test_lines_keep_rate_backlog_eta_and_all_sent(chip_mod):
   assert _texts(chip_mod, RSYNC_FULL) == ["12.6 Mbps \u2191", "2.0 GB \u00b7 34 left", "ETA 2 h 8 min"]
-  assert _texts(chip_mod, NEXTCLOUD_GROWING) == ["16.8 Mbps \u2191", "100 MB \u00b7 12 left", "growing"]
   assert _texts(chip_mod, CAUGHT_UP) == ["0.1 Mbps \u2191", "all sent"]
+
+
+def test_growing_note_is_omitted_to_save_space(chip_mod):
+  texts = _texts(chip_mod, NEXTCLOUD_GROWING)
+  assert texts == ["16.8 Mbps \u2191", "100 MB \u00b7 12 left"]
+  assert "growing" not in texts
 
 
 def test_rate_only_when_the_backlog_scan_is_missing_or_old(chip_mod):
@@ -110,6 +115,7 @@ def test_chip_adds_no_new_polling_or_uploader_code():
 def test_home_draws_the_chip_only_through_refresh_gate():
   home = (pathlib.Path(__file__).parents[1] / "layouts" / "home.py").read_text()
   assert "UploadStatsChip()" in home and "if self._upload_chip.refresh():" in home
+  assert "UPLOAD_CHIP_BOTTOM_PAD" in home and "UPLOAD_CHIP_TOP" not in home
 
 
 def test_toggle_is_in_the_appearance_page_both_screens_share():

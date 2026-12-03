@@ -19,8 +19,8 @@ from openpilot.common.version import RELEASE_BRANCHES
 HEAD_BUTTON_FONT_SIZE = 40
 HOME_PADDING = 8
 ALERTS_ZONE_WIDTH = 180
-UPLOAD_CHIP_TOP, UPLOAD_CHIP_BOTTOM = 8, 92   # above the version line, right of the logo
-UPLOAD_CHIP_GAP = 16
+UPLOAD_CHIP_GAP = 16            # from the left-hand text column (logo / version)
+UPLOAD_CHIP_BOTTOM_PAD = 8      # above the screen edge; gear and wifi stay on the left of the footer
 
 NetworkType = log.DeviceState.NetworkType
 
@@ -229,12 +229,6 @@ class MiciHomeLayout(Widget):
     self._openpilot_label.set_position(text_pos.x, text_pos.y)
     self._openpilot_label.render()
 
-    if self._upload_chip.refresh():
-      chip_x = text_pos.x + self._openpilot_label.text_width + UPLOAD_CHIP_GAP
-      chip_right = self.rect.x + self.rect.width - HOME_PADDING
-      self._upload_chip.render(rl.Rectangle(chip_x, self.rect.y + UPLOAD_CHIP_TOP, chip_right - chip_x,
-                                            UPLOAD_CHIP_BOTTOM - UPLOAD_CHIP_TOP))
-
     if self._version_text is not None:
       # release branch
       release_branch = self._version_text[1] in RELEASE_BRANCHES
@@ -280,3 +274,19 @@ class MiciHomeLayout(Widget):
     self._alerts_pill.set_position(self.rect.x + self.rect.width - self._alerts_pill.rect.width - HOME_PADDING,
                                    self.rect.y + self.rect.height - self._alerts_pill.rect.height)
     self._alerts_pill.render()
+
+    # Custom Log Upload Stats: a small rate / backlog readout in the lower-right open space, clear of the logo,
+    # version line, gear / wifi icons, and the alerts pill. Hidden unless the toggle is on and an uploader reports.
+    if self._upload_chip.refresh():
+      chip_left = text_pos.x + self._openpilot_label.text_width + UPLOAD_CHIP_GAP
+      chip_top = text_pos.y + self._openpilot_label.font_size + 16
+      if self._version_text is not None:
+        chip_top += self._date_label.font_size + 4          # below the version / branch line
+      chip_right = self.rect.x + self.rect.width - HOME_PADDING
+      chip_bottom = self.rect.y + self.rect.height - UPLOAD_CHIP_BOTTOM_PAD
+      has_alerts = self._alert_count_callback and self._alert_count_callback() > 0
+      if has_alerts:
+        chip_right = min(chip_right, self._alerts_pill.rect.x - HOME_PADDING)
+        chip_bottom = min(chip_bottom, self._alerts_pill.rect.y - HOME_PADDING)
+      if chip_right > chip_left and chip_bottom > chip_top:
+        self._upload_chip.render(rl.Rectangle(chip_left, chip_top, chip_right - chip_left, chip_bottom - chip_top))
