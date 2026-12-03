@@ -149,6 +149,12 @@ class LongitudinalPlanner:
     except Exception:
       cloudlog.exception("BogPilot Speed Limit Controller unavailable; stock cruise target retained")
 
+    # forceDecel (driver-monitoring no-response or softDisabling, controlsd.py) must win over a software stalk set.
+    # Ap1SpeedControl can replace the zeroed target with a stalk set (a tap latch or a sticky engage set), so reapply
+    # it after the update. No panda / safety change.
+    if sm["controlsState"].forceDecel:
+      v_cruise = 0.0
+
     # BogPilot phase3 following: ONE effective T-follow (custom profile / AP1 stalk / weather / human following),
     # also handed to the Gas/Brake consumers (context["t_follow"]). follow None -> exact stock path.
     personality = sm['selfdriveState'].personality
