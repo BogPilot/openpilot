@@ -39,8 +39,8 @@ SOURCE_HYSTERESIS_FRAMES = 6
 LOCK_DEG = 430.0
 # Driver-steering arc (human source only; the openpilot commanded-angle arc is untouched):
 #   0 .. HUMAN_GROW_START_DEG     blue, minimum size (OFFSET_LO / THICKNESS_LO)
-#   HUMAN_GROW_START_DEG .. HUMAN_MARKER_DEG   size grows linearly; colour is blue, then fades blue -> orange over the
-#                                 last HUMAN_FADE_BAND_DEG ending at the marker
+#   HUMAN_GROW_START_DEG .. HUMAN_MARKER_DEG   size grows linearly; colour is blue, then fades blue -> yellow -> orange
+#                                 from 120 deg to the marker (140 deg band)
 #   HUMAN_MARKER_DEG .. LOCK_DEG  colour blends evenly orange -> pink, size keeps growing to max at full lock
 # Where the driver arc starts growing (deg, magnitude): 88 (was 120, the old orange start).
 # Size only: the colour bands below do not use it.
@@ -51,7 +51,7 @@ HUMAN_MARKER_DEG = 260.0
 HUMAN_FADE_BLUE = (90, 205, 255)
 HUMAN_FADE_YELLOW = (255, 215, 0)  # the fade passes through this at the middle of the band
 HUMAN_FADE_ORANGE = (255, 140, 0)  # reached at the marker
-HUMAN_FADE_BAND_DEG = 20.0         # blue -> orange fade band, ending at the marker (never starts below HUMAN_ORANGE_START_DEG)
+HUMAN_FADE_BAND_DEG = 140.0        # blue -> yellow -> orange fade from 120 deg to the 260 deg marker (was 20 deg, 240 to 260)
 GRAVITY = 9.81
 FILTER_K = (0.05 / 0.1) / (1.0 + 0.05 / 0.1)   # earlier-build FirstOrderFilter(rc 0.1 s, dt 1/20 s), applied at 20 Hz
 UPDATE_HZ = 20.0
