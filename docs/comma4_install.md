@@ -1,7 +1,8 @@
 # Installing BogPilot on a comma 4
 
-> [!WARNING]
-> comma 4 support is untested on real hardware. The supported device is the comma 3X.
+> [!NOTE]
+> The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are
+> untested on the comma 4. The comma 3X remains the supported device for every car.
 
 ## AGNOS 19.9 on a fresh comma 4
 
@@ -22,17 +23,27 @@ Installing a newer stock openpilot later updates AGNOS again in the same way.
 ## Install steps
 
 1. On the setup screen, connect to Wi-Fi, choose custom software and enter
-   `installer.comma.ai/BogPilot/bogpilot-tesla`
+   `installer.bogpilot.app/bogpilot-tesla`
 2. Wait for the download and the first start, including the AGNOS update above if your device needs it.
-3. The BogPilot boot image shows from the boot after BogPilot first starts.
+3. The installer sets the BogPilot boot image, so it shows from the first boot after installing.
+
+Testing branches use the same host:
+
+| Branch | Install URL |
+|---|---|
+| `bogpilot-tesla` (release) | `installer.bogpilot.app/bogpilot-tesla` |
+| `bogpilot-tesla-fix` (alpha, new fixes land here first) | `installer.bogpilot.app/bogpilot-tesla-fix` |
+| `bogpilot-tesla-preap-alpha` (Pre-AP alpha) | `installer.bogpilot.app/bogpilot-tesla-preap-alpha` |
 
 ## If the install stops at 10%
 
 A new or freshly flashed comma 4 comes with stock openpilot stored on it. The installer first tries to update that
-stored copy to `bogpilot-tesla`, and this can stall at 10%. If the screen stays at 10% for more than 5 minutes:
+stored copy to `bogpilot-tesla`. A stalled download is stopped after 60 s and tried again (up to 3 times), and if
+updating the stored copy fails, the installer downloads a clean copy on its own. A failed install shows the reason
+on the screen and returns to setup. If the screen still stays at 10% for more than 5 minutes:
 
 1. Power cycle the comma 4. Setup starts again.
 2. Install stock openpilot (choose the normal openpilot install).
 3. In stock openpilot, go to Settings > Software > uninstall openpilot.
-4. On the setup screen, install `installer.comma.ai/BogPilot/bogpilot-tesla` again. This time it downloads a clean
+4. On the setup screen, install `installer.bogpilot.app/bogpilot-tesla` again. This time it downloads a clean
    copy.

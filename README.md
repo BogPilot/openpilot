@@ -143,6 +143,9 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
 
 1. On the setup screen, choose custom software and enter:
    `installer.bogpilot.app/bogpilot-tesla`
+
+   Testing branches: `installer.bogpilot.app/bogpilot-tesla-fix` (alpha, new fixes land here first) and
+   `installer.bogpilot.app/bogpilot-tesla-preap-alpha` (Pre-AP alpha).
 2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 

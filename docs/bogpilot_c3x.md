@@ -19,8 +19,11 @@ branch, and the release is tagged `bogpilot-tesla-c3x-0.11.2`.
 - Custom-software installer URL (comma setup / Software panel):
 
 ```text
-installer.comma.ai/BogPilot/bogpilot-tesla
+installer.bogpilot.app/bogpilot-tesla
 ```
+
+- Testing branches: `installer.bogpilot.app/bogpilot-tesla-fix` (alpha, new fixes land here first) and
+  `installer.bogpilot.app/bogpilot-tesla-preap-alpha` (Pre-AP alpha).
 
 ### Wrong-branch warning
 
