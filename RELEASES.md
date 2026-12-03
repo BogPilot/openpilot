@@ -23,6 +23,8 @@ What's new
 * Tesla AP1 with openpilot longitudinal: an optional radar-only close in-lane lead, off by default, can use a moving, closing radar track when the camera has not confirmed a nearby lead
 * Panda: the unrestricted all-output debug mode is removed from the firmware. The panda is reflashed once on the next update
 * comma 4: the driver camera now shows while the car is in reverse, as it does on the comma 3X, when Show Driver Camera When In Reverse is on (it is on by default). Touches are ignored while it is up, alerts still show over it, and leaving reverse returns to the road view
+* comma 4: the speed pill now shows the orange curve speed slot, as on the comma 3X. When Curve Speed Control slows for a curve, the MAX spot shows the curve arrow and target speed, with "from" and your set speed when they differ, and "training" while it learns. It follows the Curve Speed Control Status Widget setting
+* comma 4: Custom Log Upload Stats (Appearance, off by default) now shows on the offroad home screen, in the lower-right corner: upload rate, data and segments left, and the time left or "all sent". It needs a self-installed rsync or Nextcloud uploader
 
 Earlier update
 =======================
