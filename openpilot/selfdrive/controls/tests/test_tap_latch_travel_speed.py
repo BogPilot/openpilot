@@ -162,6 +162,28 @@ def test_later_down_tap_latches_travel_when_csc_slowed_the_car(model):
 
 
 @pytest.mark.parametrize("model", list(CPS))
+def test_later_up_taps_keep_stepping_above_travel(model):
+  """After the first tap latches 22, later deep up taps step 25, 30, 35 while the car stays at 22.
+  They used to fall back to 22 on every other up tap."""
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
+  got = [tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8) ]
+  got += [tap(ctl, sm, 30 * MPH, 22.0 * MPH, "up", 4) for _ in range(3)]
+  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (22, 25, 30, 35)]
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_later_up_after_csc_sync_then_keeps_stepping(model):
+  """Latch 22, CSC slowed the car to 16: a later up sets 16. The next deep up taps are normal steps, 20 then 25."""
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8) == pytest.approx(22 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "up", 4) == pytest.approx(16 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(20 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(25 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
 @pytest.mark.parametrize("kind,spd", TAPS, ids=TAP_IDS)
 def test_held_lever_never_steps_from_the_latch(model, kind, spd):
   ctl, sm = ctl_for(model)
@@ -330,6 +352,15 @@ def test_preap_repeated_deep_down_taps_slow_the_car():
   for _ in range(3):
     got += pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH))
   assert got == [22, 20, 15]
+
+
+def test_preap_later_up_taps_keep_stepping_above_travel():
+  h = pa.make(30)
+  got = []
+  got += pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH))
+  for _ in range(3):
+    got += pa.stepped(pa.drive(h, [(pa.DEEP_UP, 0.1), (0, 0.3)], v_ego=22.0 * MPH))
+  assert got == [22, 25, 30, 35]
 
 
 @pytest.mark.parametrize("lever", [pa.LIGHT_UP, pa.LIGHT_DOWN, pa.DEEP_UP, pa.DEEP_DOWN])

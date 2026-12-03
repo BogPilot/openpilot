@@ -300,6 +300,8 @@ class Ap1RaiseHoldoff:
     self._session_set_ms = 0.0    # driver latch (sticky / tip) last seen while long was engaged this cruise session
     self._prev_cruise = False
     self._prev_rwd = False
+    # Travel speed acknowledged by the first tap latch, or by a later tap pulled down to travel.
+    self._travel_ref_ms = 0.0
 
   @property
   def driver_set_ms(self) -> float:
@@ -360,11 +362,20 @@ class Ap1RaiseHoldoff:
   def _cap_later_step_at_travel(self, stepped_ms: float, latch_before_ms: float, travel_ms: float) -> float:
     """Later taps keep the standard step, unless the car is already slower than the tap latch
     (CSC or a lead slowing it). Then the tap takes the current travel speed when that is below
-    the stepped set, so the set cannot stay above the speed the car is doing."""
+    the stepped set, so the set cannot stay above the speed the car is doing.
+
+    The travel speed recorded when the tap latch was made, or when a later tap was pulled down
+    to travel, is the acknowledged travel. If the car is not slower than that, the set is above
+    travel because the driver stepped it up, and a later up tap keeps the standard step instead
+    of falling back to the current travel speed."""
     stepped = float(stepped_ms)
     latch_before = float(latch_before_ms)
     travel = float(travel_ms)
     if latch_before > 0.0 and travel > 0.0 and travel < latch_before - 1e-3:
+      ref = float(getattr(self, "_travel_ref_ms", 0.0) or 0.0)
+      if ref > 0.0 and travel >= ref - 1e-3:
+        return stepped
+      self._travel_ref_ms = travel
       return min(stepped, travel)
     return stepped
 
@@ -431,6 +442,7 @@ class Ap1RaiseHoldoff:
       if rwd_pressed:
         self.sticky_vego = False
         self._clear_tip()
+        self._travel_ref_ms = 0.0
       elif up_edge:
         prev_latch = float(self.tap_latch_ms)   # the tap latch holding before this press (read before sticky clears)
         self.sticky_vego = False
@@ -458,6 +470,9 @@ class Ap1RaiseHoldoff:
               self._tip_upgraded = False
             self.tip_ms = self._cap_later_step_at_travel(stepped, prev_latch, travel_ms)
             self._tip_base_ms = prev_latch
+          else:
+            # First moving tap, or a tap with the gas pressed: the set is the travel speed.
+            self._travel_ref_ms = float(self.tip_ms)
         elif base <= 0.0:
           # Rolling with no existing set: latch vEgo in a whole display unit (v6; was exact; no 5 mph rounding, no tap-from-0).
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)
@@ -494,6 +509,9 @@ class Ap1RaiseHoldoff:
             self.tip_ms = self._cap_later_step_at_travel(stepped, prev_latch, travel_ms)
             self._tip_base_ms = prev_latch
             self._tip_upgraded = bool(tip_full)
+          else:
+            # First moving tap, or a tap with the gas pressed: the set is the travel speed.
+            self._travel_ref_ms = float(self.tip_ms)
         elif base <= 0.0:
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)   # v6: whole display unit, as the tip-up latch above
           self._tip_upgraded = True
@@ -579,6 +597,7 @@ class Ap1RaiseHoldoff:
       if kind == "pull":
         self.sticky_vego = False
         self._clear_tip()
+        self._travel_ref_ms = 0.0
       else:
         latched = self._session_set_ms if self._session_set_ms > 0.0 else max(float(self.engage_vego_ms), 0.0)
         if self._session_set_ms <= 0.0:
@@ -590,6 +609,8 @@ class Ap1RaiseHoldoff:
         else:
           self.sticky_vego = True
           self.latched_vego_ms = latched
+          if kind == "tap" and float(getattr(self, "_travel_ref_ms", 0.0) or 0.0) <= 0.0 and float(self.latched_vego_ms) > 0.0:
+            self._travel_ref_ms = float(self.latched_vego_ms)
           if self.tap_from_zero_ms > 0.0 and self.latched_vego_ms < 0.1:
             # AP1 openpilot long: a tap engage at a standstill sets 15 mph, not a sticky 0 (0.9.7 latched vEgo 0).
             self.latched_vego_ms = float(self.tap_from_zero_ms)
@@ -607,6 +628,10 @@ class Ap1RaiseHoldoff:
     if not enabled:
       self.sticky_vego = False
       self._clear_tip()
+    # A longitudinal drop while cruise stays on restores the driver set on the re-rise.
+    # Keep the acknowledged travel across that drop so a later up tap does not snap back to travel.
+    if not cruise:
+      self._travel_ref_ms = 0.0
 
     self._prev_enabled = enabled
     self._prev_cruise = cruise
