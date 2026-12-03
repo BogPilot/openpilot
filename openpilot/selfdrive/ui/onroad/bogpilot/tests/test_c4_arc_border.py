@@ -24,13 +24,13 @@ class TestGeometry(unittest.TestCase):
     lo = A.geometry(state(human=True, angle=ARC.HUMAN_GROW_START_DEG, torque=1.0), VIEW)
     self.assertAlmostEqual(lo["thickness"], 14.0)
     hi = A.geometry(state(human=True, angle=ARC.LOCK_DEG, torque=0.1), VIEW)
-    self.assertAlmostEqual(hi["thickness"], 56.0)
+    self.assertAlmostEqual(hi["thickness"], A.THICKNESS_MAX)
     mid = A.geometry(state(human=True, angle=-(ARC.HUMAN_GROW_START_DEG + ARC.LOCK_DEG) / 2, torque=0.1), VIEW)
-    self.assertAlmostEqual(mid["thickness"], 35.0)
+    self.assertAlmostEqual(mid["thickness"], (A.THICKNESS_MIN + A.THICKNESS_MAX) / 2)
     # small below 88 deg, growing from 88 deg (the C4 arc shares steering_arc.human_size_t)
     self.assertAlmostEqual(A.geometry(state(human=True, angle=87.0, torque=1.0), VIEW)["thickness"], 14.0)
     self.assertGreater(A.geometry(state(human=True, angle=89.0, torque=1.0), VIEW)["thickness"], 14.0)
-    self.assertAlmostEqual(A.geometry(state(human=True, angle=120.0, torque=1.0), VIEW)["thickness"], 14.0 + 42.0 * 32.0 / 342.0)
+    self.assertAlmostEqual(A.geometry(state(human=True, angle=120.0, torque=1.0), VIEW)["thickness"], 14.0 + (A.THICKNESS_MAX - 14.0) * 32.0 / 342.0)
     # openpilot arc (not human): size still follows torque
     self.assertAlmostEqual(A.geometry(state(human=False, angle=430.0, torque=0.2), VIEW)["thickness"], 14.0)
 
@@ -45,7 +45,7 @@ class TestGeometry(unittest.TestCase):
   def test_full_torque_matches_stock_offsets(self):
     g = A.geometry(state(torque=-1.0), VIEW, raise_px=0)
     self.assertAlmostEqual(g["offset"], 26)
-    self.assertAlmostEqual(g["thickness"], 56)
+    self.assertAlmostEqual(g["thickness"], A.THICKNESS_MAX)
     self.assertAlmostEqual(g["fill"][1], -90 - 12.7 / 2)
 
   def test_band_sits_above_the_bottom(self):

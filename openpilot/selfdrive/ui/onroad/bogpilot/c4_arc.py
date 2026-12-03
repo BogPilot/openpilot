@@ -1,8 +1,8 @@
 """comma 4 steering arc and status border.
 
 Arc: the BogPilot steering arc (steering_arc.ArcState: OP / driver source, colours, override tick, centre dot) drawn on
-the stock comma 4 torque-bar geometry (torque_bar.py: radius 1200, span 12.7 deg, offset 22-26 px, thickness 14-56 px,
-centre 8 px right of the view centre, cap radius 7), raised ARC_RAISE_PX.
+the stock comma 4 torque-bar geometry (torque_bar.py: radius 1200, span 12.7 deg, offset 22-26 px, thickness 14-33 px,
+centre 8 px right of the view centre, cap radius 7), raised ARC_RAISE_PX, with the thickness capped at 33 px (stock 56).
 
 Border: a thin status border on the camera view edge: engaged / override colours as the 3X status border, Traffic Mode
 red while engaged with openpilot longitudinal, and the blind-spot side's half in BSM red with an edge bar."""
@@ -14,6 +14,10 @@ from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4
 from openpilot.selfdrive.ui.onroad.bogpilot import steering_arc as ARC
 
 RADIUS = 1200.0
+# Band thickness range. The stock torque bar grows 14 -> 56 px, which on this 240 px tall screen is nearly a quarter of
+# the height. The 3X arc grows 22.1 -> 52 on a 1020 px tall view (x2.35); the same ratio from the 14 px minimum gives 33.
+THICKNESS_MIN = 14.0
+THICKNESS_MAX = 33.0
 SPAN_DEG = 12.7
 CAP_R = 7.0
 HALO_W = (6, 4, 2)
@@ -33,10 +37,10 @@ def geometry(state, rect, raise_px=C4.ARC_RAISE_PX):
   if state.human:   # driver steering: size follows the wheel angle (steering_arc.human_size_t), not the fill length
     t = ARC.human_size_t(state.angle)
     offset = 22.0 + 4.0 * t + raise_px
-    thickness = 14.0 + 42.0 * t
+    thickness = THICKNESS_MIN + (THICKNESS_MAX - THICKNESS_MIN) * t
   else:
     offset = ARC.interp(at, 0.5, 1.0, 22.0, 26.0) + raise_px
-    thickness = ARC.interp(at, 0.5, 1.0, 14.0, 56.0)
+    thickness = ARC.interp(at, 0.5, 1.0, THICKNESS_MIN, THICKNESS_MAX)
   cx = rect.x + rect.width / 2 + 8
   cy = rect.y + rect.height + RADIUS - offset
   top = -90.0
