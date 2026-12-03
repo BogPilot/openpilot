@@ -204,6 +204,7 @@ class VCruiseHelper:
     direction, deep = lever_to_dir_deep(lvr)
     if not enabled:
       self._tesla_tap_latch_kph = 0.0   # a tap latch only steps down within the engagement it was made in
+      self._tesla_travel_ref_kph = 0.0
     events = self._tesla_rpt.update(direction, deep, self.tesla_dt)
     if direction == 0:
       self._tesla_press = {"ok": False, "base_units": 0, "dir": 0}
@@ -236,6 +237,7 @@ class VCruiseHelper:
             new_kph = round(latch_ms * CV.MS_TO_KPH, 1)
             self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
             self._tesla_tap_latch_kph = float(self.v_cruise_kph)
+            self._tesla_travel_ref_kph = float(self.v_cruise_kph)
             continue
           self._tesla_press["latched"] = False
       if not self._tesla_press["ok"] or self._tesla_press.get("latched"):
@@ -261,7 +263,10 @@ class VCruiseHelper:
       if travel_now is not None and latch_before_kph > 0.0 and not CS.gasPressed:
         travel_kph = round(float(travel_now) * CV.MS_TO_KPH, 1)
         if travel_kph > 0.0 and travel_kph < latch_before_kph - 0.05:
-          v = min(v, travel_kph)
+          ref_kph = float(getattr(self, "_tesla_travel_ref_kph", 0.0) or 0.0)
+          if not (ref_kph > 0.0 and travel_kph >= ref_kph - 0.05):
+            v = min(v, travel_kph)
+            self._tesla_travel_ref_kph = travel_kph
       if direction < 0 and v < V_CRUISE_MIN and float(self.v_cruise_kph) < V_CRUISE_MIN:
         continue   # a down tip on a 0 set stays 0 (NAP clamps at 0); the 8 km/h floor would raise it
       self.v_cruise_kph = float(np.clip(round(v, 1), V_CRUISE_MIN, V_CRUISE_MAX))
