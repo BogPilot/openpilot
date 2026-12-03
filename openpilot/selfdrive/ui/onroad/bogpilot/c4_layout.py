@@ -24,6 +24,13 @@ PILL_DIVIDER_X = 54
 PILL_SET_CX, PILL_SPEED_CX = 30, 92
 PILL_LIMIT = (134, 10, 168, 54)
 
+# CSC (curve speed control) MAX slot: the 3X amber slot (redesign.max_slot_rect: 208 x 164 px inside the 176 px row,
+# radius 38, 3 px pen) scaled by CSC_SCALE = 48 / 164 into the MAX cell, inset 2 px from the pill and its divider.
+CSC_SCALE = 48.0 / 164.0
+PILL_CSC_SLOT = (8, 8, 52, 56)
+CSC_SLOT_RADIUS = 11                    # 38 * CSC_SCALE
+CSC_SLOT_PEN = 1.5                      # 3 * CSC_SCALE, rounded up so it stays visible at 300 PPI
+
 # Driver-monitor icon, top right of the camera view. The stock DriverStateRenderer (60 px) is centred on this 56 px spot.
 DM_ICON = (414, 8, 470, 64)
 DM_STOCK_SIZE = 60

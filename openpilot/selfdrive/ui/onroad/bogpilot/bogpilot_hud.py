@@ -686,7 +686,16 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     lim = getattr(self, "bp_limit", SL.HIDDEN)
     return C4P.PillInputs(set_speed=str(round(speed_set)) if self.is_cruise_set else "\u2013", speed=str(round(self.speed)),
                           unit="KM/H" if ui_state.is_metric else "MPH", engaged=bool(self._engaged),
-                          show_limit=bool(lim.show_limit), limit=str(lim.limit))
+                          show_limit=bool(lim.show_limit), limit=str(lim.limit), **self._bp_c4_csc_fields())
+
+  def _bp_c4_csc_fields(self):
+    """CSC MAX slot fields for the comma 4 pill: the same validated, fresh, current-drive planner report and
+    CurveSpeedController + ShowCSCStatus gate as the 3X (csc_slot -> cluster_layout.csc_slot). Display only: any failure
+    leaves the plain set speed."""
+    try:
+      return L.csc_fields(csc_slot(self, mici=True))
+    except Exception:
+      return {}
 
   def _bp_render_c4_stock(self, rect):
     """The stock mici HUD order with the comma 4 changes: the BogPilot arc on the stock torque-bar geometry (raised)

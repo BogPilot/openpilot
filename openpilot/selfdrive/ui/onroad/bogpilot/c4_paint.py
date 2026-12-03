@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import pyray as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4
+from openpilot.selfdrive.ui.onroad.bogpilot.redesign import CSC_AMBER, paint_curve_glyph
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (C, W, MUTED, ACTUAL_GREEN, draw_text_in_rect_centred, fill_circle,
                                                            fill_rounded, panel, rect_lrtb, stroke_circle, stroke_rounded,
                                                            text_width)
@@ -17,6 +18,18 @@ PILL_DIVIDER = C(255, 255, 255, 40)
 LIMIT_FILL, LIMIT_STROKE = C(244, 244, 242, 238), C(20, 20, 20, 255)
 LIMIT_LABEL, LIMIT_INK = C(55, 55, 55, 255), C(14, 14, 14, 255)
 SET_PX, SPEED_PX, LABEL_PX, LIMIT_LABEL_PX, LIMIT_PX = 24, 34, 10, 8, 20
+
+# CSC slot: the 3X redesign.paint_speed_row colours (amber 255,176,32; fill alpha 46; pen alpha 210; label 255,205,110),
+# sizes scaled by C4.CSC_SCALE (speed 70 -> 20; the glyph is drawn at 20 / 16 px, a little over its 13 / 12 px scale, so the
+# arrowhead and the pen stay legible at 300 PPI; the 26 px label -> 9 px, the smallest readable size here).
+CSC_FILL = C(255, 176, 32, 46)
+CSC_PEN = C(255, 176, 32, 210)
+CSC_LABEL_INK = C(255, 205, 110, 245)
+CSC_TRAINING_LABEL_INK = C(255, 205, 110, 220)
+CSC_GLYPH_PX, CSC_GLYPH_STROKE, CSC_SPEED_PX, CSC_LABEL_PX = 20, 2.2, 20, 9
+CSC_LABEL_GLYPH_PX, CSC_LABEL_SPEED_PX = 16, 18
+CSC_TRAIN_GLYPH_PX, CSC_TRAIN_GLYPH_STROKE, CSC_TRAIN_SPEED_PX = 14, 1.8, 18
+CSC_TRAIN_LABEL_PX = 8          # 'training' is wider than 'from N' and must clear the pulsing outline
 
 BUTTON_FILL, BUTTON_RIM = C(14, 17, 22, 200), C(255, 255, 255, 60)
 STRIPE = C(245, 245, 245, 240)
@@ -45,6 +58,13 @@ class PillInputs:
   engaged: bool
   show_limit: bool
   limit: str
+  # CSC MAX slot (redesign.SpeedRowInputs csc_* fields, filled from the same cluster_layout.csc_slot as the 3X)
+  csc_active: bool = False
+  csc_training: bool = False
+  csc_left: bool = True
+  csc_speed: str = ""
+  csc_label: str = ""
+  csc_pulse: float = 0.0
 
 
 def _o(r, ox, oy):
@@ -55,17 +75,49 @@ def _centred(text, cx, cy, px, color, weight):
   draw_text_in_rect_centred(text, rl.Rectangle(cx - 60, cy - px, 120, 2 * px), px, color, weight)
 
 
+def _paint_max_cell(inp: PillInputs, ox: float, oy: float):
+  """The MAX cell: set speed over "MAX", or the amber CSC slot (compact redesign.paint_speed_row csc branch).
+  Returns the CSC slot rect when drawn, else None."""
+  cx = ox + C4.PILL_SET_CX
+  sx0, sy0, sx1, sy1 = _o(C4.PILL_CSC_SLOT, ox, oy)
+  slot = rl.Rectangle(sx0, sy0, sx1 - sx0, sy1 - sy0)
+  if inp.csc_active:
+    # reduced speed target in the amber slot; "from N" (the set speed) under it when it differs
+    fill_rounded(slot, C4.CSC_SLOT_RADIUS, CSC_FILL)
+    stroke_rounded(slot, C4.CSC_SLOT_RADIUS, C4.CSC_SLOT_PEN, CSC_PEN)
+    if inp.csc_label:
+      paint_curve_glyph(cx, oy + 17, CSC_LABEL_GLYPH_PX, CSC_AMBER, inp.csc_left, CSC_GLYPH_STROKE)
+      _centred(inp.csc_speed, cx, oy + 35, CSC_LABEL_SPEED_PX, CSC_AMBER, W.DEMI)
+      _centred(inp.csc_label, cx, oy + 49, CSC_LABEL_PX, CSC_LABEL_INK, W.DEMI)
+    else:
+      paint_curve_glyph(cx, oy + 19, CSC_GLYPH_PX, CSC_AMBER, inp.csc_left, CSC_GLYPH_STROKE)
+      _centred(inp.csc_speed, cx, oy + 42, CSC_SPEED_PX, CSC_AMBER, W.DEMI)
+    return (sx0, sy0, sx1, sy1)
+  if inp.csc_training:
+    # learning: pulsing amber outline and a dimmer glyph, the set speed stays readable
+    k = max(0.0, min(1.0, inp.csc_pulse))
+    stroke_rounded(slot, C4.CSC_SLOT_RADIUS, C4.CSC_SLOT_PEN + k, C(255, 176, 32, int(70 + 140 * k)))
+    paint_curve_glyph(cx, oy + 17, CSC_TRAIN_GLYPH_PX, C(255, 176, 32, 200), inp.csc_left, CSC_TRAIN_GLYPH_STROKE)
+    _centred(inp.set_speed, cx, oy + 34, CSC_TRAIN_SPEED_PX, PILL_TEXT, W.BOLD)
+    _centred(inp.csc_label, cx, oy + 48, CSC_TRAIN_LABEL_PX, CSC_TRAINING_LABEL_INK, W.DEMI)
+    return (sx0, sy0, sx1, sy1)
+  _centred(inp.set_speed, cx, oy + 27, SET_PX, PILL_TEXT, W.BOLD)
+  _centred("MAX", cx, oy + 47, LABEL_PX, ACTUAL_GREEN if inp.engaged else MUTED, W.DEMI)
+  return None
+
+
 def paint_pill(inp: PillInputs, ox: float = 0.0, oy: float = 0.0):
   """MAX (set speed) | current speed + unit | LIMIT tile in one capsule. Returns the rects drawn."""
   x0, y0, x1, y1 = _o(C4.PILL, ox, oy)
   panel(rect_lrtb(x0, y0, x1, y1), C4.PILL_RADIUS, PILL_FILL, PILL_STROKE, 1.0)
-  _centred(inp.set_speed, ox + C4.PILL_SET_CX, oy + 27, SET_PX, PILL_TEXT, W.BOLD)
-  _centred("MAX", ox + C4.PILL_SET_CX, oy + 47, LABEL_PX, ACTUAL_GREEN if inp.engaged else MUTED, W.DEMI)
+  out = {"speed pill": (x0, y0, x1, y1)}
+  slot = _paint_max_cell(inp, ox, oy)
+  if slot is not None:
+    out["csc slot"] = slot
   dx = ox + C4.PILL_DIVIDER_X
   rl.draw_line_ex(rl.Vector2(dx + 0.5, oy + 14), rl.Vector2(dx + 0.5, oy + 50), 1.0, PILL_DIVIDER)
   _centred(inp.speed, ox + C4.PILL_SPEED_CX, oy + 27, SPEED_PX, PILL_TEXT, W.BOLD)
   _centred(inp.unit, ox + C4.PILL_SPEED_CX, oy + 49, LABEL_PX, MUTED, W.DEMI)
-  out = {"speed pill": (x0, y0, x1, y1)}
   if inp.show_limit:
     lx0, ly0, lx1, ly1 = _o(C4.PILL_LIMIT, ox, oy)
     panel(rect_lrtb(lx0, ly0, lx1, ly1), 6, LIMIT_FILL, LIMIT_STROKE, 1.0)
