@@ -307,12 +307,12 @@ def test_taps_after_a_restore_latch_the_travel_speed_and_that_set_is_restored():
   s.v = 30.0
   s.pull_engage()
   assert s.double_pull_full() == 50.0
-  assert s.tip(LIGHT_UP, secs=1.2) == 30.0          # moving: a held tap latches the travel speed once (was 51..56)
+  assert s.tip(LIGHT_UP, secs=1.2) == 30.0          # moving: the first tap, held, latches the travel speed once (was 51..56)
   s.v = 33.4
-  assert s.tip(DEEP_UP) == 33.0                     # deep too (was the next 5)
+  assert s.tip(DEEP_UP) == 35.0                     # a later deep tap steps from that latch to the next 5
   s.cancel()
   s.pull_engage()
-  assert s.double_pull_full() == 33.0               # and that set is what the next re-engage restores
+  assert s.double_pull_full() == 35.0               # and that set is what the next re-engage restores
 
 
 def test_metric_restore_is_exact():

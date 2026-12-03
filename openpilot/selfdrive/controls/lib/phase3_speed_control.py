@@ -935,7 +935,8 @@ class Ap1SpeedControl:
                                       False if preap_consume else dn,
                                       False if preap_consume else up,
                                       rwd, float(self.slc_target), float(v_ego),
-                                      current_set_ms=set_hint, dt=dt, tip_full=spd in (4, 8), cruise_on=cruise_on)
+                                      current_set_ms=set_hint, dt=dt, tip_full=spd in (4, 8), cruise_on=cruise_on,
+                                      gas_pressed=gas)
     if preap_consume and (up or dn) and not rwd and math.isfinite(car_layer_set) and car_layer_set > 0.0:
       hold.sticky_vego = False
       hold.tip_ms = car_layer_set

@@ -234,13 +234,21 @@ def drive_moving(h, seq, base_mph=50, v=V_MOVING):
 @pytest.mark.parametrize("seq", [
   [(LIGHT_UP, 0.30), (0, 1.0)], [(LIGHT_DOWN, 0.30), (0, 1.0)], [(LIGHT_UP, 1.20), (0, 0.5)], [(LIGHT_DOWN, 1.20), (0, 0.5)],
   [(DEEP_UP, 1.5), (0, 0.5)], [(DEEP_DOWN, 0.2), (0, 0.5)], [(LIGHT_UP, 0.3), (DEEP_UP, 1.5), (0, 0.3)],
-  [(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)], [(LIGHT_UP, 0.40), (0, 0.10), (LIGHT_UP, 0.40), (0, 0.5)],
+  [(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)],
 ], ids=["light_up", "light_dn", "light_up_held", "light_dn_held", "deep_up_held", "deep_dn", "light_then_deep_up",
-        "light_held_then_deep_dn", "two_held_taps"])
-def test_ap1_moving_every_tap_latches_the_travel_speed(seq):
-  """Moving (44.7 mph), set 50: light, deep, held, light then deep, repeated: always 45, never a step or a repeat."""
+        "light_held_then_deep_dn"])
+def test_ap1_moving_first_tap_latches_the_travel_speed(seq):
+  """Moving (44.7 mph), set 50: the first tap, light, deep, held, light then deep: always 45, never a step or a repeat."""
   h = make_hold(50)
   assert stepped(drive_moving(h, seq)) == [45]
+
+
+def test_ap1_moving_later_held_tap_steps_from_the_latch():
+  """The first held light up latches 45 and does not repeat. A later held light up steps +1 from that latch on the press
+  and repeats +1 after 0.35 s: 45 -> 46 -> 47 (the car is still at the latch, so no travel-speed cap)."""
+  h = make_hold(50)
+  seq = [(LIGHT_UP, 0.40), (0, 0.10), (LIGHT_UP, 0.40), (0, 0.5)]
+  assert stepped(drive_moving(h, seq)) == [45, 46, 47]
 
 
 def test_ap1_moving_metric_latch_is_whole_kph():

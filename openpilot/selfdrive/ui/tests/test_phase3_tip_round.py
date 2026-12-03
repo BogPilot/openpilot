@@ -149,9 +149,9 @@ def engage_with_up_tip(ctl, sm, v_ego, limit):
   return ctl.update(sm, 10.0, v_ego, DT)
 
 
-# The tip-engage latch is a whole display unit (14.8 -> 15 mph). A deep tap up while moving latches the
-# travel speed again (15), with or without AP1TipRoundSet.
-@pytest.mark.parametrize("pref,expected", [(True, 15 * MPH), (False, 15 * MPH)])
+# The tip-engage latch is a whole display unit (14.8 -> 15 mph). The engage tap is the first tap, so a later deep
+# tap up while moving steps from that latch to the next 5 (20), with or without AP1TipRoundSet.
+@pytest.mark.parametrize("pref,expected", [(True, 20 * MPH), (False, 20 * MPH)])
 def test_planner_full_tip_up_from_fractional_latch(pref, expected):
   ctl, sm = make(), Sm()
   ctl._tip_round_fixed, ctl._tip_round = pref, pref

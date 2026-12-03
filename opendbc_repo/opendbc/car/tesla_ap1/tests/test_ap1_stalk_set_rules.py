@@ -142,7 +142,12 @@ def test_normal_dn_from_37_goes_to_35_or_36_while_stopped():
 
 @pytest.mark.parametrize("dn,up,deep", [(True, False, True), (True, False, False), (False, True, True), (False, True, False)])
 def test_moving_tap_latches_travel_speed(dn, up, deep):
-  """Set 37, moving at 20.4 mph: any tap gives 20 (was 35 / 36 / 40 / 38)."""
+  """Set 37, moving at 20.4 mph after an up tap engage already latched 20. This tap is a later tap, so it uses the standard
+  step from that latch: down deep 15, down light 19, up light 21, up deep 25."""
   h = _hold(current=37 * MPH)
   h.update(True, dn, up, False, 0.0, 20.4 * MPH, current_set_ms=37 * MPH, dt=DT, tip_full=deep)
-  assert h.tip_ms == pytest.approx(20 * MPH)
+  if dn:
+    want = 15 if deep else 19
+  else:
+    want = 25 if deep else 21
+  assert h.tip_ms == pytest.approx(want * MPH)
