@@ -446,8 +446,11 @@ def register_aol_provider(provider) -> None:
 def aol_available() -> bool:
   """True only while a registered provider says AOL may run for this car. No provider, a provider that raises, or a non-True answer = False.
 
-  False (this build) = double pull is inert: the saved TeslaPreApDoublePull value is kept untouched but not applied, the menu row is hidden,
-  and one pull engages steering and pedal longitudinal together (single pull).
+  AOL is retired in this build, so this is False and the TeslaPreApDoublePull menu row stays hidden (the saved value is kept
+  but not applied). Engagement is still the NAP-style pull FSM (opendbc tesla_ap1/preap/engagement.py): the first pull is
+  steering only, a second pull within the window engages speed control, a single pull while in speed control returns to
+  steering only, and the brake in speed control does the same. It is not a single pull that engages steering and
+  longitudinal together.
   """
   provider = _aol_provider
   if provider is None:
@@ -475,5 +478,9 @@ def preap_from_stop_speed() -> bool:
 
 
 def double_pull_enabled() -> bool:
-  """The pull mode actually applied: the saved choice AND AOL available. False = single pull."""
+  """True only if AOL is available and the saved TeslaPreApDoublePull choice is on.
+
+  AOL is retired, so this is always False in this build. That does not switch engagement to a single pull:
+  the NAP-style FSM always runs (first pull steering only, second pull within the window engages speed control).
+  """
   return bool(aol_available() and get_bool(PreApParamKeys.DOUBLE_PULL))
