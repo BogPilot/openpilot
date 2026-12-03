@@ -20,11 +20,16 @@ Engage / tip policy (simplified):
     feed continuous stalk *levels* (carstate.button_states via bogpilotCarState
     accelPressed / decelPressed / resumePressed), not 10 ms buttonEvents —
     bogpilot_vcruise samples at 20 Hz and misses short holds.
-  - While engaged and moving, a stalk UP or DN tap (light or deep, every tap) latches
-    the current travel speed in a whole display unit (tap_travel_latch_ms), whatever
-    controls the set (SLC, CSC, a lead, Experimental, a forced stop). It holds through
-    lower and higher posted limits until a pull re-arms SLC. No +-1 / next-5 steps
-    and no held repeats while moving. At a standstill (vEgo < LATCH_MIN_MS) the
+  - While engaged and moving, the first stalk UP or DN tap (light or deep) latches
+    the current travel speed in a whole display unit (tap_travel_latch_ms) and leaves SLC.
+    Later taps follow the standard up/down steps from that tap latch: light +-1 on the
+    press, then +-1 every 0.2 s after 0.35 s while held; deep to the next / previous 5,
+    no repeat. If CSC or a lead has already slowed the car below that tap latch, the
+    later tap latches the current travel speed when the standard step would stay above it.
+    A tap with the gas pressed, first or later, latches the current (pressed) travel speed.
+    Whatever controls the set (SLC, CSC, a lead, Experimental, a forced stop).
+    The tapped set holds through lower and higher posted limits until a pull re-arms SLC.
+    At a standstill (vEgo < LATCH_MIN_MS) the
     older rules stay: tap from 0 = AP1TapFromZeroMs, else +-1 / next-5 from the set
     (+1 / next-5 up, −1 / next-lower-5 down). Tip base is the current
     software set (sticky latch / tip_ms / raised set). Sticky still wins first
@@ -351,6 +356,18 @@ class Ap1RaiseHoldoff:
     self._tip_upgraded = True
     return True
 
+
+  def _cap_later_step_at_travel(self, stepped_ms: float, latch_before_ms: float, travel_ms: float) -> float:
+    """Later taps keep the standard step, unless the car is already slower than the tap latch
+    (CSC or a lead slowing it). Then the tap takes the current travel speed when that is below
+    the stepped set, so the set cannot stay above the speed the car is doing."""
+    stepped = float(stepped_ms)
+    latch_before = float(latch_before_ms)
+    travel = float(travel_ms)
+    if latch_before > 0.0 and travel > 0.0 and travel < latch_before - 1e-3:
+      return min(stepped, travel)
+    return stepped
+
   def _dn_set_ms(self, base_ms: float, candidate_ms: float) -> float:
     """Clamp a decrease: never below TIP_MIN when the base is at or above it,
     and never raise a latch that is already below TIP_MIN (still > 0)."""
@@ -359,12 +376,15 @@ class Ap1RaiseHoldoff:
   def update(self, enabled: bool, decel_pressed: bool, up_pressed: bool,
              rwd_pressed: bool, slc_target_ms: float, v_ego_ms: float,
              current_set_ms: float = 0.0, dt: float | None = None,
-             tip_full: bool = False, cruise_on: bool | None = None):
+             tip_full: bool = False, cruise_on: bool | None = None, gas_pressed: bool = False):
     """Update state.
 
     enabled: openpilot longitudinal is ours (the hand-over edge).
     cruise_on: cruiseState.enabled (the engage edge the stalk action is classified on). None = same as enabled
     (single-edge callers and the 0.9.7 shape).
+
+    gas_pressed: a moving tap with the gas pressed always latches the current (pressed) travel speed, a later tap too:
+    no standard step from the tap latch, so a down tap never drops the set below the speed the driver is holding.
 
     tip_full: True when SpdCtrl is UP_2ND (4) or DN_2ND (8) — next-5 on rising
     edge (and mid-press upgrade). False → ±1 on edge; hold ≥ TIP_HOLD_S upgrades.
@@ -412,6 +432,7 @@ class Ap1RaiseHoldoff:
         self.sticky_vego = False
         self._clear_tip()
       elif up_edge:
+        prev_latch = float(self.tap_latch_ms)   # the tap latch holding before this press (read before sticky clears)
         self.sticky_vego = False
         base = max(float(self.tip_ms), float(current_set_ms), 0.0)
         self._tip_base_ms = base
@@ -423,7 +444,20 @@ class Ap1RaiseHoldoff:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
         elif self._latch_tap(v_ego_ms):
-          pass   # moving: the tap latches the current travel speed (light or deep), SLC / CSC / a lead no matter
+          # Moving: the first tap latches the current travel speed and leaves SLC. A later up tap follows the standard
+          # step from that tap latch (light +1, deep to the next 5). A later light hold may repeat +1.
+          # With the gas pressed the tap keeps the pressed travel speed (no step).
+          if prev_latch > 0.0 and not gas_pressed:
+            travel_ms = float(self.tip_ms)   # _latch_tap just stored the current travel speed
+            if tip_full:
+              stepped = min(next_5_ms(prev_latch, round_whole=self.round_whole, is_metric=self.is_metric), self.V_CRUISE_MAX_MS)
+              self._tip_upgraded = True
+            else:
+              up1 = step_1_ms(prev_latch, 1, round_whole=True, is_metric=self.is_metric) if self.round_whole else prev_latch + self.TIP_STEP_MS
+              stepped = min(up1, self.V_CRUISE_MAX_MS)
+              self._tip_upgraded = False
+            self.tip_ms = self._cap_later_step_at_travel(stepped, prev_latch, travel_ms)
+            self._tip_base_ms = prev_latch
         elif base <= 0.0:
           # Rolling with no existing set: latch vEgo in a whole display unit (v6; was exact; no 5 mph rounding, no tap-from-0).
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)
@@ -436,6 +470,7 @@ class Ap1RaiseHoldoff:
           self.tip_ms = min(up1, self.V_CRUISE_MAX_MS)
           self._tip_upgraded = False
       elif dn_edge:
+        prev_latch = float(self.tap_latch_ms)   # the tap latch holding before this press (read before sticky clears)
         self.sticky_vego = False
         base = max(float(self.tip_ms), float(current_set_ms), 0.0)
         self._tip_base_ms = base
@@ -447,7 +482,18 @@ class Ap1RaiseHoldoff:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
         elif self._latch_tap(v_ego_ms):
-          pass   # moving: a down tap latches the current travel speed too (SLC 30 at 14 mph -> 14, not 25 or 29)
+          # Moving: the first down tap latches the current travel speed and leaves SLC (SLC 30 at 14 mph -> 14).
+          # A later down tap follows the standard step from that tap latch (light -1, deep to the previous 5),
+          # not the travel speed again (latch 22 -> deep 20 -> deep 15). A later light hold may repeat -1.
+          # With the gas pressed the tap keeps the pressed travel speed, never a step below it.
+          if prev_latch > 0.0 and not gas_pressed:
+            travel_ms = float(self.tip_ms)   # _latch_tap just stored the current travel speed
+            step = (prev_5_ms(prev_latch, round_whole=self.round_whole, is_metric=self.is_metric) if tip_full else
+                    step_1_ms(prev_latch, -1, round_whole=True, is_metric=self.is_metric))
+            stepped = self._dn_set_ms(prev_latch, step)
+            self.tip_ms = self._cap_later_step_at_travel(stepped, prev_latch, travel_ms)
+            self._tip_base_ms = prev_latch
+            self._tip_upgraded = bool(tip_full)
         elif base <= 0.0:
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)   # v6: whole display unit, as the tip-up latch above
           self._tip_upgraded = True
@@ -466,9 +512,11 @@ class Ap1RaiseHoldoff:
           ref = float(self.tip_ms) if self._tip_repeated else self._tip_base_ms
           if self.tip_dir > 0:
             nxt = next_5_ms(ref, round_whole=self.round_whole, is_metric=self.is_metric)
-            self.tip_ms = min(max(float(self.tip_ms), nxt), self.V_CRUISE_MAX_MS)
+            stepped = min(max(float(self.tip_ms), nxt), self.V_CRUISE_MAX_MS)
+            self.tip_ms = self._cap_later_step_at_travel(stepped, self._tip_base_ms, round_latch_ms(v_ego_ms, self.is_metric))
           elif self.tip_dir < 0:
-            self.tip_ms = self._dn_set_ms(ref, prev_5_ms(ref, round_whole=self.round_whole, is_metric=self.is_metric))
+            stepped = self._dn_set_ms(ref, prev_5_ms(ref, round_whole=self.round_whole, is_metric=self.is_metric))
+            self.tip_ms = self._cap_later_step_at_travel(stepped, self._tip_base_ms, round_latch_ms(v_ego_ms, self.is_metric))
           self._tip_upgraded = True
         else:
           # Light detent held: +-1 repeat (0.35 s, then every 0.2 s). Never a +-5 from the hold.
@@ -477,12 +525,15 @@ class Ap1RaiseHoldoff:
               continue
             self._tip_repeated = True
             cur = float(self.tip_ms)
+            travel_ms = round_latch_ms(v_ego_ms, self.is_metric)
             if self.tip_dir > 0:
               up1 = step_1_ms(cur, 1, round_whole=True, is_metric=self.is_metric) if self.round_whole else cur + self.TIP_STEP_MS
-              self.tip_ms = min(up1, self.V_CRUISE_MAX_MS)
+              stepped = min(up1, self.V_CRUISE_MAX_MS)
+              self.tip_ms = self._cap_later_step_at_travel(stepped, self._tip_base_ms, travel_ms)
             elif self.tip_dir < 0:
               dn1 = step_1_ms(cur, -1, round_whole=True, is_metric=self.is_metric) if self.round_whole else cur - self.TIP_STEP_MS
-              self.tip_ms = self._dn_set_ms(cur, dn1)
+              stepped = self._dn_set_ms(cur, dn1)
+              self.tip_ms = self._cap_later_step_at_travel(stepped, self._tip_base_ms, travel_ms)
       # Release ends hold timing (tip_ms latched value remains until clear)
       if self.tip_dir > 0 and not up_pressed:
         self._tip_press_active = False

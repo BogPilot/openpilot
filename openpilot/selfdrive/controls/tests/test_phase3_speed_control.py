@@ -178,16 +178,17 @@ class TestAp1Stalk(unittest.TestCase):
     self.assertAlmostEqual(run(ctl, sm, 10.0, 15 * MPH, limit=35 * MPH, rwd=True), 40 * MPH, places=4)  # pull clears
 
   def test_engaged_taps_latch_travel_speed(self):
-    """Moving: every tap latches the travel speed (was +1 / prev 5 / next 5 from the SLC set 50)."""
+    """Moving: the first tap latches the travel speed (was +1 / prev 5 / next 5 from the SLC set 50). Later taps use the
+    standard steps from that latch, and take the travel speed when the car is already slower than the latch."""
     ctl, sm = make(), Sm()
     self.engage(ctl, sm, 20.0, 45 * MPH, rwd=True)               # set 50
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 45 * MPH, places=3)   # 44.7 mph -> 45
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 45 * MPH, places=3)   # first tap: 44.7 mph -> 45
     run(ctl, sm, 10.0, 20.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 40 * MPH, places=3)    # 40.3 mph -> 40
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 40 * MPH, places=3)    # later deep down: 45 -> 40
     run(ctl, sm, 10.0, 18.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, up=True, spd=4), 50 * MPH, places=3)    # 50.1 mph -> 50
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, up=True, spd=4), 45 * MPH, places=3)    # later deep up: 40 -> 45
     run(ctl, sm, 10.0, 22.4)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, limit=25 * MPH, n=3), 50 * MPH, places=3)      # tap holds
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, limit=25 * MPH, n=3), 45 * MPH, places=3)      # tap holds
 
   def test_stopped_tips_plus_minus_one_and_next5(self):
     """Stopped (vEgo 0) with a set: the older +1 / prev 5 / next 5 steps from the set stay."""
