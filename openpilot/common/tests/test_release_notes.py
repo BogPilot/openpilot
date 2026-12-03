@@ -189,6 +189,8 @@ class TestReleaseNotes(unittest.TestCase):
       "30 mph (50 km/h)",
       "lateral jerk",
       "all-output debug mode",
+      "steering arc no longer grows tall",
+      "personality and screen recorder buttons",
     ):
       self.assertIn(phrase, low, msg=f"missing {phrase!r}")
     # First section is this fork's notes, not the older upstream block.
