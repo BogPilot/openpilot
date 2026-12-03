@@ -16,6 +16,7 @@ from opendbc.car.tesla_ap1.lead_filter import Ap1LeadGlitchFilter
 from opendbc.car.tesla_ap1.preap_radar_filters import StuckTrackFilter
 from opendbc.car.tesla_ap1.lead_side_check import SIDE_CHECK_MIN_SPEED_MS, side_check_active, track_within_side_limit
 from opendbc.car.tesla_ap1.values import AP1_RADARTRACKS_MIN_FREQ_HZ, is_ap1_family, is_preap
+from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
 
 try:  # optional Human Lane Changes consumer; import failure = stock radar behaviour
   from openpilot.selfdrive.controls.lib.phase3_lanechange import LaneChangeSettingsReader, human_lane_change_track, valid_vision_lead
@@ -233,9 +234,12 @@ class RadarD:
   low_speed_override = True
 
   def __init__(self, delay: float = 0.0, ap1_lead_filter: bool = False, stopping_runtime=None, lane_change_settings=None,
-               lead_threshold: float = .5, preap: bool = False, vision_only_gate: bool = False, side_check: bool = False):
+               lead_threshold: float = .5, preap: bool = False, vision_only_gate: bool = False, side_check: bool = False,
+               radar_only_lead: bool = False):
     self.lead_threshold = lead_threshold
     self.side_check = side_check  # AP1LeadSideCheck: AP1 Model S / X with op long, user opt-in (default off); else False (stock)
+    # Opt-in (default off): radar-only lead for a close, closing, moving in-lane car the camera has not confirmed
+    self.radar_only = RadarOnlyLeadGate(DT_MDL, enabled=radar_only_lead)
     self.vision_only_gate = vision_only_gate  # AP1 and Pre-AP Model S, AP1 Model X with op long; else False (stock)
     # Pre-AP Bosch retrofit only: docs/tesla/DIVERGENCES_preap_radar_filters.md (2). None everywhere else.
     self.stuck_filter = StuckTrackFilter() if preap else None
@@ -331,6 +335,17 @@ class RadarD:
                                               self.lead_prob_filters[0].x, low_speed_override=self.low_speed_override,
                                               preferred_track=preferred,
                                               lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
+      if self.radar_only.enabled:
+        try:
+          md = sm['modelV2']
+          vis = [float(l.x[0]) - RADAR_TO_CAMERA for l in leads_v3[:2] if len(l.x) and l.prob > self.lead_threshold]
+          lead_one = self.radar_state.leadOne
+          cur = float(lead_one.dRel) if lead_one.present else None
+          tr = self.radar_only.update(self.v_ego, self.tracks, list(md.position.x), list(md.position.y), vis, cur)
+          if tr is not None:
+            self.radar_state.leadOne = tr.get_RadarState(0.0)
+        except Exception:
+          cloudlog.exception("radard: radar-only lead unavailable; stock")
       if self.ap1_lead_filters is not None:
         for i, field in enumerate(("leadOne", "leadTwo")):
           lead = getattr(self.radar_state, field).to_dict()
@@ -358,6 +373,21 @@ class RadarD:
     radar_msg.valid = self.radar_state_valid
     radar_msg.radarState = self.radar_state
     pm.send("radarState", radar_msg)
+
+
+
+RADAR_ONLY_LEAD_PATH = "/data/params_bogpilot/RadarOnlyCloseLead"
+
+
+def radar_only_lead_enabled(fingerprint, op_long: bool, path: str = RADAR_ONLY_LEAD_PATH) -> bool:
+  """AP1 Model S/X with openpilot long only, and only when the file holds "1" (absent = off). Read once at start."""
+  if not (is_ap1_family(fingerprint) and op_long):
+    return False
+  try:
+    with open(path) as f:
+      return f.read().strip() == "1"
+  except OSError:
+    return False
 
 
 def radar_tracks_min_freq(fingerprint) -> dict[str, float] | None:
@@ -409,10 +439,15 @@ def main() -> None:
   except Exception:
     cloudlog.exception("radard: lead side check setting unreadable; off")
     side_check = False
+  try:
+    radar_only_lead = radar_only_lead_enabled(CP.carFingerprint, op_long)
+  except Exception:
+    cloudlog.exception("radard: radar-only lead setting unreadable; off")
+    radar_only_lead = False
   RD = RadarD(CP.radarDelay, ap1_lead_filter=ap1_lead_filter_platform(CP.carFingerprint, op_long), stopping_runtime=stopping,
               lane_change_settings=lane_settings, lead_threshold=lead_threshold, preap=is_preap(CP.carFingerprint),
               vision_only_gate=vision_only_gate_platform(CP.carFingerprint, op_long),
-              side_check=side_check)
+              side_check=side_check, radar_only_lead=radar_only_lead)
   BP = BogPilotRadar(CP)
 
   config_realtime_process(7, Priority.CTRL_LOW)  # core 5 is the UI (first drive: UI 83% + plannerd + radard saturated it, radarState <16 Hz); not core 6 = camerad (SCHED_OTHER on an isolated core): modeld (FIFO 54) preempts us here, we never preempt camerad
