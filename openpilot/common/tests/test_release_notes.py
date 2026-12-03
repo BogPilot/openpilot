@@ -192,6 +192,7 @@ class TestReleaseNotes(unittest.TestCase):
       "all-output debug mode",
       "steering arc no longer grows tall",
       "personality and screen recorder buttons",
+      "radar-only close in-lane lead",
     ):
       self.assertIn(phrase, low, msg=f"missing {phrase!r}")
     # First section is this fork's notes, not the older upstream block.
