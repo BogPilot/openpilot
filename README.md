@@ -158,6 +158,12 @@ it on a comma 3X that is already on AGNOS 19.9.
 
 A short list of BogPilot specific behaviour. Every setting has help text on the device.
 
+- **comma 4: cruise chimes and the volume settings.** The comma 4 menu does not show the help text for these settings.
+  - **Cruise Engage and Disengage Chimes** is an on/off switch, shown on AP1 and Pre-AP Teslas, and it is on by default. It decides whether openpilot plays its engage and disengage chime when cruise turns on or off. Turn it off if the car already chimes on its own, so the two sounds do not play together.
+  - **Engage Volume** and **Disengage Volume**, in the Alert Volume Controller, set how loud those same two sounds are. Each one can be Muted, a fixed percent, or Auto. They are separate, so engage and disengage can be set differently.
+  - Those volume settings are used only when **Alert Volume Controller** is on. If the controller is off, every alert follows the automatic volume, which follows how loud the cabin is, and a saved Muted on Engage Volume or Disengage Volume is not applied.
+  - If the controller is on and one of those volume rows is Muted, that sound stays silent even when Cruise Engage and Disengage Chimes is on.
+
 - **Pedal gauge** (Pedals on Screen, default On): three bars for brake, regen and acceleration while openpilot
   longitudinal is active. Display only.
 - **Override Sensitivity** (default 2): how hard you push the wheel to take over steering, 2.5 Nm at level 1 down to
