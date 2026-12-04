@@ -116,7 +116,7 @@ class CarController(CarControllerBase):
     steer_session = bool(CC.enabled) or (ap1 and bool(CC.latActive))
     if ap1:
       enabled = steer_session
-      # Hands >= 2 starts it; level 0 for AP1_RESUME_HOLD_S ends it. Only
+      # Hands >= 2 starts it; hands 1 or 0 with low torque and wheel rate for AP1_RESUME_HOLD_S ends it. Only
       # during a lateral session, so it never holds off disengage or a new engage.
       override_signal = self.ap1_override.update(
         enabled, CS.hands_on_level, getattr(CS.out, "steeringTorque", 0.0), getattr(CS.out, "steeringRateDeg", 0.0),

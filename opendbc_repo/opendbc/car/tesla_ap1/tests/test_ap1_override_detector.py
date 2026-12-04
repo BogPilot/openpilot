@@ -173,7 +173,9 @@ def test_quiet_flag():
   det = ov.DriverOverrideDetector(ov.SENSITIVITY_BASE_LEVEL)   # the module constants (level 3), not the default
   det.update(True, 0, 0.3, 4.0, 0.0)
   assert det.quiet
-  for kw in (dict(hands=1), dict(torque=1.2), dict(rate=45.0)):
+  det.update(True, 1, 0.3, 4.0, 0.0)
+  assert det.quiet, "hands 1 with torque and rate low is quiet (resume at level 1)"
+  for kw in (dict(hands=2), dict(hands=3), dict(torque=1.2), dict(rate=45.0), dict(hands=1, torque=1.2), dict(hands=1, rate=45.0)):
     det.update(True, kw.get("hands", 0), kw.get("torque", 0.0), kw.get("rate", 0.0), 0.0)
     assert not det.quiet, kw
 
