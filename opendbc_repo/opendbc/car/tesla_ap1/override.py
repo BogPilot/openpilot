@@ -37,7 +37,7 @@ Override Sensitivity (a driver setting, levels 1 to 5, default 2) scales the tor
 override_thresholds(). The shipped default is 2 (DIVERGENCES.md), one step firmer than 3: 2.25 Nm instead of 2.0 Nm. The hands flag,
 the angle error signal, the debounce frame counts, the hold before resuming and the panda limits do not change with it.
 
-`quiet` is the release test used for the hand-back: no hands flag, torque and
+`quiet` is the release test used for the hand-back: hands flag at QUIET_HANDS_MAX_LEVEL (1) or below, torque and
 wheel rate both low. The numbers were chosen from logged engaged Model S driving
 so that normal driving does not trigger them. Model X and Pre-AP use the same
 signals and the same numbers; neither has engaged logs yet, so the numbers are
@@ -79,9 +79,16 @@ OVERRIDE_ERROR_DEG = 4.0
 OVERRIDE_ERROR_RATE_DPS = 20.0
 OVERRIDE_ERROR_FRAMES = 2         # 20 ms
 
-# Release: below all of these, with the hands flag at 0.
+# Release: below all of these, with the hands flag at QUIET_HANDS_MAX_LEVEL or below.
 QUIET_TORQUE_NM = 1.0
 QUIET_RATE_DPS = 30.0
+# Highest hands flag that still counts as quiet for the resume hold. Level 1 is any driver torque the EPAS reports;
+# it never starts the pause (that is OVERRIDE_HANDS_LEVEL, 2) and openpilot steers through it on a normal drive, so
+# requiring 0 to resume was stricter than the pause itself. Logged AP1 EPAS reports 0, 1 and 3 only, and most level 3
+# overrides fall to 1 before 0. Torque and wheel rate still have to be under the QUIET_* numbers for the whole
+# hold, so a driver still leaning on or turning the wheel does not get the command back. Level 2 and above is not
+# quiet: it starts (or restarts) the pause.
+QUIET_HANDS_MAX_LEVEL = OVERRIDE_HANDS_LEVEL - 1
 
 
 # ---- Override Sensitivity ---------------------------------------------------------------------
@@ -194,7 +201,7 @@ class DriverOverrideDetector:
     abs_rate = abs(rate)
     hands = int(hands_on_level or 0)
     th = self.thresholds
-    self.quiet = hands == 0 and abs_torque < th.quiet_torque_nm and abs_rate < th.quiet_rate_dps
+    self.quiet = hands <= QUIET_HANDS_MAX_LEVEL and abs_torque < th.quiet_torque_nm and abs_rate < th.quiet_rate_dps
     if not engaged:
       self._torque_frames = self._rate_frames = self._error_frames = 0
       self.signal = SIGNAL_NONE

@@ -146,7 +146,11 @@ def test_quiet_threshold_per_level(level):
   det.update(True, 0, 0.0, rate, 0.0)
   assert not det.quiet
   det.update(True, 1, 0.0, 0.0, 0.0)
-  assert not det.quiet, "hands flag at any level keeps it not quiet"
+  assert det.quiet, "hands flag 1 with torque and rate low is quiet"
+  det.update(True, 1, quiet, 0.0, 0.0)
+  assert not det.quiet, "hands flag 1 still needs low torque"
+  det.update(True, 2, 0.0, 0.0, 0.0)
+  assert not det.quiet, "hands flag at the pause level keeps it not quiet"
 
 
 @pytest.mark.parametrize("level", sorted(TABLE))
