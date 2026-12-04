@@ -13,6 +13,7 @@ from opendbc.car.tesla_ap1.actuator_plan import (
   build_actuator_plan,
   longitudinal_command_allowed,
 )
+from opendbc.car.tesla_ap1.cancel_hold import Ap1CancelHold
 from opendbc.car.tesla_ap1.cluster import (
   CLUSTER_BUS, ClusterController, HudInputs, lead_distance_from_model_v2, path_from_model_v2,
 )
@@ -74,6 +75,9 @@ class CarController(CarControllerBase):
     # Latched EAC_ERROR_TMP_FAULT: bounded measured-wheel ANGLE request while engaged (epas_gate.py).
     self.ap1_tmp_fault = EpasTmpFaultRecovery()
     self.ap1_prev_lat_session = False
+    # AP1 Model S and Model X: the stalk cancel goes out only after controlsd has asked for it 3 frames in a row
+    # (cancel_hold.py), so the 1 to 2 frame first-engage race cannot drop the engage. Pre-AP has its own controller.
+    self.ap1_cancel_hold = Ap1CancelHold() if is_ap1_family(CP.carFingerprint) else None
     # Structural AP1 (Model S and Model X): engage blend from the measured wheel.
     self.ap1_steer_ramp = Ap1EngageSteerRamp() if is_ap1_family(CP.carFingerprint) else None
     # Structural AP1: 0x488 phase and counter follow the stock DAS (steer_counter.py).
@@ -197,6 +201,11 @@ class CarController(CarControllerBase):
     steer_tick = None
     if self.ap1_steer_sync is not None:
       steer_tick = self.ap1_steer_sync.update(getattr(CS, "stock_steer_counters", ()), self.frame)
+    # Every frame, so the count is consecutive frames. A hands-on fault still cancels at once: build_actuator_plan sets
+    # its cancel after this filter.
+    pcm_cancel = bool(CC.cruiseControl.cancel)
+    if self.ap1_cancel_hold is not None:
+      pcm_cancel = self.ap1_cancel_hold.update(pcm_cancel)
     plan = build_actuator_plan(
       self.frame,
       lat_active,
@@ -211,7 +220,7 @@ class CarController(CarControllerBase):
       accel,
       CS.acc_state,
       CS.das_control_counters,
-      CC.cruiseControl.cancel,
+      pcm_cancel,
       chassis_das_only=chassis_das_only,
       # Code 6 is AP1-only. Model 3/Y still treats it as a temporary fault
       # and does not take the measured-angle ANGLE fallback.
