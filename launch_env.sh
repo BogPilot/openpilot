@@ -27,8 +27,9 @@ export STAGING_ROOT="/data/safe_staging"
 # problem reading the file (missing, unreadable, oversized, a missing tool) counts as a refusal.
 # Compared as hex so NULs survive the shell. Twin of device_id.py; keep the two in step.
 # usage: c3_require_tici [model_path] [log_dir]; returns 1 and writes nothing but a log on refusal.
+C3_MODEL_PATH="/sys/firmware/devicetree/base/model"
 c3_require_tici() {
-  local model_path="${1:-/sys/firmware/devicetree/base/model}"
+  local model_path="${1:-$C3_MODEL_PATH}"
   local log_dir="${2:-/data/log}"
   local ws='(00|20|09|0a|0b|0c|0d)'
   # "comma tici" = 63 6f 6d 6d 61 20 74 69 63 69
@@ -61,6 +62,24 @@ c3_require_tici() {
     fi
   fi
   return 1
+}
+
+# Test branch only (see TEST_BRANCH.md): a comma 3X ("comma tizi") also passes. With C3_TIZI_TEST_BRANCH unset or not 1
+# this is exactly c3_require_tici, refusal log included. c3_require_tici itself stays strict.
+C3_TIZI_TEST_BRANCH="${C3_TIZI_TEST_BRANCH-1}"
+c3_require_device() {
+  local model_path="${1:-$C3_MODEL_PATH}"
+  if [ "$C3_TIZI_TEST_BRANCH" = "1" ] && [ -f "$model_path" ] && [ -r "$model_path" ]; then
+    local ws='(00|20|09|0a|0b|0c|0d)'
+    # "comma tizi" = 63 6f 6d 6d 61 20 74 69 7a 69
+    local re="^${ws}*636f6d6d612074697a69${ws}*\$"
+    local hex
+    hex="$(head -c 257 "$model_path" 2>/dev/null | od -An -v -tx1 2>/dev/null | tr -d ' \n' 2>/dev/null)"
+    if [ -n "$hex" ] && [ "${#hex}" -le 512 ] && [[ "$hex" =~ $re ]]; then
+      return 0
+    fi
+  fi
+  c3_require_tici "$@"
 }
 
 # comma 3 NVMe. The 18.4 userspace dropped the NVMe line stock 12.8 had in /etc/fstab

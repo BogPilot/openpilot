@@ -164,13 +164,13 @@ def test_launch_scripts_have_no_format_partition_or_persist_path(script):
 
 def test_launcher_calls_the_mount_after_agnos_init_and_before_the_manager():
   code = _code_lines(ROOT / "launch_chffrplus.sh")
-  i_gate = code.index("c3_require_tici || exit 1")
+  i_gate = code.index("c3_require_device || exit 1")
   i_init = next(i for i, l in enumerate(code) if l.strip() == "agnos_init")
   i_mount = next(i for i, l in enumerate(code) if l.strip() == "c3_mount_nvme")
   i_mgr = next(i for i, l in enumerate(code) if l.strip() == "./manager.py")
   assert i_gate < i_init < i_mount < i_mgr
   # still the first statement after the environment
-  assert code[code.index('source "$DIR/launch_env.sh"') + 1] == "c3_require_tici || exit 1"
+  assert code[code.index('source "$DIR/launch_env.sh"') + 1] == "c3_require_device || exit 1"
 
 
 # --- whole launcher on a fake AGNOS device ---
@@ -223,5 +223,6 @@ def test_launcher_with_an_unmountable_drive_still_reaches_the_manager(tmp_path):
 @pytest.mark.parametrize("model", [b"comma tizi\x00", b"comma mici\x00", b""], ids=["tizi", "mici", "empty"])
 def test_refused_device_never_reaches_the_mount(tmp_path, model):
   box, calls, dev, mnt = _agnos_box(tmp_path, model)
-  rc, out, err = sb.run_launcher(box, timeout=10)
+  # the comma 3 branch behaviour: with the test-branch flag off a comma 3X is refused like every other device
+  rc, out, err = sb.run_launcher(box, timeout=10, extra_env={"C3_TIZI_TEST_BRANCH": "0"})
   assert rc == 1 and not calls.exists(), _lines(calls)

@@ -39,7 +39,7 @@ class TestManager(OpenpilotTestCase):
 
   def test_set_params_with_default_value(self, monkeypatch):
     # this test is about param defaults; the comma 3 identity gate is covered by test_c3_manager_gate.py
-    monkeypatch.setattr(manager, "require_tici", lambda: None)
+    monkeypatch.setattr(manager, "require_supported", lambda: None)
     params = Params()
     params.clear_all()
 

@@ -57,7 +57,7 @@ def _gated_device_id(model_path, log_dir):
   """The real device_id module, pointed at a fake model file and log dir."""
   real = _load_device_id()
   gated = mock.MagicMock(wraps=real)
-  gated.require_tici = lambda: real.require_tici(str(model_path), str(log_dir))
+  gated.require_supported = lambda: real.require_supported(str(model_path), str(log_dir))
   return gated, real
 
 
@@ -65,7 +65,7 @@ def test_main_calls_the_gate_before_anything_else():
   tree = ast.parse(MANAGER_PY.read_text())
   main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
   first = main.body[0]
-  assert isinstance(first, ast.Expr) and isinstance(first.value, ast.Call) and first.value.func.id == "require_tici"
+  assert isinstance(first, ast.Expr) and isinstance(first.value, ast.Call) and first.value.func.id == "require_supported"
   assert main.body[1].value.func.id == "manager_init"
 
 
@@ -75,10 +75,12 @@ def test_manager_main_refuses_before_any_step(tmp_path, monkeypatch, model):
   if model is not None:
     model_path.write_bytes(model)
   dev, device_id = _gated_device_id(model_path, tmp_path / "log")
+  # the comma 3 branch behaviour: with the test-branch flag off a comma 3X is refused like every other device
+  monkeypatch.setattr(device_id, "TIZI_TEST_BRANCH", False)
   mgr, stubs = _load_with_stubs(MANAGER_PY, "c3_manager_refuse", monkeypatch, device_id_override=dev)
   init = mock.Mock()
   monkeypatch.setattr(mgr, "manager_init", init)
-  monkeypatch.setattr(mgr, "require_tici", dev.require_tici)
+  monkeypatch.setattr(mgr, "require_supported", dev.require_supported)
   with pytest.raises(device_id.DeviceNotSupported):
     mgr.main()
   init.assert_not_called()
@@ -95,10 +97,48 @@ def test_manager_main_runs_on_a_comma_3(tmp_path, monkeypatch):
   mgr, _ = _load_with_stubs(MANAGER_PY, "c3_manager_accept", monkeypatch, device_id_override=dev)
   init = mock.Mock()
   monkeypatch.setattr(mgr, "manager_init", init)
-  monkeypatch.setattr(mgr, "require_tici", dev.require_tici)
+  monkeypatch.setattr(mgr, "require_supported", dev.require_supported)
   monkeypatch.setenv("PREPAREONLY", "1")
   mgr.main()
   init.assert_called_once()
+
+
+@pytest.mark.parametrize("model", [b"comma tizi\x00", b"comma tizi", b"\x00comma tizi\n"], ids=["nul", "bare", "padded"])
+def test_manager_main_runs_on_a_comma_3x_on_the_test_branch(tmp_path, monkeypatch, model):
+  model_path = tmp_path / "model"
+  model_path.write_bytes(model)
+  dev, device_id = _gated_device_id(model_path, tmp_path / "log")
+  assert device_id.TIZI_TEST_BRANCH is True
+  mgr, _ = _load_with_stubs(MANAGER_PY, "c3_manager_tizi", monkeypatch, device_id_override=dev)
+  init = mock.Mock()
+  monkeypatch.setattr(mgr, "manager_init", init)
+  monkeypatch.setattr(mgr, "require_supported", dev.require_supported)
+  monkeypatch.setenv("PREPAREONLY", "1")
+  mgr.main()
+  init.assert_called_once()
+
+
+@pytest.mark.parametrize("model", [b"comma tizi2\x00", b"Comma Tizi", b"comma  tizi", b"tizi", b"comma tizicomma tici", b"comma tici\x00comma tizi"],
+                         ids=["suffix", "case", "space", "bare-name", "double", "embedded-nul"])
+def test_test_branch_does_not_widen_the_match_beyond_exact_tizi(tmp_path, monkeypatch, model):
+  model_path = tmp_path / "model"
+  model_path.write_bytes(model)
+  _, device_id = _gated_device_id(model_path, tmp_path / "log")
+  assert not device_id.model_is_supported(model)
+  with pytest.raises(device_id.DeviceNotSupported):
+    device_id.require_supported(str(model_path), str(tmp_path / "log"))
+
+
+def test_strict_gate_and_panda_gate_still_refuse_a_comma_3x(tmp_path):
+  # is_tici()/require_tici() are what the panda DFU guard uses: the test branch must never loosen them
+  _, device_id = _gated_device_id(tmp_path / "model", tmp_path / "log")
+  assert device_id.TIZI_TEST_BRANCH is True
+  assert not device_id.model_is_tici(b"comma tizi\x00")
+  model_path = tmp_path / "model"
+  model_path.write_bytes(b"comma tizi\x00")
+  assert not device_id.is_tici(str(model_path))
+  with pytest.raises(device_id.DeviceNotSupported):
+    device_id.require_tici(str(model_path), str(tmp_path / "log"))
 
 
 def _hardware_comma(monkeypatch):

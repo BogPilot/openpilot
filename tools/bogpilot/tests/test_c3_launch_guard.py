@@ -107,7 +107,7 @@ def test_gate_reads_only_the_devicetree_model():
 def test_launcher_calls_the_gate_first():
   lines = [l for l in (ROOT / "launch_chffrplus.sh").read_text().splitlines() if l.strip() and not l.lstrip().startswith("#")]
   i = lines.index('source "$DIR/launch_env.sh"')
-  assert lines[i + 1] == "c3_require_tici || exit 1"
+  assert lines[i + 1] == "c3_require_device || exit 1"
   # nothing that touches the device runs before the gate
   assert not any(w in l for l in lines[:i + 2] for w in ("sudo", "abctl", "agnos", "reboot"))
 
@@ -144,8 +144,8 @@ def _launcher_sandbox(tmp_path, model_bytes, mkprebuilt=True):
   return box, calls, log_dir
 
 
-def _run_launcher(box, timeout):
-  env = {"PATH": f"{box / 'bin'}:/usr/bin:/bin", "HOME": str(box)}
+def _run_launcher(box, timeout, extra_env=None):
+  env = {"PATH": f"{box / 'bin'}:/usr/bin:/bin", "HOME": str(box), **(extra_env or {})}
   p = subprocess.Popen([str(box / "launch_chffrplus.sh")], cwd=box, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                        text=True, start_new_session=True)
   try:
@@ -168,7 +168,8 @@ def test_launcher_control_tici_reaches_the_manager(tmp_path):
 @pytest.mark.parametrize("model", [b"comma tizi\x00", b"comma mici\x00", b"Dell Inc.\x00", b"", None], ids=["tizi", "mici", "pc", "empty", "missing"])
 def test_launcher_refuses_before_any_device_step(tmp_path, model):
   box, calls, log_dir = _launcher_sandbox(tmp_path, model)
-  rc, _, err = _run_launcher(box, timeout=10)
+  # the comma 3 branch behaviour: with the test-branch flag off a comma 3X is refused like every other device
+  rc, _, err = _run_launcher(box, timeout=10, extra_env={"C3_TIZI_TEST_BRANCH": "0"})
   assert rc == 1
   assert "unsupported hardware" in err
   assert not calls.exists(), calls.read_text()  # no sudo, abctl, tmux, ln, reboot, python3 or manager

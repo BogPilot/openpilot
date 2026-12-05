@@ -16,6 +16,11 @@ from typing import Optional
 
 MODEL_PATH = "/sys/firmware/devicetree/base/model"
 TICI_MODEL = b"comma tici"
+# Test branch only (see TEST_BRANCH.md). When False, require_supported() is exactly require_tici().
+# Only the manager gate uses require_supported(); is_tici()/require_tici() stay strict, and the panda code relies on that
+# so that nothing ever flashes the F4 image onto a comma 3X panda.
+TIZI_TEST_BRANCH = True
+TIZI_MODEL = b"comma tizi"
 # devicetree model strings are short; anything bigger is not a real model file
 MAX_MODEL_BYTES = 256
 # bytes stripped from both ends before the exact compare (the file is NUL terminated)
@@ -38,6 +43,18 @@ def model_is_tici(raw: Optional[bytes]) -> bool:
   return raw is not None and len(raw) <= MAX_MODEL_BYTES and normalize_model(raw) == TICI_MODEL
 
 
+def model_is_supported(raw: Optional[bytes]) -> bool:
+  """A comma 3, or a comma 3X when this is the test branch. Same exact-compare rule, nothing else matches."""
+  if model_is_tici(raw):
+    return True
+  return TIZI_TEST_BRANCH and raw is not None and len(raw) <= MAX_MODEL_BYTES and normalize_model(raw) == TIZI_MODEL
+
+
+def model_is_tizi_test(raw: Optional[bytes]) -> bool:
+  """True only on the test branch, and only for a model that is exactly "comma tizi"."""
+  return TIZI_TEST_BRANCH and raw is not None and len(raw) <= MAX_MODEL_BYTES and normalize_model(raw) == TIZI_MODEL
+
+
 def read_model(path: str = MODEL_PATH) -> Optional[bytes]:
   """Raw model bytes, or None if the file is missing, unreadable or oversized."""
   try:
@@ -50,6 +67,10 @@ def read_model(path: str = MODEL_PATH) -> Optional[bytes]:
 
 def is_tici(path: str = MODEL_PATH) -> bool:
   return model_is_tici(read_model(path))
+
+
+def is_tizi_test(path: str = MODEL_PATH) -> bool:
+  return model_is_tizi_test(read_model(path))
 
 
 def _write_refusal_log(reason: str, log_dir: str) -> None:
@@ -76,5 +97,17 @@ def require_tici(path: str = MODEL_PATH, log_dir: str = REFUSAL_LOG_DIR) -> None
     return
   shown = "unreadable or missing" if raw is None else repr(normalize_model(raw))
   reason = f"unsupported hardware: model {shown}; this build runs only on a comma 3 ({TICI_MODEL.decode()})"
+  _write_refusal_log(reason, log_dir)
+  raise DeviceNotSupported(reason)
+
+
+def require_supported(path: str = MODEL_PATH, log_dir: str = REFUSAL_LOG_DIR) -> None:
+  """Test branch gate: return on a comma 3, or on a comma 3X while TIZI_TEST_BRANCH; otherwise log and raise."""
+  raw = read_model(path)
+  if model_is_supported(raw):
+    return
+  shown = "unreadable or missing" if raw is None else repr(normalize_model(raw))
+  allowed = f"{TICI_MODEL.decode()} or {TIZI_MODEL.decode()}, test branch" if TIZI_TEST_BRANCH else TICI_MODEL.decode()
+  reason = f"unsupported hardware: model {shown}; this build runs only on a comma 3 ({allowed})"
   _write_refusal_log(reason, log_dir)
   raise DeviceNotSupported(reason)
