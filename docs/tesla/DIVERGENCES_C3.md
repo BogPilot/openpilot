@@ -101,6 +101,8 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/RC_BUILD_GATE.md`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
 - `tools/bogpilot/docs/rc_package.md`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
 - `tools/bogpilot/err4_panda_pairing.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `openpilot/selfdrive/ui/installer/installer_c3_weston.cc`: "Installer: comma 3 weston installer from the v0.10.0 source".
+- `tools/bogpilot/tests/test_c3_installer_weston.py`: "Installer: comma 3 weston installer from the v0.10.0 source".
 - `panda_tici/**`: Tesla-only F4 panda firmware source and its tests, the "Panda (F4)" entries.
 
 ## Per-feature divergence files
@@ -609,3 +611,25 @@ built from this tree must be newer than their last source change.
   `test_rc_build_gate.py` adds the F4 ELF, 19.9 refusal and F4 provenance cases. `test_c3_rc_package_updater.py` and
   `test_err4_panda_pairing.py` follow the new prerequisites and call.
 - Validation: host pytest only; no package was built for a device and nothing was installed.
+
+## Installer: comma 3 weston installer from the v0.10.0 source
+
+- Reference behavior: the stock comma 3 installer for AGNOS 12.8 is release-tici (openpilot v0.10.0)
+  `selfdrive/ui/installer/installer.cc` (MIT, comma.ai): Wayland raylib, one font, no device check, no retries, asserts on
+  failure, no log. This branch's `weston` target previously compiled the v0.11.2-based `installer.cc` with
+  `INSTALLER_WESTON`, which uses three fonts and draws for several screen sizes.
+- Our behavior: new `openpilot/selfdrive/ui/installer/installer_c3_weston.cc` keeps the v0.10.0 screen (2160x1080,
+  embedded `inter-ascii.ttf` only) and only the raylib calls v0.10.0 made, and takes the BogPilot logic from
+  `installer.cc` and `installer_logic.h`: comma 3 only refusal before any download, network-time wait, shallow
+  single-branch clone, factory-cache fetch of only `bogpilot-tesla-c3` with fallback to a clean clone, git stall
+  limits and retries, error screen returning to setup, `/data/bogpilot_installer.log`, boot background install. The
+  comma-internal ssh key/params block is not carried over. `openpilot/selfdrive/ui/SConscript` builds the opt-in
+  `installer_bogpilot_c3_weston` target (still only with `C3_WESTON_RAYLIB_DIR`) from this file with the continue
+  script and one font; `weston_defines` is now only the branch. The `drm` target and `installer.cc` are unchanged.
+- Why: the stock comma 3 runs weston on AGNOS 12.8, and the Wayland raylib of that userspace is the one the v0.10.0
+  installer linked; staying on its API keeps the binary linkable there.
+- Tests: `tools/bogpilot/tests/test_c3_installer_weston.py` (host build with `-DINSTALLER_TEST`, fake git: refusal of
+  other devices, three clone attempts with stall options, successful install writes `continue.sh`, factory-cache fetch of
+  only our branch then clone fallback, finishing screen when installed; raylib calls are a subset of the v0.10.0 set;
+  credit present; SConscript target). `test_c3_installer_variants.py` follows the new define set.
+- Validation: host only (clang++). The ARM binary is not built; that needs an AGNOS 12.8 userspace container.

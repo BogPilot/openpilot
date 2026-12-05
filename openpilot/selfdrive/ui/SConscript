@@ -42,6 +42,8 @@ if GetOption('extras') and arch == "comma_arm64":
   # used on larch64 (release-tici selfdrive/ui/SConscript: raylib, GLESv2, wayland-client, wayland-egl, EGL). It is only
   # built when C3_WESTON_RAYLIB_DIR points at such a raylib (include/raylib.h, lib/libraylib.a) built for the AGNOS 12.8
   # userspace; the result must then pass the installer ELF check (tools/bogpilot/c3_installer_elf_check.py).
+  # Its source is installer_c3_weston.cc: the v0.10.0 installer screen and raylib calls (the API that raylib has) with
+  # the BogPilot download/install logic, one embedded font.
   weston_raylib = os.environ.get("C3_WESTON_RAYLIB_DIR")
   if weston_raylib:
     weston_dir = Path(weston_raylib)
@@ -50,9 +52,8 @@ if GetOption('extras') and arch == "comma_arm64":
     weston_env['LIBPATH'] += [str(weston_dir / "lib")]
     weston_env['LINKFLAGS'].append('-Wl,-strip-debug')
     weston_libs = common + ["raylib", "GLESv2", "wayland-client", "wayland-egl", "EGL"]
-    weston_defines = {'BRANCH': "'\"bogpilot-tesla-c3\"'", 'INSTALLER_WESTON': '1'}
-    obj = weston_env.Object("installer/installers/installer_bogpilot_c3_weston.o", ["installer/installer.cc"],
+    weston_defines = {'BRANCH': "'\"bogpilot-tesla-c3\"'"}
+    obj = weston_env.Object("installer/installers/installer_bogpilot_c3_weston.o", ["installer/installer_c3_weston.cc"],
                             CPPDEFINES=weston_defines)
-    f = weston_env.Program("installer/installers/installer_bogpilot_c3_weston", [obj, cont, inter, inter_bold, inter_light],
-                           LIBS=weston_libs)
+    f = weston_env.Program("installer/installers/installer_bogpilot_c3_weston", [obj, cont, inter], LIBS=weston_libs)
     assert f[0].get_size() < 2500*1e3, f[0].get_size()
