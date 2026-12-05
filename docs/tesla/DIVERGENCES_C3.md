@@ -137,10 +137,12 @@ hash randomisation (the compiled libraries are identical for identical sources).
 GLIBC_2.38 and resolves its libraries on 18.4. The previous loggerd and encoderd needed shared libavformat, libavcodec and
 libavutil that 18.4 does not ship; the rebuilt ones link ffmpeg statically. The generated sources listed in the path index
 (Cython C and C++, acados JSON and Makefile, rednose car and pose code, `compile_commands.json`) come from the same build
-and carry only `/data/openpilot` and `/usr/local/venv` paths. Release-artifact gate: pending.
+and carry only `/data/openpilot` and `/usr/local/venv` paths. `camerad`, `encoderd` and `visionipc_pyx.so` were rebuilt
+with `/dev/ion` visible, so they use the ION VisionBuf (`tools/bogpilot/rc_ion_gate.py` passes); the hashes below are the
+ION builds. Release-artifact gate: pending.
 
 - `msgq_repo/msgq/ipc_pyx.so`: sha256 `dde78924ed809d99a08384285c3b8bc9b7c5abeed386ab8d400b7538af538b2f`
-- `msgq_repo/msgq/visionipc/visionipc_pyx.so`: sha256 `55838ee2d03ca63854e9e59b3b8919cf8dd726a64d7feaebc5db5bf8354ae746`
+- `msgq_repo/msgq/visionipc/visionipc_pyx.so`: sha256 `e6d3960dcf67fe89b906d33a48613dc4b23cd0d83eb931c6706d90403495e1e6`
 - `openpilot/cereal/messaging/bridge`: sha256 `f52f5cdea728b1af763b90bac9f5b5ee0dba2945c45115a0734caa34b3fbe8f5`
 - `openpilot/common/libparams_c.so`: sha256 `c622ba8125015aa24a3d61949ed2d6e660c7f66d78629b9fc1e4268ec4502615`
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/acados_ocp_solver_pyx.so`: sha256 `1be699045149305dc5509a43e7797ca9ee55c355e7f701a871fe6cce28ca2415`
@@ -148,9 +150,9 @@ and carry only `/data/openpilot` and `/usr/local/venv` paths. Release-artifact g
 - `openpilot/selfdrive/locationd/models/generated/libcar.so`: sha256 `7352d8cf738c486d58aedf65bf3a16ecd7f94c7254cff0b7eed5535fc40d5d65`
 - `openpilot/selfdrive/locationd/models/generated/libpose.so`: sha256 `940bc9df65e7095208ae13e3d29ef7999d7ee0cfa32b13b7f784875b9b0f256c`
 - `openpilot/selfdrive/pandad/pandad`: sha256 `32e4fbf7594b3530c02d45d277468bc962742dfdfaa786c1233bb90155f1fbca`
-- `openpilot/system/camerad/camerad`: sha256 `25b43e0d28bfa0589878e894c7002dd41e1669449ac5b3f2366a4e711ea02747`
+- `openpilot/system/camerad/camerad`: sha256 `ff8275592be69d1be66b769d578d08182963f24ac977a60c05d7a1757e16a3d0`
 - `openpilot/system/loggerd/bootlog`: sha256 `d212729d09e1b21909ea636794e2734c87533424a5012a299432d500be68fcbb`
-- `openpilot/system/loggerd/encoderd`: sha256 `699a6b39208eacb1afd7ec394b41d02cfc03a14796319c37967e196a071a7429`
+- `openpilot/system/loggerd/encoderd`: sha256 `5ffa661c248b97f761e857485df8e1ef788eba903a9987ec08690477566454c4`
 - `openpilot/system/loggerd/loggerd`: sha256 `5793481d5b1a2e85e45b611ce1e7caa2c1d20de326280c64f791d0dd7efd3a20`
 - `rednose_repo/rednose/helpers/ekf_sym_pyx.so`: sha256 `6bd31f2f237d242f0437cf0991cb2f0359b60472d497a3df03e17ad5d829bbf9`
 
