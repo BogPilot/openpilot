@@ -42,3 +42,19 @@ work was read for behaviour only.
   every Tesla parameter family (with three core-safety mutants as negative controls, all caught);
   `test_f4_ignition.py` runs the legacy 0x348 ignition vectors on both builds.
 - Credits: BogPilot safety code (unchanged); generator is new.
+
+## Panda (F4): firmware source identity
+- Platforms: comma 3 internal panda (F4).
+- Reference behaviour: BogPilot `panda/build_identity.py` gives the H7 firmware a `DEV-<commit>-<c|d>-<8hex>-DEBUG`
+  version from a manifest of its source inputs. comma's F4-era panda used `DEV-<short commit>-DEBUG`, and a
+  third-party comma 3 panda tree copies the H7 panda's version string into its F4 image, so the F4 image does not
+  name its own source.
+- Our behaviour: `panda_tici/build_identity_f4.py` applies BogPilot's scheme to the F4 scope (`panda_tici/`, live
+  opendbc safety headers, `common/version.h`) with its own manifest `.panda-tici-source.json` (target `tici-f4`) and
+  the same 61-byte format. Before producing an identity it checks two source pins: the live `can.h` hash
+  (`0x75ABF276`) and `gen_safety_f4.py --check`. Dirty state follows the H7 rule (any checkout change).
+- Why: the F4 prebuilt must be traceable to the exact source it was built from, independent of the H7 image.
+- Safety-relevant: yes (release integrity). No firmware behaviour change.
+- Tests: `panda_tici/tests/safety_f4/test_build_identity_f4.py` (format, dirty, archive reproduce, one-byte change
+  and extra file fail, other-target manifest fail, stale manifest fail, each pin fails closed, H7 tree out of scope).
+- Credits: BogPilot `panda/build_identity.py` and `panda/BUILD_IDENTITY.md`.
