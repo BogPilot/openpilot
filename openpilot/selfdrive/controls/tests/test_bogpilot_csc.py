@@ -324,3 +324,59 @@ def test_load_trims_to_the_cap_oldest_first_and_cleans_bad_last_values():
   assert list(data) == ["0.005", "0.004"]
   data = load_curvature_data(json.dumps(raw))
   assert [d["last"] for d in data.values()] == [0, 0, 0, 4, 9]
+
+
+# --- derived values are written only when their rounded value moves ---
+
+def test_derived_values_are_written_only_when_their_rounded_value_changed():
+  store, clock = Store(), FakeClock()
+  csc = CurveSpeedController(store, TESLA_CSC_MAX_LAT_ACCEL, clock=clock)
+  train_until_first_sample(csc, lat=1.8)
+  csc.persist()
+  assert [k for k, _ in store.puts] == ["CalibrationProgress", "CurvatureData", "CalibratedLateralAcceleration"]
+  store.puts.clear()
+  csc.persist()                              # nothing moved: only the learning data goes out
+  assert [k for k, _ in store.puts] == ["CurvatureData"]
+  store.puts.clear()
+  csc.lateral_acceleration += 0.0004         # under the 2 decimals that decide a save
+  csc.persist()
+  assert [k for k, _ in store.puts] == ["CurvatureData"]
+  store.puts.clear()
+  csc.lateral_acceleration += 0.02
+  csc.persist()
+  assert [k for k, _ in store.puts] == ["CurvatureData", "CalibratedLateralAcceleration"]
+  assert store.vals["CalibratedLateralAcceleration"] == csc.lateral_acceleration     # the exact value, not the rounded one
+
+
+def test_restart_knows_what_is_already_saved_so_it_does_not_rewrite_it():
+  store, clock = Store(), FakeClock()
+  csc = CurveSpeedController(store, TESLA_CSC_MAX_LAT_ACCEL, clock=clock)
+  train_until_first_sample(csc, lat=1.8)
+  csc.persist()
+  store2 = Store(**store.vals)
+  csc2 = CurveSpeedController(store2, TESLA_CSC_MAX_LAT_ACCEL, clock=clock)
+  csc2.curvature_data = csc.curvature_data
+  csc2.persist()
+  assert [k for k, _ in store2.puts] == ["CurvatureData"]
+
+
+def test_a_failed_derived_write_is_retried_next_save():
+  class Flaky(Store):
+    def put(self, key, value):
+      if key == "CalibrationProgress" and not getattr(self, "ok", False):
+        raise OSError("disk")
+      super().put(key, value)
+  store, clock = Flaky(), FakeClock()
+  csc = CurveSpeedController(store, TESLA_CSC_MAX_LAT_ACCEL, clock=clock)
+  train_until_first_sample(csc, lat=1.8)
+  csc.persist()                              # progress failed; the other two still saved
+  assert "CalibrationProgress" not in store.vals and "CurvatureData" in store.vals
+  store.ok = True
+  csc.persist()
+  assert "CalibrationProgress" in store.vals
+
+
+def test_csc_without_a_store_never_writes_or_raises():
+  csc = CurveSpeedController(None, TESLA_CSC_MAX_LAT_ACCEL, clock=FakeClock())
+  train_until_first_sample(csc, lat=1.8)
+  csc.persist()
