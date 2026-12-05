@@ -144,6 +144,12 @@ def test_defaults_are_partition_one_on_the_realdata_directory():
   assert f"{MNT}" in (ROOT / "openpilot/common/hardware/hw.py").read_text()
 
 
+def test_divergence_doc_states_what_the_script_does():
+  doc = (ROOT / "docs/tesla/DIVERGENCES_C3_launch_tici.md").read_text()
+  for text in (DEV, MNT, "mount -o discard,nosuid,nodev", "comma:comma", "chmod 755", "10 s", "after `agnos_init`"):
+    assert text in doc, text
+
+
 def _code_lines(path):
   return [l for l in path.read_text().splitlines() if l.strip() and not l.lstrip().startswith("#")]
 
