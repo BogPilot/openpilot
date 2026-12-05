@@ -586,7 +586,8 @@ class TestDefaultOnActivation(unittest.TestCase):
 
 
 class TestPreviousSpeedLimitCadence(unittest.TestCase):
-  """PreviousSpeedLimit saves like CarBatteryCapacity: first change at once, then at most every 10 s, latest wins, park flush."""
+  """PreviousSpeedLimit saves like LiveParametersV2: first change at once, then at most every 60 s, latest wins, park flush.
+  Every change also goes to RAM at once (production only), so a plannerd restart still sees the newest limit."""
 
   def setUp(self):
     self.t = [100.0]
@@ -597,8 +598,8 @@ class TestPreviousSpeedLimitCadence(unittest.TestCase):
   def writes(self):
     return [v for k, v in self.store.puts if k == "PreviousSpeedLimit"]
 
-  def test_interval_is_the_stock_10_s_floor(self):
-    self.assertEqual(self.ctl._prev_limit_ckpt.interval_s, 10.0)
+  def test_interval_is_the_stock_60_s_learned_value_cadence(self):
+    self.assertEqual(self.ctl._prev_limit_ckpt.interval_s, 60.0)
 
   def test_flicker_writes_at_most_once_per_10_s_and_the_latest_wins(self):
     sm = Sm()
@@ -612,7 +613,10 @@ class TestPreviousSpeedLimitCadence(unittest.TestCase):
     self.ctl._persist_previous(45 * MPH)
     self.t[0] += 5.1
     self.ctl._previous_limit_tick(sm)
-    self.assertEqual(self.writes()[-1], str(45 * MPH))           # deferred latest value once the 10 s are up
+    self.assertEqual(len(self.writes()), 1)                      # 10 s used to be enough; the flash copy now waits 60 s
+    self.t[0] += 55.0
+    self.ctl._previous_limit_tick(sm)
+    self.assertEqual(self.writes()[-1], str(45 * MPH))           # deferred latest value once the 60 s are up
     self.assertEqual(len(self.writes()), 2)
     self.t[0] += 60.0
     self.ctl._previous_limit_tick(sm)
@@ -631,6 +635,52 @@ class TestPreviousSpeedLimitCadence(unittest.TestCase):
     sm["carState"].gearShifter = G.park
     self.ctl._previous_limit_tick(sm)
     self.assertEqual(self.writes(), [str(30 * MPH), str(50 * MPH)])
+
+  def test_ram_copy_has_every_change_while_flash_waits_and_a_restart_reads_it(self):
+    import tempfile
+    from pathlib import Path
+    from openpilot.common.bogpilot_ram_params import RamParams as MemParams
+    mem = MemParams(root=Path(tempfile.mkdtemp(prefix="t2512_mem_")))
+    self.ctl._mem = mem
+    self.ctl._persist_previous(30 * MPH)
+    self.t[0] += 1.0
+    self.ctl._persist_previous(35 * MPH)
+    self.t[0] += 1.0
+    self.ctl._persist_previous(40 * MPH)
+    self.assertEqual(self.writes(), [str(30 * MPH)])              # flash: only the first
+    self.assertEqual(mem.get_text("PreviousSpeedLimit"), str(40 * MPH))   # RAM: the newest
+    ctl2 = sc.Ap1SpeedControl(CP_AP1, store=self.store, toggles_fn=lambda: toggles(), clock=lambda: self.t[0], adopted=True,
+                              auto_speed=True)
+    ctl2._mem = mem
+    self.assertAlmostEqual(ctl2._read_previous(self.store), 40 * MPH)      # a restarted plannerd reads RAM first
+    ctl2._mem = MemParams(root=Path(tempfile.mkdtemp(prefix="t2512_mem_")))   # after a reboot RAM is empty: flash value
+    self.assertAlmostEqual(ctl2._read_previous(self.store), 30 * MPH)
+
+  def test_bad_ram_value_falls_back_to_flash(self):
+    import tempfile
+    from pathlib import Path
+    from openpilot.common.bogpilot_ram_params import RamParams as MemParams
+    mem = MemParams(root=Path(tempfile.mkdtemp(prefix="t2512_mem_")))
+    self.ctl._mem = mem
+    self.store.vals["PreviousSpeedLimit"] = str(25 * MPH)
+    for bad in ("", "nan", "-3", "abc"):
+      mem.put("PreviousSpeedLimit", bad)
+      self.assertAlmostEqual(self.ctl._read_previous(self.store), 25 * MPH)
+
+  def test_park_edge_also_flushes_the_mapbox_count(self):
+    from opendbc.car.structs import car
+    G = car.CarState.GearShifter
+    flushed = []
+    self.ctl._map_context = NS(mapbox=NS(flush=lambda: flushed.append(1)))
+    sm = Sm()
+    sm["carState"].gearShifter = G.drive
+    self.ctl._previous_limit_tick(sm)
+    self.ctl._previous_limit_tick(sm)
+    self.assertEqual(flushed, [])
+    sm["carState"].gearShifter = G.park
+    self.ctl._previous_limit_tick(sm)
+    self.ctl._previous_limit_tick(sm)
+    self.assertEqual(flushed, [1])                                # once, on the edge
 
 
 if __name__ == "__main__":
