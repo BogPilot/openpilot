@@ -50,7 +50,7 @@ def test_pinned_updater_binaries():
 
 def test_launch_script_still_calls_the_same_path():
   launch = (REPO / "launch_chffrplus.sh").read_text()
-  assert '"$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"' in launch
+  assert 'agnos_update_bounded "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"' in launch
 
 
 @pytest.fixture
