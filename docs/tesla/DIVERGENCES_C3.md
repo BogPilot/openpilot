@@ -244,13 +244,15 @@ built from this tree must be newer than their last source change.
   aarch64, the `NEEDED` libraries, the highest `GLIBC_` version it needs (default limit 2.39, the glibc of AGNOS 12.8
   and 18.4), and the patchable repository and branch fields (`https://github.com/BogPilot/openpilot.git?` and
   `bogpilot-tesla-c3?`). Profile `weston` (stock AGNOS 12.8 / 13 and older) needs `libwayland-client` and
-  `libwayland-egl` and must not link `libdrm` or `libgbm`; profile `drm` (AGNOS 14 and newer) is the reverse.
+  `libwayland-egl` and must not link `libdrm` or `libgbm`; profile `drm` (AGNOS 14 and newer) needs `libdrm`, allows
+  but does not need `libgbm`, and fails on any Wayland library (`libwayland-*`).
 - Why: the installer served to a stock comma 3 has to be a Wayland client; the current DRM installer cannot draw on
   AGNOS 12.8 because weston holds the display and there is no `magic`. This catches the wrong variant before it is
   published.
 - Safety-relevant: no runtime change.
 - Tests: `tools/bogpilot/tests/test_c3_installer_elf_check.py` (synthetic ELF files for pass and fail cases of each
-  rule, CLI exit codes, and the committed aarch64 `updater_weston` parsed for real).
+  rule, including `drm` with `libdrm` only, `libdrm` plus `libgbm`, no `libdrm`, and each Wayland library; CLI exit
+  codes; and the committed aarch64 `updater_weston` parsed for real).
 - Credits: written for this branch. The library sets follow comma's stock installers: the AGNOS 12.8 one links
   `libwayland-client.so.0`, `libwayland-egl.so.1`, `libEGL_adreno.so`, `libGLESv2_adreno.so` (GLIBC 2.29 at most).
 

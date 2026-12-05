@@ -102,3 +102,27 @@ def test_real_aarch64_wayland_client():
   assert "libwayland-client.so.0" in info["needed"]
   assert not any(n.startswith(("libdrm.so", "libgbm.so")) for n in info["needed"])
   assert max(info["glibc"], key=chk._ver) == "2.17"
+
+
+DRM_ONLY = ["libGLESv2_adreno.so", "libEGL_adreno.so", "libdrm.so.2"]
+
+
+def test_drm_profile_needs_libdrm_and_allows_libgbm():
+  assert chk.check(make_elf(DRM_ONLY, ["2.38"]), "drm") == []            # libdrm only
+  assert chk.check(make_elf(DRM_LIBS, ["2.38"]), "drm") == []            # libdrm and libgbm
+  errs = chk.check(make_elf(["libGLESv2_adreno.so", "libEGL_adreno.so", "libgbm.so"], ["2.38"]), "drm")
+  assert len(errs) == 1 and "libdrm.so not in NEEDED" in errs[0]        # no libdrm
+  assert not any("libgbm" in e for e in chk.check(make_elf(DRM_ONLY, ["2.38"]), "drm"))
+
+
+def test_drm_profile_fails_on_any_wayland_library():
+  for lib in ("libwayland-client.so.0", "libwayland-egl.so.1", "libwayland-cursor.so.0", "libwayland-server.so.0"):
+    errs = chk.check(make_elf(DRM_ONLY + [lib], ["2.38"]), "drm")
+    assert errs == [f"drm: links {lib}, which this profile must not"], (lib, errs)
+
+
+def test_weston_profile_unchanged():
+  assert chk.PROFILES["weston"] == {"need": ("libwayland-client.so", "libwayland-egl.so"),
+                                    "forbid": ("libdrm.so", "libgbm.so")}
+  errs = chk.check(make_elf(WESTON_LIBS + ["libgbm.so"], ["2.29"]), "weston")
+  assert errs == ["weston: links libgbm.so, which this profile must not"]
