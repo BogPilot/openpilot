@@ -165,7 +165,7 @@ class World:
     return [c for t, c in self.sudo if t0 <= t < t1]
 
   def gaps(self) -> list[float]:
-    return [b - a for a, b in zip(self.attempts, self.attempts[1:])]
+    return [b - a for a, b in zip(self.attempts, self.attempts[1:], strict=False)]
 
   def close(self):
     os.close(self.rd)
@@ -301,3 +301,140 @@ def test_esim_lock_held_by_lpa_is_respected(world):
   world.sim = True
   assert m._do_initializing() == State.SEARCHING
   assert m.S["iccid"] == ICCID and m.S["imei"] == IMEI
+
+
+# ---------------------------------------------------------------- B: back off after 5 minutes with no SIM
+
+def _no_sim_world(world, **kw):
+  world.sim = False
+  return world
+
+
+def test_no_backoff_in_first_five_minutes(world):
+  _no_sim_world(world)
+  world.run(299.5)
+  assert world.gaps() == [1.0] * (len(world.attempts) - 1)
+  assert len(world.attempts) == 300
+
+
+def test_backoff_timing_doubles_to_cap(world):
+  _no_sim_world(world)
+  world.run(1200)
+  gaps = world.gaps()
+  assert gaps[:300] == [1.0] * 300                         # 5 minutes at the normal rate
+  assert gaps[300:307] == [2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
+  assert all(g == 60.0 for g in gaps[305:])                # capped at 60 s per attempt, never stops
+  assert world.attempts[-1] > 1100                         # still retrying at the end
+  assert len(world.sudo) == 6                              # and still no sudo churn
+
+
+def test_sudo_per_minute_with_no_sim_over_an_hour(world):
+  _no_sim_world(world)
+  world.run(3600)
+  assert len(world.sudo) == 6                              # whole hour: the first-pass cleanup only
+  assert len(world.attempts) < 300 + 70                    # about 370 reads instead of 3600
+
+
+def test_hot_insert_during_backoff_connects_within_cap(world):
+  _no_sim_world(world)
+  insert_t = 670.0                                         # attempts at 602, 662, 722: lands mid-wait
+  world.at(insert_t, lambda: setattr(world, "sim", True))
+  world.run(900)
+  assert world.states[-1] == "CONNECTED" and len(world.pppd_starts) == 1
+  assert world.pppd_starts[0] - insert_t <= modem_mod.NO_SIM_MAX_WAIT + 3 * modem_mod.STATE_WAIT
+  # normal rate and no leftover backoff once the SIM is read
+  m = world.modem
+  assert m._backoff_steps == 0 and m._no_sim_since is None
+  assert world.sleeps[-1] == 1.0
+
+
+def test_hot_insert_at_worst_moment_still_within_cap(world):
+  _no_sim_world(world)
+  world.at(662.5, lambda: setattr(world, "sim", True))     # just after an attempt, before a 60 s wait
+  world.run(900)
+  assert world.states[-1] == "CONNECTED"
+  assert world.pppd_starts[0] - 662.5 <= modem_mod.NO_SIM_MAX_WAIT + 3 * modem_mod.STATE_WAIT
+
+
+def test_reenumeration_ends_backoff(world):
+  _no_sim_world(world)
+  world.at(670.0, world.reenumerate)
+  world.run(1100)
+  at = [t for t in world.attempts if 662 < t < 730]
+  assert at[0] <= 672                                      # next attempt right after the port changed
+  nxt = [t for t in world.attempts if t > at[0]][:5]
+  assert [b - a for a, b in zip([at[0]] + nxt, nxt, strict=False)] == [1.0] * 5   # back to the normal rate
+  # and a fresh 5 minutes at the normal rate before backing off again
+  later = [t for t in world.attempts if at[0] <= t <= at[0] + 300]
+  assert len(later) == 301
+
+
+def test_modem_disappearing_ends_backoff(world):
+  _no_sim_world(world)
+  world.at(670.0, lambda: world.set_port(False))
+  world.at(700.0, lambda: world.set_port(True))
+  world.run(1100)
+  back = [t for t in world.attempts if t >= 700]
+  assert back[0] <= 701
+  assert len([t for t in world.attempts if 700 <= t <= 1000]) == 301    # normal rate for another 5 minutes
+  assert len(world.sudo_between(660, 700)) == 0                          # nothing runs while it is gone
+
+
+def test_onroad_change_ends_backoff(world):
+  _no_sim_world(world)
+  world.at(670.0, lambda: world.params.update(IsOnroad="1"))
+  world.run(1100)
+  at = [t for t in world.attempts if 662 < t < 730]
+  assert at[0] <= 672
+  assert len([t for t in world.attempts if at[0] <= t <= at[0] + 300]) == 301
+
+
+def test_onroad_unchanged_keeps_backing_off(world):
+  _no_sim_world(world)
+  world.run(1000)
+  assert world.gaps()[305:] and all(g == 60.0 for g in world.gaps()[305:])
+
+
+def test_lpa_lock_during_backoff_then_esim_profile_enabled(world):
+  """eSIM setup with a blank eSIM: the LPA holds the AT lock, resets the modem, and a profile appears."""
+  _no_sim_world(world)
+  holder = {}
+
+  def lpa_start():
+    fd = os.open(world.lock, os.O_CREAT | os.O_RDWR, 0o666)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    holder["fd"] = fd
+
+  def lpa_done():
+    world.sim = True            # profile enabled
+    world.reenumerate()         # the LPA resets the modem
+    fcntl.flock(holder["fd"], fcntl.LOCK_UN)
+    os.close(holder["fd"])
+  world.at(660, lpa_start)
+  world.at(680, lpa_done)
+  world.run(800)
+  assert world.states[-1] == "CONNECTED"
+  assert world.pppd_starts[0] - 680 <= 6                   # picked up right away: the re-created port ends the backoff
+
+
+def test_shutdown_stays_prompt_in_backoff(world):
+  _no_sim_world(world)
+  world.at(670.0, lambda: setattr(world.modem, "running", False))
+  world.run(2000)
+  assert world.clock <= 672                                # does not sit out a 60 s wait
+
+
+def test_port_signature(world):
+  m = Modem()
+  a = m._port_signature()
+  assert a is not None
+  world.reenumerate()
+  assert m._port_signature() != a
+  world.set_port(False)
+  assert m._port_signature() is None
+
+
+def test_backoff_never_applies_to_sim_present(world):
+  world.run(1000)
+  assert world.sleeps == [1.0] * len(world.sleeps)
+  assert world.modem._backoff_steps == 0 and world.modem._no_sim_since is None
