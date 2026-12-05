@@ -276,18 +276,7 @@ class UIState:
 
 
 
-from openpilot.common.bogpilot_store import ParamStore as _BpParamStore
-_bp_device_store_cached: _BpParamStore | None = None
-
-
-def bp_device_store() -> _BpParamStore:
-  """Screen/Device settings for Device.update(), which runs every frame and reads them about four times per frame. A
-  1 s cache turns those ~80 Params file reads a second into about four a second (one per key); a changed setting
-  applies within 1 s, like the onroad overlays' own 2 s setting caches. Read only, as before."""
-  global _bp_device_store_cached
-  if _bp_device_store_cached is None:
-    _bp_device_store_cached = _BpParamStore(cache_ttl=1.0)
-  return _bp_device_store_cached
+from openpilot.selfdrive.ui.bogpilot.device_store import bp_device_store
 from openpilot.selfdrive.ui.bogpilot.phase3_device_controls_runtime import (
   screen_timeout as bp_screen_timeout,
   screen_brightness as bp_screen_brightness,
