@@ -5,7 +5,8 @@ import signal
 import subprocess
 import time
 
-from panda import Panda, PandaDFU
+# comma 3: the internal panda is the F4 "dos" built from panda_tici (hw type 6 only)
+from panda_tici.python import Panda, PandaDFU, PandaFirmwareMismatch, PandaRefused
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
@@ -55,6 +56,10 @@ CONNECTING_ALERT = "Offroad_ConnectingPanda"
 
 READY, MISSING, BOOTSTUB, OUT_OF_DATE, UNREADABLE = "ready", "missing", "bootstub", "out_of_date", "unreadable"
 NEEDS_FLASH = (BOOTSTUB, OUT_OF_DATE, UNREADABLE)
+# comma 3: a panda that answered but is not the internal F4 hw type 6 is never flashed, recovered or used
+REFUSED = "refused"
+# hw type the panda reported when it last answered (None until it has); handed to the DFU recovery check
+last_hw_type = None
 
 
 def log_step(step: str, t_step: float, t_start: float, **kw) -> None:
@@ -85,13 +90,15 @@ def wait_for_panda(wait_s: float, alert_after_s: float | None = None, on_slow=No
 
 
 def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow=None) -> str:
-  """READY, MISSING, BOOTSTUB, OUT_OF_DATE or UNREADABLE (records what it found for the Vehicle screen)."""
+  """READY, MISSING, BOOTSTUB, OUT_OF_DATE, UNREADABLE or REFUSED (records what it found for the Vehicle screen)."""
+  global last_hw_type
   try:
     if not wait_for_panda(wait_s, alert_after_s, on_slow):
       cloudlog.warning("no panda found")
       record_panda_firmware("Not found")
       return MISSING
     with Panda(cli=False) as p:
+      last_hw_type = p.hw_type
       record_panda_firmware(panda_firmware_text(p.get_version(), bootstub=bool(p.bootstub), up_to_date=bool(p.bootstub) or p.up_to_date()))
       if p.bootstub:
         cloudlog.warning(f"panda stuck in bootstub, version {p.get_version()}")
@@ -100,6 +107,17 @@ def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow
         cloudlog.warning(f"panda firmware out of date, version {p.get_version()}")
         return OUT_OF_DATE
       return READY
+  except PandaFirmwareMismatch as e:
+    # the comma 3 internal panda on firmware with other packet versions: reflash it with the panda_tici image
+    last_hw_type = e.hw_type
+    cloudlog.warning(f"panda firmware does not match: {e}")
+    record_panda_firmware("Other firmware (out of date)")
+    return OUT_OF_DATE
+  except PandaRefused as e:
+    last_hw_type = e.hw_type
+    cloudlog.error(f"pandad: refusing this panda: {e}")
+    record_panda_firmware("Unsupported panda")
+    return REFUSED
   except Exception:
     # e.g. SPI protocol mismatch with old firmware
     cloudlog.exception("pandad.panda_check_failed")
@@ -115,6 +133,8 @@ def next_action(state: str, missing_in_a_row: int) -> str:
   """What the loop does with a panda_state result: run ./pandad, reflash, or wait and retry."""
   if state == READY:
     return "run"
+  if state == REFUSED:
+    return "refuse"
   if state in NEEDS_FLASH:
     return "flash"
   return "flash" if missing_in_a_row >= MISSING_BEFORE_RECOVER else "retry"
@@ -148,7 +168,7 @@ def flash_panda() -> None:
   HARDWARE.recover_internal_panda()
   assert Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
   with PandaDFU(None) as dfu:
-    dfu.recover()
+    dfu.recover(hw_type_seen=last_hw_type)
 
   assert Panda.wait_for_panda(None, timeout=5), "panda didn't boot into bootstub"
   with Panda(cli=False) as p:
@@ -213,6 +233,10 @@ def main() -> None:
       action = next_action(state, missing)
       log_step("wait_for_panda", t, t_start, count=count, state=state, action=action)
 
+      if action == "refuse":
+        set_alert(True)
+        sleep_unless_exit(backoff_s(len(RETRY_BACKOFF_S)))
+        continue
       if action == "retry":
         set_alert(True)
         sleep_unless_exit(backoff_s(missing - 1))
