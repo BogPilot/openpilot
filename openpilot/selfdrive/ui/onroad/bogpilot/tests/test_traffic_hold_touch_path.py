@@ -248,7 +248,10 @@ class TestTrafficHoldTouchPath(Base):
 
   def test_card_feeds_the_hold_from_the_ui_param_with_no_engagement_gate(self):
     src = (Path(__file__).resolve().parents[5] / "selfdrive/car/card.py").read_text()
-    self.assertRegex(src, r'trafficModeEnabled = self\.traffic_mode_hold\.update_button\(\s*self\.params\.get_bool\("OnroadDistanceButtonPressed"\), time\.monotonic\(\)\)')
+    # The button state comes from the UI param: the 10 Hz params read on Pre-AP and AP1, a direct read on other cars.
+    self.assertRegex(src, r'trafficModeEnabled = self\.traffic_mode_hold\.update_button\(\s*distance_pressed, time\.monotonic\(\)\)')
+    self.assertIn('self.onroad_distance_button = self.params.get_bool("OnroadDistanceButtonPressed")', src)
+    self.assertIn('distance_pressed = self.params.get_bool("OnroadDistanceButtonPressed")', src)
     self.assertFalse(re.search(r"update_button\([^)]*long_active", src))
     ui = (Path(__file__).resolve().parents[5] / "selfdrive/ui/onroad/bogpilot/hud_compose.py").read_text()
     self.assertIn('Params().put_bool("OnroadDistanceButtonPressed"', ui)
