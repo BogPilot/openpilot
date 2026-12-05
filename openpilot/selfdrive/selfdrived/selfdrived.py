@@ -76,6 +76,17 @@ def ignored_processes(CP):
   return NON_ESSENTIAL_PROCESSES | AP1_OPTIONAL_PROCESSES if CP.brand == "tesla_ap1" else NON_ESSENTIAL_PROCESSES
 
 
+# comma 3: some comma three with NVMe see NVMe dropouts mid-drive that crash loggerd on write, so on that device a
+# loggerd crash raises no processNotRunning. Same device check and NVMe condition as comma release-tici
+# selfdrived.py:125-130; it is still logged as process_not_running.
+def nvme_expected():
+  return os.path.exists('/dev/nvme0n1') or (not os.path.isfile("/persist/comma/living-in-the-moment"))
+
+
+def tici_ignored_processes(device_type, nvme_is_expected):
+  return frozenset({'loggerd'}) if device_type == 'tici' and nvme_is_expected else frozenset()
+
+
 class SelfdriveD:
   # BogPilot optional driver alerts: absent means stock behaviour (also for partially built instances).
   bogpilot_driver_alerts = None
@@ -83,6 +94,7 @@ class SelfdriveD:
   bogpilot_startup_pending = False
   bogpilot_not_running = False
   bogpilot_no_lane = None
+  tici_ignored_processes = frozenset()
 
   def __init__(self, CP=None):
     self.params = Params()
@@ -195,6 +207,7 @@ class SelfdriveD:
     self.audio_amp_alert = AudioAmpAlert()
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
+    self.tici_ignored_processes = tici_ignored_processes(HARDWARE.get_device_type(), nvme_expected())
 
     # Determine startup event
     self.startup_event = EventName.startup if build_metadata.openpilot.comma_remote and build_metadata.tested_channel else EventName.startupMaster
@@ -448,8 +461,9 @@ class SelfdriveD:
       if not_running != self.not_running_prev:
         cloudlog.event("process_not_running", not_running=not_running, error=True)
       self.not_running_prev = not_running
-    self.bogpilot_not_running = bool(self.sm.recv_frame['managerState'] and not_running)
-    if self.sm.recv_frame['managerState'] and not_running:
+    alerting = not_running - self.tici_ignored_processes
+    self.bogpilot_not_running = bool(self.sm.recv_frame['managerState'] and alerting)
+    if self.sm.recv_frame['managerState'] and alerting:
       self.events.add(EventName.processNotRunning)
     else:
       if not SIMULATION and not self.rk.lagging:
