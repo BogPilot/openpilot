@@ -46,12 +46,24 @@ def _tree(tmp_path, recovery=True, rule=True, prebuilt="match"):
   return tmp_path
 
 
-def test_this_tree_passes_with_its_computed_panda_identity():
-  """Real tree: the prebuilt panda firmware was built from this tree's panda source."""
+F4_SAFETY = ROOT / "panda_tici/board/safety_f4.h"
+
+
+def test_this_tree_pairs_the_code4_recovery_with_the_f4_firmware():
+  """Real tree, comma 3 branch: the panda that runs is the internal F4 (panda_tici), not the H7, and this branch's
+  SConstruct (libusb for pandad) changes the H7 identity. So the code 4 recovery is paired with the F4 firmware: the F4
+  registry builds the Tesla modes, the rule is in the live opendbc header the F4 build compiles, and the committed F4
+  prebuilt carries this tree's F4 identity (which covers that header)."""
+  from tools.bogpilot import panda_tici_prebuilt_guard as f4
   assert m.recovery_present(ROOT)
-  ident = m.tree_identity(ROOT)
-  assert m.prebuilt_version(ROOT)[2] == ident
-  assert m.check(ROOT).startswith("PASS"), ident
+  rule = (ROOT / m.PANDA_RULE_FILE).read_text()
+  assert all(marker in rule for marker in m.PANDA_RULE_MARKERS)
+  assert '#include "opendbc/safety/modes/tesla.h"' in F4_SAFETY.read_text()
+  bi = f4.load_file_module(ROOT, f4.BUILD_IDENTITY_FILE, "build_identity_f4")
+  assert m.PANDA_RULE_FILE in bi.inventory(ROOT)
+  if not (ROOT / f4.VERSION_FILE).is_file():
+    pytest.skip("comma 3: the F4 prebuilt is not committed on this tree yet (it lands in the outputs-only commit)")
+  assert f4.check_root(ROOT)
 
 
 def test_no_hardcoded_identity():

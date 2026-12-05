@@ -90,6 +90,8 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/RC_FIRMWARE_GATE_F4.md`: "Panda (F4): prebuilt guard and firmware evidence gate".
 - `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
 - `tools/bogpilot/tests/test_rc_firmware_gate_f4.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/tests/test_err4_panda_pairing.py`: "H7 panda identity checks retired on the comma 3".
+- `tools/bogpilot/tests/test_panda_prebuilt_guard.py`: "H7 panda identity checks retired on the comma 3".
 - `panda_tici/**`: Tesla-only F4 panda firmware source and its tests, the "Panda (F4)" entries.
 
 ## Per-feature divergence files
@@ -534,3 +536,23 @@ built from this tree must be newer than their last source change.
   F4 prebuilt is committed). `tools/bogpilot/tests/test_rc_firmware_gate_f4.py` (synthetic RSA key and ELFs; each check
   fails closed; real-tree pins and inventory match `build_identity_f4.py`).
 - Credits: BogPilot H7 guard and gate (structure); comma.ai panda (MIT) F4 limits through `f4_link_gate.py`.
+
+## H7 panda identity checks retired on the comma 3
+- Platforms: comma 3 (tests only). The H7 guard, the code 4 pairing tool and the H7 prebuilt are unchanged.
+- Reference behaviour: bogpilot-tesla-fix checks on the real tree that the committed H7 prebuilt
+  (`panda/board/obj/version`) carries the H7 source identity: `test_panda_prebuilt_guard.py::test_real_tree_passes`
+  and `test_err4_panda_pairing.py::test_this_tree_passes_with_its_computed_panda_identity` (the AP1 code 4 recovery
+  ships only with panda firmware built from the source that holds its rule).
+- Our behaviour: the comma 3 never runs the H7 image, and this branch's `SConstruct` adds `usb-1.0` to the allowed
+  system libraries for pandad. `SConstruct` is an H7 identity input, so the H7 identity of this tree (f697963a) no longer
+  matches the committed H7 prebuilt (9b182e30); rebuilding the H7 image would only produce an image this device does
+  not use. On this branch the H7 real-tree guard test is skipped with that reason, and the code 4 pairing test checks
+  the F4 firmware instead: the recovery and its rule markers are present, the F4 registry builds the Tesla modes, the
+  rule header is an F4 identity input, and the committed F4 prebuilt passes `panda_tici_prebuilt_guard.py` (skipped,
+  with a reason, until the F4 prebuilt is committed). All synthetic H7 guard and pairing tests still run.
+- Why: keep a real-tree firmware check that matches the firmware this device runs, instead of a permanent failure on
+  an unused image.
+- Safety-relevant: yes (release integrity). No runtime change. The F4 real-tree checks become mandatory once the F4
+  prebuilt is in the tree.
+- Tests: the two files above; `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py::test_real_tree`.
+- Credits: BogPilot H7 guard and code 4 pairing tests.
