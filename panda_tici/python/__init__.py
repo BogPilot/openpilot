@@ -5,7 +5,7 @@ Based on comma's release-tici panda python package (MIT, see panda_tici/LICENSE)
 from . import constants  # noqa: F401
 from .dfu import PandaDFU  # noqa: F401
 from .firmware import FirmwareError, image_problems  # noqa: F401
-from .panda import Panda, PandaRefused  # noqa: F401
+from .panda import Panda, PandaFirmwareMismatch, PandaRefused  # noqa: F401
 
 
 def flasher_problems() -> list:

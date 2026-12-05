@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from f4_fakes import REPO, VERSION, FakePanda, FakeST, connected, dfu_device, local_images
-from panda_tici.python import FirmwareError, Panda, PandaRefused, constants, firmware, flasher_problems
+from panda_tici.python import FirmwareError, Panda, PandaFirmwareMismatch, PandaRefused, constants, firmware, flasher_problems
 
 REFUSED_HW = (0, 1, 3, 5, 7, 8, 9, 10, 11, 255)
 
@@ -17,8 +17,10 @@ class TestIdentityGate(unittest.TestCase):
       for bootstub in (False, True):
         with self.subTest(hw=hw, bootstub=bootstub):
           f = FakePanda(hw_type=hw, bootstub=bootstub)
-          with connected(f), self.assertRaises(PandaRefused):
+          with connected(f), self.assertRaises(PandaRefused) as cm:
             Panda()
+          self.assertNotIsInstance(cm.exception, PandaFirmwareMismatch)
+          self.assertEqual(cm.exception.hw_type, hw)
           self.assertEqual(f.control_writes, [])
           self.assertEqual(f.bulk_writes, [])
           self.assertTrue(f.closed)
@@ -33,8 +35,9 @@ class TestIdentityGate(unittest.TestCase):
   def test_refuses_other_packet_versions(self):
     for versions in ((17, 4, 5), (16, 0, 5), (16, 4, 4), (16, 4), ()):
       f = FakePanda(versions=versions)
-      with connected(f), self.assertRaises(PandaRefused):
+      with connected(f), self.assertRaises(PandaFirmwareMismatch) as cm:
         Panda()
+      self.assertEqual(cm.exception.hw_type, 6)
       self.assertEqual(f.control_writes, [])
 
   def test_refuses_unknown_product_id(self):

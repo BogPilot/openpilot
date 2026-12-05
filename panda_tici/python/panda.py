@@ -20,6 +20,14 @@ from .usb import usb_connect, usb_list
 
 class PandaRefused(RuntimeError):
   """The connected device is not the comma 3 internal panda this tree supports. Nothing was written to it."""
+  def __init__(self, msg: str, hw_type: int | None = None):
+    super().__init__(msg)
+    self.hw_type = hw_type
+
+
+class PandaFirmwareMismatch(PandaRefused):
+  """hw type 6 (the comma 3 internal panda) running an app with other packet versions: refused for use, but it is
+  the right board, so it may be reflashed with the panda_tici image."""
 
 
 class Panda:
@@ -57,11 +65,11 @@ class Panda:
       self.bootstub = pid == USB_PID_BOOTSTUB
       self.hw_type = self._read_hw_type()
       if self.hw_type != ACCEPTED_HW_TYPE:
-        raise PandaRefused(f"hw type {self.hw_type} is not the comma 3 internal panda ({ACCEPTED_HW_TYPE})")
+        raise PandaRefused(f"hw type {self.hw_type} is not the comma 3 internal panda ({ACCEPTED_HW_TYPE})", self.hw_type)
       if not self.bootstub:
         versions = self.get_packets_versions()
         if versions != PACKET_VERSIONS:
-          raise PandaRefused(f"packet versions {versions} != {PACKET_VERSIONS}")
+          raise PandaFirmwareMismatch(f"packet versions {versions} != {PACKET_VERSIONS}", self.hw_type)
     except Exception:
       self.close()
       raise
@@ -74,7 +82,7 @@ class Panda:
     """Re-read the identity from the device; raise PandaRefused unless it is still F4 hw type 6."""
     hw_type = self._read_hw_type()
     if hw_type != ACCEPTED_HW_TYPE:
-      raise PandaRefused(f"hw type {hw_type} is not the comma 3 internal panda ({ACCEPTED_HW_TYPE})")
+      raise PandaRefused(f"hw type {hw_type} is not the comma 3 internal panda ({ACCEPTED_HW_TYPE})", hw_type)
 
   def get_packets_versions(self) -> tuple:
     dat = self._handle.control_read(REQUEST_IN, REQ_PACKET_VERSIONS, 0, 0, 3)
