@@ -13,8 +13,10 @@ from build_identity_f4 import firmware_version, source_pins
 ROOT = Path(Dir(".").srcnode().abspath).parent
 PREFIX = "arm-none-eabi-"
 BUILDER = "DEV"
-# Signing keys and crypto sources are the ones the H7 build uses; they are not duplicated in this tree.
+# Signing keys and the signer are the ones the H7 build uses; they are not duplicated in this tree.
 CRYPTO = ROOT / "panda" / "board" / "crypto"
+# The bootstub's RSA/SHA sources live in this tree (crypto/, as in comma's panda), so "crypto/rsa.h" resolves from Dir("./").
+BOOTSTUB_CRYPTO = ["./crypto/rsa.c", "./crypto/sha.c"]
 SHIM = Dir("./board/f4_shim").srcnode().abspath
 LINK_GATE = File("./f4_link_gate.py").srcnode().abspath
 
@@ -81,6 +83,19 @@ APP_IMAGE = "./board/obj/panda.bin.signed"
 BOOTSTUB_IMAGE = "./board/obj/bootstub.panda.bin"
 
 
+BOOTSTUB_MAX_BYTES = 0x4000  # STM32F413 flash sector 0; the app starts at 0x08004000
+
+
+def check_bootstub(target, source, env):
+  size = os.path.getsize(str(source[0]))
+  if not 0 < size <= BOOTSTUB_MAX_BYTES:
+    print(f"bootstub gate: FAIL, {size} bytes does not fit sector 0 ({BOOTSTUB_MAX_BYTES} bytes)")
+    return 1
+  with open(str(target[0]), "w") as f:
+    f.write(f"PASS {size}\n")
+  return 0
+
+
 def build_project(project_name, project, main, extra_flags):
   project_dir = Dir(f'./board/obj/{project_name}/')
 
@@ -122,16 +137,18 @@ def build_project(project_name, project, main, extra_flags):
 
   startup = env.Object(f"{project_dir}/startup.o", project["STARTUP_FILE"])
 
-  # Build bootstub (crypto objects are placed in this tree's obj dir, never next to the shared sources)
+  # Build bootstub (its objects are placed in this tree's obj dir)
   bs_env = env.Clone()
   bs_env.Append(CFLAGS="-DBOOTSTUB", ASFLAGS="-DBOOTSTUB", LINKFLAGS="-DBOOTSTUB")
   bs_elf = bs_env.Program(f"{project_dir}/bootstub.elf", [
     startup,
-    bs_env.Object(f"{project_dir}/rsa.o", str(CRYPTO / "rsa.c")),
-    bs_env.Object(f"{project_dir}/sha.o", str(CRYPTO / "sha.c")),
+    *[bs_env.Object(f"{project_dir}/{os.path.splitext(os.path.basename(src))[0]}.o", src) for src in BOOTSTUB_CRYPTO],
     bs_env.Object(f"{project_dir}/bootstub.o", "./board/bootstub.c"),
   ])
-  bs_env.Objcopy(BOOTSTUB_IMAGE, bs_elf)
+  bs_bin = bs_env.Objcopy(f"{project_dir}/bootstub.bin", bs_elf)
+  # The bootstub image pandad and panda_tici.python read appears only if it fits flash sector 0.
+  bs_ok = env.Command(f"{project_dir}/bootstub_gate.ok", bs_bin, check_bootstub)
+  bootstub_image = env.Command(BOOTSTUB_IMAGE, [bs_bin, bs_ok], Copy("$TARGET", "$SOURCE"))
 
   # Build main (aka app); no binary is produced unless the post-link size gate passes
   main_elf = env.Program(f"{project_dir}/main.elf", [
@@ -149,7 +166,8 @@ def build_project(project_name, project, main, extra_flags):
                           f"python3 {LINK_GATE} ${{SOURCES[0]}} --signed ${{SOURCES[1]}} && echo PASS > $TARGET")
   # The image pandad and panda_tici.python read appears only after the signed image passed the gate.
   app_image = env.Command(APP_IMAGE, [signed, signed_ok], Copy("$TARGET", "$SOURCE"))
-  Default(app_image)
+  # Both images are built by default: pandad flashes neither unless both exist.
+  Default(app_image, bootstub_image)
 
 
 base_project_f4 = {
