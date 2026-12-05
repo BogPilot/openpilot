@@ -310,9 +310,13 @@ class CarState(CarStateBase):
     prev = getattr(self, "out", None)
     was_engaged = bool(prev.cruiseState.enabled) if prev is not None else False
     sample_ns = ts_map.get("SpdCtrlLvr_Stat", 0) if isinstance(ts_map, dict) else 0
+    # CAN validity for the experimental stalk hold: the previous step's carState.canValid (stock interfaces.update sets it
+    # right after this returns, from the same two parsers). CANParser.can_valid is not a plain read: every call walks all
+    # message states and steps the parser's invalid counter, so calling it here as well made the counter step twice per
+    # step (canValid dropped after 3 bad steps instead of stock's 5) and cost a second pass over every message.
     self.stalk_pull_toggle, self.stalk_fwd_toggle = self.stalk_controls.update(
       self.spd_ctrl_lvr, was_engaged, sample_ns,
-      bool(cp.can_valid and cp_cam.can_valid), self.stalk_controls_allowed, self.CP)
+      bool(prev.canValid) if prev is not None else False, self.stalk_controls_allowed, self.CP)
     if not self.stalk_controls.settings.twist_follow:
       stalk_follow_s = 0.0  # planner falls back to normal profile; no speed/engage changes
 
