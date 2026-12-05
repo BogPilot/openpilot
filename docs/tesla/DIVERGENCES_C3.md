@@ -40,7 +40,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/manager/process.py`: "UI restart after a crash".
 - `openpilot/system/manager/process_config.py`: "UI restart after a crash".
 - `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
-- `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot".
+- `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot"; the start-up device guard call is in `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/test_c3_agnos_update_loop.py`: "Bounded AGNOS updater loop at first boot".
 - `openpilot/selfdrive/ui/installer/installer.cc`: "Installer refuses every device but the comma 3".
 - `openpilot/selfdrive/ui/installer/installer_logic.h`: "Installer refuses every device but the comma 3".
@@ -51,6 +51,28 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/ui/SConscript`: "comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)".
 - `tools/bogpilot/tests/test_c3_installer_variants.py`: "comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)".
 - `docs/tici/INSTALLER.md`: "comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)".
+- `docs/tesla/DIVERGENCES_C3_device_id.md`: device identification, see "Per-feature divergence files".
+- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`.
+- `openpilot/common/hardware/comma/device_id.h`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/common/hardware/comma/hardware.h`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/common/hardware/comma/hardware.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/system/manager/manager.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/system/manager/test/test_manager.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `tools/bogpilot/tests/c3_device_id_test.cc`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `tools/bogpilot/tests/c3_stub/**`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `tools/bogpilot/tests/test_c3_device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `tools/bogpilot/tests/test_c3_device_id_cpp.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `tools/bogpilot/tests/test_c3_launch_guard.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `tools/bogpilot/tests/test_c3_manager_gate.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+
+## Per-feature divergence files
+Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
+and their paths are listed in the index above.
+
+- `docs/tesla/DIVERGENCES_C3_device_id.md`: positive comma 3 identification from the device tree model; refusal at
+  start-up (`launch_env.sh` `c3_require_tici`, called first in `launch_chffrplus.sh`), in the manager and in
+  `hardware.h`.
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
