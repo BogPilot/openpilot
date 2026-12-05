@@ -58,3 +58,22 @@ work was read for behaviour only.
 - Tests: `panda_tici/tests/safety_f4/test_build_identity_f4.py` (format, dirty, archive reproduce, one-byte change
   and extra file fail, other-target manifest fail, stale manifest fail, each pin fails closed, H7 tree out of scope).
 - Credits: BogPilot `panda/build_identity.py` and `panda/BUILD_IDENTITY.md`.
+
+## Panda (F4): post-link size gate
+- Platforms: comma 3 internal panda (F4).
+- Reference behaviour: comma's F4 linker script (`board/stm32f4/stm32f4_flash.ld`) puts `_estack` at 0x2001FFFC
+  (128 KB) but declares 256 KB of RAM, so the linker's stack check never fails when `.bss` grows into the stack.
+  comma's flasher (`python/__init__.py` `flash_static`, `python/constants.py` F4 sectors) refuses images that need
+  sector 7 or later, i.e. the app must be shorter than 0x5C000 bytes. Measured on comma's all-mode F4 release image
+  (`release-tici`): 7,004 B between `_ebss` and `_estack`; a third-party all-mode F4 image has 2,176 B.
+- Our behaviour: `panda_tici/f4_link_gate.py` reads the linked ELF (pure Python, no toolchain) and fails the build
+  unless: `_estack` is 0x2001FFFC and `.isr_vector` is at 0x08004000; RAM symbols are ordered; `_ebss + 8 KiB <=
+  _estack`; code + constants + `.data` load copy + a 256 B signature reserve fit the 0x5C000 B app area (and the
+  signed file, when given); the only safety hook tables are nooutput, elm327 and tesla; `elems_rx_q` is a ring of
+  16-byte packets of at most 64 KiB. Any parse problem fails.
+- Why: silent stack/.bss overlap in safety firmware is a critical fault; the gate turns it into a build failure.
+  Both reference images above would fail it, which is intended: only the Tesla-only 8-byte build is allowed.
+- Safety-relevant: yes (build gate). No firmware behaviour change.
+- Tests: `panda_tici/tests/safety_f4/test_f4_link_gate.py` (synthetic ARM ELFs; each limit passes at its boundary
+  and fails one step past it; parse errors fail closed).
+- Credits: limits from comma.ai panda (MIT) F4 sources.
