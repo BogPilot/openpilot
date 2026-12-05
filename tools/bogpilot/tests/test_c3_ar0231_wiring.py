@@ -34,10 +34,10 @@ def _probe_chain():
   return re.findall(r"init_sensor_lambda\(new (\w+)\)", body)
 
 
-def test_probe_order_keeps_existing_cameras_first():
-  # A camera that answers as OS04C10 or OX03C10 is claimed before the AR0231 probe runs (dragonpilot's shipped order,
-  # behaviour only; release-tici probes AR0231 first).
-  assert _probe_chain() == ["OS04C10", "OX03C10", "AR0231"]
+def test_probe_order_matches_release_tici():
+  # comma release-tici 551d0884 cameras/spectra.cc: AR0231, then OX03C10, then OS04C10. On a comma 3 the first probe
+  # finds the camera, with no failed probes before it.
+  assert _probe_chain() == ["AR0231", "OX03C10", "OS04C10"]
 
 
 def test_ar0231_is_only_created_by_the_probe():

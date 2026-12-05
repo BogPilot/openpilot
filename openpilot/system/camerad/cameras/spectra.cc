@@ -1046,12 +1046,11 @@ bool SpectraCamera::openSensor() {
     return (sensors_init() == 0);
   };
 
-  // Figure out which sensor we have. The AR0231 (comma 3 / tici) is probed last, so a camera that answers to either
-  // of the other two never reaches it: the order is the one dragonpilot ships (behaviour only; release-tici
-  // probes the AR0231 first). Register tables: comma release-tici, see docs/tesla/DIVERGENCES_C3_camera_ar0231.md.
-  if (!init_sensor_lambda(new OS04C10) &&
+  // Figure out which sensor we have. Same order as comma release-tici: the AR0231 (comma 3 / tici) first, so a
+  // comma 3 camera is found on the first probe. See docs/tesla/DIVERGENCES_C3_camera_ar0231.md.
+  if (!init_sensor_lambda(new AR0231) &&
       !init_sensor_lambda(new OX03C10) &&
-      !init_sensor_lambda(new AR0231)) {
+      !init_sensor_lambda(new OS04C10)) {
     LOGE("** sensor %d FAILED bringup, disabling", cc.camera_num);
     enabled = false;
     return false;
