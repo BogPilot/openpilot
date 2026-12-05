@@ -79,7 +79,7 @@ across directories). Each line names the entry that explains the change.
 - `docs/tici/AGNOS_C3.md`: AGNOS work: see "Per-feature divergence files".
 - `docs/tici/ROLLBACK.md`: AGNOS work: see "Per-feature divergence files".
 - `openpilot/common/hardware/comma/agnos.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
-- `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`; the `userdata_30` row: "AGNOS: userdata_30 row in the composed all-partitions list".
 - `openpilot/common/hardware/comma/agnos.py`: AGNOS swap through the preflight, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest and bounded updater loop, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
@@ -88,6 +88,21 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/camerad/**`: AR0231 camera, `DIVERGENCES_C3_camera_ar0231.md`.
 - `tools/bogpilot/rc_build_gate.py`: comma 3 packaging and release gates, `DIVERGENCES_C3_launch_tici.md` and `docs/tici/AGNOS_C3.md`.
 - `tools/bogpilot/tests/**`: host tests for the entries above (carport, AGNOS, pandad, camera, packaging).
+- `tools/bogpilot/panda_tici_prebuilt_guard.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/rc_firmware_gate_f4.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/RC_FIRMWARE_GATE_F4.md`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/tests/test_rc_firmware_gate_f4.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/tests/test_err4_panda_pairing.py`: "H7 panda identity checks retired on the comma 3".
+- `tools/bogpilot/tests/test_panda_prebuilt_guard.py`: "H7 panda identity checks retired on the comma 3".
+- `tools/bogpilot/tests/test_c3_rc_package_184.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/tests/test_rc_package.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/tests/test_rc_build_gate.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/RC_BUILD_GATE.md`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/docs/rc_package.md`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/err4_panda_pairing.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `openpilot/selfdrive/ui/installer/installer_c3_weston.cc`: "Installer: comma 3 weston installer from the v0.10.0 source".
+- `tools/bogpilot/tests/test_c3_installer_weston.py`: "Installer: comma 3 weston installer from the v0.10.0 source".
 - `panda_tici/**`: Tesla-only F4 panda firmware source and its tests, the "Panda (F4)" entries.
 - `compile_commands.json`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `msgq_repo/msgq/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
@@ -573,3 +588,132 @@ ION builds. Release-artifact gate: pending.
   header, shipped unchanged as comma ships them.
 - Credits: comma.ai panda (MIT) for the layout and build; the Android Open Source Project for rsa/sha.
 
+## Panda (F4): prebuilt guard and firmware evidence gate
+- Platforms: comma 3 internal panda (F4). Host tools only; the H7 guard and gate are unchanged.
+- Reference behaviour: BogPilot `tools/bogpilot/panda_prebuilt_guard.py` refuses a commit whose prebuilt H7 firmware
+  (`panda/board/obj/version`) does not carry the panda source identity of that commit, and
+  `tools/bogpilot/rc_firmware_gate.py` checks the evidence of two preserved H7 builds (source manifest, archive, pinned
+  certificates, flags and toolchain, debug signature, repeat build). Neither knows the F4 image.
+- Our behaviour: two F4 tools with the same structure.
+  `tools/bogpilot/panda_tici_prebuilt_guard.py` (root or git mode) refuses unless `panda_tici/board/obj/version` is a
+  clean `DEV-<commit>-c-<id>-DEBUG` whose identity equals the F4 source identity of the tree
+  (`panda_tici/build_identity_f4.py` inventory), `gitversion.h` carries it, `panda.bin.signed` has a valid length header
+  and VERS 2 footer and embeds exactly that version, and `panda/main.elf` embeds it and passes `panda_tici/f4_link_gate.py`
+  with the committed signed size. Root mode also checks the F4 source pins; git mode checks that the version's source
+  commit is an ancestor with the same identity. `tools/bogpilot/rc_firmware_gate_f4.py` is the F4 evidence gate: target
+  `tici-f4` manifest (`.panda-tici-source.json`), independent F4 re-inventory of source and archive, pinned certificates
+  (the F4 build signs with the H7 tree's keys), every flag literal of `panda_tici/SConscript`, the DEBUG signing lines,
+  the pinned uv.lock toolchain (13.2.1, Arm GNU Toolchain 13.2.rel1), debug-key signature check, F4 compile flags
+  (no H7 or body flags), the size gate on each build and byte-identical repeat builds. It reuses the H7 gate's signature
+  helpers and the H7 guard's git inventory helper (imported, not changed).
+- Why: the comma 3 runs only the F4 image; the H7 checks say nothing about it, and a stale or oversized F4 image must
+  not be committed or released.
+- Safety-relevant: yes (release integrity). No firmware or runtime change; no file in the F4 identity scope is touched,
+  so the F4 identity of this tree is unchanged.
+- Tests: `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py` (on a copy of this tree's F4 sources with synthetic
+  prebuilts: pass in both modes; F4 source, safety mode and version header changes refused; H7-only and test-only
+  changes keep the F4 identity; source-pin break, foreign or dirty source commit, gitversion mismatch, stale or doubled
+  embedded version, malformed image, size-gate and hook failures, missing files refused; real tree checked once the
+  F4 prebuilt is committed). `tools/bogpilot/tests/test_rc_firmware_gate_f4.py` (synthetic RSA key and ELFs; each check
+  fails closed; real-tree pins and inventory match `build_identity_f4.py`).
+- Credits: BogPilot H7 guard and gate (structure); comma.ai panda (MIT) F4 limits through `f4_link_gate.py`.
+
+## H7 panda identity checks retired on the comma 3
+- Platforms: comma 3 (tests only). The H7 guard, the code 4 pairing tool and the H7 prebuilt are unchanged.
+- Reference behaviour: bogpilot-tesla-fix checks on the real tree that the committed H7 prebuilt
+  (`panda/board/obj/version`) carries the H7 source identity: `test_panda_prebuilt_guard.py::test_real_tree_passes`
+  and `test_err4_panda_pairing.py::test_this_tree_passes_with_its_computed_panda_identity` (the AP1 code 4 recovery
+  ships only with panda firmware built from the source that holds its rule).
+- Our behaviour: the comma 3 never runs the H7 image, and this branch's `SConstruct` adds `usb-1.0` to the allowed
+  system libraries for pandad. `SConstruct` is an H7 identity input, so the H7 identity of this tree (f697963a) no longer
+  matches the committed H7 prebuilt (9b182e30); rebuilding the H7 image would only produce an image this device does
+  not use. On this branch the H7 real-tree guard test is skipped with that reason, and the code 4 pairing test checks
+  the F4 firmware instead: the recovery and its rule markers are present, the F4 registry builds the Tesla modes, the
+  rule header is an F4 identity input, and the committed F4 prebuilt passes `panda_tici_prebuilt_guard.py` (skipped,
+  with a reason, until the F4 prebuilt is committed). All synthetic H7 guard and pairing tests still run.
+- Why: keep a real-tree firmware check that matches the firmware this device runs, instead of a permanent failure on
+  an unused image.
+- Safety-relevant: yes (release integrity). No runtime change. The F4 real-tree checks become mandatory once the F4
+  prebuilt is in the tree.
+- Tests: the two files above; `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py::test_real_tree`.
+- Credits: BogPilot H7 guard and code 4 pairing tests.
+
+## AGNOS: userdata_30 row in the composed all-partitions list
+- Platforms: comma 3. Reference file only; nothing flashes from it.
+- Reference behaviour: comma's AGNOS 18.4 `all-partitions.json` (commaai/openpilot `c87f613659fa`) lists
+  `userdata_90` and `userdata_89` but no `userdata_30`; the 12.8 list (`release-tici` `551d0884`) has all three.
+  flash.comma.ai (`manager.js`) maps every comma 3 UFS part it recognises to `userdata_30`.
+- Our behaviour: `c3_manifest.compose_all_partitions` builds the committed `all-partitions.json` as before (18.4 rows,
+  12.8 abl and boot) and appends the 12.8 `userdata_30` row when 18.4 has none. The flash manifest `agnos.json`, the
+  pinned rows in `c3_manifest.PINNED` and every flash path are unchanged.
+- Why: a full-device image list for the comma 3 without the userdata image its flash chips use is incomplete.
+- Safety-relevant: no runtime change (`agnos.py` and the preflight never read this file).
+- Tests: `openpilot/common/hardware/comma/tests/test_c3_manifest.py` (exact composition; the row is the 12.8 row, last,
+  once; the 18.4 userdata rows unchanged; never in `agnos.json` or the pins; fails without the 12.8 row; an 18.4 row
+  would win).
+- Credits: comma.ai openpilot (MIT) manifests.
+
+## Packaging: release package and build gate for AGNOS 18.4 and the F4 panda
+
+- Reference behavior: the comma 3X package and build gate (`tools/bogpilot/rc_package.py`,
+  `tools/bogpilot/rc_build_gate.py`) require `agnos_version` 19.9, the H7 firmware outputs, the H7 code 4 pairing and the
+  build environment `agnos:19.9-build/aarch64`.
+- This branch: both require `agnos_version` 18.4. `rc_package.py` adds `check_c3_agnos` (shipped `agnos.json` passes
+  `c3_manifest.check_manifest`, 18.4 rows with the 12.8 abl and boot; `all-partitions.json` carries every flash row
+  unchanged plus the 12.8 `userdata_30` row; the pin still says 18.4 with abl and boot from 12.8) and `check_c3_firmware`
+  (F4 prebuilt guard, untracked `.panda-tici-source.json` for the exact candidate checked against the files, F4 source
+  pins, and the AP1 code 4 recovery paired with the F4 firmware rule). Required firmware artifacts are the F4
+  `panda.bin.signed` and `panda/main.elf`; firmware output rules cover `panda_tici/board/obj/` too. The H7
+  `.panda-source.json` check is kept; the H7 pairing call is replaced. The report records both AGNOS manifest hashes and
+  the F4 firmware result. `rc_build_gate.py` accepts the untracked F4 provenance file, allows ARM32 firmware ELFs under
+  `panda_tici/board/obj/`, and expects the build environment `agnos:18.4-container/aarch64`; the ION VisionBuf evidence
+  is still required.
+- Why: the comma 3 runs AGNOS 18.4 userspace with the 12.8 abl and boot and only the internal F4 panda, so the 3X values
+  would refuse every comma 3 package, and the H7 pairing does not cover the firmware that actually runs.
+- Tests: `tools/bogpilot/tests/test_c3_rc_package_184.py` (real composed manifests: pass, missing file, 18.4 boot hash,
+  missing `userdata_30`, changed abl row, 19.9 pin; F4 firmware on a copy of the real F4 sources with synthetic
+  prebuilts: pass and paired, provenance for another commit, provenance missing, F4 source change, code 4 rule removed).
+  `test_rc_package.py` uses the real AGNOS files, synthetic F4 outputs and a stubbed F4 check; 19.9 is now refused.
+  `test_rc_build_gate.py` adds the F4 ELF, 19.9 refusal and F4 provenance cases. `test_c3_rc_package_updater.py` and
+  `test_err4_panda_pairing.py` follow the new prerequisites and call.
+- Validation: host pytest only; no package was built for a device and nothing was installed.
+
+## Installer: comma 3 weston installer from the v0.10.0 source
+
+- Reference behavior: the stock comma 3 installer for AGNOS 12.8 is release-tici (openpilot v0.10.0)
+  `selfdrive/ui/installer/installer.cc` (MIT, comma.ai): Wayland raylib, one font, no device check, no retries, asserts on
+  failure, no log. This branch's `weston` target previously compiled the v0.11.2-based `installer.cc` with
+  `INSTALLER_WESTON`, which uses three fonts and draws for several screen sizes.
+- Our behavior: new `openpilot/selfdrive/ui/installer/installer_c3_weston.cc` keeps the v0.10.0 screen (2160x1080,
+  embedded `inter-ascii.ttf` only) and only the raylib calls v0.10.0 made, and takes the BogPilot logic from
+  `installer.cc` and `installer_logic.h`: comma 3 only refusal before any download, network-time wait, shallow
+  single-branch clone, factory-cache fetch of only `bogpilot-tesla-c3` with fallback to a clean clone, git stall
+  limits and retries, error screen returning to setup, `/data/bogpilot_installer.log`, boot background install. The
+  comma-internal ssh key/params block is not carried over. `openpilot/selfdrive/ui/SConscript` builds the opt-in
+  `installer_bogpilot_c3_weston` target (still only with `C3_WESTON_RAYLIB_DIR`) from this file with the continue
+  script and one font; `weston_defines` is now only the branch. The `drm` target and `installer.cc` are unchanged.
+- Why: the stock comma 3 runs weston on AGNOS 12.8, and the Wayland raylib of that userspace is the one the v0.10.0
+  installer linked; staying on its API keeps the binary linkable there.
+- Tests: `tools/bogpilot/tests/test_c3_installer_weston.py` (host build with `-DINSTALLER_TEST`, fake git: refusal of
+  other devices, three clone attempts with stall options, successful install writes `continue.sh`, factory-cache fetch of
+  only our branch then clone fallback, finishing screen when installed; raylib calls are a subset of the v0.10.0 set;
+  credit present; SConscript target). `test_c3_installer_variants.py` follows the new define set.
+- Validation: host only (clang++). The ARM binary is not built; that needs an AGNOS 12.8 userspace container.
+
+## Panda (F4) and packaging: bootstub required, device build layout and build order
+
+- Reference behavior: the H7 guard and gates check the app image only against the committed bootstub path; the 3X build
+  gate expects a repo `.venv` and does not check the order of the firmware and ARM builds.
+- This branch: `tools/bogpilot/panda_tici_prebuilt_guard.py` and `tools/bogpilot/rc_firmware_gate_f4.py` require both
+  F4 images. `panda_tici/board/obj/bootstub.panda.bin` must be present (clear "F4 bootstub image missing" refusal while
+  its build is pending), raw, at most 16 KiB below the app start, with the F4 stack top and a Thumb reset vector in the
+  bootstub sector, and no other firmware version embedded; the evidence gate hashes it with the app outputs.
+  `tools/bogpilot/rc_package.py` requires it as a shipped artifact. `tools/bogpilot/rc_build_gate.py` requires the build
+  receipt to show the tree bound at `/data/openpilot`, the image Python `/usr/local/venv/bin/python3`, and the F4
+  firmware built before the ARM build, and refuses a candidate whose committed F4 version is stamped dirty.
+- Why: the comma 3 panda needs a matching bootstub and app; the device runs the image's Python from `/data/openpilot`;
+  an F4 build after the ARM outputs land stamps a dirty identity. `panda_tici/board/obj/` is not tracked yet, so the
+  checks are written for the paths where the images will be committed and the real-tree tests skip until then.
+- Tests: `test_panda_tici_prebuilt_guard.py` (missing bootstub in root and git mode, six bad bootstubs, bootstub without
+  a version string), `test_rc_firmware_gate_f4.py` (missing and bad bootstub), `test_rc_build_gate.py` (mount, Python,
+  build order, dirty F4 identity). Host only.

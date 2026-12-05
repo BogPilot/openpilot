@@ -1,4 +1,22 @@
-# C3X full-system build/import acceptance
+# comma 3 full-system build/import acceptance
+
+comma 3 (tici) branch: the gate accepts AGNOS 18.4 artifacts (`agnos_version:"18.4"`), built in the AGNOS 18.4
+container on an arm64 build VM (`environment:"agnos:18.4-container/aarch64"`); the device runs 18.4 userspace with the
+12.8 abl and boot (`openpilot/common/hardware/comma/agnos.json`). ARM32 firmware ELFs are allowed under
+`panda/board/obj/` and `panda_tici/board/obj/` (comma 3 internal F4 panda). The ION VisionBuf check stays: the 18.4
+container has no `/dev/ion` unless the build provides one, and msgq then silently builds the shm VisionBuf, which cannot
+run the comma camera stack.
+
+comma 3 device layout and build order (all required by the gate):
+- The build binds the source tree at `/data/openpilot` inside the 18.4 container (`source_mount:"/data/openpilot"` in
+  the build receipt) and uses the image's Python, `/usr/local/venv/bin/python3` (`python:"/usr/local/venv/bin/python3"`);
+  the device runs that interpreter, not a repo `.venv`. In the build script below, use
+  `export PATH=/usr/local/venv/bin:/usr/bin:/bin` instead of the `.venv` path.
+- The F4 panda firmware is built first, from the clean source commit, then the ARM build
+  (`f4_firmware_built_first:true`). Built after the ARM outputs land in the tree, its identity is stamped dirty: the gate
+  refuses a candidate whose `panda_tici/board/obj/version` is not `DEV-<sha>-c-<id>-DEBUG`.
+
+The rest of this document is the inherited comma 3X text; where it says 19.9 or C3X, read the comma 3 values above.
 
 `python3 tools/bogpilot/rc_build_gate.py --source FINAL_GIT_CHECKOUT --candidate FULL40 --artifact-root STAGE --artifact-manifest artifacts.json --evidence-root EVIDENCE --evidence gates.json --output OUTSIDE_SOURCE/report.json`
 
@@ -13,7 +31,7 @@ Even a passing result always says `installable=false`, `device_boot_validated=fa
 Source is the clean Git source-of-truth checkout, full explicit candidate SHA,
 descended from stock C3X release-tizi f7db927c728bab57bb1263e05465766a8f28fc9d.
 Do not use `git_src_commit` as candidate identity: that is an upstream marker.
-Only untracked `.panda-source.json` is allowed as generated metadata, and only with
+Only untracked `.panda-source.json` and `.panda-tici-source.json` (comma 3 F4) are allowed as generated metadata, and only with
 matching source_commit and dirty=false; firmware gate additionally verifies its
 content inventory.
 `build.json` is NOT read from the checkout: `rc_package.py` generates it from the

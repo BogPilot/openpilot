@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Read-only C3X candidate acceptance. Never launches services, builds, or takes locks.
+"""Read-only comma 3 (tici) candidate acceptance. Never launches services, builds, or takes locks.
+
+Target: AGNOS 18.4 userspace (with the 12.8 abl and boot), built in the 18.4 container on an arm64 build VM; the ION
+VisionBuf evidence stays required because that container has no /dev/ion unless the build provides one.
 
 All native evidence is supplied by the coordinated AGNOS VM run. A green report
 means build/import evidence is complete, NOT booted, flashed, or road validated.
@@ -19,6 +22,16 @@ import subprocess
 
 RELEASE_BASE = "f7db927c728bab57bb1263e05465766a8f28fc9d"
 ION_LOG_MARKER = b"/dev/ion present in container"
+AGNOS_VERSION = "18.4"
+BUILD_ENVIRONMENT = "agnos:18.4-container/aarch64"
+FIRMWARE_DIRS = ("panda/board/obj/", "panda_tici/board/obj/")
+# Untracked provenance exports allowed in the candidate checkout: H7 (panda) and comma 3 F4 (panda_tici).
+GENERATED_MANIFESTS = (".panda-source.json", ".panda-tici-source.json")
+F4_VERSION_FILE = "panda_tici/board/obj/version"
+# comma 3 device layout: the tree is at /data/openpilot and runs on the AGNOS image's Python (/usr/local/venv), not a
+# repo .venv. The 18.4 container build binds the tree there and uses that interpreter.
+DEVICE_SOURCE_MOUNT = "/data/openpilot"
+DEVICE_PYTHON = "/usr/local/venv/bin/python3"
 VENDORS = ("msgq_repo", "opendbc_repo", "rednose_repo", "tinygrad_repo")
 GATES = ("startup", "firmware", "package", "controls", "settings", "ui", "recorder", "provenance", "build", "imports")
 MODELS = ("driving_tinygrad.pkl", "dmonitoring_model_tinygrad.pkl", "driving_warp_1344x760_tinygrad.pkl",
@@ -165,18 +178,26 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
     require(bool(SHA.fullmatch(candidate)), "full candidate SHA required")
     require(git(root, "rev-parse", "HEAD") == candidate, "not candidate HEAD")
     status = git(root, "status", "--porcelain", "--untracked-files=all").splitlines()
-    generated = "?? .panda-source.json" in status
-    if generated:
-      identity = json.loads((root / ".panda-source.json").read_text())
-      require(identity["source_commit"] == candidate and identity["dirty"] is False, "generated firmware identity stale/dirty")
-      status.remove("?? .panda-source.json")
+    generated = []
+    for name in GENERATED_MANIFESTS:
+      if "?? " + name in status:
+        identity = json.loads((root / name).read_text())
+        require(identity["source_commit"] == candidate and identity["dirty"] is False, "generated firmware identity stale/dirty")
+        status.remove("?? " + name)
+        generated.append(name)
     require(not status, "source not clean")
+    # Build order: the F4 panda firmware is built from the clean source before the ARM build adds outputs; built
+    # after, its identity is stamped dirty (-d-).
+    f4 = root / F4_VERSION_FILE
+    if f4.is_file():
+      require(re.fullmatch(r"DEV-[0-9a-f]{40}-c-[0-9a-f]{8}-DEBUG", f4.read_text().strip()) is not None,
+              "F4 firmware identity is dirty: build the F4 firmware before the ARM build, from the clean source")
     git(root, "merge-base", "--is-ancestor", release_base, candidate)
     marker = (root / "git_src_commit").read_text().strip()
     return {"candidate_sha": candidate, "release_base": release_base,
             "upstream_marker_is_candidate": marker == candidate,
             "upstream_marker_policy": "upstream marker is never candidate identity",
-            "generated_firmware_manifest_present": generated}
+            "generated_firmware_manifest_present": bool(generated), "generated_firmware_manifests": generated}
   gate.check("clean_exact_source_and_release_ancestry", identity)
 
   def vendors():
@@ -233,7 +254,7 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
   def artifacts():
     require(manifest is not None and artifact_root is not None, "final artifact manifest absent")
     require(manifest["schema"] == 1 and manifest["candidate_sha"] == candidate, "stale artifact identity")
-    require(manifest["agnos_version"] == "19.9" and manifest["architecture"] == "aarch64", "wrong native environment")
+    require(manifest["agnos_version"] == AGNOS_VERSION and manifest["architecture"] == "aarch64", "wrong native environment")
     records = manifest["artifacts"]
     require(isinstance(records, list) and bool(records) and bool(native), "empty artifact inventory")
     seen = set()
@@ -247,7 +268,7 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
       if item["format"] == "elf-aarch64":
         require(elf_kind(p, 2, 183), "wrong ELF architecture/class")
       elif item["format"] == "elf-arm":
-        require(item["path"].startswith("panda/board/obj/") and p.suffix == ".elf", "ARM32 only allowed for panda firmware ELF")
+        require(item["path"].startswith(FIRMWARE_DIRS) and p.suffix == ".elf", "ARM32 only allowed for panda firmware ELF")
         require(elf_kind(p, 1, 40), "wrong firmware ELF architecture/class")
       else:
         require(item["format"] == "data", "unknown artifact format")
@@ -280,7 +301,10 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
       verify_bound_log(evidence_root, log, candidate)
     if name == "build":
       require(item["kind"] == "full_scons" and item["exit_code"] == 0 and item["targets"] == [], "not full successful build")
-      require(item["environment"] == "agnos:19.9-build/aarch64", "wrong build environment")
+      require(item["environment"] == BUILD_ENVIRONMENT, "wrong build environment")
+      require(item.get("source_mount") == DEVICE_SOURCE_MOUNT, "build tree not bound at /data/openpilot")
+      require(item.get("python") == DEVICE_PYTHON, "build did not use the image Python /usr/local/venv")
+      require(item.get("f4_firmware_built_first") is True, "F4 firmware was not built before the ARM build")
       completed = False
       for record in item["logs"]:
         p = safe_path(evidence_root, record["path"])

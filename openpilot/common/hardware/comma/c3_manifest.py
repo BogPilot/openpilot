@@ -71,6 +71,26 @@ def compose(base_18_4: list, stock_12_8: list) -> list:
   return out
 
 
+# all-partitions.json only (the full-device image list, never flashed by agnos.py): AGNOS 18.4 dropped the userdata
+# image for the comma 3 flash chips. flash.comma.ai picks userdata_30 for every comma 3 UFS part it knows, so the
+# comma 3 list keeps the 12.8 row, appended after the 18.4 userdata rows (stock 12.8 order).
+ALL_PARTITIONS_FROM_12_8_IF_MISSING = ("userdata_30",)
+
+
+def compose_all_partitions(base_18_4: list, stock_12_8: list) -> list:
+  """compose(), plus the 12.8 rows of ALL_PARTITIONS_FROM_12_8_IF_MISSING that 18.4 does not have, at the end."""
+  out = compose(base_18_4, stock_12_8)
+  names = {p["name"] for p in out}
+  by_name = {p["name"]: p for p in stock_12_8}
+  for name in ALL_PARTITIONS_FROM_12_8_IF_MISSING:
+    if name in names:
+      continue
+    if name not in by_name:
+      raise C3ManifestError(f"12.8 all-partitions list has no {name} row")
+    out.append(by_name[name])
+  return out
+
+
 def check_manifest(update: list) -> None:
   """Raise C3ManifestError unless update is exactly the pinned composed manifest."""
   if not isinstance(update, list):

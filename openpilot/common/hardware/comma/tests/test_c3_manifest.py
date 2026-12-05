@@ -101,13 +101,41 @@ class TestCommittedManifest(unittest.TestCase):
 
 class TestAllPartitions(unittest.TestCase):
   def test_all_partitions_is_exact_composition(self):
-    expected = m.compose(load(ALL_18_4), load(ALL_12_8))
+    expected = m.compose_all_partitions(load(ALL_18_4), load(ALL_12_8))
     got = load(os.path.join(COMMA, "all-partitions.json"))
     self.assertEqual(got, expected)
     rows = {p["name"]: p for p in got}
     self.assertEqual(rows["abl"]["hash_raw"], m.STOCK_TICI_ABL_HASH)
     self.assertEqual(rows["boot"]["hash_raw"], m.STOCK_TICI_BOOT_HASH)
     self.assertEqual(rows["system"]["hash_raw"], m.PINNED["system"][1])
+
+  def test_all_partitions_keeps_the_12_8_userdata_30_row(self):
+    got = load(os.path.join(COMMA, "all-partitions.json"))
+    stock128 = {p["name"]: p for p in load(ALL_12_8)}
+    self.assertNotIn("userdata_30", {p["name"] for p in load(ALL_18_4)})
+    self.assertEqual(got[-1], stock128["userdata_30"])
+    self.assertEqual([p["name"] for p in got].count("userdata_30"), 1)
+    self.assertEqual(got[:-1], m.compose(load(ALL_18_4), load(ALL_12_8)))
+    # the userdata rows of 18.4 stay 18.4
+    stock184 = {p["name"]: p for p in load(ALL_18_4)}
+    rows = {p["name"]: p for p in got}
+    for name in ("userdata_90", "userdata_89"):
+      self.assertEqual(rows[name], stock184[name])
+
+  def test_all_partitions_extra_rows_never_reach_the_flash_manifest(self):
+    names = {p["name"] for p in load(os.path.join(COMMA, "agnos.json"))}
+    self.assertFalse(names & set(m.ALL_PARTITIONS_FROM_12_8_IF_MISSING))
+    self.assertNotIn("userdata_30", m.PINNED)
+
+  def test_compose_all_partitions_needs_the_12_8_row(self):
+    stock128 = [p for p in load(ALL_12_8) if p["name"] != "userdata_30"]
+    with self.assertRaises(m.C3ManifestError):
+      m.compose_all_partitions(load(ALL_18_4), stock128)
+
+  def test_compose_all_partitions_keeps_an_18_4_row_if_present(self):
+    base = load(ALL_18_4) + [{"name": "userdata_30", "marker": "18.4"}]
+    out = m.compose_all_partitions(base, load(ALL_12_8))
+    self.assertEqual([p for p in out if p["name"] == "userdata_30"], [{"name": "userdata_30", "marker": "18.4"}])
 
 
 class TestRuntimeCheckRefuses(unittest.TestCase):
