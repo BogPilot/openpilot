@@ -13,9 +13,15 @@ is no `magic` display broker, so an installer built for AGNOS 14 and newer (rayl
 | 13 and older (stock comma 3: 12.8) | weston (Wayland) | `weston` | `installer_bogpilot_c3_weston` (only when `C3_WESTON_RAYLIB_DIR` is set) |
 | 14 and newer (this branch after its AGNOS update: 18.4) | `magic` + DRM | `drm` | `installer_bogpilot_c3` |
 
-Both variants come from the same `openpilot/selfdrive/ui/installer/installer.cc`, clone
+The `drm` variant is built from `openpilot/selfdrive/ui/installer/installer.cc`. The `weston` variant is built from
+`openpilot/selfdrive/ui/installer/installer_c3_weston.cc`: the openpilot v0.10.0 installer screen (release-tici, MIT,
+credit comma.ai) with its single embedded font and only the raylib calls that installer made, so it links against the
+Wayland raylib of that era, plus the same BogPilot logic from `installer_logic.h` (network-time wait, shallow
+single-branch clone or factory-cache fetch of only our branch, stall detection and retries, error screen and
+`/data/bogpilot_installer.log`, boot background). It logs `variant=weston-0.10`. Both clone
 `https://github.com/BogPilot/openpilot.git` at `bogpilot-tesla-c3`, and refuse every device but the comma 3 before
-downloading anything. Check a build with:
+downloading anything. Host tests: `tools/bogpilot/tests/test_c3_installer_weston.py` (compiled with `-DINSTALLER_TEST`,
+fake git). Check a build with:
 
 ```
 python3 tools/bogpilot/c3_installer_elf_check.py --profile weston installer_bogpilot_c3_weston
@@ -23,7 +29,10 @@ python3 tools/bogpilot/c3_installer_elf_check.py --profile drm installer_bogpilo
 ```
 
 The `weston` variant needs a Wayland-platform raylib built for the AGNOS 12.8 userspace (the stock comma 3 installer
-linked `raylib`, `GLESv2`, `wayland-client`, `wayland-egl` and `EGL`). No build environment for it is set up yet.
+linked `raylib`, `GLESv2`, `wayland-client`, `wayland-egl` and `EGL`). The release-tici tree ships one
+(`third_party/raylib/include` and `third_party/raylib/larch64/libraylib.a`); `C3_WESTON_RAYLIB_DIR` must point at a
+directory with `include/raylib.h` and `lib/libraylib.a`. The build is meant to run inside an AGNOS 12.8 userspace
+container; the ARM binary has not been built yet.
 
 ## Install routes
 - Fallback, works without any change on our side: on the setup screen choose Custom Software and type

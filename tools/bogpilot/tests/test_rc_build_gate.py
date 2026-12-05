@@ -54,7 +54,7 @@ class BuildGateTests(unittest.TestCase):
     elf[18:20] = (183).to_bytes(2, "little")
     p.write_bytes(elf)
     p.chmod(0o755)
-    self.manifest = {"schema": 1, "candidate_sha": self.sha, "agnos_version": "19.9", "architecture": "aarch64",
+    self.manifest = {"schema": 1, "candidate_sha": self.sha, "agnos_version": "18.4", "architecture": "aarch64",
                      "artifacts": [{"path": "bin/fixture", "sha256": M.digest(p), "size": 64, "mode": "0755", "format": "elf-aarch64"}]}
     for rel in ("openpilot/system/camerad/camerad", "openpilot/system/loggerd/encoderd", "msgq_repo/msgq/visionipc/visionipc_pyx.so"):
       q = self.art / rel
@@ -65,7 +65,9 @@ class BuildGateTests(unittest.TestCase):
     receipt = {"status": "pass", "candidate_sha": self.sha, "logs": [{"path": "fixture.log", "sha256": M.digest(log)}]}
     self.evidence = {"schema": 1, "candidate_sha": self.sha, "gates": {n: copy.deepcopy(receipt) for n in M.GATES},
                      "primary_ui": {"status": "ready", "candidate_sha": self.sha, "feature_tip": self.sha}}
-    self.evidence["gates"]["build"].update(kind="full_scons", targets=[], exit_code=0, environment="agnos:19.9-build/aarch64")
+    self.evidence["gates"]["build"].update(kind="full_scons", targets=[], exit_code=0, environment="agnos:18.4-container/aarch64",
+                                           source_mount="/data/openpilot", python="/usr/local/venv/bin/python3",
+                                           f4_firmware_built_first=True)
     self.evidence["gates"]["imports"].update(modules={"openpilot.fixture": "pass"}, daemons_started=False)
 
   @staticmethod
@@ -165,6 +167,43 @@ class BuildGateTests(unittest.TestCase):
     self.manifest["artifacts"].append({"path": str(p.relative_to(self.art)), "sha256": M.digest(p), "size": 64, "mode": "0644", "format": "elf-arm"})
     self.assertTrue(self.run_gate()["candidate_ready"])
 
+  def test_f4_panda_arm32_elf_allowed(self):
+    p = self.art / "panda_tici/board/obj/panda/main.elf"
+    p.parent.mkdir(parents=True)
+    data = bytearray(64); data[:6] = b"\x7fELF\x01\x01"; data[18:20] = (40).to_bytes(2, "little")
+    p.write_bytes(data); p.chmod(0o644)
+    self.manifest["artifacts"].append({"path": str(p.relative_to(self.art)), "sha256": M.digest(p), "size": 64, "mode": "0644", "format": "elf-arm"})
+    self.assertTrue(self.run_gate()["candidate_ready"])
+
+  def test_agnos_19_9_manifest_or_build_environment_blocked(self):
+    self.manifest["agnos_version"] = "19.9"
+    self.blocked("final_native_artifacts")
+    self.manifest["agnos_version"] = "18.4"
+    self.evidence["gates"]["build"]["environment"] = "agnos:19.9-build/aarch64"
+    self.blocked("gate_build")
+
+  def test_build_must_use_device_layout_and_f4_first(self):
+    for key, bad in (("source_mount", "/build/src"), ("python", "/data/openpilot/.venv/bin/python3"),
+                     ("f4_firmware_built_first", False)):
+      good = self.evidence["gates"]["build"][key]
+      self.evidence["gates"]["build"][key] = bad
+      self.blocked("gate_build")
+      self.evidence["gates"]["build"][key] = good
+    self.assertTrue(self.run_gate()["candidate_ready"])
+
+  def test_dirty_f4_firmware_identity_blocked(self):
+    p = self.source / "panda_tici/board/obj/version"
+    p.parent.mkdir(parents=True)
+    def source_check(state):
+      p.write_text(f"DEV-{'a' * 40}-{state}-12345678-DEBUG")
+      self.git("add", ".")
+      self.git("commit", "-qm", "test: F4 prebuilt " + state)
+      sha = self.git("rev-parse", "HEAD")
+      r = M.inspect(self.source, sha, self.art, self.manifest, self.logs, self.evidence, release_base=self.sha)
+      return next(c for c in r["checks"] if c["name"] == "clean_exact_source_and_release_ancestry")["status"]
+    self.assertEqual(source_check("c"), "pass")
+    self.assertEqual(source_check("d"), "blocked")
+
   def test_arm32_cannot_replace_runtime_service(self):
     self.manifest["artifacts"][0]["format"] = "elf-arm"
     self.blocked("final_native_artifacts")
@@ -252,6 +291,13 @@ class BuildGateTests(unittest.TestCase):
     p.write_text(json.dumps({"source_commit": self.sha, "dirty": False}))
     self.assertTrue(self.run_gate()["candidate_ready"])
     p.write_text(json.dumps({"source_commit": "f" * 40, "dirty": False}))
+    self.blocked("clean_exact_source_and_release_ancestry")
+
+  def test_generated_f4_firmware_identity_allowed_untracked(self):
+    p = self.source / ".panda-tici-source.json"
+    p.write_text(json.dumps({"source_commit": self.sha, "dirty": False}))
+    self.assertTrue(self.run_gate()["candidate_ready"])
+    p.write_text(json.dumps({"source_commit": self.sha, "dirty": True}))
     self.blocked("clean_exact_source_and_release_ancestry")
 
   def test_pass_label_cannot_hide_skip_count(self):

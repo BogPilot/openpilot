@@ -64,7 +64,8 @@ def check(root: Path, panda_identity: str | None = None) -> str:
   """Return a PASS line or raise ValueError.
 
   panda_identity defaults to the identity computed from the tree. A packaged tree (some inputs left out on purpose)
-  passes the identity from its verified .panda-source.json instead (rc_package.py does).
+  passes the identity from its verified .panda-source.json instead. (H7 check; on the comma 3 rc_package.py
+  pairs the recovery with the F4 firmware in check_c3_firmware.)
   """
   root = Path(root)
   if not recovery_present(root):

@@ -1,5 +1,20 @@
 # C3X full-tree candidate packaging (offline only)
 
+## comma 3 (tici) branch
+
+- Target: `agnos_version="18.4"` in the artifact input and in the report. The shipped
+  `openpilot/common/hardware/comma/agnos.json` must pass `c3_manifest.check_manifest` (18.4 rows with the 12.8 abl and
+  boot), `all-partitions.json` must carry every flash row unchanged plus the 12.8 `userdata_30` row, and the pin module
+  must still say 18.4 with abl and boot from 12.8 (`check_c3_agnos`; the report records both manifest hashes).
+- Firmware: the F4 outputs `panda_tici/board/obj/panda.bin.signed` (data), `panda_tici/board/obj/panda/main.elf`
+  (elf-arm) and `panda_tici/board/obj/bootstub.panda.bin` (data) are required artifacts; H7 outputs are no longer required, but still must be manifested if shipped.
+  `check_c3_firmware` runs the F4 prebuilt guard (`panda_tici_prebuilt_guard.py`), checks the untracked
+  `.panda-tici-source.json` (target tici-f4, source_commit = candidate, clean, inventory and version match, F4 source
+  pins) and pairs the AP1 code 4 recovery with the F4 firmware rule. The H7 `.panda-source.json` check is unchanged.
+- Export each provenance manifest with the other one moved out of the checkout: each export counts any other untracked
+  file as dirty.
+- The rest of this document is the inherited comma 3X text.
+
 `rc_package.py` has **no installation, flash, upload or network action**. Its
 `verify` command is the dry-run preinstall inventory check. `bundle` repeats that
 verification before making an uncompressed local tar. Missing evidence is BLOCKED,

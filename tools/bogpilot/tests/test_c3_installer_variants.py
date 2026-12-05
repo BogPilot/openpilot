@@ -41,7 +41,7 @@ def test_weston_variant_links_wayland_not_drm():
   assert libs == ["raylib", "GLESv2", "wayland-client", "wayland-egl", "EGL"]
   assert not {"drm", "gbm", "raylib_comma"} & set(libs)
   defines = ast.literal_eval(_assign("weston_defines"))
-  assert defines == {"BRANCH": "'\"bogpilot-tesla-c3\"'", "INSTALLER_WESTON": "1"}
+  assert defines == {"BRANCH": "'\"bogpilot-tesla-c3\"'"}  # its source is installer_c3_weston.cc
 
 
 def test_weston_variant_is_opt_in():
