@@ -28,6 +28,7 @@ from openpilot.selfdrive.car.ap1_runtime import apply_ap1_volume_defaults
 from openpilot.selfdrive.car.bogpilot_card import bogpilot_car_state_msg
 
 REPLAY = "REPLAY" in os.environ
+BOGPILOT_CAR_STATE_EVERY = 5  # bogpilotCarState every 5th 100 Hz step = 20 Hz (services.py)
 
 EventName = log.OnroadEvent.EventName
 
@@ -75,6 +76,7 @@ class Car:
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'bogpilotCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
+    self.bp_car_state_left = 0   # steps until the next bogpilotCarState (BOGPILOT_CAR_STATE_EVERY)
 
     self.CC_prev = car.CarControl.new_message()
     self.CS_prev = car.CarState.new_message()
@@ -507,7 +509,12 @@ class Car:
     cs_send.carState.cumLagMs = -self.rk.remaining * 1000.
     self.pm.send('carState', cs_send)
 
-    self.pm.send("bogpilotCarState", bogpilot_car_state_msg(CS))
+    # bogpilotCarState: 20 Hz (services.py). Its only reader is the onroad UI (pedal gauge, dashboard limit, Traffic Mode
+    # button); nothing in controls or safety reads it. carState.bogpilot keeps every field at 100 Hz for the planner/controls.
+    if self.bp_car_state_left <= 0:
+      self.bp_car_state_left = BOGPILOT_CAR_STATE_EVERY
+      self.pm.send("bogpilotCarState", bogpilot_car_state_msg(CS))
+    self.bp_car_state_left -= 1
 
     if RD is not None:
       tracks_msg = messaging.new_message('radarTracks')
