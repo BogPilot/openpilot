@@ -11,6 +11,12 @@ openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot 
 
 </div>
 
+> [!CAUTION]
+> **This branch, `bogpilot-tesla-c3`, is for the comma 3 only, and is in development.**
+> It is a separate branch for the comma 3 (AGNOS 18.4 userspace). Do not install it on a comma 3X or a comma 4, and do
+> not install the comma 3X branches on a comma 3. What this branch changes, and what is in place so far, is listed in
+> [docs/tesla/DIVERGENCES_C3.md](docs/tesla/DIVERGENCES_C3.md).
+
 BogPilot is a community fork of FrogPilot, which is a fork of openpilot. It is not a comma product. You are always
 responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
