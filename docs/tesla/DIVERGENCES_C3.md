@@ -409,7 +409,8 @@ built from this tree must be newer than their last source change.
   `tests/libpanda` build and the MISRA config from that release, byte for byte, with the sha256 of each imported file in
   `panda_tici/UPSTREAM_F4.json`. Not imported: H7 sources (`board/stm32h7`, H7 boards, FD-CAN driver), the jungle,
   prebuilt objects, debug scripts, the Python package and the signing keys. The F4 build uses the signing keys and
-  `crypto/` already in `panda/board/crypto/` (no key is duplicated). The F4 board detection accepts only the comma 3
+  signer already in `panda/board/crypto/` (no key is duplicated); the bootstub's RSA/SHA sources were imported later
+  into `panda_tici/crypto/` (see "bootstub build" below). The F4 board detection accepts only the comma 3
   "dos" board; any other board stops at `assert_fatal(hw_type != HW_TYPE_UNKNOWN, ...)`.
 - Why: a clean, comma-MIT base for the F4 build with a reviewable diff for every later change.
 - Safety-relevant: yes (firmware base). Later changes to imported files are listed in `MODIFIED` in
@@ -455,8 +456,8 @@ built from this tree must be newer than their last source change.
     `FAULT_RELAY_MALFUNCTION` on changes of `relay_malfunction`, as BogPilot's H7 board does.
   - `SConscript` builds only the F4 `panda` target: the source pins (can.h hash, generated header check) run before
     anything is written; the version string comes from `build_identity_f4.py`; the post-link gate must pass before the
-    `.bin` is made and again (`--signed`) on the signed image, which is the default target; signing keys and tools are
-    BogPilot's existing `panda/board/crypto` (no keys are duplicated).
+    `.bin` is made and again (`--signed`) on the signed image; the default targets are the app and the bootstub
+    images; signing keys and the signer are BogPilot's existing `panda/board/crypto` (no keys are duplicated).
   - Not ported from BogPilot's H7 main loop: the siren-on-power-loss and heartbeat tick counter (they depend on H7
     voltage/sound hardware; comma's F4 main loop is kept there).
   - Health packet stays comma's F4 version (HEALTH_PACKET_VERSION 16, CAN_HEALTH_PACKET_VERSION 5, CAN_PACKET_VERSION 4).
@@ -499,4 +500,32 @@ built from this tree must be newer than their last source change.
   0, 1, 3, 5, 7-11 and 255 with no writes, firmware check, flash sequence, DFU refusals with no erase or write,
   pandad wiring, and the image path shared by the build and its readers.
 - Credits: comma.ai panda python package and DFU code (MIT); pandad.py from BogPilot.
+
+## Panda (F4): bootstub build and its crypto sources
+- Platforms: comma 3 internal panda (F4).
+- Reference behaviour: comma's panda keeps `crypto/` (rsa.c, rsa.h, sha.c, sha.h, hash-internal.h, sign.py) at the
+  root of the panda tree, so the bootstub's `#include "crypto/rsa.h"` resolves from the `./` include path; its
+  SConscript builds `bootstub.panda.bin` alongside the app.
+- Our earlier behaviour (a defect): the bootstub compiled its RSA/SHA objects from `panda/board/crypto/` but had no
+  include path to it, so `board/bootstub.c` failed with `crypto/rsa.h: No such file`; the default target built only the
+  app, so the missing bootstub went unnoticed and `panda_tici.python.flasher_problems()` (correctly) refused every flash.
+- Our behaviour:
+  - `panda_tici/crypto/` holds rsa.c, rsa.h, sha.c, sha.h and hash-internal.h, imported unchanged from comma's
+    release-tici panda (sha256 in `UPSTREAM_F4.json`). They are byte-identical to `panda/board/crypto/`, whose
+    `sign.py` signs the app, so the bootstub verifies exactly what the signer produces (pinned by a test). No signer,
+    certificate or key is copied; keys stay in `panda/board/crypto/certs`.
+  - `SConscript` compiles the bootstub with these sources through the existing `Dir("./")` include path, builds
+    `bootstub.bin` in the build directory, and copies it to `board/obj/bootstub.panda.bin` only if it is 1 to 0x4000
+    bytes (flash sector 0; the app starts at 0x08004000). `Default(app_image, bootstub_image)`: a plain
+    `scons -C panda_tici` builds both images.
+- Why: a complete F4 image set (app + bootstub + version) is what `pandad.py` needs before it may flash or recover;
+  a bootstub larger than sector 0 would overwrite the start of the app.
+- Safety-relevant: yes (the bootstub checks the app signature before running it). No safety or bootstub code changes.
+- Tests: `panda_tici/tests/safety_f4/test_f4_bootstub_build.py` (bootstub is a default target behind the size gate,
+  the crypto sources it includes are present and resolve on the include path, they match the signer's, the size limit
+  matches `panda_tici.python`, and a front-end-only clang arm-none-eabi check of bootstub.c, rsa.c and sha.c with the
+  F4 flags, with and without ALLOW_DEBUG). The real compile and link need arm-none-eabi-gcc.
+- Licence: the crypto files are Copyright The Android Open Source Project, under the BSD-style licence in each file
+  header, shipped unchanged as comma ships them.
+- Credits: comma.ai panda (MIT) for the layout and build; the Android Open Source Project for rsa/sha.
 
