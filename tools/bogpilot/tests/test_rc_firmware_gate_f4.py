@@ -94,6 +94,7 @@ class Fixture:
     (build / "panda_tici/board/obj/panda").mkdir(parents=True, exist_ok=True)
     (build / gate.SIGNED).write_bytes(self.signed())
     (build / gate.ELF).write_bytes(elf if elf is not None else self.elf())
+    (build / gate.BOOTSTUB).write_bytes(struct.pack("<II", 0x2001FFFC, 0x08000201) + self.version.encode() + b"\0" * 64)
     (build / gate.VERSION_FILE).write_text(self.version)
     commands = [dict(file="/build/panda_tici/board/main.c", arguments=["arm-none-eabi-gcc", *flags])]
     (build / gate.COMPILE_DB).write_text(json.dumps(commands))
@@ -121,7 +122,7 @@ def fx(tmp_path, monkeypatch):
 def test_complete_synthetic_evidence(fx):
   result = fx.verify()
   assert result["status"] == "pass" and result["target"] == "tici-f4" and result["version"] == fx.version
-  assert set(result["sha256"]) == {gate.SIGNED, gate.ELF}
+  assert set(result["sha256"]) == {gate.SIGNED, gate.ELF, gate.BOOTSTUB}
 
 
 def test_cli_pass_and_missing_evidence(fx):
@@ -318,3 +319,16 @@ def test_real_tree_link_gate_limits_unchanged():
   lg = gate.load_link_gate(ROOT)
   assert (lg.ESTACK, lg.APP_START, lg.APP_MAX, lg.STACK_HEADROOM) == (0x2001FFFC, 0x08004000, 0x5C000, 0x2000)
   assert lg.ALLOWED_HOOKS == {"nooutput_hooks", "elm327_hooks", "tesla_hooks"}
+
+
+def test_missing_bootstub_blocks_with_a_clear_reason(fx):
+  (fx.first / gate.BOOTSTUB).unlink()
+  with pytest.raises(ValueError, match="bootstub image missing"):
+    fx.verify()
+
+
+def test_bad_bootstub_blocks(fx):
+  (fx.first / gate.BOOTSTUB).write_bytes(struct.pack("<II", 0x2001FFFC, 0x08004001) + b"\0" * 64)
+  fx.record(fx.first)
+  with pytest.raises(ValueError, match="reset vector"):
+    fx.verify()

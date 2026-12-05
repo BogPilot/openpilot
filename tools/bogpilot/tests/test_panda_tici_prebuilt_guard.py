@@ -39,7 +39,11 @@ def signed_image(version, extra=b""):
   return struct.pack("<I", len(payload)) + payload[4:] + b"\x5a" * 128
 
 
-def stamp(root, source, ident, state="c", image=None, elf=None):
+def bootstub_image(sp=0x2001FFFC, reset=0x08000201, size=4096, extra=b""):
+  return struct.pack("<II", sp, reset) + extra + b"\0" * (size - 8 - len(extra))
+
+
+def stamp(root, source, ident, state="c", image=None, elf=None, bootstub=None):
   version = f"DEV-{source}-{state}-{ident}-DEBUG"
   obj = root / g.OBJ
   (obj / "panda").mkdir(parents=True, exist_ok=True)
@@ -47,6 +51,7 @@ def stamp(root, source, ident, state="c", image=None, elf=None):
   (obj / "gitversion.h").write_text(f'const uint8_t gitversion[{len(version) + 1}] = "{version}";\n')
   (obj / "panda.bin.signed").write_bytes(image if image is not None else signed_image(version))
   (obj / "panda/main.elf").write_bytes(elf if elf is not None else _lg_tests.good() + version.encode() + b"\0")
+  (obj / "bootstub.panda.bin").write_bytes(bootstub if bootstub is not None else bootstub_image(extra=version.encode()))
   return version
 
 
@@ -249,3 +254,38 @@ def test_real_tree():
   if tracked.returncode != 0:
     pytest.skip("comma 3: the F4 prebuilt is not committed on this tree yet (it lands in the outputs-only commit)")
   assert g.main(["--root", str(ROOT)]) == 0
+
+
+def test_missing_bootstub_refused_in_both_modes(repo):
+  root, *_ = repo
+  (root / g.BOOTSTUB_FILE).unlink()
+  with pytest.raises(ValueError, match="bootstub image missing"):
+    g.check_root(root)
+  commit(root, "app image only")
+  with pytest.raises(ValueError, match="Both the bootstub and the app image are required"):
+    git_check(root)
+  assert g.main(["--git-dir", str(root / ".git")]) == 1
+
+
+@pytest.mark.parametrize("bootstub,match", [
+  (b"\x7fELF" + b"\0" * 60, "not a raw bootstub"),
+  (bootstub_image(size=0x4001), "bootstub sector"),
+  (bootstub_image(sp=0x20020000), "stack top"),
+  (bootstub_image(reset=0x08004001), "reset vector"),
+  (bootstub_image(reset=0x08000200), "reset vector"),
+  (bootstub_image(extra=b"DEV-" + b"0" * 40 + b"-c-00000000-DEBUG"), "another firmware version"),
+])
+def test_bad_bootstub_refused(repo, bootstub, match):
+  root, *_ = repo
+  (root / g.BOOTSTUB_FILE).write_bytes(bootstub)
+  with pytest.raises(ValueError, match=match):
+    g.check_root(root)
+  commit(root, "bad bootstub")
+  with pytest.raises(ValueError, match=match):
+    git_check(root)
+
+
+def test_bootstub_without_version_string_accepted(repo):
+  root, *_ = repo
+  (root / g.BOOTSTUB_FILE).write_bytes(bootstub_image())
+  assert g.check_root(root)

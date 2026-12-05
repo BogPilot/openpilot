@@ -27,6 +27,11 @@ BUILD_ENVIRONMENT = "agnos:18.4-container/aarch64"
 FIRMWARE_DIRS = ("panda/board/obj/", "panda_tici/board/obj/")
 # Untracked provenance exports allowed in the candidate checkout: H7 (panda) and comma 3 F4 (panda_tici).
 GENERATED_MANIFESTS = (".panda-source.json", ".panda-tici-source.json")
+F4_VERSION_FILE = "panda_tici/board/obj/version"
+# comma 3 device layout: the tree is at /data/openpilot and runs on the AGNOS image's Python (/usr/local/venv), not a
+# repo .venv. The 18.4 container build binds the tree there and uses that interpreter.
+DEVICE_SOURCE_MOUNT = "/data/openpilot"
+DEVICE_PYTHON = "/usr/local/venv/bin/python3"
 VENDORS = ("msgq_repo", "opendbc_repo", "rednose_repo", "tinygrad_repo")
 GATES = ("startup", "firmware", "package", "controls", "settings", "ui", "recorder", "provenance", "build", "imports")
 MODELS = ("driving_tinygrad.pkl", "dmonitoring_model_tinygrad.pkl", "driving_warp_1344x760_tinygrad.pkl",
@@ -181,6 +186,12 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
         status.remove("?? " + name)
         generated.append(name)
     require(not status, "source not clean")
+    # Build order: the F4 panda firmware is built from the clean source before the ARM build adds outputs; built
+    # after, its identity is stamped dirty (-d-).
+    f4 = root / F4_VERSION_FILE
+    if f4.is_file():
+      require(re.fullmatch(r"DEV-[0-9a-f]{40}-c-[0-9a-f]{8}-DEBUG", f4.read_text().strip()) is not None,
+              "F4 firmware identity is dirty: build the F4 firmware before the ARM build, from the clean source")
     git(root, "merge-base", "--is-ancestor", release_base, candidate)
     marker = (root / "git_src_commit").read_text().strip()
     return {"candidate_sha": candidate, "release_base": release_base,
@@ -291,6 +302,9 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
     if name == "build":
       require(item["kind"] == "full_scons" and item["exit_code"] == 0 and item["targets"] == [], "not full successful build")
       require(item["environment"] == BUILD_ENVIRONMENT, "wrong build environment")
+      require(item.get("source_mount") == DEVICE_SOURCE_MOUNT, "build tree not bound at /data/openpilot")
+      require(item.get("python") == DEVICE_PYTHON, "build did not use the image Python /usr/local/venv")
+      require(item.get("f4_firmware_built_first") is True, "F4 firmware was not built before the ARM build")
       completed = False
       for record in item["logs"]:
         p = safe_path(evidence_root, record["path"])

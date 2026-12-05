@@ -633,3 +633,21 @@ built from this tree must be newer than their last source change.
   only our branch then clone fallback, finishing screen when installed; raylib calls are a subset of the v0.10.0 set;
   credit present; SConscript target). `test_c3_installer_variants.py` follows the new define set.
 - Validation: host only (clang++). The ARM binary is not built; that needs an AGNOS 12.8 userspace container.
+
+## Panda (F4) and packaging: bootstub required, device build layout and build order
+
+- Reference behavior: the H7 guard and gates check the app image only against the committed bootstub path; the 3X build
+  gate expects a repo `.venv` and does not check the order of the firmware and ARM builds.
+- This branch: `tools/bogpilot/panda_tici_prebuilt_guard.py` and `tools/bogpilot/rc_firmware_gate_f4.py` require both
+  F4 images. `panda_tici/board/obj/bootstub.panda.bin` must be present (clear "F4 bootstub image missing" refusal while
+  its build is pending), raw, at most 16 KiB below the app start, with the F4 stack top and a Thumb reset vector in the
+  bootstub sector, and no other firmware version embedded; the evidence gate hashes it with the app outputs.
+  `tools/bogpilot/rc_package.py` requires it as a shipped artifact. `tools/bogpilot/rc_build_gate.py` requires the build
+  receipt to show the tree bound at `/data/openpilot`, the image Python `/usr/local/venv/bin/python3`, and the F4
+  firmware built before the ARM build, and refuses a candidate whose committed F4 version is stamped dirty.
+- Why: the comma 3 panda needs a matching bootstub and app; the device runs the image's Python from `/data/openpilot`;
+  an F4 build after the ARM outputs land stamps a dirty identity. `panda_tici/board/obj/` is not tracked yet, so the
+  checks are written for the paths where the images will be committed and the real-tree tests skip until then.
+- Tests: `test_panda_tici_prebuilt_guard.py` (missing bootstub in root and git mode, six bad bootstubs, bootstub without
+  a version string), `test_rc_firmware_gate_f4.py` (missing and bad bootstub), `test_rc_build_gate.py` (mount, Python,
+  build order, dirty F4 identity). Host only.
