@@ -68,6 +68,9 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_device_id_cpp.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/test_c3_launch_guard.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/test_c3_manager_gate.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `docs/tici/BETA_TESTING.md`: "Beta-test guide and measurement script".
+- `tools/bogpilot/c3_measure.py`: "Beta-test guide and measurement script".
+- `tools/bogpilot/tests/test_c3_measure.py`: "Beta-test guide and measurement script".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -272,3 +275,21 @@ built from this tree must be newer than their last source change.
   `weston` variant needs a build environment that does not exist yet, and every built file must pass
   `tools/bogpilot/c3_installer_elf_check.py`.
 - Credits: comma `release-tici` installer build (MIT); BogPilot installer.
+
+## Beta-test guide and measurement script
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix has no comma 3 test guide or measurement tool.
+- Our behavior: `docs/tici/BETA_TESTING.md` (new) gives the forward-only path from stock (0.10.0 on AGNOS 12.8, SSH
+  with the tester's key, power and a PC ready for flash.comma.ai, install address and fallback, do not interrupt the
+  AGNOS step, what to send back), the black-screen checks and the way back to stock. `tools/bogpilot/c3_measure.py`
+  (new) runs on the device: it reads the model, `/VERSION`, kernel version, boot slot, memory, NVMe mounts, AGNOS logs
+  and `arm-smmu` faults, and samples `deviceState` (`cpuTempC`, `gpuTempC`, `thermalZones`, `memoryUsagePercent`,
+  `started`), `uiDebug` (`frameTimeMillis`, message rate), `modelV2` (`frameDropPerc`, `modelExecutionTime`) and the
+  camera states (`frameId` rate). With `--wait-ui` it records the uptime at the first UI frame (boot to UI). Times are
+  US Eastern, temperatures °F; it flags a GPU at or over 203 °F. It writes only its own JSON and text report.
+- Why: every comma 3 claim has to come from a measurement on a tester's device; we have no comma 3.
+- Safety-relevant: no runtime change; the script is read-only and never runs sudo.
+- Tests: `tools/bogpilot/tests/test_c3_measure.py` (°F, ET with and without zoneinfo including the DST switch hours,
+  parsers, sampling with a fake message source and clock, boot-to-UI, report files only in the output folder, a
+  failed message sample still writes the report).
+- Credits: field names from this tree's `openpilot/cereal/log.capnp` and `services.py`.
