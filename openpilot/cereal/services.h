@@ -76,7 +76,7 @@ static std::map<std::string, service> services = {
   { "livestreamCabinEncodeData", {"livestreamCabinEncodeData", false, 20.000000, -1, 2097152}},
   { "bogpilotCarControl", {"bogpilotCarControl", true, 100.000000, 10, 256000}},
   { "bogpilotCarParams", {"bogpilotCarParams", true, 0.020000, 1, 256000}},
-  { "bogpilotCarState", {"bogpilotCarState", true, 100.000000, 10, 256000}},
+  { "bogpilotCarState", {"bogpilotCarState", true, 20.000000, 2, 256000}},
   { "bogpilotControlsState", {"bogpilotControlsState", true, 100.000000, 10, 256000}},
   { "bogpilotDeviceState", {"bogpilotDeviceState", true, 2.000000, 1, 256000}},
   { "bogpilotModelV2", {"bogpilotModelV2", true, 20.000000, 40, 256000}},

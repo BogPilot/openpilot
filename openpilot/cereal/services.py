@@ -94,7 +94,7 @@ _services: dict[str, tuple] = {
   "livestreamCabinEncodeData": (False, 20., None, QueueSize.MEDIUM),
   "bogpilotCarControl": (True, 100., 10),
   "bogpilotCarParams": (True, 0.02, 1),
-  "bogpilotCarState": (True, 100., 10),
+  "bogpilotCarState": (True, 20., 2),  # card sends it every 5th step; qlog keeps 10 Hz
   "bogpilotControlsState": (True, 100., 10),
   "bogpilotDeviceState": (True, 2., 1),
   "bogpilotModelV2": (True, 20., 40),
