@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""panda_tici python package: identity gate, firmware check and flash, all against mocks."""
+"""panda_tici python package: identity gate, firmware check, flash and DFU recovery, all against mocks."""
 import re
 import struct
 import unittest
 from pathlib import Path
 
-from f4_fakes import REPO, VERSION, FakePanda, connected, local_images
+from f4_fakes import REPO, VERSION, FakePanda, FakeST, connected, dfu_device, local_images
 from panda_tici.python import FirmwareError, Panda, PandaRefused, constants, firmware, flasher_problems
 
 REFUSED_HW = (0, 1, 3, 5, 7, 8, 9, 10, 11, 255)
@@ -168,6 +168,60 @@ class TestFlash(unittest.TestCase):
     self.assertEqual(firmware.app_last_sector(constants.APP_MAX_BYTES - 1), 6)
     self.assertEqual(firmware.app_last_sector(constants.APP_MAX_BYTES), 7)
     self.assertEqual(constants.APP_MAX_BYTES, 0x5C000)
+
+
+class TestRecover(unittest.TestCase):
+  def run_recover(self, st, devices=('DFU0',), images=None, **kw):
+    with local_images(**(images or {})), dfu_device(st, devices) as d:
+      d.recover(**kw)
+
+  def assert_refused(self, st, **kw):
+    with self.assertRaises(PandaRefused):
+      self.run_recover(st, **kw)
+    self.assertEqual(st.calls, [])
+
+  def test_recover_writes_bootstub(self):
+    st = FakeST()
+    self.run_recover(st, host_is_comma3=lambda: True)
+    self.assertEqual(st.calls, [('clear_status',)] + [('erase', i) for i in range(16)] +
+                     [('program', 0x08000000, 12000), ('jump', 0x08000000)])
+
+  def test_refused_off_comma3_or_unknown_host(self):
+    self.assert_refused(FakeST(), host_is_comma3=lambda: False)
+    self.assert_refused(FakeST(), host_is_comma3=lambda: (_ for _ in ()).throw(OSError('x')))
+
+  def test_default_host_check_fails_closed(self):
+    # the device identity module is not importable on this host: refuse
+    self.assert_refused(FakeST())
+
+  def test_refused_if_panda_last_reported_other_hw(self):
+    for hw in REFUSED_HW:
+      with self.subTest(hw=hw):
+        self.assert_refused(FakeST(), host_is_comma3=lambda: True, hw_type_seen=hw)
+
+  def test_refused_for_h7_or_unknown_flash_layout(self):
+    for layout in ('08*128Kg', None, '04*016Kg,01*064Kg,007*128Kg'):
+      with self.subTest(layout=layout):
+        self.assert_refused(FakeST(layout=layout), host_is_comma3=lambda: True)
+
+  def test_refused_with_zero_or_several_dfu_devices(self):
+    for devices in ((), ('A', 'B')):
+      self.assert_refused(FakeST(), devices=devices, host_is_comma3=lambda: True)
+
+  def test_refused_for_bad_images(self):
+    for images in ({'bootstub_len': 0x4001}, {'app_len': 0}, {'version': None}):
+      with self.subTest(images=str(images)):
+        st = FakeST()
+        with self.assertRaises((PandaRefused, OSError)):
+          self.run_recover(st, images=images, host_is_comma3=lambda: True)
+        self.assertEqual(st.calls, [])
+
+  def test_flash_layout_parse(self):
+    from panda_tici.python.usb import flash_layout
+    self.assertEqual(flash_layout('@Internal Flash  /0x08000000/04*016Kg,01*064Kg,011*128Kg'), constants.DFU_FLASH_LAYOUT)
+    self.assertIsNone(flash_layout('@Option Bytes  /0x1FFFC000/01*016 e'))
+    self.assertIsNone(flash_layout('@Internal Flash  /0x08020000/04*016Kg'))
+    self.assertIsNone(flash_layout(None))
 
 
 class TestSelfCheck(unittest.TestCase):

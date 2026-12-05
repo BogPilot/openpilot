@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[3]
 if str(REPO) not in sys.path:
   sys.path.insert(0, str(REPO))
 
-from panda_tici.python import constants, panda as panda_mod  # noqa: E402
+from panda_tici.python import constants, dfu as dfu_mod, panda as panda_mod  # noqa: E402
 
 VERSION = 'DEV-' + 'a' * 40 + '-c-0123abcd-DEBUG'
 WRITE_REQUESTS = (constants.REQ_UNLOCK_FLASH, constants.REQ_ERASE_SECTOR)
@@ -77,6 +77,38 @@ def connected(*fakes):
     return f, 'SERIAL0', f.pid
   with mock.patch.object(panda_mod, 'usb_connect', side_effect=usb_connect), mock.patch.object(panda_mod.time, 'sleep'):
     yield
+
+
+class FakeST:
+  """ST ROM DFU handle: records every erase/program/jump."""
+  def __init__(self, layout=constants.DFU_FLASH_LAYOUT):
+    self.layout = layout
+    self.calls = []
+
+  def is_f413(self):
+    return self.layout == constants.DFU_FLASH_LAYOUT
+
+  def clear_status(self):
+    self.calls.append(('clear_status',))
+
+  def erase_sector(self, i):
+    self.calls.append(('erase', i))
+
+  def program(self, address, dat):
+    self.calls.append(('program', address, len(dat)))
+
+  def jump(self, address):
+    self.calls.append(('jump', address))
+
+  def close(self):
+    pass
+
+
+@contextmanager
+def dfu_device(st, devices=('DFU0',)):
+  with mock.patch.object(dfu_mod, 'dfu_connect', return_value=(st, 'DFU0')), \
+       mock.patch.object(dfu_mod, 'dfu_list', return_value=list(devices)):
+    yield dfu_mod.PandaDFU(None)
 
 
 @contextmanager
