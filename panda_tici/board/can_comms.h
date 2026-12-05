@@ -68,9 +68,11 @@ void comms_can_write(const uint8_t *data, uint32_t len) {
       can_write_buffer.ptr += can_write_buffer.tail_size;
       pos += can_write_buffer.tail_size;
 
-      // send out
-      (void)memcpy((uint8_t*)&to_push, can_write_buffer.data, can_write_buffer.ptr);
-      can_send(&to_push, to_push.bus, false);
+      // send out; an F4 packet holds at most 8 data bytes, so a longer host frame is dropped, never copied
+      if (dlc_to_len[(can_write_buffer.data[0] >> 4U)] <= CANPACKET_DATA_SIZE_MAX) {
+        (void)memcpy((uint8_t*)&to_push, can_write_buffer.data, can_write_buffer.ptr);
+        can_send(&to_push, to_push.bus, false);
+      }
 
       // reset overflow buffer
       can_write_buffer.ptr = 0U;
@@ -89,9 +91,12 @@ void comms_can_write(const uint8_t *data, uint32_t len) {
   while (pos < len) {
     uint32_t pckt_len = CANPACKET_HEAD_SIZE + dlc_to_len[(data[pos] >> 4U)];
     if ((pos + pckt_len) <= len) {
-      CANPacket_t to_push = {0};
-      (void)memcpy((uint8_t*)&to_push, &data[pos], pckt_len);
-      can_send(&to_push, to_push.bus, false);
+      // an F4 packet holds at most 8 data bytes: a longer host frame is dropped, never copied
+      if (dlc_to_len[(data[pos] >> 4U)] <= CANPACKET_DATA_SIZE_MAX) {
+        CANPacket_t to_push = {0};
+        (void)memcpy((uint8_t*)&to_push, &data[pos], pckt_len);
+        can_send(&to_push, to_push.bus, false);
+      }
       pos += pckt_len;
     } else {
       (void)memcpy(can_write_buffer.data, &data[pos], len - pos);

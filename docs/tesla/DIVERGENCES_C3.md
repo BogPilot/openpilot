@@ -97,3 +97,23 @@ work was read for behaviour only.
 - Tests: `panda_tici/tests/safety_f4/test_upstream_f4.py` (imported files unchanged unless listed, no H7/jungle/FD-CAN
   sources, no key material under `panda_tici/`).
 - Credits: comma.ai panda (MIT, Copyright (c) 2016 Comma.ai, Inc.).
+
+## Panda (F4): board CAN layer on the shared safety code
+- Platforms: comma 3 internal panda (F4).
+- Reference behaviour: comma's F4 board defines its own `CANPacket_t` (8 bytes on F4) and its own CAN ignition hook,
+  which has no legacy Model S/X case (GM, Rivian, Model 3/Y and Mazda only). BogPilot's H7 board includes the shared
+  `opendbc/safety/ignition.h`, which adds GTW_status 0x348 for AP1, AP2 and Pre-AP. On the host USB write path,
+  comma's board copies `6 + dlc_to_len[dlc]` bytes (up to 70) into a stack `CANPacket_t`, which is 16 bytes on F4.
+- Our behaviour: `board/can_declarations.h` takes the packet struct from the 8-byte shim (keeping
+  `CAN_PACKET_VERSION 4`); `board/drivers/can_common.h` drops its local ignition hook and includes the shared
+  `ignition.h`, exactly as the H7 board does; `board/can_comms.h` drops a host frame whose length code means more than
+  8 data bytes before it is copied or reaches the safety hook, and keeps parsing the stream after it (also when the
+  frame is split across USB transfers).
+- Why: keep CAN ignition on legacy Tesla (no onroad otherwise), and remove a stack overflow that a malformed host
+  frame causes on F4 (measured: comma's original write path aborts the host test with a stack-protector fault).
+- Safety-relevant: yes. The 0x348 counter and drive-rail rules are the shared ones; all frames still pass the safety tx
+  hook. BogPilot's H7 write path has no length check (64-byte packets make it unnecessary there).
+- Tests: `panda_tici/tests/safety_f4/test_f4_libpanda.py` (host build of the board CAN code: 16-byte packet, classic
+  frames sent, long frames dropped with the stream kept in sync for every chunk size, safety still applied, read-path
+  wire format, shared 0x348 ignition).
+- Credits: comma.ai panda (MIT); ignition from BogPilot `opendbc/safety/ignition.h`.

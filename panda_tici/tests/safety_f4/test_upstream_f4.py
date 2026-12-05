@@ -7,7 +7,15 @@ import unittest
 from f4_common import PANDA_TICI
 
 # Imported files deliberately changed for this branch (each change is described in docs/tesla/DIVERGENCES_C3.md).
-MODIFIED = set()
+MODIFIED = {
+  'board/can.h',                           # dlc_to_len comes from the shim
+  'board/can_comms.h',                     # host frames longer than 8 bytes are dropped
+  'board/can_declarations.h',              # CANPacket_t comes from the shim
+  'board/drivers/can_common.h',            # shared ignition.h (legacy Tesla 0x348)
+  'board/drivers/can_common_declarations.h',
+  'tests/libpanda/SConscript',             # shim first on the include path
+  'tests/libpanda/panda.c',                # safety_f4.h
+}
 
 
 class TestUpstreamF4(unittest.TestCase):
