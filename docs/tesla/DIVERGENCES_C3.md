@@ -48,6 +48,9 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_installer_refusal.py`: "Installer refuses every device but the comma 3".
 - `tools/bogpilot/c3_installer_elf_check.py`: "Installer ELF check".
 - `tools/bogpilot/tests/test_c3_installer_elf_check.py`: "Installer ELF check".
+- `openpilot/selfdrive/ui/SConscript`: "comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)".
+- `tools/bogpilot/tests/test_c3_installer_variants.py`: "comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)".
+- `docs/tici/INSTALLER.md`: "comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
@@ -219,3 +222,25 @@ built from this tree must be newer than their last source change.
   rule, CLI exit codes, and the committed aarch64 `updater_weston` parsed for real).
 - Credits: written for this branch. The library sets follow comma's stock installers: the AGNOS 12.8 one links
   `libwayland-client.so.0`, `libwayland-egl.so.1`, `libEGL_adreno.so`, `libGLESv2_adreno.so` (GLIBC 2.29 at most).
+
+## comma 3 installer variants (weston for AGNOS 13 and older, drm for 14 and newer)
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `openpilot/selfdrive/ui/SConscript:16-36` builds `installer_bogpilot` and
+  `installer_bogpilot_fix`, both with the raylib comma DRM backend (`raylib_comma`, `GLESv2`, `EGL`, `gbm`, `drm`),
+  which gets the display from AGNOS `magic`. A stock comma 3 on AGNOS 12.8 has weston and no `magic`. Stock comma 3
+  (`release-tici` `selfdrive/ui/SConscript:66-98`) linked its installer against a Wayland raylib with `raylib`,
+  `GLESv2`, `wayland-client`, `wayland-egl` and `EGL` on larch64.
+- Our behavior: only this branch's installer is built: `installer_bogpilot_c3` (DRM, unchanged libraries, for AGNOS 14
+  and newer) and, only when `C3_WESTON_RAYLIB_DIR` points at a Wayland-platform raylib (`include/raylib.h`,
+  `lib/libraylib.a`) for the AGNOS 12.8 userspace, `installer_bogpilot_c3_weston` with the stock comma 3 library set
+  and `INSTALLER_WESTON=1`. Same `installer.cc`; it logs `variant=weston` or `variant=drm` at start. The default build is
+  unchanged apart from the installer list. `docs/tici/INSTALLER.md` describes the routes and what the
+  installer.bogpilot.app host would need; nothing here changes the host.
+- Why: the installer a stock comma 3 downloads has to be a Wayland client, while a comma 3 that already runs this
+  branch's AGNOS 18.4 needs the DRM one.
+- Safety-relevant: no driving code. Both variants refuse every device but the comma 3.
+- Tests: `tools/bogpilot/tests/test_c3_installer_variants.py` (installer list, DRM libraries unchanged, Wayland
+  libraries and defines, opt-in guard, variant logged by host builds of both). Not built for a device yet: the
+  `weston` variant needs a build environment that does not exist yet, and every built file must pass
+  `tools/bogpilot/c3_installer_elf_check.py`.
+- Credits: comma `release-tici` installer build (MIT); BogPilot installer.
