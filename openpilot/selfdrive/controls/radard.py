@@ -338,14 +338,17 @@ class RadarD:
       if self.radar_only.enabled:
         try:
           md = sm['modelV2']
-          vis = [float(l.x[0]) - RADAR_TO_CAMERA for l in leads_v3[:2] if len(l.x) and l.prob > self.lead_threshold]
+          # capnp lists take an integer index only: a slice raises TypeError (pycapnp 2.1.0), so index the two leads.
+          vis = [float(leads_v3[i].x[0]) - RADAR_TO_CAMERA for i in range(2) if len(leads_v3[i].x) and leads_v3[i].prob > self.lead_threshold]
           lead_one = self.radar_state.leadOne
           cur = float(lead_one.dRel) if lead_one.present else None
           tr = self.radar_only.update(self.v_ego, self.tracks, list(md.position.x), list(md.position.y), vis, cur)
           if tr is not None:
             self.radar_state.leadOne = tr.get_RadarState(0.0)
         except Exception:
+          # Log once, then stay on stock lead selection for the rest of the drive (no per-tick error at 20 Hz).
           cloudlog.exception("radard: radar-only lead unavailable; stock")
+          self.radar_only.enabled = False
       if self.ap1_lead_filters is not None:
         for i, field in enumerate(("leadOne", "leadTwo")):
           lead = getattr(self.radar_state, field).to_dict()
