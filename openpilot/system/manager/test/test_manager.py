@@ -37,7 +37,9 @@ class TestManager(OpenpilotTestCase):
     # TODO: ensure there are blacklisted procs until we have a dedicated test
     assert len(BLACKLIST_PROCS), "No blacklisted procs to test not_run"
 
-  def test_set_params_with_default_value(self):
+  def test_set_params_with_default_value(self, monkeypatch):
+    # this test is about param defaults; the comma 3 identity gate is covered by test_c3_manager_gate.py
+    monkeypatch.setattr(manager, "require_tici", lambda: None)
     params = Params()
     params.clear_all()
 
