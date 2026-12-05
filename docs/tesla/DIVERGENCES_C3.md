@@ -26,6 +26,11 @@ across directories). Each line names the entry that explains the change.
 - `README.md`: "Branch scaffolding".
 - `tools/bogpilot/c3_divergence_report.py`: "Branch scaffolding".
 - `tools/bogpilot/tests/test_c3_divergence_report.py`: "Branch scaffolding".
+- `openpilot/system/ui/lib/application.py`: "UI frame rate on the comma 3".
+- `openpilot/system/ui/tests/__init__.py`: "UI frame rate on the comma 3".
+- `openpilot/system/ui/tests/test_c3_tici_fps.py`: "UI frame rate on the comma 3".
+- `openpilot/selfdrive/ui/soundd.py`: "Alert volume curve on the comma 3".
+- `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py`: "Alert volume curve on the comma 3".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
@@ -47,3 +52,29 @@ built from this tree must be newer than their last source change.
 - Tests: `tools/bogpilot/tests/test_c3_divergence_report.py` (empty diff gives zero entries; a synthetic undocumented
   change fails; added, modified, deleted and binary files are all listed; this tree passes).
 - Credits: BogPilot `docs/tesla/DIVERGENCES.md` entry format.
+
+## UI frame rate on the comma 3
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `openpilot/system/ui/lib/application.py:25` sets a 20 FPS target for `tizi`
+  and 60 FPS for everything else, so a comma 3 would target 60. Stock comma 3 (`release-tici`) used a Qt UI, not this
+  raylib UI. That Qt UI ran at 20 FPS (stock openpilot v0.10.0 `selfdrive/ui/ui.h` `UI_FREQ = 20`).
+- Our behavior: the table is `{'tici': 20}`; any other device falls back to 60 (and is refused at start-up on this
+  branch). The `FPS` environment override is unchanged.
+- Why: 20 FPS, matching stock openpilot v0.10.0's comma 3 UI rate (selfdrive/ui/ui.h UI_FREQ = 20). The beta-test
+  measurement script records `uiDebug.frameTimeMillis`.
+- Safety-relevant: no. Display rate only; no alert, control or panda change.
+- Tests: `openpilot/system/ui/tests/test_c3_tici_fps.py`.
+- Credits: comma openpilot v0.10.0 `selfdrive/ui/ui.h` and the comma openpilot raylib UI (MIT).
+
+## Alert volume curve on the comma 3
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `openpilot/selfdrive/ui/soundd.py:115-118` uses `AMBIENT_DB = 30` and
+  `VOLUME_BASE = 10` on `tizi`, and 22 / 20 elsewhere. Stock comma 3 (`release-tici` `selfdrive/ui/soundd.py:23,124-125`)
+  uses `AMBIENT_DB = 30`, `DB_SCALE = 30` and `math.pow(10, clip(volume) - 1)`.
+- Our behavior: on `tici` the branch uses `AMBIENT_DB = 30` and `VOLUME_BASE = 10`, so the ambient-to-volume curve is the
+  stock comma 3 curve exactly. BogPilot's per-alert volume settings and safety floors are unchanged.
+- Why: the comma 3 speaker was tuned by comma for that curve; keep the stock driver-audible behaviour.
+- Safety-relevant: yes (alert audibility). It matches stock comma 3; the BogPilot alert safety floors still apply.
+- Tests: `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py` (constants, unchanged defaults, curve equal to the stock
+  formula across 0-85 dB).
+- Credits: comma `release-tici` soundd (MIT).
