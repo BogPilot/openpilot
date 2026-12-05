@@ -104,10 +104,29 @@ class ConfidenceBallRenderer:
   def _draw_ball(cx: float, cy: float, top, bottom) -> None:
     """A vertical gradient clipped to a circle, as 1 px rows (no black corner ring, so it never paints over the camera).
     Same top-to-bottom gradient as stock draw_circle_gradient (mici/onroad/confidence_ball.py:10-13), which paints
-    rl.draw_rectangle_gradient_v under a black ring; the rows here keep the camera visible around the ball."""
+    rl.draw_rectangle_gradient_v under a black ring; the rows here keep the camera visible around the ball.
+    The row widths and colours depend only on the two end colours, so they are built once per colour pair (it changes
+    with the status or, disengaged, with the confidence band) instead of every frame; only the position moves."""
     y0 = cy - L.RADIUS
+    for i, half, color in _ball_rows(top, bottom):
+      rl.draw_rectangle_rec(rl.Rectangle(cx - half, y0 + i, 2 * half, 1), color)
+
+
+_ROWS_CACHE: dict = {}
+_ROWS_CACHE_MAX = 16
+
+
+def _ball_rows(top, bottom):
+  key = (tuple(top), tuple(bottom))
+  rows = _ROWS_CACHE.get(key)
+  if rows is None:
+    rows = []
     for i, half, frac in L.circle_scanlines():
       if half <= 0:
         continue
       r, g, b, a = L.lerp_color(top, bottom, frac)
-      rl.draw_rectangle_rec(rl.Rectangle(cx - half, y0 + i, 2 * half, 1), rl.Color(r, g, b, a))
+      rows.append((i, half, rl.Color(r, g, b, a)))
+    if len(_ROWS_CACHE) >= _ROWS_CACHE_MAX:
+      _ROWS_CACHE.pop(next(iter(_ROWS_CACHE)))
+    _ROWS_CACHE[key] = rows
+  return rows
