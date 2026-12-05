@@ -47,9 +47,11 @@ entry for `DIVERGENCES_C3.md`.
 - The prebuilt `selfdrive/pandad/pandad` binary is still the old SPI build: it needs an ARM rebuild.
 - libusb must be present on the comma 3 OS image; not checked on a device.
 - The gate, USB transfers, health decoding and IRQ pinning have only been tested on the host with a fake transport.
-- `pandad.py` and the python `panda` package (firmware check, flashing, recovery) still assume the H7; the comma 3
-  path belongs to the `panda_tici` python package. Until then `pandad.py` must not flash a comma 3 panda.
-- The `panda_tici/board/obj` firmware path must match where the `panda_tici` build writes its image.
+- Resolved: `pandad.py` must not flash a comma 3 panda. `flash_panda()` now starts with `require_c3_flasher()`, which
+  raises `C3FlashRefused` before any reset, DFU, erase or write unless the `panda_tici` python package and its images
+  are present and valid. No images are built yet, so every flash is refused until the ARM build exists.
+- Resolved: the firmware image path. `panda_tici/board/obj/panda.bin.signed` is the path used by the `panda_tici`
+  build, the C++ `up_to_date()` check and the python side.
 - `tests/test_pandad_canprotocol.cc` (built only with extras) still has a RED_PANDA case with CAN FD frames, which
   the comma 3 build now drops; the host test `test_c3_pandad_panda.py` covers packing for the dos panda.
 - The SPI device tests in `selfdrive/pandad/tests` do not apply to the comma 3.
