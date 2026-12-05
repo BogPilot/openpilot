@@ -120,12 +120,24 @@ class CruiseChimeRuntime:
     return kind
 
 
+_EVENTS = None
+
+
+def _events():
+  """selfdrived.events, imported on first use and then kept (this runs on every selfdrived frame)."""
+  global _EVENTS
+  if _EVENTS is None:
+    from openpilot.selfdrive.selfdrived import events
+    _EVENTS = events
+  return _EVENTS
+
+
 def dispatch_long_only_chime(runtime, am, events, CP, CS, frame, event_api=None):
   """Add a one-shot chime when Pre-AP long drops or returns and stock is silent."""
   if runtime is None:
     return
   try:
-    from openpilot.selfdrive.selfdrived.events import ET
+    ET = _events().ET
     stock_chime = events.contains(ET.ENABLE) or events.contains(ET.USER_DISABLE)
     kind = runtime.update(CP, CS, stock_chime=stock_chime)
     if kind is None:

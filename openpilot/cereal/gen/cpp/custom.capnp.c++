@@ -2927,30 +2927,50 @@ const ::capnp::_::RawSchema s_b86e6369214c01c8 = {
   0, 0, nullptr, nullptr, nullptr, { &s_b86e6369214c01c8, nullptr, nullptr, 0, 0, nullptr }, false
 };
 #endif  // !CAPNP_LITE
-static const ::capnp::_::AlignedData<17> b_c7195fc350bd23ea = {
+static const ::capnp::_::AlignedData<35> b_c7195fc350bd23ea = {
   {   0,   0,   0,   0,   5,   0,   6,   0,
     234,  35, 189,  80, 195,  95,  25, 199,
-     13,   0,   0,   0,   1,   0,   0,   0,
+     13,   0,   0,   0,   1,   0,   1,   0,
      89,  10,  85,  29, 102, 186,  38, 181,
       0,   0,   7,   0,   0,   0,   0,   0,
       0,   0,   0,   0,   0,   0,   0,   0,
-     21,   0,   0,   0, 242,   0,   0,   0,
+     21,   0,   0,   0, 234,   0,   0,   0,
      33,   0,   0,   0,   7,   0,   0,   0,
       0,   0,   0,   0,   0,   0,   0,   0,
-      0,   0,   0,   0,   0,   0,   0,   0,
+     29,   0,   0,   0,  63,   0,   0,   0,
       0,   0,   0,   0,   0,   0,   0,   0,
       0,   0,   0,   0,   0,   0,   0,   0,
      99, 117, 115, 116, 111, 109,  46,  99,
-     97, 112, 110, 112,  58,  67, 117, 115,
-    116, 111, 109,  82, 101, 115, 101, 114,
-    118, 101, 100,  49,  48,   0,   0,   0,
-      0,   0,   0,   0,   1,   0,   1,   0, }
+     97, 112, 110, 112,  58,  66, 111, 103,
+     80, 105, 108, 111, 116,  85,  73,  69,
+    118, 101, 110, 116,   0,   0,   0,   0,
+      0,   0,   0,   0,   1,   0,   1,   0,
+      4,   0,   0,   0,   3,   0,   4,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+      0,   0,   1,   0,   0,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+     13,   0,   0,   0, 178,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+     16,   0,   0,   0,   3,   0,   1,   0,
+     28,   0,   0,   0,   2,   0,   1,   0,
+    100, 105, 115, 116,  97, 110,  99, 101,
+     66, 117, 116, 116, 111, 110,  80, 114,
+    101, 115, 115, 101, 100,   0,   0,   0,
+      1,   0,   0,   0,   0,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+      1,   0,   0,   0,   0,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0,
+      0,   0,   0,   0,   0,   0,   0,   0, }
 };
 ::capnp::word const* const bp_c7195fc350bd23ea = b_c7195fc350bd23ea.words;
 #if !CAPNP_LITE
+static const uint16_t m_c7195fc350bd23ea[] = {0};
+static const uint16_t i_c7195fc350bd23ea[] = {0};
 const ::capnp::_::RawSchema s_c7195fc350bd23ea = {
-  0xc7195fc350bd23ea, b_c7195fc350bd23ea.words, 17, nullptr, nullptr,
-  0, 0, nullptr, nullptr, nullptr, { &s_c7195fc350bd23ea, nullptr, nullptr, 0, 0, nullptr }, false
+  0xc7195fc350bd23ea, b_c7195fc350bd23ea.words, 35, nullptr, m_c7195fc350bd23ea,
+  0, 1, i_c7195fc350bd23ea, nullptr, nullptr, { &s_c7195fc350bd23ea, nullptr, nullptr, 0, 0, nullptr }, false
 };
 #endif  // !CAPNP_LITE
 static const ::capnp::_::AlignedData<17> b_c2243c65e0340384 = {
@@ -4944,15 +4964,15 @@ constexpr ::capnp::_::RawSchema const* CustomReserved7::_capnpPrivate::schema;
 #endif  // !CAPNP_NEED_REDUNDANT_CONSTEXPR_DECL
 #endif  // !CAPNP_LITE
 
-// CustomReserved10
+// BogPilotUIEvent
 #if CAPNP_NEED_REDUNDANT_CONSTEXPR_DECL
-constexpr uint16_t CustomReserved10::_capnpPrivate::dataWordSize;
-constexpr uint16_t CustomReserved10::_capnpPrivate::pointerCount;
+constexpr uint16_t BogPilotUIEvent::_capnpPrivate::dataWordSize;
+constexpr uint16_t BogPilotUIEvent::_capnpPrivate::pointerCount;
 #endif  // !CAPNP_NEED_REDUNDANT_CONSTEXPR_DECL
 #if !CAPNP_LITE
 #if CAPNP_NEED_REDUNDANT_CONSTEXPR_DECL
-constexpr ::capnp::Kind CustomReserved10::_capnpPrivate::kind;
-constexpr ::capnp::_::RawSchema const* CustomReserved10::_capnpPrivate::schema;
+constexpr ::capnp::Kind BogPilotUIEvent::_capnpPrivate::kind;
+constexpr ::capnp::_::RawSchema const* BogPilotUIEvent::_capnpPrivate::schema;
 #endif  // !CAPNP_NEED_REDUNDANT_CONSTEXPR_DECL
 #endif  // !CAPNP_LITE
 
