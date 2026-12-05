@@ -102,7 +102,8 @@ class TestF4BuildScripts(unittest.TestCase):
   def test_link_gate_guards_binary(self):
     self.assertIn('env.Depends(main_bin, link_ok)', self.code)
     self.assertIn('--signed', self.code)
-    self.assertIn('Default(signed_ok)', self.code)
+    self.assertIn('Default(app_image)', self.code)
+    self.assertIn('env.Command(APP_IMAGE, [signed, signed_ok]', self.code)
 
   def test_keys_not_duplicated(self):
     self.assertIn('CRYPTO = ROOT / "panda" / "board" / "crypto"', self.code)

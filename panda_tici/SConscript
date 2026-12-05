@@ -75,6 +75,12 @@ def to_c_uint32(x):
   return "{" + 'U,'.join(map(str, nums)) + "U}"
 
 
+# Firmware images, relative to panda_tici/. panda_tici/python/constants.py and pandad's up_to_date() read these
+# exact paths (pinned by tests/python_f4/test_f4_image_paths.py).
+APP_IMAGE = "./board/obj/panda.bin.signed"
+BOOTSTUB_IMAGE = "./board/obj/bootstub.panda.bin"
+
+
 def build_project(project_name, project, main, extra_flags):
   project_dir = Dir(f'./board/obj/{project_name}/')
 
@@ -125,7 +131,7 @@ def build_project(project_name, project, main, extra_flags):
     bs_env.Object(f"{project_dir}/sha.o", str(CRYPTO / "sha.c")),
     bs_env.Object(f"{project_dir}/bootstub.o", "./board/bootstub.c"),
   ])
-  bs_env.Objcopy(f"./board/obj/bootstub.{project_name}.bin", bs_elf)
+  bs_env.Objcopy(BOOTSTUB_IMAGE, bs_elf)
 
   # Build main (aka app); no binary is produced unless the post-link size gate passes
   main_elf = env.Program(f"{project_dir}/main.elf", [
@@ -137,11 +143,13 @@ def build_project(project_name, project, main, extra_flags):
   main_bin = env.Objcopy(f"{project_dir}/main.bin", main_elf)
   env.Depends(main_bin, link_ok)
   sign_py = str(CRYPTO / "sign.py")
-  signed = env.Command(f"./board/obj/{project_name}.bin.signed", main_bin,
+  signed = env.Command(f"{project_dir}/{project_name}.bin.signed.unchecked", main_bin,
                        f"SETLEN=1 python3 {sign_py} $SOURCE $TARGET {cert_fn}")
   signed_ok = env.Command(f"{project_dir}/signed_gate.ok", [main_elf, signed],
                           f"python3 {LINK_GATE} ${{SOURCES[0]}} --signed ${{SOURCES[1]}} && echo PASS > $TARGET")
-  Default(signed_ok)
+  # The image pandad and panda_tici.python read appears only after the signed image passed the gate.
+  app_image = env.Command(APP_IMAGE, [signed, signed_ok], Copy("$TARGET", "$SOURCE"))
+  Default(app_image)
 
 
 base_project_f4 = {
