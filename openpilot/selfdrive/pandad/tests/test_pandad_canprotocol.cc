@@ -1,4 +1,5 @@
 #include <climits>
+#include <iostream>
 
 #include "common/tests/native_test.h"
 #include "openpilot/cereal/messaging/messaging.h"
@@ -95,8 +96,18 @@ void PandaTest::test_can_recv(uint32_t rx_chunk_size) {
   }
 }
 
+// The RED_PANDA case sends CAN FD frames (up to 64 bytes). It is kept but skipped: this branch builds pandad for the
+// comma 3 only, whose F4 panda drops frames over 8 bytes.
+constexpr bool RED_PANDA_CAN_FD_APPLICABLE = false;
+constexpr const char *RED_PANDA_CAN_FD_SKIP_REASON =
+  "not applicable on comma 3, which uses an F4 panda over USB with classic CAN only, and no CAN FD or SPI";
+
 void test_can_protocol() {
   for (auto hw_type : {cereal::PandaState::PandaType::DOS, cereal::PandaState::PandaType::RED_PANDA}) {
+    if (hw_type == cereal::PandaState::PandaType::RED_PANDA && !RED_PANDA_CAN_FD_APPLICABLE) {
+      std::cout << "SKIPPED: RED_PANDA CAN FD case: " << RED_PANDA_CAN_FD_SKIP_REASON << std::endl;
+      continue;
+    }
     for (int can_list_size : {1, 3, 5, 10, 30, 60, 100, 200}) {
       PandaTest send_test(can_list_size, hw_type);
       send_test.test_can_send();
