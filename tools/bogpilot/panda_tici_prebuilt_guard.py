@@ -6,12 +6,16 @@ Same scheme as tools/bogpilot/panda_prebuilt_guard.py (H7), with the F4 inputs o
 (panda_tici/, the live opendbc safety headers, common/version.h; generated obj outputs and test files excluded).
 
 Checks, on a checkout (--root) or straight from git objects (--git-dir/--rev, so a bare repository works):
-- panda_tici/board/obj/version is DEV-<source commit>-c-<identity>-DEBUG, built clean (c), and gitversion.h carries it,
+- panda_tici/board/obj/version is DEV-<source commit>-c-<identity>-DEBUG, built clean (c), and gitversion.h carries it
+  when it is committed (the committed set is bootstub.panda.bin, panda.bin.signed and version; gitversion.h and
+  panda/main.elf are build intermediates and optional),
 - the 8 hex identity equals the F4 source identity of the tree,
 - panda_tici/board/obj/panda.bin.signed is a signed image (length header, VERS 2 footer) that embeds exactly that
   version string,
-- panda_tici/board/obj/panda/main.elf embeds the same version and passes panda_tici/f4_link_gate.py (stack headroom,
-  app sectors, Tesla-only safety hooks), with the committed signed image size,
+- when panda_tici/board/obj/panda/main.elf is committed it embeds the same version and passes
+  panda_tici/f4_link_gate.py (stack headroom, app sectors, Tesla-only safety hooks), with the committed signed image
+  size; when it is not, the signed image must still fit the app sectors, and the report says the ELF checks were not
+  run (the evidence gate rc_firmware_gate_f4.py runs them on the build outputs),
 - panda_tici/board/obj/bootstub.panda.bin is present (both the bootstub and the app image are required; the guard
   refuses while the bootstub build is pending), is a raw image that fits the bootstub sector below the app start, has
   the F4 stack top and a reset vector inside that sector, and embeds no version other than the committed one,
@@ -53,6 +57,11 @@ def _git(git_dir, *args, data=None):
   return subprocess.run(["git", "--git-dir", str(git_dir), *args], input=data, capture_output=True, check=True).stdout
 
 
+def _tracked(git_dir, rev, path):
+  return subprocess.run(["git", "--git-dir", str(git_dir), "cat-file", "-e", f"{rev}:{path}"],
+                        capture_output=True).returncode == 0
+
+
 def _module_from_source(name, source, filename):
   module = types.ModuleType(name)
   exec(compile(source, filename, "exec"), module.__dict__)
@@ -78,6 +87,11 @@ def check_image(image: bytes, version: str):
   found = VERSION_IN_IMAGE.findall(image[:payload_size])
   if found != [version.encode()]:
     raise ValueError("prebuilt F4 image does not embed exactly the version in panda_tici/board/obj/version: rebuild it")
+
+
+def check_app_fits(link_gate, image_len: int):
+  if image_len >= link_gate.APP_MAX:
+    raise ValueError(f"F4 signed image {image_len} B does not fit the {link_gate.APP_MAX} B app sectors")
 
 
 def check_elf(link_gate, elf: bytes, version: str, image_len: int):
@@ -110,6 +124,9 @@ def check_bootstub(link_gate, data: bytes, version: str):
 
 
 def _summary(ident, report):
+  if report is None:
+    return (f"F4 source {ident} matches the prebuilt firmware; signed image fits the app sectors, bootstub checked; "
+            "main.elf not committed, stack headroom not checked here")
   return f"F4 source {ident} matches the prebuilt firmware; size gate PASS (stack headroom {report['stack_headroom']} B)"
 
 
@@ -121,13 +138,18 @@ def check_root(root):
     raise ValueError("F4 source pins failed: " + "; ".join(problems))
   ident = bi.digest(bi.inventory(root))[:8]
   version = (root / VERSION_FILE).read_text().strip()
-  _commit, prebuilt = parse_version(version, (root / GITVERSION_FILE).read_text())
+  gv = root / GITVERSION_FILE
+  _commit, prebuilt = parse_version(version, gv.read_text() if gv.is_file() else f'"{version}"')
   if prebuilt != ident:
     raise ValueError(f"F4 source identity {ident} differs from the prebuilt firmware {prebuilt}: rebuild the F4 firmware")
   image = (root / IMAGE_FILE).read_bytes()
   check_image(image, version)
   link_gate = load_file_module(root, LINK_GATE_FILE, "f4_link_gate")
-  report = check_elf(link_gate, (root / ELF_FILE).read_bytes(), version, len(image))
+  if (root / ELF_FILE).is_file():
+    report = check_elf(link_gate, (root / ELF_FILE).read_bytes(), version, len(image))
+  else:
+    check_app_fits(link_gate, len(image))
+    report = None
   if not (root / BOOTSTUB_FILE).is_file():
     raise ValueError(BOOTSTUB_MISSING)
   check_bootstub(link_gate, (root / BOOTSTUB_FILE).read_bytes(), version)
@@ -139,7 +161,8 @@ def check_git(git_dir, rev):
   bi = _module_from_source("build_identity_f4", _git(git_dir, "show", f"{rev}:{BUILD_IDENTITY_FILE}").decode(), BUILD_IDENTITY_FILE)
   ident = bi.digest(git_inventory(git_dir, rev, bi))[:8]
   version = _git(git_dir, "show", f"{rev}:{VERSION_FILE}").decode().strip()
-  source, prebuilt = parse_version(version, _git(git_dir, "show", f"{rev}:{GITVERSION_FILE}").decode())
+  source, prebuilt = parse_version(version, _git(git_dir, "show", f"{rev}:{GITVERSION_FILE}").decode()
+                                   if _tracked(git_dir, rev, GITVERSION_FILE) else f'"{version}"')
   if prebuilt != ident:
     raise ValueError(f"F4 source identity {ident} differs from the prebuilt firmware {prebuilt}: rebuild the F4 firmware")
   if subprocess.run(["git", "--git-dir", str(git_dir), "merge-base", "--is-ancestor", source, rev],
@@ -151,9 +174,12 @@ def check_git(git_dir, rev):
   image = _git(git_dir, "show", f"{rev}:{IMAGE_FILE}")
   check_image(image, version)
   link_gate = _module_from_source("f4_link_gate", _git(git_dir, "show", f"{rev}:{LINK_GATE_FILE}").decode(), LINK_GATE_FILE)
-  report = check_elf(link_gate, _git(git_dir, "show", f"{rev}:{ELF_FILE}"), version, len(image))
-  if subprocess.run(["git", "--git-dir", str(git_dir), "cat-file", "-e", f"{rev}:{BOOTSTUB_FILE}"],
-                    capture_output=True).returncode != 0:
+  if _tracked(git_dir, rev, ELF_FILE):
+    report = check_elf(link_gate, _git(git_dir, "show", f"{rev}:{ELF_FILE}"), version, len(image))
+  else:
+    check_app_fits(link_gate, len(image))
+    report = None
+  if not _tracked(git_dir, rev, BOOTSTUB_FILE):
     raise ValueError(BOOTSTUB_MISSING)
   check_bootstub(link_gate, _git(git_dir, "show", f"{rev}:{BOOTSTUB_FILE}"), version)
   return f"{rev[:12]}: " + _summary(ident, report) + f", built from {source[:12]}"

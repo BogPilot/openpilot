@@ -2,6 +2,7 @@
 the F4 size gate. Synthetic prebuilts on a copy of this tree's F4 sources; no ARM build, key or device."""
 import importlib.util
 import io
+import re
 from pathlib import Path
 import shutil
 import struct
@@ -235,7 +236,7 @@ def test_not_an_elf_refused(repo):
     g.check_root(root)
 
 
-@pytest.mark.parametrize("name", ["version", "panda.bin.signed", "panda/main.elf"])
+@pytest.mark.parametrize("name", ["version", "panda.bin.signed", "bootstub.panda.bin"])
 def test_missing_prebuilt_file_refused(repo, name):
   root, *_ = repo
   (root / g.OBJ / name).unlink()
@@ -249,11 +250,61 @@ def test_no_hardcoded_identity():
   assert "836d6380" not in text and "DEV-8283" not in text
 
 
-def test_real_tree():
+def _real_tree_tracked():
   tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--error-unmatch", g.VERSION_FILE], capture_output=True)
   if tracked.returncode != 0:
-    pytest.skip("comma 3: the F4 prebuilt is not committed on this tree yet (it lands in the outputs-only commit)")
+    pytest.skip("comma 3: the F4 prebuilt is not committed on this tree")
+
+
+def test_real_tree():
+  _real_tree_tracked()
   assert g.main(["--root", str(ROOT)]) == 0
+
+
+def test_real_tree_images_and_version():
+  """The committed F4 set: bootstub, signed app and version, consistent with each other and with the F4 source."""
+  _real_tree_tracked()
+  link_gate = g.load_file_module(ROOT, g.LINK_GATE_FILE, "f4_link_gate")
+  version = (ROOT / g.VERSION_FILE).read_text().strip()
+  assert re.fullmatch(r"DEV-[0-9a-f]{40}-c-[0-9a-f]{8}-DEBUG", version)
+  bootstub = (ROOT / g.BOOTSTUB_FILE).read_bytes()
+  assert 0 < len(bootstub) <= link_gate.APP_START - link_gate.FLASH_START
+  sp, reset = struct.unpack("<II", bootstub[:8])
+  assert sp == link_gate.ESTACK and reset & 1 and link_gate.FLASH_START <= reset & ~1 < link_gate.APP_START
+  image = (ROOT / g.IMAGE_FILE).read_bytes()
+  g.check_image(image, version)
+  assert len(image) < link_gate.APP_MAX
+  g.check_bootstub(link_gate, bootstub, version)
+  bi = g.load_file_module(ROOT, g.BUILD_IDENTITY_FILE, "build_identity_f4")
+  assert version.split("-")[3] == bi.digest(bi.inventory(ROOT))[:8]
+  assert g.check_git(ROOT / ".git" if (ROOT / ".git").is_dir() else subprocess.check_output(
+    ["git", "-C", str(ROOT), "rev-parse", "--git-common-dir"], text=True).strip(), "HEAD")
+
+
+def test_elf_and_gitversion_are_optional_but_checked_when_present(repo):
+  root, *_ = repo
+  (root / g.GITVERSION_FILE).unlink()
+  (root / g.ELF_FILE).unlink()
+  assert "main.elf not committed" in g.check_root(root)
+  commit(root, "committed set only")
+  assert "main.elf not committed" in git_check(root)
+  (root / g.OBJ / "panda").mkdir(exist_ok=True)
+  (root / g.ELF_FILE).write_bytes(_lg_tests.good() + b"DEV-" + b"0" * 40 + b"-c-00000000-DEBUG\0")
+  with pytest.raises(ValueError, match="does not embed the committed version"):
+    g.check_root(root)
+  (root / g.ELF_FILE).unlink()
+  (root / g.GITVERSION_FILE).write_text('const uint8_t gitversion[3] = "x";\n')
+  with pytest.raises(ValueError, match="gitversion.h does not match"):
+    g.check_root(root)
+
+
+def test_image_too_big_refused_without_elf(repo):
+  root, source, _out, ident = repo
+  (root / g.ELF_FILE).unlink()
+  version = (root / g.VERSION_FILE).read_text().strip()
+  (root / g.IMAGE_FILE).write_bytes(signed_image(version, extra=b"\0" * 0x5C000))
+  with pytest.raises(ValueError, match="does not fit"):
+    g.check_root(root)
 
 
 def test_missing_bootstub_refused_in_both_modes(repo):
