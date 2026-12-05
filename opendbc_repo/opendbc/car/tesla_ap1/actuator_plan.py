@@ -147,17 +147,23 @@ def ap1_long_acc_state(camera_acc_state, chassis_das_only):
   return camera_acc_state
 
 
-def ap1_should_send_hold_clear(ap1, long_allowed, camera_acc_state, frame):
-  """When to TX the all-zero 0x349 clear.
+def ap1_should_send_hold_clear(ap1, long_allowed, camera_acc_state, stock_resume_prompt):
+  """When to TX the all-zero 0x349 clear. Only while it is needed.
 
-  Tinkla HUD_module sends warning matrix 3 at 1 Hz with DAS_gas_to_resume
-  forced to 0. Also send while the camera is still reporting ACC_HOLD so the
-  clear is on the bus for that stop, not only on the 1 Hz tick.
-  Disengaged longitudinal does not send it.
+  Tinkla HUD_module cleared DAS_gas_to_resume (the "press accelerator to resume" prompt, DAS_w194_accDriverResumeRqrd, bit 1) by
+  sending warning matrix 3 at 1 Hz with every bit 0. That also zeroed the stock camera / windshield warnings in the same frame
+  once a second, so the cluster saw them go 1, 0, 1, 0 and popped the message and chimed again each time.
+
+  Now the clear goes out only while the stock 0x349 on bus 2 has the prompt bit set, one frame per control step like the old
+  ACC_HOLD path, and not at all otherwise. stock_resume_prompt is None when there is no recent stock frame (never seen, or
+  silent): then only the camera ACC_HOLD state asks for it, the old behaviour for a stop. The panda still only accepts an
+  all-zero 0x349 from openpilot, so the frame itself is unchanged. Disengaged longitudinal does not send it.
   """
   if not ap1 or not long_allowed:
     return False
-  return camera_acc_state == ACC_HOLD or (frame % 100) == 0
+  if stock_resume_prompt is None:
+    return camera_acc_state == ACC_HOLD
+  return bool(stock_resume_prompt)
 
 
 def longitudinal_command_allowed(openpilot_longitudinal_control, enabled, long_active):

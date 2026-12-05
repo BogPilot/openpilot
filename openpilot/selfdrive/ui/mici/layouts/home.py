@@ -8,6 +8,7 @@ from openpilot.cereal import log
 import pyray as rl
 from collections.abc import Callable
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.mici.widgets.upload_stats_chip import UploadStatsChip
 from openpilot.system.ui.widgets.layouts import HBoxLayout
 from openpilot.system.ui.widgets.icon_widget import IconWidget
 from openpilot.system.ui.widgets.label import UnifiedLabel, gui_label
@@ -18,6 +19,8 @@ from openpilot.common.version import RELEASE_BRANCHES
 HEAD_BUTTON_FONT_SIZE = 40
 HOME_PADDING = 8
 ALERTS_ZONE_WIDTH = 180
+UPLOAD_CHIP_GAP = 16            # from the left-hand text column (logo / version)
+UPLOAD_CHIP_BOTTOM_PAD = 8      # above the screen edge; gear and wifi stay on the left of the footer
 
 NetworkType = log.DeviceState.NetworkType
 
@@ -143,6 +146,10 @@ class MiciHomeLayout(Widget):
 
     self._alerts_pill = AlertsPill()
 
+    # Custom Log Upload Stats (BogPilot > Appearance, default off): a small upload rate / segments-left readout for a
+    # manually installed rsync or Nextcloud uploader, same gating and data as the comma 3X home card. Hidden otherwise.
+    self._upload_chip = UploadStatsChip()
+
     self._status_bar_layout = HBoxLayout([
       IconWidget("icons_mici/settings.png", (48, 48), opacity=0.9),
       NetworkIcon(),
@@ -267,3 +274,19 @@ class MiciHomeLayout(Widget):
     self._alerts_pill.set_position(self.rect.x + self.rect.width - self._alerts_pill.rect.width - HOME_PADDING,
                                    self.rect.y + self.rect.height - self._alerts_pill.rect.height)
     self._alerts_pill.render()
+
+    # Custom Log Upload Stats: a small rate / backlog readout in the lower-right open space, clear of the logo,
+    # version line, gear / wifi icons, and the alerts pill. Hidden unless the toggle is on and an uploader reports.
+    if self._upload_chip.refresh():
+      chip_left = text_pos.x + self._openpilot_label.text_width + UPLOAD_CHIP_GAP
+      chip_top = text_pos.y + self._openpilot_label.font_size + 16
+      if self._version_text is not None:
+        chip_top += self._date_label.font_size + 4          # below the version / branch line
+      chip_right = self.rect.x + self.rect.width - HOME_PADDING
+      chip_bottom = self.rect.y + self.rect.height - UPLOAD_CHIP_BOTTOM_PAD
+      has_alerts = self._alert_count_callback and self._alert_count_callback() > 0
+      if has_alerts:
+        chip_right = min(chip_right, self._alerts_pill.rect.x - HOME_PADDING)
+        chip_bottom = min(chip_bottom, self._alerts_pill.rect.y - HOME_PADDING)
+      if chip_right > chip_left and chip_bottom > chip_top:
+        self._upload_chip.render(rl.Rectangle(chip_left, chip_top, chip_right - chip_left, chip_bottom - chip_top))
