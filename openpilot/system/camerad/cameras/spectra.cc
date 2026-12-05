@@ -18,6 +18,7 @@
 #include "system/camerad/cameras/nv12_info.h"
 #include "system/camerad/cameras/spectra.h"
 #include "system/camerad/cameras/bps_blobs.h"
+#include "system/camerad/sensors/ar0231.h"
 
 
 // ************** low level camera helpers ****************
@@ -1045,9 +1046,11 @@ bool SpectraCamera::openSensor() {
     return (sensors_init() == 0);
   };
 
-  // Figure out which sensor we have
+  // Figure out which sensor we have. The AR0231 (comma 3 / tici) is probed last, so a camera that answers to either
+  // of the other two never reaches it (release-tici probes the AR0231 first). Register tables: comma release-tici, see docs/tesla/DIVERGENCES_C3_camera_ar0231.md.
   if (!init_sensor_lambda(new OS04C10) &&
-      !init_sensor_lambda(new OX03C10)) {
+      !init_sensor_lambda(new OX03C10) &&
+      !init_sensor_lambda(new AR0231)) {
     LOGE("** sensor %d FAILED bringup, disabling", cc.camera_num);
     enabled = false;
     return false;
