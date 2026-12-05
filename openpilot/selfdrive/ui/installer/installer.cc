@@ -65,6 +65,12 @@ const char *LOG_PATH_SHOWN = "/data/bogpilot_installer.log";
 
 const int ERROR_SCREEN_SECONDS = 30;
 
+#ifdef INSTALLER_WESTON
+const char *VARIANT = "weston";  // Wayland raylib, for stock AGNOS 12.8 / AGNOS 13 and older
+#else
+const char *VARIANT = "drm";     // raylib comma DRM backend (AGNOS magic), AGNOS 14 and newer
+#endif
+
 #ifndef INSTALLER_TEST
 const int FONT_SIZE = 160;
 
@@ -460,7 +466,7 @@ int main() {
     finishInstall();
   } else {
     open_log();
-    log_line("installer start: " + GIT_URL + " " + BRANCH_STR + " device=" + DEVICE_TYPE);
+    log_line("installer start: " + GIT_URL + " " + BRANCH_STR + " device=" + DEVICE_TYPE + " variant=" + VARIANT);
     renderProgress(0, "waiting for network time...");
     while (!system_time_valid()) {
       sleep_ms(500);
