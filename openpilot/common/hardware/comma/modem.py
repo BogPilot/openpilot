@@ -120,8 +120,24 @@ class PPPSession:
     self._proc: subprocess.Popen | None = None
     self._fails = 0
     self._peer = ""
+    # True once kill() + cleanup_routes() have run and nothing since may have started pppd or installed routes/DNS
+    self._clean = False
+
+  @property
+  def is_clean(self) -> bool:
+    return self._clean
+
+  def mark_dirty(self):
+    self._clean = False
+
+  def clean(self):
+    """Kill pppd and remove our routes/DNS, then remember there is nothing left to clean up."""
+    self.kill()
+    self.cleanup_routes()
+    self._clean = True
 
   def start(self):
+    self._clean = False
     self._proc = subprocess.Popen(PPPD_CMD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     self._peer = ""
     logging.info(f"PPP dialing CID {DIAL_CID}")
@@ -168,6 +184,7 @@ class PPPSession:
       logging.warning(f"refusing route install with non-IPv4 ip={ip!r} peer={peer!r}")
       self.kill()
       return False
+    self._clean = False
     self.cleanup_routes()
     cmds = [
       ["sudo", "ip", "route", "add", "default", "via", peer, "dev", "ppp0", "metric", "1000"],
@@ -189,6 +206,7 @@ class PPPSession:
     """Register DNS servers with systemd-resolved; kill the session on failure to force a retry."""
     if not dns_servers:
       return False
+    self._clean = False
     for cmd in (["sudo", "resolvectl", "dns", "ppp0", *dns_servers],
                 ["sudo", "resolvectl", "default-route", "ppp0", "yes"]):
       r = subprocess.run(cmd, capture_output=True, text=True)
@@ -321,8 +339,9 @@ class Modem:
     if not os.path.exists(AT_PORT):
       return State.INITIALIZING
     logging.info("port found, initializing")
-    self._ppp.kill()
-    self._ppp.cleanup_routes()
+    # a retry with nothing started since the last cleanup has nothing to clean: skip the 5 sudo calls
+    if not self._ppp.is_clean:
+      self._ppp.clean()
 
     if not self._init_at_channel():
       logging.warning("AT echo still on, retrying")
@@ -455,6 +474,7 @@ class Modem:
     self._ppp.kill()
     self._ppp.cleanup_routes()
     self._ppp.reset_data_port()
+    self._ppp.mark_dirty()  # INITIALIZING cleans once more after a reconnect, as before
     self._sim_change = False
     return State.INITIALIZING
 
