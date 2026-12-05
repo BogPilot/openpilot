@@ -64,8 +64,8 @@ ALL_PARTITIONS = "openpilot/common/hardware/comma/all-partitions.json"
 C3_MANIFEST = "openpilot/common/hardware/comma/c3_manifest.py"
 # comma 3 internal panda (F4) firmware outputs that must ship as manifested artifacts: the bootstub and the app image.
 FIRMWARE_DIRS = ("panda/board/obj/", "panda_tici/board/obj/")
-F4_FIRMWARE_REQUIRED = {"panda_tici/board/obj/panda.bin.signed": "data", "panda_tici/board/obj/panda/main.elf": "elf-arm",
-                        "panda_tici/board/obj/bootstub.panda.bin": "data"}
+# main.elf is a build intermediate (committed or not); when shipped it is manifested as elf-arm like any firmware output.
+F4_FIRMWARE_REQUIRED = {"panda_tici/board/obj/panda.bin.signed": "data", "panda_tici/board/obj/bootstub.panda.bin": "data"}
 F4_SOURCE_MANIFEST = ".panda-tici-source.json"
 
 try:

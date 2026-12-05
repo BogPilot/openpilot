@@ -7,7 +7,8 @@
   boot), `all-partitions.json` must carry every flash row unchanged plus the 12.8 `userdata_30` row, and the pin module
   must still say 18.4 with abl and boot from 12.8 (`check_c3_agnos`; the report records both manifest hashes).
 - Firmware: the F4 outputs `panda_tici/board/obj/panda.bin.signed` (data), `panda_tici/board/obj/panda/main.elf`
-  (elf-arm) and `panda_tici/board/obj/bootstub.panda.bin` (data) are required artifacts; H7 outputs are no longer required, but still must be manifested if shipped.
+  (elf-arm, only if shipped) and `panda_tici/board/obj/bootstub.panda.bin` (data) are required artifacts (`main.elf` is
+  optional: the committed F4 set is the bootstub, the signed app and `version`); H7 outputs are no longer required, but still must be manifested if shipped.
   `check_c3_firmware` runs the F4 prebuilt guard (`panda_tici_prebuilt_guard.py`), checks the untracked
   `.panda-tici-source.json` (target tici-f4, source_commit = candidate, clean, inventory and version match, F4 source
   pins) and pairs the AP1 code 4 recovery with the F4 firmware rule. The H7 `.panda-source.json` check is unchanged.

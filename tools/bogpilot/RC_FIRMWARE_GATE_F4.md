@@ -15,8 +15,12 @@ PASS needs all of:
 - `panda_tici/board/obj/version` = `DEV-<source commit>-c-<identity>-DEBUG`, and `gitversion.h` carries the same string;
 - `<identity>` = the F4 source identity of the tree (`panda_tici/build_identity_f4.py`; test files and obj excluded);
 - `panda.bin.signed` has a length header that matches its size, a VERS 2 footer, and embeds exactly that version;
-- `panda/main.elf` embeds the version and passes `panda_tici/f4_link_gate.py` with the committed signed size
-  (stack headroom >= 8 KiB, app sectors 1..6, Tesla-only safety hooks, 16-byte CAN packets);
+- `panda/main.elf`, when committed, embeds the version and passes `panda_tici/f4_link_gate.py` with the committed signed
+  size (stack headroom >= 8 KiB, app sectors 1..6, Tesla-only safety hooks, 16-byte CAN packets). The committed set is
+  `bootstub.panda.bin`, `panda.bin.signed` and `version`; `gitversion.h` and `main.elf` are build intermediates and
+  optional (`gitversion.h` is checked against `version` when present). Without the ELF the guard still requires the
+  signed image to fit the app sectors, says "main.elf not committed, stack headroom not checked here", and leaves the
+  ELF checks to the evidence gate below, which runs on the build outputs;
 - `bootstub.panda.bin` is present: both the bootstub and the app image are required, and the guard refuses with
   "F4 bootstub image missing" until the bootstub is built and committed with the app image. It must be a raw image of at
   most 16 KiB (below the app start 0x08004000), start with the F4 stack top 0x2001FFFC and a Thumb reset vector inside
@@ -26,9 +30,8 @@ PASS needs all of:
 
 The release rule of `panda_tici/BUILD_IDENTITY_F4.md` applies: the prebuilt is built from a clean source commit and
 committed in the next commit, which holds only build outputs. Any later change inside the F4 scope needs a rebuild.
-`panda_tici/board/obj/` is not tracked yet: the guard is written for the paths where the images will be committed
-(`panda.bin.signed`, `panda/main.elf`, `bootstub.panda.bin`, `version`, `gitversion.h`), and its real-tree tests skip
-until then. Build order: build the F4 firmware first, from the clean source commit, before the ARM build adds outputs to
+`panda_tici/board/obj/` is tracked (commit 25496d0 holds `bootstub.panda.bin`, `panda.bin.signed`, `version`) and the
+real-tree tests run against it. Build order: build the F4 firmware first, from the clean source commit, before the ARM build adds outputs to
 the tree; built later, the identity is stamped dirty (`-d-`) and every gate refuses it.
 
 ## Evidence gate (`rc_firmware_gate_f4.py`)

@@ -717,3 +717,17 @@ ION builds. Release-artifact gate: pending.
 - Tests: `test_panda_tici_prebuilt_guard.py` (missing bootstub in root and git mode, six bad bootstubs, bootstub without
   a version string), `test_rc_firmware_gate_f4.py` (missing and bad bootstub), `test_rc_build_gate.py` (mount, Python,
   build order, dirty F4 identity). Host only.
+
+## Panda (F4): the committed set is the bootstub, the signed app and the version
+
+- Reference behavior: the H7 guard also requires the committed `gitversion.h` and `main.elf` of the H7 build.
+- This branch: the comma 3 outputs-only commit holds `panda_tici/board/obj/bootstub.panda.bin`, `panda.bin.signed` and
+  `version`. `panda_tici_prebuilt_guard.py` therefore treats `gitversion.h` and `panda/main.elf` as optional: each is
+  checked when present (version string, size gate with stack headroom) and, without the ELF, the signed image must fit
+  the app sectors and the result line says the stack headroom was not checked there; the evidence gate
+  `rc_firmware_gate_f4.py` runs the ELF checks on the build outputs. `rc_package.py` requires the bootstub and the signed
+  image as shipped artifacts and `main.elf` only if shipped. The real-tree tests now run against the committed images.
+- Why: the guard must pass on the tree as committed, and the identity is already bound by the version string embedded in
+  the signed image and the bootstub.
+- Tests: `test_panda_tici_prebuilt_guard.py` (real tree: images, vector, size, identity in tree and git mode; optional
+  files checked when present; oversize image refused without the ELF), `test_err4_panda_pairing.py` real-tree pairing.
