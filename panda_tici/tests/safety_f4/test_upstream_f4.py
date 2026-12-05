@@ -8,11 +8,14 @@ from f4_common import PANDA_TICI
 
 # Imported files deliberately changed for this branch (each change is described in docs/tesla/DIVERGENCES_C3.md).
 MODIFIED = {
+  'SConscript',                            # F4-only build, identity, pins, link gate, shared keys
+  'board/bootstub.c',                      # F4-only guard
   'board/can.h',                           # dlc_to_len comes from the shim
   'board/can_comms.h',                     # host frames longer than 8 bytes are dropped
   'board/can_declarations.h',              # CANPacket_t comes from the shim
   'board/drivers/can_common.h',            # shared ignition.h (legacy Tesla 0x348)
   'board/drivers/can_common_declarations.h',
+  'board/main.c',                          # F4 guard, safety_f4.h, safety_tick(), relay fault reporting
   'tests/libpanda/SConscript',             # shim first on the include path
   'tests/libpanda/panda.c',                # safety_f4.h
 }

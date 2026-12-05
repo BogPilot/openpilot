@@ -117,3 +117,29 @@ work was read for behaviour only.
   frames sent, long frames dropped with the stream kept in sync for every chunk size, safety still applied, read-path
   wire format, shared 0x348 ignition).
 - Credits: comma.ai panda (MIT); ignition from BogPilot `opendbc/safety/ignition.h`.
+
+## Panda (F4): firmware entry and build script
+- Platforms: comma 3 internal panda (F4).
+- Reference behaviour: comma's last F4 panda builds F4 and H7 targets from one tree, includes the full
+  `opendbc/safety/safety.h` (every mode), calls `safety_tick(&current_safety_config)`, and relies on the old safety code
+  to raise `FAULT_RELAY_MALFUNCTION`. BogPilot's H7 board includes the live safety, calls `safety_tick()`, and reports
+  the relay fault itself from `relay_malfunction`.
+- Our behaviour:
+  - `board/main.c` and `board/bootstub.c` stop the build unless `STM32F4` is defined and `STM32H7`/`CANFD` are not;
+    `board/can_declarations.h` stops the build unless the 8-byte shim was picked up (16-byte packet).
+  - `board/main.c` includes the generated Tesla-only `board/safety_f4.h`, declares `can_set_checksum`/`can_send`
+    before it (used by the Pre-AP radar gateway, as on the H7 board), calls `safety_tick()`, and reports/recovers
+    `FAULT_RELAY_MALFUNCTION` on changes of `relay_malfunction`, as BogPilot's H7 board does.
+  - `SConscript` builds only the F4 `panda` target: the source pins (can.h hash, generated header check) run before
+    anything is written; the version string comes from `build_identity_f4.py`; the post-link gate must pass before the
+    `.bin` is made and again (`--signed`) on the signed image, which is the default target; signing keys and tools are
+    BogPilot's existing `panda/board/crypto` (no keys are duplicated).
+  - Not ported from BogPilot's H7 main loop: the siren-on-power-loss and heartbeat tick counter (they depend on H7
+    voltage/sound hardware; comma's F4 main loop is kept there).
+  - Health packet stays comma's F4 version (HEALTH_PACKET_VERSION 16, CAN_HEALTH_PACKET_VERSION 5, CAN_PACKET_VERSION 4).
+- Why: one firmware, one safety mode set (SILENT, NOOUTPUT, ELM327, TESLA), no silent fallback to the 64-byte layout or
+  to an H7 build, and the same relay fault reporting as the H7 board.
+- Safety-relevant: yes (entry point and fault reporting). Nothing in the safety code changes.
+- Tests: `panda_tici/tests/safety_f4/test_f4_board_integration.py` (static checks of the board entry and build script);
+  the ARM build, link gate on the real ELF, MISRA and device checks are listed as pending in the panda notes.
+- Credits: comma.ai panda (MIT); relay fault block from BogPilot's H7 `board/main.c`.

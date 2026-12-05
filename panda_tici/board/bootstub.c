@@ -1,3 +1,8 @@
+// This tree builds only the comma 3 (tici) internal panda: STM32F413, classic CAN.
+#if !defined(STM32F4) || defined(STM32H7) || defined(CANFD)
+  #error "panda_tici builds only the comma 3 STM32F4 firmware"
+#endif
+
 #define VERS_TAG 0x53524556
 #define MIN_VERSION 2
 
