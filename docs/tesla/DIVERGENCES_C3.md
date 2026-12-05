@@ -31,8 +31,14 @@ work was read for behaviour only.
   hooks, safety_tick, heartbeat and relay logic) is the live code byte for byte. The header records the live
   `safety.h` sha256; `gen_safety_f4.py --check` fails on any hand edit or when `safety.h` changes.
   A request for any other mode returns -1 from `set_safety_hooks` and the firmware falls back to SILENT (no output).
+  The generator appends one fixed line that references `crc8_update` (a static helper in `helpers.h` used only by
+  modes not built for F4), so `-Wunused-function -Werror` stays on for all other code.
 - Why: F4 RAM. With every mode and 8-byte packets the image would end about 5.6 KB past the stack top; Tesla-only
   leaves an estimated 17.5 KB (to be confirmed by the link gate on a real build).
 - Safety-relevant: yes. No Tesla check is removed or changed; non-Tesla cars get no output on this panda.
-- Tests: `panda_tici/tests/safety_f4/test_gen_safety_f4.py`.
+- Tests: `panda_tici/tests/safety_f4/test_gen_safety_f4.py`; `test_f4_libsafety.py` builds the live libsafety test
+  harness twice on the host (H7 reference and F4 variant, UBSan on) and checks: packet size, the exact registry, the
+  SILENT fallback, and that identical CAN/time/controls sequences give identical rx/tx/fwd results and safety state for
+  every Tesla parameter family (with three core-safety mutants as negative controls, all caught);
+  `test_f4_ignition.py` runs the legacy 0x348 ignition vectors on both builds.
 - Credits: BogPilot safety code (unchanged); generator is new.

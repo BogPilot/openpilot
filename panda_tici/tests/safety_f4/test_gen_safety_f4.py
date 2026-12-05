@@ -32,7 +32,9 @@ class TestGenSafetyF4(unittest.TestCase):
     self.assertEqual(gen.generate(self.live), gen.generate(self.live))
 
   def test_only_mode_includes_and_registry_rows_removed(self):
-    out = gen.generate(self.live).split('\n')
+    text = gen.generate(self.live)
+    self.assertTrue(text.endswith(gen.FOOTER))
+    out = text[:-len(gen.FOOTER)].split('\n')
     self.assertRegex(out[0], gen.HEADER_RE)
     removed, added = [], []
     for line in difflib.ndiff(self.live.split('\n'), out[1:]):

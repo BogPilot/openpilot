@@ -495,3 +495,7 @@ void speed_mismatch_check(const float speed_2) {
     controls_allowed = false;
   }
 }
+
+// F4 build only (added by gen_safety_f4.py): crc8_update in helpers.h is used only by modes not built
+// for F4. This reference keeps -Wunused-function on for all other code.
+__attribute__((used)) static uint8_t (*const safety_f4_crc8_update_ref)(uint8_t initial_crc, uint8_t data, uint8_t poly) = crc8_update;
