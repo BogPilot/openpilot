@@ -10,6 +10,7 @@ from panda_tici.python import Panda, PandaDFU, PandaFirmwareMismatch, PandaRefus
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware.comma.device_id import is_tizi_test
 from openpilot.common.swaglog import cloudlog
 
 
@@ -176,7 +177,28 @@ def flash_panda() -> None:
   cloudlog.warning("done flashing panda")
 
 
+def idle_on_tizi_test() -> None:
+  """Test branch, comma 3X: this pandad speaks USB to the F4 panda, which the 3X does not have. Leave the 3X's own
+  panda completely alone (no scan, no reset, no flash, no DFU) and wait to be stopped, so the manager does not
+  restart-loop the process. The stock SPI pandad is not part of this branch."""
+  stop = False
+
+  def handler(signum, frame):
+    nonlocal stop
+    stop = True
+
+  signal.signal(signal.SIGINT, handler)
+  signal.signal(signal.SIGTERM, handler)
+  cloudlog.warning("pandad: comma 3X test branch, the internal panda is not driven and is left untouched")
+  while not stop:
+    time.sleep(0.5)
+
+
 def main() -> None:
+  if is_tizi_test():
+    idle_on_tizi_test()
+    return
+
   # signal pandad to close the relay and exit
   def signal_handler(signum, frame):
     cloudlog.info(f"Caught signal {signum}, exiting")
