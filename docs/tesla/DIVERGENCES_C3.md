@@ -68,6 +68,8 @@ across directories). Each line names the entry that explains the change.
 - `docs/tici/BETA_TESTING.md`: "Beta-test guide and measurement script".
 - `tools/bogpilot/c3_measure.py`: "Beta-test guide and measurement script".
 - `tools/bogpilot/tests/test_c3_measure.py`: "Beta-test guide and measurement script".
+- `tools/bogpilot/rc_package.py`: "Packaging: updater script and gated updater prebuilts".
+- `tools/bogpilot/tests/test_c3_rc_package_updater.py`: "Packaging: updater script and gated updater prebuilts".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -91,9 +93,8 @@ built from this tree must be newer than their last source change.
   `f92c0a9b41613e063b6a1cd086729f5555d9df6482249e171ed1e276272cad7d`, 24,709,520 bytes. The same bytes as the base's
   `openpilot/common/hardware/comma/updater` (renamed only; the report lists it as added and the old name as replaced by
   the wrapper script). **Release-artifact gate: pending** (unchanged bytes; it still has to run on AGNOS 18.4).
-- Follow-up for packaging: `tools/bogpilot/rc_package.py:190` treats `openpilot/common/hardware/comma/updater` as the
-  native updater artifact. On this branch that path is the wrapper script and the two binaries above are the artifacts;
-  release packaging for this branch must list them before it is used.
+- Packaging: `tools/bogpilot/rc_package.py` treats `openpilot/common/hardware/comma/updater` as the wrapper script and
+  the two binaries above as gated prebuilts; see "Packaging: updater script and gated updater prebuilts".
 
 ## Branch scaffolding: divergence doc, report tool, README section
 - Platforms: comma 3 only (this branch).
@@ -289,3 +290,23 @@ built from this tree must be newer than their last source change.
   parsers, sampling with a fake message source and clock, boot-to-UI, report files only in the output folder, a
   failed message sample still writes the report).
 - Credits: field names from this tree's `openpilot/cereal/log.capnp` and `services.py`.
+
+## Packaging: updater script and gated updater prebuilts
+- Platforms: comma 3 (packaging tool, host only).
+- Reference behavior: bogpilot-tesla-fix `tools/bogpilot/rc_package.py` lets `openpilot/common/hardware/comma/updater`
+  differ from source when it is in the artifact manifest, the same way as the native build outputs.
+- Our behavior: `updater` is the wrapper script. It must be tracked source byte for byte (no manifest override), an
+  executable text file starting with `#!`, under 64 KiB, with no NUL bytes and not an ELF, and it is refused if the
+  artifact manifest lists it. `updater_magic` (Python zipapp, manifest format `data`) and `updater_weston` (manifest
+  format `elf-aarch64`) are gated prebuilts: when the wrapper ships, both must ship and be in the artifact manifest at
+  mode 0755 with their own format, size and sha256. The report lists them under `gated_prebuilts` and adds a
+  "release-artifact gate still required" prerequisite; `provenance_gate_pass` stays false as before. A tree without
+  the wrapper gets the same report as before plus an empty `gated_prebuilts`.
+- Why: the old rule would let a manifest replace the wrapper with a different file and would not require either real
+  updater to be checksummed.
+- Safety-relevant: no runtime change. Packaging only gets stricter; nothing is built or installed.
+- Tests: `tools/bogpilot/tests/test_c3_rc_package_updater.py` (paths and formats match this tree; wrapper plus both
+  manifested prebuilts pass and stay gated; tree without the wrapper unchanged; wrapper in the manifest, wrapper as ELF,
+  not a script, not executable, a zipapp or too big; each prebuilt unmanifested, missing, wrong format, wrong mode, wrong
+  checksum; an edited wrapper is source drift). The existing `tools/bogpilot/tests/test_rc_package.py` still passes.
+- Credits: written for this branch on top of the existing packaging tool.

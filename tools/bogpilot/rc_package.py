@@ -32,6 +32,13 @@ SOURCE_REQUIRED = (
   "rednose_repo/rednose/__init__.py",
   "tinygrad_repo/tinygrad/__init__.py",
 )
+# The AGNOS updater entry point is a small text wrapper script (tracked source, never a build artifact). It execs one
+# of two committed prebuilt updaters, which ship only as manifested 0755 artifacts behind the release-artifact gate:
+# updater_magic is a Python zipapp ("data"), updater_weston is an AArch64 ELF.
+UPDATER_SCRIPT = "openpilot/common/hardware/comma/updater"
+UPDATER_SCRIPT_MAX_BYTES = 64 * 1024
+GATED_PREBUILTS = {"openpilot/common/hardware/comma/updater_magic": "data",
+                   "openpilot/common/hardware/comma/updater_weston": "elf-aarch64"}
 MODELS = ("driving_tinygrad.pkl", "dmonitoring_model_tinygrad.pkl",
           "dm_warp_1344x760_tinygrad.pkl", "dm_warp_1928x1208_tinygrad.pkl",
           "driving_warp_1344x760_tinygrad.pkl", "driving_warp_1928x1208_tinygrad.pkl")
@@ -187,7 +194,7 @@ def inventory(root, ref, artifacts, prefix="", exclusions=None):
   def native_override(name):
     return (name in NATIVE_REQUIRED or name.startswith("panda/board/obj/") or
             name.endswith((".so", ".elf", ".bin", ".bin.signed")) or
-            name == "openpilot/common/hardware/comma/updater")
+            name in GATED_PREBUILTS)
   if any(prefix + n not in artifacts or not native_override(prefix + n) for n in changed):
     raise ValueError("source differs from candidate")
   result = {}
@@ -265,6 +272,11 @@ def verify(root, candidate, manifest, shipping_manifest=None):
     if entry.get("format") not in ("elf-aarch64", "elf-arm", "data"):
       raise ValueError("unsupported artifact format")
     artifacts[name] = entry
+  if UPDATER_SCRIPT in artifacts:
+    raise ValueError("updater is a script, not an artifact: " + UPDATER_SCRIPT)
+  for name, fmt in GATED_PREBUILTS.items():
+    if name in artifacts and (artifacts[name]["format"] != fmt or artifacts[name]["mode"] != "0755"):
+      raise ValueError(f"gated prebuilt must be a 0755 {fmt} artifact: " + name)
   catalog = source_catalog(root, candidate)
   exclusions = {}
   if shipping_manifest is not None:
@@ -286,6 +298,10 @@ def verify(root, candidate, manifest, shipping_manifest=None):
   for name in SOURCE_REQUIRED + NATIVE_REQUIRED:
     if name not in names:
       raise ValueError("required runtime/source inventory missing: " + name)
+  if UPDATER_SCRIPT in names:
+    for name in GATED_PREBUILTS:
+      if name not in names or name not in artifacts:
+        raise ValueError("updater script ships without its gated prebuilt: " + name)
   if not (root / "launch_env.sh").read_text().find('AGNOS_VERSION="19.9"') >= 0:
     raise ValueError("launcher AGNOS mismatch")
   for model in MODELS:
@@ -345,6 +361,9 @@ def verify(root, candidate, manifest, shipping_manifest=None):
     if name.endswith(".pem") and (b"PRIVATE KEY" in path.read_bytes() or b"BEGIN CERTIFICATE" not in path.read_bytes()):
       raise ValueError("not a public CA certificate")
     elf = head.startswith(b"\x7fELF")
+    if name == UPDATER_SCRIPT and (elf or not head.startswith(b"#!") or not mode & 0o111 or
+                                   info.st_size > UPDATER_SCRIPT_MAX_BYTES or b"\0" in path.read_bytes()):
+      raise ValueError("updater must be the executable wrapper script: " + name)
     if elf or name.endswith(".so") or (name.startswith("panda/board/obj/") and not name.endswith("/.placeholder")):
       if name not in artifacts:
         raise ValueError("unmanifested native/firmware artifact: " + name)
@@ -373,6 +392,11 @@ def verify(root, candidate, manifest, shipping_manifest=None):
   check_err4_panda_pairing(root, json.loads((root / ".panda-source.json").read_text())["source_sha256"][:8])
   check_metadata_runtime(root, names)
   build_metadata = generate_build_metadata(root, candidate)
+  gated = sorted(n for n in GATED_PREBUILTS if n in names)
+  prerequisites = ["assembled native/runtime gate still required", "AGNOS 19.9 comma3X only",
+                   "DEBUG policy unchanged; no automatic flash", "known-good rollback source+artifacts required"]
+  if gated:
+    prerequisites.append("release-artifact gate still required for gated prebuilts: " + ", ".join(gated))
   return {"schema": 1, "kind": "cataloged-excluded-source-test-build" if exclusions else "full-tree-test-build",
           "source_scope": "cataloged_source_with_explicit_exclusions" if exclusions else "complete_tracked_source_and_explicit_artifacts",
           "source_catalog": catalog, "source_catalog_sha256": hashlib.sha256(canonical(catalog)).hexdigest(),
@@ -385,8 +409,7 @@ def verify(root, candidate, manifest, shipping_manifest=None):
           "panda_source_manifest_sha256": provenance,
           "build_metadata": build_metadata.decode(),
           "build_metadata_sha256": hashlib.sha256(build_metadata).hexdigest(),
-          "prerequisites": ["assembled native/runtime gate still required", "AGNOS 19.9 comma3X only",
-                            "DEBUG policy unchanged; no automatic flash", "known-good rollback source+artifacts required"]}
+          "gated_prebuilts": gated, "prerequisites": prerequisites}
 
 
 def outside(root, path):
