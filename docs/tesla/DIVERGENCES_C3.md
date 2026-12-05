@@ -40,6 +40,9 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/updater_magic`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
 - `openpilot/common/hardware/comma/updater_weston`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
 - `tools/bogpilot/tests/test_c3_updater_wrapper.py`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
+- `openpilot/system/manager/process.py`: "UI restart after a crash".
+- `openpilot/system/manager/process_config.py`: "UI restart after a crash".
+- `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
@@ -138,3 +141,22 @@ built from this tree must be newer than their last source change.
   weston-ready active, inactive, no systemctl; bad argument counts; missing or non-executable updater; launch path
   unchanged; shellcheck when installed). Not run on a comma 3 yet.
 - Credits: comma `release-tici` updater (MIT). Selection behaviour as dragonpilot, no code copied.
+
+## UI restart after a crash
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `openpilot/system/manager/process.py` (`ensure_running`, `start`) never
+  relaunches a process that exited on its own: `start()` returns while `proc` is set, so a crashed `ui` stays down
+  until the manager restarts. dragonpilot 0.11.1 (`system/manager/process.py:70,171,178,257`,
+  `process_config.py:101`) relaunches `ui` when it has died.
+- Our behavior: `ManagerProcess.restart_if_crash` (default False) and a `restart_if_crash` argument on `PythonProcess`.
+  `ensure_running` calls the new `restart_if_crashed()` for each process that should run: if it is marked, has exited
+  and is not being stopped, the crash is logged with its exit code and the process is cleared so the same loop starts
+  it again. Restarts of one process are at least `CRASH_RESTART_MIN_INTERVAL` (2 s) apart, so a UI that crashes at once
+  cannot respawn on every manager loop. Only `ui` is marked (`process_config.py`). Every other process is unchanged.
+- Why: on the comma 3 the UI runs on a new display stack (AGNOS 18.4 userspace on the comma 3 kernel); an EGL or
+  display failure would otherwise leave the boot background on screen with no driving UI until a reboot.
+- Safety-relevant: low. The UI shows alerts, so bringing it back is protective; control, panda and alert generation
+  do not depend on the UI process. The rate limit is stricter than dragonpilot (which has none).
+- Tests: `tools/bogpilot/tests/test_c3_ui_restart.py` (crashed ui relaunched; crashed unmarked Python and native
+  processes stay down; rate limit; not restarted when it should not run; running ui untouched; only ui is marked).
+- Credits: behaviour as dragonpilot, written for this branch; no code copied.
