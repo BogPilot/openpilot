@@ -62,7 +62,7 @@ def test_script_plus_manifested_prebuilts_pass_and_stay_gated(fx):
 def test_no_updater_keeps_report_unchanged(fx):
   report = fx.verify()
   assert report["gated_prebuilts"] == []
-  assert report["prerequisites"] == ["assembled native/runtime gate still required", "AGNOS 19.9 comma3X only",
+  assert report["prerequisites"] == ["assembled native/runtime gate still required", "AGNOS 18.4 with the 12.8 abl and boot, comma 3 only",
                                      "DEBUG policy unchanged; no automatic flash",
                                      "known-good rollback source+artifacts required"]
 

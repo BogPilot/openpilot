@@ -147,6 +147,9 @@ def test_cli(tmp_path, capsys):
 
 
 def test_rc_package_verify_runs_the_pairing_check():
-  assert rc_package.check_err4_panda_pairing is m.check
+  # comma 3: the package pairs the code 4 recovery with the F4 firmware (check_c3_firmware); the H7 check is not used.
+  assert rc_package.err4_panda_pairing.PANDA_RULE_FILE == m.PANDA_RULE_FILE
   src = Path(rc_package.__file__).read_text()
-  assert src.index("validate_panda(root, candidate, exclusions)\n") < src.index("check_err4_panda_pairing(root,")
+  start = src.index("validate_panda(root, candidate, exclusions)\n")
+  assert src.find("firmware = check_c3_firmware(root, candidate, names)", start) > start
+  assert "check_err4_panda_pairing(" not in src

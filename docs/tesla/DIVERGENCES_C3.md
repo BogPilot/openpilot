@@ -92,6 +92,12 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_rc_firmware_gate_f4.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
 - `tools/bogpilot/tests/test_err4_panda_pairing.py`: "H7 panda identity checks retired on the comma 3".
 - `tools/bogpilot/tests/test_panda_prebuilt_guard.py`: "H7 panda identity checks retired on the comma 3".
+- `tools/bogpilot/tests/test_c3_rc_package_184.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/tests/test_rc_package.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/tests/test_rc_build_gate.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/RC_BUILD_GATE.md`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/docs/rc_package.md`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
+- `tools/bogpilot/err4_panda_pairing.py`: "Packaging: release package and build gate for AGNOS 18.4 and the F4 panda".
 - `panda_tici/**`: Tesla-only F4 panda firmware source and its tests, the "Panda (F4)" entries.
 
 ## Per-feature divergence files
@@ -571,3 +577,28 @@ built from this tree must be newer than their last source change.
   once; the 18.4 userdata rows unchanged; never in `agnos.json` or the pins; fails without the 12.8 row; an 18.4 row
   would win).
 - Credits: comma.ai openpilot (MIT) manifests.
+
+## Packaging: release package and build gate for AGNOS 18.4 and the F4 panda
+
+- Reference behavior: the comma 3X package and build gate (`tools/bogpilot/rc_package.py`,
+  `tools/bogpilot/rc_build_gate.py`) require `agnos_version` 19.9, the H7 firmware outputs, the H7 code 4 pairing and the
+  build environment `agnos:19.9-build/aarch64`.
+- This branch: both require `agnos_version` 18.4. `rc_package.py` adds `check_c3_agnos` (shipped `agnos.json` passes
+  `c3_manifest.check_manifest`, 18.4 rows with the 12.8 abl and boot; `all-partitions.json` carries every flash row
+  unchanged plus the 12.8 `userdata_30` row; the pin still says 18.4 with abl and boot from 12.8) and `check_c3_firmware`
+  (F4 prebuilt guard, untracked `.panda-tici-source.json` for the exact candidate checked against the files, F4 source
+  pins, and the AP1 code 4 recovery paired with the F4 firmware rule). Required firmware artifacts are the F4
+  `panda.bin.signed` and `panda/main.elf`; firmware output rules cover `panda_tici/board/obj/` too. The H7
+  `.panda-source.json` check is kept; the H7 pairing call is replaced. The report records both AGNOS manifest hashes and
+  the F4 firmware result. `rc_build_gate.py` accepts the untracked F4 provenance file, allows ARM32 firmware ELFs under
+  `panda_tici/board/obj/`, and expects the build environment `agnos:18.4-container/aarch64`; the ION VisionBuf evidence
+  is still required.
+- Why: the comma 3 runs AGNOS 18.4 userspace with the 12.8 abl and boot and only the internal F4 panda, so the 3X values
+  would refuse every comma 3 package, and the H7 pairing does not cover the firmware that actually runs.
+- Tests: `tools/bogpilot/tests/test_c3_rc_package_184.py` (real composed manifests: pass, missing file, 18.4 boot hash,
+  missing `userdata_30`, changed abl row, 19.9 pin; F4 firmware on a copy of the real F4 sources with synthetic
+  prebuilts: pass and paired, provenance for another commit, provenance missing, F4 source change, code 4 rule removed).
+  `test_rc_package.py` uses the real AGNOS files, synthetic F4 outputs and a stubbed F4 check; 19.9 is now refused.
+  `test_rc_build_gate.py` adds the F4 ELF, 19.9 refusal and F4 provenance cases. `test_c3_rc_package_updater.py` and
+  `test_err4_panda_pairing.py` follow the new prerequisites and call.
+- Validation: host pytest only; no package was built for a device and nothing was installed.
