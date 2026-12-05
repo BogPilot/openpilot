@@ -88,6 +88,11 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/camerad/**`: AR0231 camera, `DIVERGENCES_C3_camera_ar0231.md`.
 - `tools/bogpilot/rc_build_gate.py`: comma 3 packaging and release gates, `DIVERGENCES_C3_launch_tici.md` and `docs/tici/AGNOS_C3.md`.
 - `tools/bogpilot/tests/**`: host tests for the entries above (carport, AGNOS, pandad, camera, packaging).
+- `tools/bogpilot/panda_tici_prebuilt_guard.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/rc_firmware_gate_f4.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/RC_FIRMWARE_GATE_F4.md`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
+- `tools/bogpilot/tests/test_rc_firmware_gate_f4.py`: "Panda (F4): prebuilt guard and firmware evidence gate".
 - `panda_tici/**`: Tesla-only F4 panda firmware source and its tests, the "Panda (F4)" entries.
 
 ## Per-feature divergence files
@@ -507,3 +512,32 @@ built from this tree must be newer than their last source change.
   pandad wiring, and the image path shared by the build and its readers.
 - Credits: comma.ai panda python package and DFU code (MIT); pandad.py from BogPilot.
 
+## Panda (F4): prebuilt guard and firmware evidence gate
+- Platforms: comma 3 internal panda (F4). Host tools only; the H7 guard and gate are unchanged.
+- Reference behaviour: BogPilot `tools/bogpilot/panda_prebuilt_guard.py` refuses a commit whose prebuilt H7 firmware
+  (`panda/board/obj/version`) does not carry the panda source identity of that commit, and
+  `tools/bogpilot/rc_firmware_gate.py` checks the evidence of two preserved H7 builds (source manifest, archive, pinned
+  certificates, flags and toolchain, debug signature, repeat build). Neither knows the F4 image.
+- Our behaviour: two F4 tools with the same structure.
+  `tools/bogpilot/panda_tici_prebuilt_guard.py` (root or git mode) refuses unless `panda_tici/board/obj/version` is a
+  clean `DEV-<commit>-c-<id>-DEBUG` whose identity equals the F4 source identity of the tree
+  (`panda_tici/build_identity_f4.py` inventory), `gitversion.h` carries it, `panda.bin.signed` has a valid length header
+  and VERS 2 footer and embeds exactly that version, and `panda/main.elf` embeds it and passes `panda_tici/f4_link_gate.py`
+  with the committed signed size. Root mode also checks the F4 source pins; git mode checks that the version's source
+  commit is an ancestor with the same identity. `tools/bogpilot/rc_firmware_gate_f4.py` is the F4 evidence gate: target
+  `tici-f4` manifest (`.panda-tici-source.json`), independent F4 re-inventory of source and archive, pinned certificates
+  (the F4 build signs with the H7 tree's keys), every flag literal of `panda_tici/SConscript`, the DEBUG signing lines,
+  the pinned uv.lock toolchain (13.2.1, Arm GNU Toolchain 13.2.rel1), debug-key signature check, F4 compile flags
+  (no H7 or body flags), the size gate on each build and byte-identical repeat builds. It reuses the H7 gate's signature
+  helpers and the H7 guard's git inventory helper (imported, not changed).
+- Why: the comma 3 runs only the F4 image; the H7 checks say nothing about it, and a stale or oversized F4 image must
+  not be committed or released.
+- Safety-relevant: yes (release integrity). No firmware or runtime change; no file in the F4 identity scope is touched,
+  so the F4 identity of this tree is unchanged.
+- Tests: `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py` (on a copy of this tree's F4 sources with synthetic
+  prebuilts: pass in both modes; F4 source, safety mode and version header changes refused; H7-only and test-only
+  changes keep the F4 identity; source-pin break, foreign or dirty source commit, gitversion mismatch, stale or doubled
+  embedded version, malformed image, size-gate and hook failures, missing files refused; real tree checked once the
+  F4 prebuilt is committed). `tools/bogpilot/tests/test_rc_firmware_gate_f4.py` (synthetic RSA key and ELFs; each check
+  fails closed; real-tree pins and inventory match `build_identity_f4.py`).
+- Credits: BogPilot H7 guard and gate (structure); comma.ai panda (MIT) F4 limits through `f4_link_gate.py`.
