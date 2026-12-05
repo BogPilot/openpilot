@@ -24,10 +24,33 @@ function agnos_init {
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
-    while true; do
-      "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
-    done
+    if ! agnos_update_bounded "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"; then
+      # never go on to start openpilot on an AGNOS version this branch was not made for
+      while true; do sleep 60; done
+    fi
   fi
+}
+
+function agnos_update_bounded {
+  # Runs the AGNOS updater at most AGNOS_UPDATE_MAX_TRIES times, logging every exit. A successful update reboots
+  # the device from inside the updater, so getting past the loop means every try failed.
+  local updater="$1" agnos_py="$2" manifest="$3"
+  local max="${AGNOS_UPDATE_MAX_TRIES:-10}"
+  local delay="${AGNOS_UPDATE_RETRY_DELAY:-10}"
+  local log_dir="${AGNOS_UPDATE_LOG_DIR:-/data/log}"
+  local log try rc
+  mkdir -p "$log_dir" 2> /dev/null
+  log="$log_dir/agnos_c3_updater_$(date -u +%Y%m%dT%H%M%SZ).log"
+  for ((try = 1; try <= max; try++)); do
+    "$updater" "$agnos_py" "$manifest"
+    rc=$?
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) AGNOS updater exited with $rc (try $try of $max)" | tee -a "$log"
+    if [ "$try" -lt "$max" ]; then
+      sleep "$delay"
+    fi
+  done
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) AGNOS update failed $max times, openpilot not started. Reboot to try again." | tee -a "$log"
+  return 1
 }
 
 function launch {

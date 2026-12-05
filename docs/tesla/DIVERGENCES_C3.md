@@ -40,6 +40,8 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/manager/process.py`: "UI restart after a crash".
 - `openpilot/system/manager/process_config.py`: "UI restart after a crash".
 - `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
+- `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot".
+- `tools/bogpilot/tests/test_c3_agnos_update_loop.py`: "Bounded AGNOS updater loop at first boot".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
@@ -154,3 +156,23 @@ built from this tree must be newer than their last source change.
 - Tests: `tools/bogpilot/tests/test_c3_ui_restart.py` (crashed ui relaunched; crashed unmarked Python and native
   processes stay down; rate limit; not restarted when it should not run; running ui untouched; only ui is marked).
 - Credits: written for this branch on comma's manager (MIT).
+
+## Bounded AGNOS updater loop at first boot
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `launch_chffrplus.sh:27-29` runs the updater in `while true`, with no log of
+  each exit, so a failing updater respawns forever with nothing on screen. Stock comma 3 (`release-tici`
+  `launch_chffrplus.sh`) does the same.
+- Our behavior: `agnos_init` calls the new `agnos_update_bounded`, which runs the updater at most
+  `AGNOS_UPDATE_MAX_TRIES` times (default 10), `AGNOS_UPDATE_RETRY_DELAY` seconds apart (default 10), and appends one
+  UTC-stamped line per exit (exit code, try number) to `/data/log/agnos_c3_updater_<UTC>.log` and the launch output.
+  After the last failure it logs that openpilot was not started and `agnos_init` sleeps forever: openpilot is never
+  started on an AGNOS version the branch was not made for. A reboot starts the count again. The updater itself still
+  reboots the device on success.
+- Why: a first-boot update that cannot run (for example the wrong updater UI for the display stack) has to stop and
+  leave a log instead of spinning; SSH stays up for diagnosis.
+- Safety-relevant: device bring-up only. Fails closed: no path from a failed update to starting openpilot.
+- Tests: `tools/bogpilot/tests/test_c3_agnos_update_loop.py` (exactly N tries for exit codes 1, 0 and 137, one log
+  line per try plus the final line, default 10 tries, `agnos_init` halts after the failure branch, script syntax).
+- Credits: written for this branch.
+- Open: the try count and delay are a first choice; the partition-swap hardening in `agnos.py` may set its own retry
+  bound, and the two should agree.
