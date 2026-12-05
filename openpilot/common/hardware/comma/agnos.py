@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+
 import hashlib
+import importlib.util
 import json
 import lzma
 import os
 import struct
 import subprocess
+import sys
 import time
 from collections.abc import Generator
 
@@ -13,6 +17,35 @@ import requests
 SPARSE_CHUNK_FMT = struct.Struct('H2xI4x')
 
 AGNOS_MANIFEST_FILE = "openpilot/system/hardware/comma/agnos.json"
+
+
+def _load_sibling(name: str):
+  # loaded by file path so the flash path never imports the openpilot package tree
+  key = "agnos_c3_" + name
+  if key not in sys.modules:
+    spec = importlib.util.spec_from_file_location(key, os.path.join(os.path.dirname(os.path.realpath(__file__)), name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[key] = mod
+    spec.loader.exec_module(mod)
+  return sys.modules[key]
+
+
+c3 = _load_sibling("c3_preflight")
+c3_manifest = _load_sibling("c3_manifest")
+
+# comma 3 branch: everything below is refused unless these hold (see c3_preflight.py)
+PARTLABEL_DIR = "/dev/disk/by-partlabel"
+MODEL_PATH = c3.MODEL_PATH
+VERSION_PATH = "/VERSION"
+LOG_DIR = c3.LOG_DIR
+ABCTL_RUNNER = subprocess.run
+CHECK_MANIFEST = c3_manifest.load_checked
+STOCK_VERSION = c3_manifest.STOCK_TICI_AGNOS_VERSION
+STOCK_ABL_HASH = c3_manifest.STOCK_TICI_ABL_HASH
+STOCK_BOOT_HASH = c3_manifest.STOCK_TICI_BOOT_HASH
+TARGET_VERSION = c3_manifest.AGNOS_VERSION
+MAX_FLASH_ROUNDS = 3
+C3Error = (c3.C3SafetyError, c3_manifest.C3ManifestError)
 
 
 class StreamingDecompressor:
@@ -92,8 +125,8 @@ def noop(f: StreamingDecompressor) -> Generator[bytes, None, None]:
 
 
 def get_target_slot_number() -> int:
-  current_slot = subprocess.check_output(["abctl", "--boot_slot"], encoding='utf-8').strip()
-  return 1 if current_slot == "_a" else 0
+  # strict: anything but _a/_b raises instead of defaulting to a slot that may be the running one
+  return c3.inactive_slot_number(c3.read_boot_slot(ABCTL_RUNNER))
 
 
 def slot_number_to_suffix(slot_number: int) -> str:
@@ -102,7 +135,7 @@ def slot_number_to_suffix(slot_number: int) -> str:
 
 
 def get_partition_path(target_slot_number: int, partition: dict) -> str:
-  path = f"/dev/disk/by-partlabel/{partition['name']}"
+  path = os.path.join(PARTLABEL_DIR, partition['name'])
 
   if partition.get('has_ab', True):
     path += slot_number_to_suffix(target_slot_number)
@@ -114,7 +147,7 @@ def get_raw_hash(path: str, partition_size: int) -> str:
   raw_hash = hashlib.sha256()
   pos, chunk_size = 0, 1024 * 1024
 
-  with open(path, 'rb+') as out:
+  with open(path, 'rb') as out:
     while pos < partition_size:
       n = min(chunk_size, partition_size - pos)
       raw_hash.update(out.read(n))
@@ -140,14 +173,14 @@ def verify_partition(target_slot_number: int, partition: dict[str, str | int], f
   if full_check:
     return get_raw_hash(path, partition_size) == partition_hash.lower()
   else:
-    with open(path, 'rb+') as out:
+    with open(path, 'rb') as out:
       out.seek(partition_size)
       return out.read(64) == partition_hash.lower().encode()
 
 
 def clear_partition_hash(target_slot_number: int, partition: dict) -> None:
   path = get_partition_path(target_slot_number, partition)
-  with open(path, 'wb+') as out:
+  with open(path, 'r+b') as out:
     partition_size = partition['size']
 
     out.seek(partition_size)
@@ -159,7 +192,7 @@ def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog)
   path = get_partition_path(target_slot_number, partition)
   downloader = StreamingDecompressor(partition['url'])
 
-  with open(path, 'wb+') as out:
+  with open(path, 'r+b') as out:
     # Flash partition
     last_p = 0
     raw_hash = hashlib.sha256()
@@ -202,39 +235,95 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
 
   # Write hash after successful flash
   if not full_check:
-    with open(path, 'wb+') as out:
+    with open(path, 'r+b') as out:
       out.seek(partition['size'])
       out.write(partition['hash_raw'].lower().encode())
 
 
-def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
-  update = json.load(open(manifest_path))
-  for partition in update:
-    if not partition.get('full_check', False):
-      clear_partition_hash(target_slot_number, partition)
+def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple[list, str]:
+  """comma 3 gate before any write: model, pinned manifest, inactive target, forward-only start."""
+  c3.require_tici(MODEL_PATH)
+  update = CHECK_MANIFEST(manifest_path)
+  running = c3.require_inactive(target_slot_number, ABCTL_RUNNER)
+  rows = {p['name']: p for p in update}
+  running_number = c3.slot_number(running)
+  abl = get_raw_hash(get_partition_path(running_number, rows['abl']), rows['abl']['size'])
+  boot = get_raw_hash(get_partition_path(running_number, rows['boot']), rows['boot']['size'])
+  version = c3.read_os_version(VERSION_PATH)
+  log(f"model ok, AGNOS {version!r}, running {running}, target {target_slot_number}, manifest {manifest_path}, "
+      f"running abl {abl}, running boot {boot}")
+  decision = c3.forward_only_decision(version, abl, boot, STOCK_VERSION, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
+  log(f"preflight decision: {decision}")
+  return update, decision
 
-  while True:
-    out = subprocess.check_output(f"abctl --set_active {target_slot_number}", shell=True, stderr=subprocess.STDOUT, encoding='utf8')
-    if ("No such file or directory" not in out) and ("lun as boot lun" in out):
-      cloudlog.info(f"Swap successful {out}")
-      break
-    else:
-      cloudlog.error(f"Swap failed {out}")
+
+def full_readback(update: list, target_slot_number: int, log) -> bool:
+  ok = True
+  for partition in update:
+    good = verify_partition(target_slot_number, partition, force_full_check=True)
+    log(f"read-back {partition['name']} slot {target_slot_number}: {'ok' if good else 'MISMATCH'}")
+    ok = ok and good
+  return ok
+
+
+def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
+  log = c3.RunLog(LOG_DIR, cloudlog)
+  try:
+    update, decision = c3_checked_update(manifest_path, target_slot_number, log)
+    if decision != "flash":
+      raise c3.C3SafetyError(f"not swapping: preflight decision is {decision!r}")
+    if not full_readback(update, target_slot_number, log):
+      raise c3.C3SafetyError("target slot does not match the manifest; not switching slots")
+
+    for partition in update:
+      if not partition.get('full_check', False):
+        clear_partition_hash(target_slot_number, partition)
+
+    if not c3.set_active_checked(target_slot_number, ABCTL_RUNNER, log):
+      raise c3.C3SafetyError(f"abctl --set_active {target_slot_number} did not apply; staying on the running slot, do not reboot")
+    log(f"swap to slot {target_slot_number} confirmed by abctl output")
+  except C3Error as e:
+    log(f"swap refused: {e}")
+    raise
+  finally:
+    log.close()
 
 
 def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, standalone=False) -> None:
-  update = json.load(open(manifest_path))
+  log = c3.RunLog(LOG_DIR, cloudlog)
+  try:
+    _flash_agnos_update(manifest_path, target_slot_number, cloudlog, log, standalone)
+  except C3Error as e:
+    log(f"flash refused: {e}")
+    raise
+  finally:
+    log.close()
+
+
+def _flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, log, standalone=False) -> None:
+  update, decision = c3_checked_update(manifest_path, target_slot_number, log)
+  if decision == "already":
+    log("running slot already has this AGNOS; nothing to flash")
+    return
 
   cloudlog.info(f"Target slot {target_slot_number}")
+  for partition in update:
+    # record what the target slot held before writing (small images hashed in full, system by trailer)
+    if partition['full_check']:
+      before = get_raw_hash(get_partition_path(target_slot_number, partition), partition['size'])
+    else:
+      before = "trailer ok" if verify_partition(target_slot_number, partition) else "trailer cleared/mismatch"
+    log(f"before {partition['name']}: target {before}, expected {partition['hash_raw']}")
 
-  # set target slot as unbootable
-  subprocess.run(f"abctl --set_unbootable {target_slot_number}", shell=True)
+  # set target slot as unbootable (checked: never the running slot)
+  c3.set_unbootable_checked(target_slot_number, ABCTL_RUNNER, log)
 
   for partition in update:
     success = False
 
     for retries in range(10):
       try:
+        c3.require_inactive(target_slot_number, ABCTL_RUNNER)
         flash_partition(target_slot_number, partition, cloudlog, standalone)
         success = True
         break
@@ -248,15 +337,21 @@ def flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, st
       cloudlog.info(f"Failed to flash {partition['name']}, aborting")
       raise Exception("Maximum retries exceeded")
 
+  if not full_readback(update, target_slot_number, log):
+    raise c3.C3SafetyError("read-back after flashing does not match the manifest")
+
   cloudlog.info(f"AGNOS ready on slot {target_slot_number}")
+  log(f"AGNOS ready on slot {target_slot_number}")
 
 
 def verify_agnos_update(manifest_path: str, target_slot_number: int) -> bool:
-  update = json.load(open(manifest_path))
+  c3.require_tici(MODEL_PATH)
+  update = CHECK_MANIFEST(manifest_path)
+  c3.require_inactive(target_slot_number, ABCTL_RUNNER)
   return all(verify_partition(target_slot_number, partition) for partition in update)
 
 
-if __name__ == "__main__":
+def main(argv: list | None = None) -> int:
   import argparse
   import logging
 
@@ -266,22 +361,39 @@ if __name__ == "__main__":
   parser.add_argument("--verify", action="store_true", help="Verify and perform swap if update ready")
   parser.add_argument("--swap", action="store_true", help="Verify and perform swap, downloads if necessary")
   parser.add_argument("manifest", help="Manifest json")
-  args = parser.parse_args()
+  args = parser.parse_args(argv)
 
   logging.basicConfig(level=logging.INFO)
 
-  target_slot_number = get_target_slot_number()
-  if args.verify:
-    if verify_agnos_update(args.manifest, target_slot_number):
-      swap(args.manifest, target_slot_number, logging)
-      exit(0)
-    exit(1)
-  elif args.swap:
-    while not verify_agnos_update(args.manifest, target_slot_number):
-      logging.error("Verification failed. Flashing AGNOS")
-      flash_agnos_update(args.manifest, target_slot_number, logging, standalone=True)
+  # exit codes: 0 swapped (caller may reboot), 1 not ready, 2 refused/failed safely (do not reboot)
+  try:
+    target_slot_number = get_target_slot_number()
+    if args.verify:
+      if verify_agnos_update(args.manifest, target_slot_number):
+        swap(args.manifest, target_slot_number, logging)
+        return 0
+      return 1
+    elif args.swap:
+      for _ in range(MAX_FLASH_ROUNDS):
+        if verify_agnos_update(args.manifest, target_slot_number):
+          break
+        logging.error("Verification failed. Flashing AGNOS")
+        flash_agnos_update(args.manifest, target_slot_number, logging, standalone=True)
+      else:
+        if not verify_agnos_update(args.manifest, target_slot_number):
+          logging.error(f"AGNOS still not verified after {MAX_FLASH_ROUNDS} rounds; not swapping")
+          return 2
 
-    logging.warning(f"Verification succeeded. Swapping to slot {target_slot_number}")
-    swap(args.manifest, target_slot_number, logging)
-  else:
-    flash_agnos_update(args.manifest, target_slot_number, logging, standalone=True)
+      logging.warning(f"Verification succeeded. Swapping to slot {target_slot_number}")
+      swap(args.manifest, target_slot_number, logging)
+      return 0
+    else:
+      flash_agnos_update(args.manifest, target_slot_number, logging, standalone=True)
+      return 0
+  except C3Error as e:
+    logging.error(f"AGNOS update refused, device left on the running slot: {e}")
+    return 2
+
+
+if __name__ == "__main__":
+  sys.exit(main())
