@@ -45,6 +45,10 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
 - `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot".
 - `tools/bogpilot/tests/test_c3_agnos_update_loop.py`: "Bounded AGNOS updater loop at first boot".
+- `openpilot/selfdrive/ui/installer/installer.cc`: "Installer refuses every device but the comma 3".
+- `openpilot/selfdrive/ui/installer/installer_logic.h`: "Installer refuses every device but the comma 3".
+- `openpilot/selfdrive/ui/installer/tests/test_installer_logic.cc`: "Installer refuses every device but the comma 3".
+- `tools/bogpilot/tests/test_c3_installer_refusal.py`: "Installer refuses every device but the comma 3".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
@@ -182,3 +186,23 @@ built from this tree must be newer than their last source change.
 - Credits: written for this branch.
 - Open: the try count and delay are a first choice; the partition-swap hardening in `agnos.py` may set its own retry
   bound, and the two should agree.
+
+## Installer refuses every device but the comma 3
+- Platforms: comma 3 (refusal shown on every other device).
+- Reference behavior: bogpilot-tesla-fix `openpilot/selfdrive/ui/installer/installer.cc` reads the device tree model
+  only to choose the screen layout (`big_ui` for tici or tizi) and installs on any device. Stock comma 3
+  (`release-tici` `selfdrive/ui/installer/installer.cc`) has no device check either.
+- Our behavior: `installer::device_supported()` (new, `installer_logic.h`) accepts only the model `tici`. Before
+  anything else runs (also before the "finishing setup" path when `/data/continue.sh` exists), any other device, or a
+  model that cannot be read, gets a "Wrong device" screen ("<branch> is for the comma 3 only. This device is <model>.
+  Nothing was downloaded or installed."), a `refused:` line in `/data/bogpilot_installer.log`, and the installer exits
+  1, so AGNOS returns to setup. Nothing is cloned and `/data/continue.sh` is not written. The comma 3 path is unchanged.
+  Under `INSTALLER_TEST` the model file is read under `INSTALLER_TEST_ROOT`, like the other test paths.
+- Why: defence in depth. The branch's own start-up guard is the real protection; the installer is the first place a
+  wrong device can be stopped before a download.
+- Safety-relevant: fails closed; no change to driving code.
+- Tests: `openpilot/selfdrive/ui/installer/tests/test_installer_logic.cc` (accept and refuse cases);
+  `tools/bogpilot/tests/test_c3_installer_refusal.py` (host build with `INSTALLER_TEST` and a fake git: tizi, mici,
+  look-alike and missing or empty models are refused with no git call and nothing written; refused even with an
+  existing install; tici goes on to clone `bogpilot-tesla-c3` from `https://github.com/BogPilot/openpilot.git`).
+- Credits: BogPilot installer; written for this branch.

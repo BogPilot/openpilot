@@ -8,6 +8,7 @@
 //  - progress is parsed per '\r' update, so the bar and byte count move while git downloads
 //  - a log of every step is kept in /data/bogpilot_installer.log
 //  - after install, the boot background for this device type is installed (best effort)
+//  - comma 3 branch: any device other than the comma 3 (tici) is refused before anything is downloaded
 
 #include <algorithm>
 #include <cerrno>
@@ -84,7 +85,7 @@ Font font_display;
 FILE *g_log = nullptr;
 
 std::string device_type() {
-  std::ifstream f("/sys/firmware/devicetree/base/model");
+  std::ifstream f(data_path("/sys/firmware/devicetree/base/model"));
   std::string model((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
   model.erase(std::remove(model.begin(), model.end(), '\0'), model.end());
   size_t pos = model.rfind("comma ");
@@ -379,6 +380,21 @@ bool finish(std::string &err) {
   return true;
 }
 
+[[noreturn]] void refuse_device() {
+  log_line("refused: device=" + (DEVICE_TYPE.empty() ? std::string("unknown") : DEVICE_TYPE) + ", branch " + BRANCH_STR +
+           " is for the comma 3 only; nothing downloaded");
+  const std::string text = installer::refusal_text(DEVICE_TYPE, BRANCH_STR);
+  for (int s = ERROR_SCREEN_SECONDS; s > 0; s--) {
+    renderMessage("Wrong device", text + "\n\nReturning to setup in " + std::to_string(s) + " s.");
+    sleep_ms(1000);
+#ifdef INSTALLER_TEST
+    break;
+#endif
+  }
+  // exiting lets AGNOS start setup again
+  exit(1);
+}
+
 [[noreturn]] void fail(const std::string &title, const std::string &reason) {
   log_line("FAILED: " + title + ": " + reason);
   cleanup_tmp();
@@ -433,6 +449,12 @@ int main() {
   // never wait on a terminal prompt, and keep git messages in English for the progress parser
   setenv("GIT_TERMINAL_PROMPT", "0", 1);
   setenv("LC_ALL", "C", 1);
+
+  // fail closed: nothing below runs on a device this branch is not for
+  if (!installer::device_supported(DEVICE_TYPE)) {
+    open_log();
+    refuse_device();
+  }
 
   if (file_exists(CONTINUE_PATH)) {
     finishInstall();

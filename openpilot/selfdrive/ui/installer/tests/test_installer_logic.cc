@@ -69,6 +69,17 @@ int main() {
   CHECK(lines[2] == "Check Wi-Fi");
   for (const auto &l : wrap_text("averyveryverylongwordwithoutspaces here", 10)) CHECK(l.size() <= 10);
 
+  // comma 3 branch: only the comma 3 is supported, everything else (and an unreadable model) is refused
+  CHECK(device_supported("tici"));
+  CHECK(!device_supported("tizi"));
+  CHECK(!device_supported("mici"));
+  CHECK(!device_supported(""));
+  CHECK(!device_supported("comma tici"));
+  CHECK(!device_supported("TICI"));
+  CHECK(!device_supported("tici "));
+  CHECK(refusal_text("tizi", "bogpilot-tesla-c3").find("for the comma 3 only") != std::string::npos);
+  CHECK(refusal_text("", "bogpilot-tesla-c3").find("This device is unknown") != std::string::npos);
+
   if (failures == 0) std::printf("OK: installer logic tests passed\n");
   return failures == 0 ? 0 : 1;
 }
