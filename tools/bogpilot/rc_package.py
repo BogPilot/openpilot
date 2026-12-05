@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Offline C3X test-build inventory and deterministic local packaging, never installation."""
+"""Offline comma 3 (tici) test-build inventory and deterministic local packaging, never installation.
+
+Target: AGNOS 18.4 userspace with the AGNOS 12.8 abl and boot (openpilot/common/hardware/comma/agnos.json, checked
+against c3_manifest.py), and the comma 3 internal panda (F4) firmware in panda_tici/board/obj."""
 from __future__ import annotations
 
 import argparse
@@ -54,11 +57,23 @@ RELEASE_LIKE = ("release-tizi-staging", "release-mici-staging", "release-tizi", 
 ORIGIN = re.compile(r"(git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)")
 COMMIT_DATE = re.compile(r"'[0-9]+ [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4}'")
 HASH = re.compile(r"[0-9a-f]{64}")
+AGNOS_VERSION = "18.4"
+# The flash manifest and the full-device list, composed from AGNOS 18.4 with the 12.8 abl and boot (c3_manifest.py).
+AGNOS_MANIFEST = "openpilot/common/hardware/comma/agnos.json"
+ALL_PARTITIONS = "openpilot/common/hardware/comma/all-partitions.json"
+C3_MANIFEST = "openpilot/common/hardware/comma/c3_manifest.py"
+# comma 3 internal panda (F4) firmware outputs that must ship as manifested artifacts. There is no F4 bootstub output:
+# the stock comma 3 bootstub stays on the panda.
+FIRMWARE_DIRS = ("panda/board/obj/", "panda_tici/board/obj/")
+F4_FIRMWARE_REQUIRED = {"panda_tici/board/obj/panda.bin.signed": "data", "panda_tici/board/obj/panda/main.elf": "elf-arm"}
+F4_SOURCE_MANIFEST = ".panda-tici-source.json"
 
 try:
-  from tools.bogpilot.err4_panda_pairing import check as check_err4_panda_pairing
+  from tools.bogpilot import err4_panda_pairing
+  from tools.bogpilot import panda_tici_prebuilt_guard
 except ImportError:  # run as a script from tools/bogpilot
-  from err4_panda_pairing import check as check_err4_panda_pairing  # type: ignore[no-redef]
+  import err4_panda_pairing  # type: ignore[no-redef]
+  import panda_tici_prebuilt_guard  # type: ignore[no-redef]
 
 
 def canonical(value):
@@ -192,7 +207,7 @@ def inventory(root, ref, artifacts, prefix="", exclusions=None):
     raise ValueError("checkout HEAD does not match candidate/gitlink")
   changed = git(root, "diff", "--name-only", ref, "--").decode().splitlines()
   def native_override(name):
-    return (name in NATIVE_REQUIRED or name.startswith("panda/board/obj/") or
+    return (name in NATIVE_REQUIRED or name.startswith(FIRMWARE_DIRS) or
             name.endswith((".so", ".elf", ".bin", ".bin.signed")) or
             name in GATED_PREBUILTS)
   if any(prefix + n not in artifacts or not native_override(prefix + n) for n in changed):
@@ -252,6 +267,75 @@ def validate_panda(root, candidate, exclusions=None):
   return digest(path)
 
 
+def _load_module(path, name):
+  import importlib.util
+  spec = importlib.util.spec_from_file_location(name, path)
+  module = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(module)
+  return module
+
+
+def check_c3_agnos(root, names):
+  """The shipped AGNOS manifests are the pinned comma 3 composition: 18.4 rows with the 12.8 abl and boot."""
+  root = Path(root)
+  for name in (AGNOS_MANIFEST, ALL_PARTITIONS, C3_MANIFEST):
+    if name not in names:
+      raise ValueError("comma 3 AGNOS manifest file missing: " + name)
+  c3m = _load_module(root / C3_MANIFEST, "c3_manifest_pkg")
+  if c3m.AGNOS_VERSION != AGNOS_VERSION or tuple(c3m.FROM_12_8) != ("abl", "boot"):
+    raise ValueError("comma 3 AGNOS pin is not 18.4 with the 12.8 abl and boot")
+  update = json.loads((root / AGNOS_MANIFEST).read_text())
+  try:
+    c3m.check_manifest(update)
+  except c3m.C3ManifestError as exc:
+    raise ValueError("AGNOS manifest is not the pinned comma 3 composition: " + str(exc)) from None
+  full = {p["name"]: p for p in json.loads((root / ALL_PARTITIONS).read_text())}
+  for p in update:
+    if full.get(p["name"]) != p:
+      raise ValueError("all-partitions list differs from the flash manifest: " + p["name"])
+  missing = [n for n in getattr(c3m, "ALL_PARTITIONS_FROM_12_8_IF_MISSING", ()) if n not in full]
+  if missing:
+    raise ValueError("all-partitions list lacks: " + ",".join(missing))
+  return {"agnos_version": AGNOS_VERSION, "from_12_8": list(c3m.FROM_12_8),
+          "agnos_json_sha256": digest(root / AGNOS_MANIFEST), "all_partitions_sha256": digest(root / ALL_PARTITIONS)}
+
+
+def check_c3_firmware(root, candidate, names):
+  """F4 prebuilt guard, F4 source provenance and the code 4 recovery pairing, on the exact candidate checkout."""
+  root = Path(root)
+  guard = panda_tici_prebuilt_guard.check_root(root)
+  bi = _load_module(root / panda_tici_prebuilt_guard.BUILD_IDENTITY_FILE, "build_identity_f4_pkg")
+  manifest_path = root / F4_SOURCE_MANIFEST
+  if not manifest_path.is_file():
+    raise ValueError("F4 source provenance missing: run panda_tici/build_identity_f4.py export")
+  # Checked against the files, not against git status: the H7 and F4 manifests are both untracked exports.
+  data = json.loads(manifest_path.read_text())
+  if (data.get("schema") != 1 or data.get("target") != "tici-f4" or data.get("source_commit") != candidate or
+      data.get("dirty") is not False):
+    raise ValueError("F4 source provenance stale/dirty")
+  problems = bi.source_pins(root)
+  if problems:
+    raise ValueError("F4 source pins failed: " + "; ".join(problems))
+  files = bi.inventory(root)
+  if data.get("files") != files or data.get("source_sha256") != bi.digest(files):
+    raise ValueError("F4 source inventory mismatch")
+  if data.get("version") != (root / "common/version.h").read_text().strip():
+    raise ValueError("F4 source version mismatch")
+  version = (root / panda_tici_prebuilt_guard.VERSION_FILE).read_text().strip()
+  if version.rsplit("-", 2)[-2] != data["source_sha256"][:8]:
+    raise ValueError("F4 prebuilt identity differs from the F4 source provenance")
+  rule = "not present"
+  if err4_panda_pairing.recovery_present(root):
+    text = (root / err4_panda_pairing.PANDA_RULE_FILE).read_text()
+    if any(m not in text for m in err4_panda_pairing.PANDA_RULE_MARKERS):
+      raise ValueError("code 4 recovery present but the panda rule is missing")
+    if err4_panda_pairing.PANDA_RULE_FILE not in data["files"]:
+      raise ValueError("code 4 panda rule is not an F4 firmware input")
+    rule = "paired with the F4 firmware"
+  return {"target": "tici-f4", "version": version, "guard": guard, "code4_recovery": rule,
+          "f4_source_manifest_sha256": digest(manifest_path)}
+
+
 def verify(root, candidate, manifest, shipping_manifest=None):
   """Return report or raise. This is static verification, not native runtime validation."""
   root = Path(root).resolve()
@@ -260,7 +344,7 @@ def verify(root, candidate, manifest, shipping_manifest=None):
   raw_manifest = Path(manifest).read_bytes()
   data = json.loads(raw_manifest)
   if (data.get("schema") != 1 or data.get("candidate_sha") != candidate or
-      data.get("agnos_version") != "19.9" or data.get("architecture") != "aarch64"):
+      data.get("agnos_version") != AGNOS_VERSION or data.get("architecture") != "aarch64"):
     raise ValueError("artifact manifest target mismatch")
   artifacts = {}
   for entry in data["artifacts"]:
@@ -294,7 +378,7 @@ def verify(root, candidate, manifest, shipping_manifest=None):
           PurePosixPath(name).name.lower().startswith(("license", "notice", "copying", "authors", "copyright"))):
         raise ValueError("invalid/required source exclusion")
   source = inventory(root, candidate, artifacts, exclusions=exclusions)
-  names = set(source) | set(artifacts) | {".panda-source.json"}
+  names = set(source) | set(artifacts) | {".panda-source.json", F4_SOURCE_MANIFEST}
   for name in SOURCE_REQUIRED + NATIVE_REQUIRED:
     if name not in names:
       raise ValueError("required runtime/source inventory missing: " + name)
@@ -308,9 +392,9 @@ def verify(root, candidate, manifest, shipping_manifest=None):
     name = "openpilot/selfdrive/modeld/models/" + model
     if name not in names or (root / name).stat().st_size < 100000:
       raise ValueError("missing/truncated model: " + name)
-  for name in ("panda/board/obj/panda_h7.bin.signed", "panda/board/obj/bootstub.panda_h7.bin"):
-    if name not in artifacts:
-      raise ValueError("missing H7 firmware artifact: " + name)
+  for name, fmt in F4_FIRMWARE_REQUIRED.items():
+    if name not in artifacts or artifacts[name]["format"] != fmt:
+      raise ValueError("missing comma 3 F4 firmware artifact: " + name)
   # NativeProcess entries are detected without importing process_config/hardware.
   import ast
   module = ast.parse((root / "openpilot/system/manager/process_config.py").read_text())
@@ -364,7 +448,7 @@ def verify(root, candidate, manifest, shipping_manifest=None):
     if name == UPDATER_SCRIPT and (elf or not head.startswith(b"#!") or not mode & 0o111 or
                                    info.st_size > UPDATER_SCRIPT_MAX_BYTES or b"\0" in path.read_bytes()):
       raise ValueError("updater must be the executable wrapper script: " + name)
-    if elf or name.endswith(".so") or (name.startswith("panda/board/obj/") and not name.endswith("/.placeholder")):
+    if elf or name.endswith(".so") or (name.startswith(FIRMWARE_DIRS) and not name.endswith("/.placeholder")):
       if name not in artifacts:
         raise ValueError("unmanifested native/firmware artifact: " + name)
     if name in artifacts:
@@ -388,12 +472,14 @@ def verify(root, candidate, manifest, shipping_manifest=None):
       raise ValueError("artifact checksum mismatch: " + name)
     entries[name] = {"sha256": checksum, "size": info.st_size, "mode": "0755" if mode & 0o111 else "0644"}
   provenance = validate_panda(root, candidate, exclusions)
-  # The AP1 code 4 recovery must ship with the panda rule that allows it (err4_panda_pairing.py).
-  check_err4_panda_pairing(root, json.loads((root / ".panda-source.json").read_text())["source_sha256"][:8])
+  agnos = check_c3_agnos(root, names)
+  # The comma 3 runs only the F4 panda: its prebuilt must match the F4 source, and the AP1 code 4 recovery must ship
+  # with F4 firmware built from the source that holds its rule.
+  firmware = check_c3_firmware(root, candidate, names)
   check_metadata_runtime(root, names)
   build_metadata = generate_build_metadata(root, candidate)
   gated = sorted(n for n in GATED_PREBUILTS if n in names)
-  prerequisites = ["assembled native/runtime gate still required", "AGNOS 19.9 comma3X only",
+  prerequisites = ["assembled native/runtime gate still required", "AGNOS 18.4 with the 12.8 abl and boot, comma 3 only",
                    "DEBUG policy unchanged; no automatic flash", "known-good rollback source+artifacts required"]
   if gated:
     prerequisites.append("release-artifact gate still required for gated prebuilts: " + ", ".join(gated))
@@ -403,7 +489,8 @@ def verify(root, candidate, manifest, shipping_manifest=None):
           "source_exclusions": exclusions, "excluded_source_contents_read": False, "installable": False,
           "provenance_gate_pass": False, "road_validated": False, "hardware_validated": False, "native_imports_executed": False,
           "dynamic_linkage_validated": False, "candidate_sha": candidate,
-          "agnos_version": "19.9", "architecture": "aarch64", "entries": entries,
+          "agnos_version": AGNOS_VERSION, "architecture": "aarch64", "entries": entries,
+          "agnos_manifest": agnos, "panda_firmware": firmware,
           "inventory_sha256": hashlib.sha256(canonical(entries)).hexdigest(),
           "artifact_manifest_sha256": hashlib.sha256(raw_manifest).hexdigest(),
           "panda_source_manifest_sha256": provenance,

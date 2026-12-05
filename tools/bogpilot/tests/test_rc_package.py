@@ -18,6 +18,7 @@ HOME_ORIGIN = "/".join(("", "Users", "someone", "private-repo"))
 spec = importlib.util.spec_from_file_location("rc_package", Path(__file__).parents[1] / "rc_package.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+REPO = Path(__file__).resolve().parents[3]
 
 
 class PackageTests(unittest.TestCase):
@@ -51,6 +52,22 @@ class PackageTests(unittest.TestCase):
     for name in ("panda/board/obj/panda_h7.bin.signed", "panda/board/obj/bootstub.panda_h7.bin"):
       self.write(name, b"synthetic firmware", 0o644)
       self.add_artifact(name, "data")
+    # comma 3: the real composed AGNOS manifests and their pin module; synthetic F4 firmware outputs. The F4 firmware
+    # check itself (guard, provenance, code 4 pairing) is stubbed here and run on a copy of the real F4 sources in
+    # test_c3_rc_package_184.py.
+    for name in (m.AGNOS_MANIFEST, m.ALL_PARTITIONS, m.C3_MANIFEST):
+      self.write(name, (REPO / name).read_bytes())
+    arm = bytearray(64)
+    arm[:6] = b"\x7fELF\x01\x01"
+    arm[18:20] = (40).to_bytes(2, "little")
+    for name, fmt in m.F4_FIRMWARE_REQUIRED.items():
+      self.write(name, bytes(arm) if fmt == "elf-arm" else b"synthetic F4 firmware", 0o644)
+      self.add_artifact(name, fmt)
+    self.firmware_calls = []
+    patcher = patch.object(m, "check_c3_firmware", lambda root, candidate, names: self.firmware_calls.append(candidate) or
+                           {"target": "tici-f4", "stub": True})
+    patcher.start()
+    self.addCleanup(patcher.stop)
     self.git("init", "-q", "-b", "port/synthetic-metadata")
     self.git("remote", "add", "origin", SYNTH_ORIGIN)
     self.git("config", "user.name", "Synthetic Test")
@@ -73,6 +90,7 @@ class PackageTests(unittest.TestCase):
 
   def commit(self):
     (self.root / ".panda-source.json").unlink(missing_ok=True)
+    (self.root / m.F4_SOURCE_MANIFEST).unlink(missing_ok=True)
     self.git("add", ".")
     self.git("commit", "-qm", "synthetic fixture")
     self.sha = self.git("rev-parse", "HEAD")
@@ -88,7 +106,8 @@ class PackageTests(unittest.TestCase):
     self.write(".panda-source.json", m.canonical(dict(schema=1, source_commit=self.sha, dirty=False,
                version='"synthetic"', files=hashes,
                source_sha256=__import__("hashlib").sha256(m.canonical(hashes)).hexdigest())))
-    self.data = dict(schema=1, candidate_sha=self.sha, agnos_version="19.9", architecture="aarch64", artifacts=self.artifacts)
+    self.write(m.F4_SOURCE_MANIFEST, m.canonical(dict(schema=1, target="tici-f4", source_commit=self.sha, dirty=False)))
+    self.data = dict(schema=1, candidate_sha=self.sha, agnos_version="18.4", architecture="aarch64", artifacts=self.artifacts)
     self.save_manifest()
 
   def save_manifest(self):
@@ -323,7 +342,7 @@ class PackageTests(unittest.TestCase):
       self.verify()
 
   def test_wrong_agnos_or_architecture(self):
-    for key, value in (("agnos_version", "12.8"), ("architecture", "x86_64")):
+    for key, value in (("agnos_version", "19.9"), ("agnos_version", "12.8"), ("architecture", "x86_64")):
       with self.subTest(key=key):
         old = self.data[key]
         self.data[key] = value
