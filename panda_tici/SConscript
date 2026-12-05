@@ -1,0 +1,183 @@
+# comma 3 (tici) internal panda firmware: STM32F413, classic CAN, Tesla-only safety.
+# Based on comma.ai panda (MIT) F4 build; identity, keys and key-header code follow the shared H7 build (panda/SConscript).
+import os
+import base64
+import SCons.Errors
+import opendbc
+import sys
+from pathlib import Path
+
+sys.path.insert(0, Dir(".").srcnode().abspath)
+from build_identity_f4 import firmware_version, source_pins
+
+ROOT = Path(Dir(".").srcnode().abspath).parent
+PREFIX = "arm-none-eabi-"
+BUILDER = "DEV"
+# Signing keys and crypto sources are the ones the H7 build uses; they are not duplicated in this tree.
+CRYPTO = ROOT / "panda" / "board" / "crypto"
+SHIM = Dir("./board/f4_shim").srcnode().abspath
+LINK_GATE = File("./f4_link_gate.py").srcnode().abspath
+
+# Fail before writing anything if the live can.h or safety.h moved away from what the F4 build was reviewed against.
+problems = source_pins(ROOT)
+if problems:
+  raise SCons.Errors.UserError("F4 source pins failed:\n  " + "\n  ".join(problems))
+
+common_flags = []
+
+if os.getenv("RELEASE"):
+  BUILD_TYPE = "RELEASE"
+  cert_fn = os.getenv("CERT")
+  assert cert_fn is not None, 'No certificate file specified. Please set CERT env variable'
+  assert os.path.exists(cert_fn), 'Certificate file not found. Please specify absolute path'
+else:
+  BUILD_TYPE = "DEBUG"
+  cert_fn = str(CRYPTO / "certs" / "debug")
+  common_flags += ["-DALLOW_DEBUG"]
+
+def objcopy(source, target, env, for_signature):
+  return '$OBJCOPY -O binary %s %s' % (source[0], target[0])
+
+def get_version(builder, build_type):
+  return firmware_version(ROOT, builder, build_type)
+
+def get_key_header(name):
+  with open(CRYPTO / "certs" / f"{name}.pub", "rb") as f:
+    key = base64.b64decode(f.read().split()[1])
+  values = []
+  for _ in range(3):
+    length = int.from_bytes(key[:4], "big")
+    values.append(key[4:4 + length])
+    key = key[4 + length:]
+  _, e, n = values
+  e, n = int.from_bytes(e, "big"), int.from_bytes(n, "big")
+  assert n.bit_length() == 1024
+
+  rr = pow(2**1024, 2, n)
+  n0inv = 2**32 - pow(n, -1, 2**32)
+
+  r = [
+    f"RSAPublicKey {name}_rsa_key = {{",
+    f"  .len = 0x20,",
+    f"  .n0inv = {n0inv}U,",
+    f"  .n = {to_c_uint32(n)},",
+    f"  .rr = {to_c_uint32(rr)},",
+    f"  .exponent = {e},",
+    f"}};",
+  ]
+  return r
+
+def to_c_uint32(x):
+  nums = []
+  for _ in range(0x20):
+    nums.append(x % (2**32))
+    x //= (2**32)
+  return "{" + 'U,'.join(map(str, nums)) + "U}"
+
+
+def build_project(project_name, project, main, extra_flags):
+  project_dir = Dir(f'./board/obj/{project_name}/')
+
+  flags = project["FLAGS"] + extra_flags + common_flags + [
+    "-Wall",
+    "-Wextra",
+    "-Wstrict-prototypes",
+    "-Werror",
+    "-mlittle-endian",
+    "-mthumb",
+    "-nostdlib",
+    "-fno-builtin",
+    "-std=gnu11",
+    "-fmax-errors=1",
+    f"-T{File(project['LINKER_SCRIPT']).srcnode().relpath}",
+    "-fsingle-precision-constant",
+    "-Os",
+    "-g",
+  ]
+
+  env = Environment(
+    ENV=os.environ,
+    CC=PREFIX + 'gcc',
+    AS=PREFIX + 'gcc',
+    OBJCOPY=PREFIX + 'objcopy',
+    OBJDUMP=PREFIX + 'objdump',
+    OBJPREFIX=project_dir,
+    CFLAGS=flags,
+    ASFLAGS=flags,
+    LINKFLAGS=flags,
+    # The 8-byte can.h shim must come first so every "opendbc/safety/can.h" include resolves to it.
+    CPPPATH=[SHIM, Dir("./"), "./board/stm32f4/inc", opendbc.INCLUDE_PATH],
+    ASCOM="$AS $ASFLAGS -o $TARGET -c $SOURCES",
+    BUILDERS={
+      'Objcopy': Builder(generator=objcopy, suffix='.bin', src_suffix='.elf')
+    },
+    tools=["default", "compilation_db"],
+  )
+
+  startup = env.Object(f"{project_dir}/startup.o", project["STARTUP_FILE"])
+
+  # Build bootstub (crypto objects are placed in this tree's obj dir, never next to the shared sources)
+  bs_env = env.Clone()
+  bs_env.Append(CFLAGS="-DBOOTSTUB", ASFLAGS="-DBOOTSTUB", LINKFLAGS="-DBOOTSTUB")
+  bs_elf = bs_env.Program(f"{project_dir}/bootstub.elf", [
+    startup,
+    bs_env.Object(f"{project_dir}/rsa.o", str(CRYPTO / "rsa.c")),
+    bs_env.Object(f"{project_dir}/sha.o", str(CRYPTO / "sha.c")),
+    bs_env.Object(f"{project_dir}/bootstub.o", "./board/bootstub.c"),
+  ])
+  bs_env.Objcopy(f"./board/obj/bootstub.{project_name}.bin", bs_elf)
+
+  # Build main (aka app); no binary is produced unless the post-link size gate passes
+  main_elf = env.Program(f"{project_dir}/main.elf", [
+    startup,
+    env.Object(f"{project_dir}/main.o", main),
+  ], LINKFLAGS=[f"-Wl,--section-start,.isr_vector={project['APP_START_ADDRESS']}"] + flags)
+  link_ok = env.Command(f"{project_dir}/link_gate.ok", main_elf,
+                        f"python3 {LINK_GATE} $SOURCE && echo PASS > $TARGET")
+  main_bin = env.Objcopy(f"{project_dir}/main.bin", main_elf)
+  env.Depends(main_bin, link_ok)
+  sign_py = str(CRYPTO / "sign.py")
+  signed = env.Command(f"./board/obj/{project_name}.bin.signed", main_bin,
+                       f"SETLEN=1 python3 {sign_py} $SOURCE $TARGET {cert_fn}")
+  signed_ok = env.Command(f"{project_dir}/signed_gate.ok", [main_elf, signed],
+                          f"python3 {LINK_GATE} ${{SOURCES[0]}} --signed ${{SOURCES[1]}} && echo PASS > $TARGET")
+  Default(signed_ok)
+
+
+base_project_f4 = {
+  "STARTUP_FILE": "./board/stm32f4/startup_stm32f413xx.s",
+  "LINKER_SCRIPT": "./board/stm32f4/stm32f4_flash.ld",
+  "APP_START_ADDRESS": "0x8004000",
+  "FLAGS": [
+    "-mcpu=cortex-m4",
+    "-mhard-float",
+    "-DSTM32F4",
+    "-DSTM32F413xx",
+    "-Iboard/stm32f4/inc",
+    "-mfpu=fpv4-sp-d16",
+  ],
+}
+
+# Common autogenerated includes
+os.makedirs("board/obj", exist_ok=True)
+version = get_version(BUILDER, BUILD_TYPE)
+with open("board/obj/gitversion.h", "w") as f:
+  f.write("#pragma once\n\n")
+  f.write(f'extern const uint8_t gitversion[{len(version)+1}];\n')
+  f.write(f'const uint8_t gitversion[{len(version)+1}] = "{version}";\n')
+
+with open("board/obj/version", "w") as f:
+  f.write(version)
+
+certs = [get_key_header(n) for n in ["debug", "release"]]
+with open("board/obj/cert.h", "w") as f:
+  f.write("#pragma once\n\n")
+  for cert in certs:
+    f.write("\n".join(cert) + "\n")
+
+# comma 3 internal panda firmware (the only target of this tree)
+build_project("panda", base_project_f4, "./board/main.c", [])
+
+# test files
+if GetOption('extras'):
+  SConscript('tests/libpanda/SConscript')
