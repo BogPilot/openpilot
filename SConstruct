@@ -88,6 +88,7 @@ acados_include_dirs = [
 allowed_system_libs = {
   "EGL", "GLESv2", "GL",
   "dl", "drm", "gbm", "m", "pthread",
+  "usb-1.0",  # comma 3: pandad talks USB to the internal panda (system libusb, as comma release-tici links it)
 }
 
 def _resolve_lib(env, name):
