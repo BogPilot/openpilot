@@ -91,7 +91,8 @@ Tinkla / BogGyver and NotAutopilot (NAP).
 - Safety-relevant: yes (firmware base). Later changes to imported files are listed in `MODIFIED` in
   `panda_tici/tests/safety_f4/test_upstream_f4.py` and described in this file.
 - Licence note: `board/stm32f4/stm32f4_flash.ld` carries an Atollic header with its own distribution terms, as in
-  comma's repository.
+  comma's repository. Decision: the file ships with its Atollic header unchanged, exactly as comma ships it; it is
+  not edited (its hash is pinned in `UPSTREAM_F4.json` and checked by `test_upstream_f4.py`).
 - Tests: `panda_tici/tests/safety_f4/test_upstream_f4.py` (imported files unchanged unless listed, no H7/jungle/FD-CAN
   sources, no key material under `panda_tici/`).
 - Credits: comma.ai panda (MIT, Copyright (c) 2016 Comma.ai, Inc.).
@@ -141,3 +142,37 @@ Tinkla / BogGyver and NotAutopilot (NAP).
 - Tests: `panda_tici/tests/safety_f4/test_f4_board_integration.py` (static checks of the board entry and build script);
   the ARM build, link gate on the real ELF, MISRA and device checks are listed as pending in the panda notes.
 - Credits: comma.ai panda (MIT); relay fault block from BogPilot's H7 `board/main.c`.
+
+## Panda (F4): python host side, pandad firmware check, flash and recovery
+- Platforms: comma 3 internal panda (F4, hw type 6 "dos").
+- Reference behaviour: BogPilot's `pandad.py` uses the H7 `panda` python library: it reads `panda_h7.bin.signed`,
+  flashes through the H7 bootstub and recovers any ST DFU device it finds. comma's release-tici `panda` python
+  library supports every F4 and H7 board, writes heartbeat/CAN settings on connect, and recovers whichever DFU device
+  is present.
+- Our behaviour:
+  - `openpilot/selfdrive/pandad/pandad.py` imports `Panda`/`PandaDFU` from `panda_tici.python` (never the H7
+    library). `flash_panda()` first calls `require_c3_flasher()`: unless `panda_tici.python` imports and its
+    `flasher_problems()` self check is empty (app, bootstub and version files present and within the F4 sector
+    limits), it logs an error and raises `C3FlashRefused` before any reset, DFU entry, erase or write.
+  - A panda that answers with any hw type other than 6 is `REFUSED`: pandad never flashes, recovers or starts
+    `./pandad` for it, shows the connecting alert and retries. hw type 6 running an app with other packet versions
+    (for example other firmware) is treated as out of date and reflashed with the panda_tici image.
+  - `panda_tici/python/` (F4 only): `connect()` is read-only and refuses (PandaRefused) any product id but
+    0xDDCC/0xDDEE, any hw type but 6, and in the app any packet versions but [16, 4, 5]. `up_to_date()` needs both the
+    128-byte signature (tail of `panda.bin.signed`, as pandad's C++ check compares) and the build_identity_f4 version
+    string (`board/obj/version`) to match. `flash()` re-reads the hw type before writing and again in the bootstub,
+    and refuses images that do not fit app sectors 1-6 (< 0x5C000 bytes, same limit as the post-link gate).
+  - DFU recovery: the ST ROM cannot report the hw type, so before any erase it requires a comma 3 host
+    (devicetree identity), no other hw type last reported by the panda, exactly one ST DFU device, the STM32F413
+    flash layout in its descriptor, and valid local images. Without the device identity module it refuses.
+  - One image path: `panda_tici/SConscript` writes `board/obj/panda.bin.signed` (and `board/obj/bootstub.panda.bin`,
+    `board/obj/version`); the signed image is first written to the build directory and copied to that path only after
+    the signed-image size gate passes. `panda_tici.python` and pandad's C++ `up_to_date()` read the same path.
+- Why: the comma 3 panda must never be flashed or recovered by code written for another board, and a missing or
+  oversized image must stop the flash instead of bricking the panda.
+- Safety-relevant: yes (firmware provenance and the panda that enforces safety). No safety code changes.
+- Tests: `panda_tici/tests/python_f4/` (mocks only; nothing touches hardware): flash guard, identity gate for hw types
+  0, 1, 3, 5, 7-11 and 255 with no writes, firmware check, flash sequence, DFU refusals with no erase or write,
+  pandad wiring, and the image path shared by the build and its readers.
+- Credits: comma.ai panda python package and DFU code (MIT); pandad.py from BogPilot.
+
