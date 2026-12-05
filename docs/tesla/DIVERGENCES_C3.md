@@ -20,3 +20,19 @@ work was read for behaviour only.
   tests). Any drift between the shim and the live header fails `test_f4_can_shim.py`.
 - Tests: `panda_tici/tests/safety_f4/test_f4_can_shim.py`.
 - Credits: struct layout from comma.ai opendbc / panda (MIT).
+
+## Panda (F4): Tesla-only safety registry, generated from live safety.h
+- Platforms: comma 3 internal panda (F4) only.
+- Reference behaviour: live `opendbc/safety/safety.h` includes every safety mode and registers all of them.
+- Our behaviour: `panda_tici/gen_safety_f4.py` writes `panda_tici/board/safety_f4.h` from the live `safety.h`, removing
+  only the includes of modes other than defaults, tesla (which pulls in tesla_ap1, tesla_preap and tesla_preap_radar)
+  and elm327, and the registry rows of the removed modes. The registry is exactly SILENT, ELM327, NOOUTPUT and TESLA.
+  All core code (rx checks with counter/checksum/quality, controls_allowed, gas/brake edges, rate limits, tx and fwd
+  hooks, safety_tick, heartbeat and relay logic) is the live code byte for byte. The header records the live
+  `safety.h` sha256; `gen_safety_f4.py --check` fails on any hand edit or when `safety.h` changes.
+  A request for any other mode returns -1 from `set_safety_hooks` and the firmware falls back to SILENT (no output).
+- Why: F4 RAM. With every mode and 8-byte packets the image would end about 5.6 KB past the stack top; Tesla-only
+  leaves an estimated 17.5 KB (to be confirmed by the link gate on a real build).
+- Safety-relevant: yes. No Tesla check is removed or changed; non-Tesla cars get no output on this panda.
+- Tests: `panda_tici/tests/safety_f4/test_gen_safety_f4.py`.
+- Credits: BogPilot safety code (unchanged); generator is new.
