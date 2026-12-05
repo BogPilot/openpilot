@@ -25,8 +25,15 @@ def load_pandad(panda_lib=None, extra_modules=None):
     cloudlog=mock.MagicMock(name='cloudlog'),
     Params=mock.MagicMock(name='Params'),
   )
+  if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+  from panda_tici.python import PandaFirmwareMismatch, PandaRefused  # real exception classes; device classes are mocks
+  stubs.PandaRefused, stubs.PandaFirmwareMismatch = PandaRefused, PandaFirmwareMismatch
   modules = {
-    'panda': _module('panda', Panda=stubs.Panda, PandaDFU=stubs.PandaDFU),
+    'panda': None,  # the H7 panda library must not be used on a comma 3
+    'panda_tici.python': _module('panda_tici.python', Panda=stubs.Panda, PandaDFU=stubs.PandaDFU,
+                                 PandaRefused=PandaRefused, PandaFirmwareMismatch=PandaFirmwareMismatch,
+                                 flasher_problems=lambda: []),
     'openpilot': _module('openpilot'),
     'openpilot.common': _module('openpilot.common'),
     'openpilot.common.basedir': _module('openpilot.common.basedir', BASEDIR=str(REPO)),
