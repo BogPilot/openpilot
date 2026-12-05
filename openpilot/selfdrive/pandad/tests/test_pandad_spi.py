@@ -6,6 +6,8 @@ import unittest
 import numpy as np
 import random
 
+import pytest
+
 from openpilot.common.test import OpenpilotTestCase
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal.services import SERVICE_LIST
@@ -15,6 +17,7 @@ from openpilot.selfdrive.pandad.tests.test_pandad_loopback import setup_pandad, 
 
 JUNGLE_SPAM = "JUNGLE_SPAM" in os.environ
 
+@pytest.mark.skip(reason="not applicable on comma 3, which uses an F4 panda over USB with classic CAN only, and no CAN FD or SPI")
 class TestBoarddSpi(OpenpilotTestCase):
   COMMA_HARDWARE_TEST = True
   @classmethod
