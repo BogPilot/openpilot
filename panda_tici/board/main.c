@@ -1,3 +1,8 @@
+// This tree builds only the comma 3 (tici) internal panda: STM32F413, classic CAN.
+#if !defined(STM32F4) || defined(STM32H7) || defined(CANFD)
+  #error "panda_tici builds only the comma 3 STM32F4 firmware"
+#endif
+
 // ********************* Includes *********************
 #include "board/config.h"
 
@@ -10,7 +15,12 @@
 #include "board/early_init.h"
 #include "board/provision.h"
 
-#include "opendbc/safety/safety.h"
+#include "board/can.h"
+// Board functions the Pre-AP radar gateway calls from the safety code (declared before it, as on the H7 board).
+void can_set_checksum(CANPacket_t *packet);
+void can_send(CANPacket_t *to_push, uint8_t bus_number, bool skip_tx_hook);
+// Tesla-only safety entry, generated from the live opendbc safety.h (gen_safety_f4.py).
+#include "board/safety_f4.h"
 
 #include "board/health.h"
 
@@ -122,6 +132,7 @@ static void tick_handler(void) {
   static uint32_t controls_allowed_countdown = 0;
   static uint8_t prev_harness_status = HARNESS_STATUS_NC;
   static uint8_t loop_counter = 0U;
+  static bool relay_malfunction_prev = false;
 
   if (TICK_TIMER->SR != 0U) {
 
@@ -133,6 +144,16 @@ static void tick_handler(void) {
     harness_tick();
     simple_watchdog_kick();
     sound_tick();
+
+    // The shared safety code only sets relay_malfunction; the board reports the fault (as on the H7 board).
+    if (relay_malfunction_prev != relay_malfunction) {
+      if (relay_malfunction) {
+        fault_occurred(FAULT_RELAY_MALFUNCTION);
+      } else {
+        fault_recovered(FAULT_RELAY_MALFUNCTION);
+      }
+    }
+    relay_malfunction_prev = relay_malfunction;
 
     // re-init everything that uses harness status
     if (harness.status != prev_harness_status) {
@@ -259,7 +280,7 @@ static void tick_handler(void) {
       ignition_can_cnt += 1U;
 
       // synchronous safety check
-      safety_tick(&current_safety_config);
+      safety_tick();
     }
 
     loop_counter++;
