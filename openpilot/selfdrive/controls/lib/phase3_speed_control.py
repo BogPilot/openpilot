@@ -42,7 +42,7 @@ import copy
 import math
 import time
 
-from openpilot.common.bogpilot_checkpoint import RATE_LIMITED_INTERVAL_S, Checkpoint
+from openpilot.common.bogpilot_checkpoint import LEARNED_INTERVAL_S, Checkpoint
 from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, Ap1SlcLimitGuard, ap1_cruise_ms, TAP_LATCHES_CURRENT_SPEED, cap_at_latch_ms
 
 DT_MDL = 0.05                 # common/realtime.DT_MDL
@@ -633,11 +633,14 @@ class Ap1SpeedControl:
     self._cluster_lifted = bool(str(getattr(CP, "carFingerprint", "") or "") in AP1_CLUSTER_LIFT_FPS and
                                 getattr(CP, "openpilotLongitudinalControl", False) and getattr(CP, "pcmCruise", True))
     self._store = store
+    self._mem = None            # common.bogpilot_ram_params.RamParams: RAM copy of PreviousSpeedLimit (production only: injected stores/toggles stay hermetic)
+    self._mem_prev = None
     self._toggles_fn = toggles_fn
     self._clock = clock
-    # PreviousSpeedLimit saves like power_monitoring CarBatteryCapacity: the first change at once, then at most every 10 s with
-    # the latest value winning, plus once on the edge into Park.
-    self._prev_limit_ckpt = Checkpoint("PreviousSpeedLimit", RATE_LIMITED_INTERVAL_S, clock=clock, first_at_once=True)
+    # PreviousSpeedLimit: every change goes to RAM at once (a plannerd restart reads it from there). The flash copy saves like
+    # paramsd LiveParametersV2: the first change at once, then at most every 60 s with the latest value winning, plus once
+    # on the edge into Park.
+    self._prev_limit_ckpt = Checkpoint("PreviousSpeedLimit", LEARNED_INTERVAL_S, clock=clock, first_at_once=True)
     self._prev_limit_pending = None
     self._prev_limit_parked = None
     self._toggles = None
@@ -650,12 +653,14 @@ class Ap1SpeedControl:
         self._store = store = ParamStore()
       except Exception:
         store = None
+      try:
+        from openpilot.common.bogpilot_ram_params import RamParams
+        self._mem = RamParams()
+      except Exception:
+        self._mem = None
     prev = 0.0
     if self.ap1 and store is not None:
-      try:
-        prev = float(store.get_float("PreviousSpeedLimit", 0.0) or 0.0)
-      except Exception:
-        prev = 0.0
+      prev = self._read_previous(store)
     self.slc = SpeedLimitController(prev, persist=self._persist_previous if store is not None else None)
     self._tip_round_fixed = tip_round    # None = read AP1TipRoundSet with the toggles; bool = fixed (tests/replay)
     self._tip_round = True if tip_round is None else bool(tip_round)
@@ -681,9 +686,26 @@ class Ap1SpeedControl:
     return hold
 
   # ---- toggles ----
+  def _read_previous(self, store) -> float:
+    """The RAM copy when this boot has one (it is never older than the flash copy), else the saved one."""
+    if self._mem is not None:
+      try:
+        v = float((self._mem.get_text("PreviousSpeedLimit") or "").strip())
+        if math.isfinite(v) and v >= 0.0:
+          return v
+      except (TypeError, ValueError):
+        pass
+    try:
+      return float(store.get_float("PreviousSpeedLimit", 0.0) or 0.0)
+    except Exception:
+      return 0.0
+
   def _persist_previous(self, value):
     self._prev_limit_pending = float(value)
     self._prev_limit_ckpt.mark()
+    if self._mem is not None and self._mem_prev != self._prev_limit_pending:
+      self._mem_prev = self._prev_limit_pending
+      self._mem.put("PreviousSpeedLimit", str(self._prev_limit_pending))   # RAM only; returns False on failure, never raises
     self._write_previous(force=False)
 
   def _write_previous(self, force: bool) -> None:
@@ -710,6 +732,18 @@ class Ap1SpeedControl:
     if parked is not None:
       self._prev_limit_parked = parked
     self._write_previous(force=edge)
+    if edge:
+      self._flush_mapbox()
+
+  def _flush_mapbox(self) -> None:
+    """The Mapbox request count saves at most every 60 s while driving; Park saves the rest (plannerd stops at offroad)."""
+    ctx = self._map_context
+    mb = getattr(ctx, "mapbox", None) if ctx is not None else None
+    if mb is not None:
+      try:
+        mb.flush()
+      except Exception:
+        pass
 
   def toggles(self):
     now = self._clock()
