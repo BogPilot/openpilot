@@ -264,14 +264,23 @@ class TestRefusals(unittest.TestCase):
     self.assertEqual(b.abctl.count("--set_active"), 0)
 
   def test_not_a_comma_3(self):
-    for model in (b"comma tizi\x00", b"comma mici\x00", b""):
+    # the comma 3 branch behaviour: with the test-branch flag off a comma 3X is refused like every other device
+    with mock.patch.object(agnos.c3, "TIZI_TEST_BRANCH", False):
+      for model in (b"comma tizi\x00", b"comma mici\x00", b""):
+        with FakeDevice(model=model) as b:
+          self.assert_refused(b)
+          self.assert_refused(b, "--verify")
+
+  def test_comma_mici_and_unknown_are_refused_on_the_test_branch_too(self):
+    self.assertTrue(agnos.c3.TIZI_TEST_BRANCH)
+    for model in (b"comma mici\x00", b"", b"comma tizi2\x00", b"Comma Tizi"):
       with FakeDevice(model=model) as b:
         self.assert_refused(b)
         self.assert_refused(b, "--verify")
 
   def test_background_updater_path_refuses_non_tici(self):
     # updated.py calls flash_agnos_update() directly, without --verify first
-    with FakeDevice(model=b"comma tizi\x00") as b:
+    with mock.patch.object(agnos.c3, "TIZI_TEST_BRANCH", False), FakeDevice(model=b"comma tizi\x00") as b:
       before = b.slot_bytes("_b")
       with self.assertRaises(agnos.c3.C3SafetyError):
         agnos.flash_agnos_update(b.manifest, 1, agnos_logging())

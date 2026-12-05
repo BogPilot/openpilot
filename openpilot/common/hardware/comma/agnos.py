@@ -44,6 +44,7 @@ STOCK_VERSION = c3_manifest.STOCK_TICI_AGNOS_VERSION
 STOCK_ABL_HASH = c3_manifest.STOCK_TICI_ABL_HASH
 STOCK_BOOT_HASH = c3_manifest.STOCK_TICI_BOOT_HASH
 TARGET_VERSION = c3_manifest.AGNOS_VERSION
+TIZI_ATTEMPT_MARKER = c3.TIZI_ATTEMPT_MARKER
 MAX_FLASH_ROUNDS = 3
 C3Error = (c3.C3SafetyError, c3_manifest.C3ManifestError)
 
@@ -242,7 +243,7 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
 
 def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple[list, str]:
   """comma 3 gate before any write: model, pinned manifest, inactive target, forward-only start."""
-  c3.require_tici(MODEL_PATH)
+  c3.require_supported(MODEL_PATH)
   update = CHECK_MANIFEST(manifest_path)
   running = c3.require_inactive(target_slot_number, ABCTL_RUNNER)
   rows = {p['name']: p for p in update}
@@ -252,7 +253,13 @@ def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple
   version = c3.read_os_version(VERSION_PATH)
   log(f"model ok, AGNOS {version!r}, running {running}, target {target_slot_number}, manifest {manifest_path}, "
       f"running abl {abl}, running boot {boot}")
-  decision = c3.forward_only_decision(version, abl, boot, STOCK_VERSION, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
+  if c3.is_tizi_test(MODEL_PATH):
+    # test branch, comma 3X: any AGNOS that booted is a valid start, but only one attempt per device
+    decision = c3.forward_only_decision_tizi(version, abl, boot, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
+    if decision == "flash":
+      c3.require_no_prior_tizi_attempt(TIZI_ATTEMPT_MARKER)
+  else:
+    decision = c3.forward_only_decision(version, abl, boot, STOCK_VERSION, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
   log(f"preflight decision: {decision}")
   return update, decision
 
@@ -278,6 +285,11 @@ def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
     for partition in update:
       if not partition.get('full_check', False):
         clear_partition_hash(target_slot_number, partition)
+
+    if c3.is_tizi_test(MODEL_PATH):
+      # recorded before the switch, so a fallback to the old slot cannot repeat the flash and swap
+      c3.record_tizi_attempt(TIZI_ATTEMPT_MARKER)
+      log(f"comma 3X swap attempt recorded at {TIZI_ATTEMPT_MARKER}")
 
     if not c3.set_active_checked(target_slot_number, ABCTL_RUNNER, log):
       raise c3.C3SafetyError(f"abctl --set_active {target_slot_number} did not apply; staying on the running slot, do not reboot")
@@ -345,7 +357,7 @@ def _flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, l
 
 
 def verify_agnos_update(manifest_path: str, target_slot_number: int) -> bool:
-  c3.require_tici(MODEL_PATH)
+  c3.require_supported(MODEL_PATH)
   update = CHECK_MANIFEST(manifest_path)
   c3.require_inactive(target_slot_number, ABCTL_RUNNER)
   return all(verify_partition(target_slot_number, partition) for partition in update)

@@ -13,16 +13,30 @@ Rules enforced here (each one has a host test with a fake abctl):
      read back afterwards and must be unchanged (it only changes on reboot).
   4. Only the inactive slot is ever written or marked unbootable.
   5. Every retry loop is bounded.
+
+TEST BRANCH ONLY (bogpilot-tesla-c3-tizi-test, see TEST_BRANCH.md): TIZI_TEST_BRANCH is True here, so a comma 3X
+(model "comma tizi") is also accepted. For it, rule 2 changes to "start from any AGNOS version that booted, flash
+the inactive slot once": a 3X cannot be at stock 12.8, so the stock-firmware test would always refuse. Because the
+old slot may reflash on every boot after a fallback, one swap attempt is recorded in a marker file under /data
+before the slot is switched, and a recorded attempt refuses any further flash or swap until it is removed by hand.
+The comma 3 behaviour (flag ignored) is unchanged and pinned by the same tests.
 """
 from __future__ import annotations
 
 import datetime
 import os
+import re
 import subprocess
 import time
 
 MODEL_PATH = "/sys/firmware/devicetree/base/model"
 TICI_MODEL = "comma tici"
+
+# Test branch only. When False every function below behaves as on the comma 3 branch.
+TIZI_TEST_BRANCH = True
+TIZI_MODEL = "comma tizi"
+# one recorded swap attempt on a 3X; /data is shared by both slots, so it survives a fallback to the old slot
+TIZI_ATTEMPT_MARKER = "/data/log/agnos_c3_tizi_swap_attempted"
 
 ABCTL = "abctl"
 ABCTL_TIMEOUT_S = 30
@@ -63,6 +77,24 @@ def require_tici(path: str = MODEL_PATH) -> None:
   model = read_model(path)
   if model != TICI_MODEL:
     raise C3SafetyError(f"this branch only runs on a comma 3 (model {model!r} != {TICI_MODEL!r}); nothing was written")
+
+
+def is_tizi_test(path: str = MODEL_PATH) -> bool:
+  """True only on this test branch, on a device whose model is exactly "comma tizi"."""
+  return TIZI_TEST_BRANCH and read_model(path) == TIZI_MODEL
+
+
+def is_supported(path: str = MODEL_PATH) -> bool:
+  return is_tici(path) or is_tizi_test(path)
+
+
+def require_supported(path: str = MODEL_PATH) -> None:
+  """The device gate used by the flasher: a comma 3, or a comma 3X on the test branch."""
+  model = read_model(path)
+  if model == TICI_MODEL or (TIZI_TEST_BRANCH and model == TIZI_MODEL):
+    return
+  allowed = f"{TICI_MODEL!r} or {TIZI_MODEL!r} (test branch)" if TIZI_TEST_BRANCH else repr(TICI_MODEL)
+  raise C3SafetyError(f"this branch only runs on {allowed} (model {model!r}); nothing was written")
 
 
 # ---- abctl, with a timeout and its output captured ----
@@ -151,6 +183,50 @@ def forward_only_decision(os_version: str, running_abl_hash: str, running_boot_h
     return "already"
   raise C3SafetyError(f"unsupported starting point (AGNOS {os_version!r}, stock abl/boot={stock_fw}): "
                       f"flash stock AGNOS {stock_version} with flash.comma.ai first; nothing was written")
+
+
+_VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){0,2}$")
+
+
+def forward_only_decision_tizi(os_version: str, running_abl_hash: str, running_boot_hash: str,
+                               stock_abl_hash: str, stock_boot_hash: str, target_version: str) -> str:
+  """Test branch, comma 3X: 'already' when the running slot is the composed set, 'flash' from any AGNOS that booted.
+
+  The running slot is only ever read, never written (rule 4), so whatever it holds stays as the way back.
+  """
+  composed = running_abl_hash == stock_abl_hash and running_boot_hash == stock_boot_hash
+  if os_version == target_version and composed:
+    return "already"
+  if not _VERSION_RE.fullmatch(os_version or ""):
+    raise C3SafetyError(f"unreadable AGNOS version {os_version!r} on the running slot; nothing was written")
+  return "flash"
+
+
+def require_no_prior_tizi_attempt(marker: str = TIZI_ATTEMPT_MARKER) -> None:
+  """Refuse (before any write) if a swap attempt was already recorded on this device."""
+  if os.path.lexists(marker):
+    raise C3SafetyError(f"a comma 3X swap attempt was already recorded ({marker}); the old slot would flash and swap "
+                        "again on every boot. Recover the device first, then remove the marker by hand. Nothing was written")
+
+
+def record_tizi_attempt(marker: str = TIZI_ATTEMPT_MARKER) -> None:
+  """Create the marker exclusively before the slot switch; a second attempt finds it and refuses."""
+  try:
+    os.makedirs(os.path.dirname(marker), exist_ok=True)
+  except OSError as e:
+    raise C3SafetyError(f"cannot record the comma 3X swap attempt ({e}); not switching slots") from e
+  try:
+    fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+  except FileExistsError:
+    require_no_prior_tizi_attempt(marker)
+    raise
+  except OSError as e:
+    raise C3SafetyError(f"cannot record the comma 3X swap attempt ({e}); not switching slots") from e
+  try:
+    os.write(fd, (datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds") + "\n").encode())
+    os.fsync(fd)
+  finally:
+    os.close(fd)
 
 
 def read_os_version(path: str = "/VERSION") -> str:
