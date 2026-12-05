@@ -109,7 +109,8 @@ class HardwareComma(HardwareBase):
       return int(f.read())
 
   def set_ir_power(self, percent: int):
-    if self.get_device_type() == "tizi":
+    # the comma 3 has no IR LEDs (release-tici hardware.h set_ir_power() returns for tici as well as tizi)
+    if self.get_device_type() == "tici":
       return
 
     value = int((percent / 100) * 300)
