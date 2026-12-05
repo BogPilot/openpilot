@@ -62,10 +62,10 @@ AGNOS_VERSION = "18.4"
 AGNOS_MANIFEST = "openpilot/common/hardware/comma/agnos.json"
 ALL_PARTITIONS = "openpilot/common/hardware/comma/all-partitions.json"
 C3_MANIFEST = "openpilot/common/hardware/comma/c3_manifest.py"
-# comma 3 internal panda (F4) firmware outputs that must ship as manifested artifacts. There is no F4 bootstub output:
-# the stock comma 3 bootstub stays on the panda.
+# comma 3 internal panda (F4) firmware outputs that must ship as manifested artifacts: the bootstub and the app image.
 FIRMWARE_DIRS = ("panda/board/obj/", "panda_tici/board/obj/")
-F4_FIRMWARE_REQUIRED = {"panda_tici/board/obj/panda.bin.signed": "data", "panda_tici/board/obj/panda/main.elf": "elf-arm"}
+F4_FIRMWARE_REQUIRED = {"panda_tici/board/obj/panda.bin.signed": "data", "panda_tici/board/obj/panda/main.elf": "elf-arm",
+                        "panda_tici/board/obj/bootstub.panda.bin": "data"}
 F4_SOURCE_MANIFEST = ".panda-tici-source.json"
 
 try:

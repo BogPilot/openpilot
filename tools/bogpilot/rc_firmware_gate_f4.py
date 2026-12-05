@@ -23,8 +23,10 @@ import sys
 
 try:
   from tools.bogpilot.rc_firmware_gate import debug_public_key, verify_signed
+  from tools.bogpilot.panda_tici_prebuilt_guard import BOOTSTUB_MISSING, check_bootstub
 except ImportError:  # run as a script from tools/bogpilot
   from rc_firmware_gate import debug_public_key, verify_signed  # type: ignore[no-redef]
+  from panda_tici_prebuilt_guard import BOOTSTUB_MISSING, check_bootstub  # type: ignore[no-redef]
 
 # Reviewed build policy pins. Change a pin only together with a reviewed signing, build flag or toolchain change, and
 # rebuild the prebuilt F4 firmware in the same release (panda_tici/BUILD_IDENTITY_F4.md).
@@ -58,7 +60,9 @@ ARTIFACT_MANIFEST = 'rc-firmware-artifacts-f4.json'
 SIGNED = 'panda_tici/board/obj/panda.bin.signed'
 ELF = 'panda_tici/board/obj/panda/main.elf'
 VERSION_FILE = 'panda_tici/board/obj/version'
-OUTPUTS = (SIGNED, ELF)
+BOOTSTUB = 'panda_tici/board/obj/bootstub.panda.bin'
+# Both images are required: the bootstub and the signed app (the guard refuses while the bootstub build is pending).
+OUTPUTS = (SIGNED, ELF, BOOTSTUB)
 LINK_GATE = 'panda_tici/f4_link_gate.py'
 
 # Independent copy of the documented F4 inventory rule (panda_tici/build_identity_f4.py).
@@ -177,6 +181,7 @@ def artifact_evidence(build, source_manifest, version, key, link_gate):
   require(record.get('source_sha256') == source_manifest['source_sha256'], 'artifact source fingerprint mismatch')
   require(record.get('version') == version, 'artifact version mismatch')
   require(record.get('toolchain') == PINNED_TOOLCHAIN, 'toolchain version mismatch')
+  require((build / BOOTSTUB).is_file(), BOOTSTUB_MISSING)
   hashes = {name: sha((build / name).read_bytes()) for name in OUTPUTS}
   require(record.get('sha256') == hashes, 'artifact SHA256 manifest mismatch')
   require((build / VERSION_FILE).read_text() == version, 'generated version file mismatch')
@@ -191,6 +196,7 @@ def artifact_evidence(build, source_manifest, version, key, link_gate):
   except Exception as exc:  # parse problems fail closed
     raise ValueError(f'F4 size gate could not read the ELF: {exc}') from None
   require(not fails, 'F4 size gate failed: ' + '; '.join(fails))
+  check_bootstub(link_gate, (build / BOOTSTUB).read_bytes(), version)
   return hashes
 
 

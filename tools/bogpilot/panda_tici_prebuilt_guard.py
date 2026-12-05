@@ -12,6 +12,9 @@ Checks, on a checkout (--root) or straight from git objects (--git-dir/--rev, so
   version string,
 - panda_tici/board/obj/panda/main.elf embeds the same version and passes panda_tici/f4_link_gate.py (stack headroom,
   app sectors, Tesla-only safety hooks), with the committed signed image size,
+- panda_tici/board/obj/bootstub.panda.bin is present (both the bootstub and the app image are required; the guard
+  refuses while the bootstub build is pending), is a raw image that fits the bootstub sector below the app start, has
+  the F4 stack top and a reset vector inside that sector, and embeds no version other than the committed one,
 - in root mode, the F4 source pins hold (live can.h hash, safety_f4.h generated from the live safety.h),
 - in git mode, the version's source commit is the pushed commit or one of its ancestors, with that same identity.
 Read only; writes nothing. Exit 0 PASS, 1 REFUSED.
@@ -39,6 +42,9 @@ VERSION_FILE = f"{OBJ}/version"
 GITVERSION_FILE = f"{OBJ}/gitversion.h"
 IMAGE_FILE = f"{OBJ}/panda.bin.signed"
 ELF_FILE = f"{OBJ}/panda/main.elf"
+BOOTSTUB_FILE = f"{OBJ}/bootstub.panda.bin"
+BOOTSTUB_MISSING = (f"F4 bootstub image missing: {BOOTSTUB_FILE}. Both the bootstub and the app image are required; "
+                    "build and commit the bootstub together with panda.bin.signed")
 SIGNATURE_SIZE = 128
 VERSION_IN_IMAGE = re.compile(rb"DEV-[A-Za-z0-9.-]+")
 
@@ -86,6 +92,23 @@ def check_elf(link_gate, elf: bytes, version: str, image_len: int):
   return report
 
 
+def check_bootstub(link_gate, data: bytes, version: str):
+  """Raw bootstub binary (objcopy -O binary of bootstub.elf), flashed at the start of flash below the app."""
+  limit = link_gate.APP_START - link_gate.FLASH_START
+  if len(data) < 8 or data[:4] == b"\x7fELF":
+    raise ValueError("prebuilt F4 bootstub is not a raw bootstub image")
+  if len(data) > limit:
+    raise ValueError(f"prebuilt F4 bootstub is {len(data)} B, more than the {limit} B bootstub sector")
+  sp, reset = struct.unpack("<II", data[:8])
+  if sp != link_gate.ESTACK:
+    raise ValueError(f"prebuilt F4 bootstub stack top 0x{sp:08X} is not 0x{link_gate.ESTACK:08X}")
+  if not (reset & 1 and link_gate.FLASH_START <= (reset & ~1) < link_gate.APP_START):
+    raise ValueError(f"prebuilt F4 bootstub reset vector 0x{reset:08X} is not a Thumb address in the bootstub sector")
+  other = [v for v in VERSION_IN_IMAGE.findall(data) if v != version.encode()]
+  if other:
+    raise ValueError("prebuilt F4 bootstub embeds another firmware version: rebuild it with the app image")
+
+
 def _summary(ident, report):
   return f"F4 source {ident} matches the prebuilt firmware; size gate PASS (stack headroom {report['stack_headroom']} B)"
 
@@ -103,7 +126,11 @@ def check_root(root):
     raise ValueError(f"F4 source identity {ident} differs from the prebuilt firmware {prebuilt}: rebuild the F4 firmware")
   image = (root / IMAGE_FILE).read_bytes()
   check_image(image, version)
-  report = check_elf(load_file_module(root, LINK_GATE_FILE, "f4_link_gate"), (root / ELF_FILE).read_bytes(), version, len(image))
+  link_gate = load_file_module(root, LINK_GATE_FILE, "f4_link_gate")
+  report = check_elf(link_gate, (root / ELF_FILE).read_bytes(), version, len(image))
+  if not (root / BOOTSTUB_FILE).is_file():
+    raise ValueError(BOOTSTUB_MISSING)
+  check_bootstub(link_gate, (root / BOOTSTUB_FILE).read_bytes(), version)
   return _summary(ident, report)
 
 
@@ -125,6 +152,10 @@ def check_git(git_dir, rev):
   check_image(image, version)
   link_gate = _module_from_source("f4_link_gate", _git(git_dir, "show", f"{rev}:{LINK_GATE_FILE}").decode(), LINK_GATE_FILE)
   report = check_elf(link_gate, _git(git_dir, "show", f"{rev}:{ELF_FILE}"), version, len(image))
+  if subprocess.run(["git", "--git-dir", str(git_dir), "cat-file", "-e", f"{rev}:{BOOTSTUB_FILE}"],
+                    capture_output=True).returncode != 0:
+    raise ValueError(BOOTSTUB_MISSING)
+  check_bootstub(link_gate, _git(git_dir, "show", f"{rev}:{BOOTSTUB_FILE}"), version)
   return f"{rev[:12]}: " + _summary(ident, report) + f", built from {source[:12]}"
 
 

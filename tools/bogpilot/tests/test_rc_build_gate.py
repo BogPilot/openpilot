@@ -65,7 +65,9 @@ class BuildGateTests(unittest.TestCase):
     receipt = {"status": "pass", "candidate_sha": self.sha, "logs": [{"path": "fixture.log", "sha256": M.digest(log)}]}
     self.evidence = {"schema": 1, "candidate_sha": self.sha, "gates": {n: copy.deepcopy(receipt) for n in M.GATES},
                      "primary_ui": {"status": "ready", "candidate_sha": self.sha, "feature_tip": self.sha}}
-    self.evidence["gates"]["build"].update(kind="full_scons", targets=[], exit_code=0, environment="agnos:18.4-container/aarch64")
+    self.evidence["gates"]["build"].update(kind="full_scons", targets=[], exit_code=0, environment="agnos:18.4-container/aarch64",
+                                           source_mount="/data/openpilot", python="/usr/local/venv/bin/python3",
+                                           f4_firmware_built_first=True)
     self.evidence["gates"]["imports"].update(modules={"openpilot.fixture": "pass"}, daemons_started=False)
 
   @staticmethod
@@ -179,6 +181,28 @@ class BuildGateTests(unittest.TestCase):
     self.manifest["agnos_version"] = "18.4"
     self.evidence["gates"]["build"]["environment"] = "agnos:19.9-build/aarch64"
     self.blocked("gate_build")
+
+  def test_build_must_use_device_layout_and_f4_first(self):
+    for key, bad in (("source_mount", "/build/src"), ("python", "/data/openpilot/.venv/bin/python3"),
+                     ("f4_firmware_built_first", False)):
+      good = self.evidence["gates"]["build"][key]
+      self.evidence["gates"]["build"][key] = bad
+      self.blocked("gate_build")
+      self.evidence["gates"]["build"][key] = good
+    self.assertTrue(self.run_gate()["candidate_ready"])
+
+  def test_dirty_f4_firmware_identity_blocked(self):
+    p = self.source / "panda_tici/board/obj/version"
+    p.parent.mkdir(parents=True)
+    def source_check(state):
+      p.write_text(f"DEV-{'a' * 40}-{state}-12345678-DEBUG")
+      self.git("add", ".")
+      self.git("commit", "-qm", "test: F4 prebuilt " + state)
+      sha = self.git("rev-parse", "HEAD")
+      r = M.inspect(self.source, sha, self.art, self.manifest, self.logs, self.evidence, release_base=self.sha)
+      return next(c for c in r["checks"] if c["name"] == "clean_exact_source_and_release_ancestry")["status"]
+    self.assertEqual(source_check("c"), "pass")
+    self.assertEqual(source_check("d"), "blocked")
 
   def test_arm32_cannot_replace_runtime_service(self):
     self.manifest["artifacts"][0]["format"] = "elf-arm"
