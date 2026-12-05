@@ -204,7 +204,7 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
         subprocess.run(["bash", "-n", str(p)], check=True, capture_output=True, timeout=10)
       else:
         ast.parse(p.read_text())
-    require('AGNOS_VERSION="19.9"' in (root / "launch_env.sh").read_text(), "wrong launch AGNOS")
+    require('AGNOS_VERSION="18.4"' in (root / "launch_env.sh").read_text(), "wrong launch AGNOS")
     return {"syntax_only": True, "executed_launchers": False, "checked": list(LAUNCHERS)}
   gate.check("launcher_permissions_and_syntax", launchers)
 

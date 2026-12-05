@@ -286,7 +286,7 @@ def verify(root, candidate, manifest, shipping_manifest=None):
   for name in SOURCE_REQUIRED + NATIVE_REQUIRED:
     if name not in names:
       raise ValueError("required runtime/source inventory missing: " + name)
-  if not (root / "launch_env.sh").read_text().find('AGNOS_VERSION="19.9"') >= 0:
+  if not (root / "launch_env.sh").read_text().find('AGNOS_VERSION="18.4"') >= 0:
     raise ValueError("launcher AGNOS mismatch")
   for model in MODELS:
     name = "openpilot/selfdrive/modeld/models/" + model
