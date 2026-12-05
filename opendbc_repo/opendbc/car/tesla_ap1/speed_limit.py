@@ -65,6 +65,26 @@ def frame_fresh(parser, msg_name: str, max_age_s: float = LIMIT_MAX_AGE_S) -> bo
   return last > 0 and (now - last) <= max_age_s * 1e9
 
 
+def parser_now_nanos(parser) -> int:
+  """The parser time frame_fresh measures ages against."""
+  return getattr(parser, "_last_update_nanos", 0) or getattr(parser, "last_nonempty_nanos", 0)
+
+
+def last_frame_nanos(parser, msg_name: str) -> int:
+  """Parser time of the last good frame of msg_name (0 = never). The parser stamps every signal of a frame together, so the
+  first one stands for the message; it changes on every arrival, however many update() calls come between two reads."""
+  ts = getattr(parser, "ts_nanos", {}).get(msg_name)
+  return next(iter(ts.values()), 0) if ts else 0
+
+
+def fresh_until_nanos(parser, msg_name: str, max_age_s: float = LIMIT_MAX_AGE_S) -> float:
+  """Parser time up to which frame_fresh(parser, msg_name, max_age_s) stays True with no new frame (inf if it is False now:
+  only a new frame changes that)."""
+  if not frame_fresh(parser, msg_name, max_age_s):
+    return math.inf
+  return max(parser.ts_nanos[msg_name].values()) + max_age_s * 1e9
+
+
 def fused_speed_limit_ms(fused_phys, metric: bool) -> float:
   """DAS_fusedSpeedLimit physical value → m/s, or 0 if SNA/NONE/missing."""
   if fused_phys is None:
