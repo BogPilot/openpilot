@@ -71,13 +71,21 @@ int main() {
 
   // comma 3 branch: only the comma 3 is supported, everything else (and an unreadable model) is refused
   CHECK(device_supported("tici"));
-  CHECK(!device_supported("tizi"));
+  CHECK(!device_supported_with("tizi", false));   // the comma 3 branch behaviour
+  CHECK(!device_supported_with("mici", true));
+  CHECK(device_supported_with("tici", false) && device_supported_with("tici", true));
+  // test branch only: the comma 3X is accepted, and nothing else is widened
+  CHECK(TIZI_TEST_BRANCH);
+  CHECK(device_supported("tizi"));
+  CHECK(!device_supported("TIZI"));
+  CHECK(!device_supported("tizi "));
+  CHECK(!device_supported("comma tizi"));
   CHECK(!device_supported("mici"));
   CHECK(!device_supported(""));
   CHECK(!device_supported("comma tici"));
   CHECK(!device_supported("TICI"));
   CHECK(!device_supported("tici "));
-  CHECK(refusal_text("tizi", "bogpilot-tesla-c3").find("for the comma 3 only") != std::string::npos);
+  CHECK(refusal_text("mici", "bogpilot-tesla-c3").find("for the comma 3 only") != std::string::npos);
   CHECK(refusal_text("", "bogpilot-tesla-c3").find("This device is unknown") != std::string::npos);
 
   if (failures == 0) std::printf("OK: installer logic tests passed\n");

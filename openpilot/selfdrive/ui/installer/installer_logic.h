@@ -150,8 +150,16 @@ inline std::vector<std::string> wrap_text(const std::string &text, size_t width)
 
 // This branch runs only on the comma 3 (device tree model "comma tici"). Every other device, including one whose
 // model cannot be read, is refused before anything is downloaded.
+// Test branch only (see TEST_BRANCH.md): the comma 3X ("tizi") is accepted too while TIZI_TEST_BRANCH is true.
+#ifndef C3_TIZI_TEST_BRANCH
+#define C3_TIZI_TEST_BRANCH 1  // host tests build with -DC3_TIZI_TEST_BRANCH=0 to get the comma 3 branch behaviour
+#endif
+inline constexpr bool TIZI_TEST_BRANCH = C3_TIZI_TEST_BRANCH != 0;
+inline bool device_supported_with(const std::string &type, bool tizi_test) {
+  return type == "tici" || (tizi_test && type == "tizi");
+}
 inline bool device_supported(const std::string &type) {
-  return type == "tici";
+  return device_supported_with(type, TIZI_TEST_BRANCH);
 }
 
 inline std::string refusal_text(const std::string &type, const std::string &branch) {

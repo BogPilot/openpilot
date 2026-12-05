@@ -35,7 +35,7 @@ NET_DOWN_GIT = ('#!/bin/sh\necho "$*" >> "{log}"\ncase " $* " in *" clone "*|*" 
 @pytest.fixture(scope="module")
 def exe(tmp_path_factory):
   out = tmp_path_factory.mktemp("weston_installer") / "installer_weston_test"
-  subprocess.run([CXX, "-std=c++17", "-Wall", "-Werror", "-DINSTALLER_TEST", "-DBRANCH=\"bogpilot-tesla-c3\"",
+  subprocess.run([CXX, "-std=c++17", "-Wall", "-Werror", "-DINSTALLER_TEST", "-DC3_TIZI_TEST_BRANCH=0", "-DBRANCH=\"bogpilot-tesla-c3\"",
                   f"-I{INSTALLER}", str(SOURCE), "-o", str(out)], check=True, capture_output=True, text=True, timeout=600)
   return out
 

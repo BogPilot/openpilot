@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(CXX is None, reason="no C++ compiler")
 def built(tmp_path_factory):
   out = tmp_path_factory.mktemp("installer_build")
   exe = out / "installer_test"
-  subprocess.run([CXX, "-std=c++17", "-DINSTALLER_TEST", "-DBRANCH=\"bogpilot-tesla-c3\"", str(INSTALLER / "installer.cc"),
+  subprocess.run([CXX, "-std=c++17", "-DINSTALLER_TEST", "-DC3_TIZI_TEST_BRANCH=0", "-DBRANCH=\"bogpilot-tesla-c3\"", str(INSTALLER / "installer.cc"),
                   "-o", str(exe)], check=True, capture_output=True, text=True, timeout=600)
   logic = out / "test_installer_logic"
   subprocess.run([CXX, "-std=c++17", f"-I{INSTALLER}", str(INSTALLER / "tests/test_installer_logic.cc"), "-o", str(logic)],
