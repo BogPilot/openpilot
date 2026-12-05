@@ -72,6 +72,20 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_measure.py`: "Beta-test guide and measurement script".
 - `tools/bogpilot/rc_package.py`: "Packaging: updater script and gated updater prebuilts".
 - `tools/bogpilot/tests/test_c3_rc_package_updater.py`: "Packaging: updater script and gated updater prebuilts".
+- `SConstruct`: `DIVERGENCES_C3_camera_ar0231.md` (camerad build) and the "Panda (F4)" entries.
+- `docs/tici/AGNOS_C3.md`: AGNOS work: see "Per-feature divergence files".
+- `docs/tici/ROLLBACK.md`: AGNOS work: see "Per-feature divergence files".
+- `openpilot/common/hardware/comma/agnos.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/agnos.py`: AGNOS swap through the preflight, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest and bounded updater loop, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
+- `openpilot/selfdrive/pandad/**`: pandad F4 USB gate, `DIVERGENCES_C3_pandad_usb.md`.
+- `openpilot/selfdrive/selfdrived/selfdrived.py`: stock loggerd-crash handling, `DIVERGENCES_C3_launch_tici.md`.
+- `openpilot/system/camerad/**`: AR0231 camera, `DIVERGENCES_C3_camera_ar0231.md`.
+- `tools/bogpilot/rc_build_gate.py`: comma 3 packaging and release gates, `DIVERGENCES_C3_launch_tici.md` and `docs/tici/AGNOS_C3.md`.
+- `tools/bogpilot/tests/**`: host tests for the entries above (device identification, AGNOS, pandad, camera, packaging).
+- `panda_tici/**`: Tesla-only F4 panda firmware source and its tests, the "Panda (F4)" entries.
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
