@@ -124,8 +124,26 @@ def backoff_s(attempt: int) -> float:
   return RETRY_BACKOFF_S[min(max(attempt, 0), len(RETRY_BACKOFF_S) - 1)]
 
 
+class C3FlashRefused(RuntimeError):
+  """The comma 3 internal panda (F4) must not be flashed or recovered by this tree."""
+
+
+def require_c3_flasher() -> None:
+  """comma 3: the internal panda is an F4 built from panda_tici. Never flash or recover it unless the panda_tici
+  python flasher is present and its self check passes; otherwise log and raise before any reset, DFU or write."""
+  try:
+    from panda_tici.python import flasher_problems
+    problems = list(flasher_problems())
+  except Exception as e:
+    problems = [f"panda_tici python flasher unavailable: {type(e).__name__}: {e}"]
+  if problems:
+    cloudlog.error(f"pandad: refusing to flash the comma 3 panda: {'; '.join(problems)}")
+    raise C3FlashRefused("; ".join(problems))
+
+
 def flash_panda() -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
+  require_c3_flasher()
   cloudlog.warning("flashing panda")
   HARDWARE.recover_internal_panda()
   assert Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
