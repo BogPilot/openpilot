@@ -15,8 +15,31 @@ const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 Panda::Panda(std::string serial) {
   handle = std::make_unique<PandaUsbHandle>(serial);
   LOGW("connected to %s over USB", serial.c_str());
+  init_checked();
+}
 
-  hw_type = get_hw_type();
+Panda::Panda(std::unique_ptr<PandaCommsHandle> comms) : handle(std::move(comms)) {
+  init_checked();
+}
+
+// comma 3: only the internal F4 panda (application firmware, board type dos, versions [16, 4, 5]) is used. The
+// check runs before anything else is sent: on refusal no safety mode is set, so the panda stays in its power-on
+// SILENT mode, the constructor throws and pandad keeps retrying without ever publishing a panda state, so
+// openpilot cannot engage. Values: selfdrive/pandad/panda_f4.h.
+void Panda::init_checked() {
+  uint8_t hw[2] = {0};
+  int hw_len = handle->control_read(0xc1, 0, 0, hw, sizeof(hw));
+  uint8_t versions[8] = {0};  // larger than the 3-byte reply, so a longer reply is seen and refused
+  int versions_len = handle->control_read(0xdd, 0, 0, versions, sizeof(versions));
+
+  refusal = f4_identity_check(handle->usb_pid, hw_len, hw[0], versions_len, versions);
+  if (refusal != F4Refusal::NONE) {
+    LOGE_100("panda refused: %s (pid 0x%04x, hw type %u, %d hw bytes, %d version bytes: %u %u %u)",
+             f4_refusal_name(refusal), handle->usb_pid, hw[0], hw_len, versions_len, versions[0], versions[1], versions[2]);
+    throw std::runtime_error(std::string("panda refused: ") + f4_refusal_name(refusal));
+  }
+
+  hw_type = (cereal::PandaState::PandaType)(hw[0]);
   can_reset_communications();
 }
 
@@ -49,7 +72,8 @@ std::string Panda::serial_read(int port_number) {
   char buffer[USBPACKET_MAX_SIZE] = {};
 
   while (true) {
-    int bytes_read = handle->control_read(0xb6, port_number, 0, (unsigned char *)buffer, USBPACKET_MAX_SIZE);
+    // F4 firmware: 0xe0 reads the debug serial ring (release-tici panda.cc and panda/board/main_comms.h)
+    int bytes_read = handle->control_read(0xe0, port_number, 0, (unsigned char *)buffer, USBPACKET_MAX_SIZE);
     if (bytes_read <= 0) {
       break;
     }
@@ -64,10 +88,9 @@ void Panda::set_uart_baud(int uart, int rate) {
 }
 
 cereal::PandaState::PandaType Panda::get_hw_type() {
-  unsigned char hw_query[1] = {0};
-
-  handle->control_read(0xc1, 0, 0, hw_query, 1);
-  return (cereal::PandaState::PandaType)(hw_query[0]);
+  unsigned char hw_query[2] = {0};
+  int len = handle->control_read(0xc1, 0, 0, hw_query, sizeof(hw_query));
+  return len == 1 ? (cereal::PandaState::PandaType)(hw_query[0]) : cereal::PandaState::PandaType::UNKNOWN;
 }
 
 void Panda::set_fan_speed(uint16_t fan_speed) {
@@ -85,15 +108,29 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
 }
 
 std::optional<health_t> Panda::get_state() {
-  health_t health {0};
-  int err = handle->control_read(0xd2, 0, 0, (unsigned char*)&health, sizeof(health));
-  return err >= 0 ? std::make_optional(health) : std::nullopt;
+  // the whole v16 struct or nothing: a reply of any other length is refused
+  uint8_t buf[HEALTH_PACKET_SIZE + 8] = {0};
+  int len = handle->control_read(0xd2, 0, 0, buf, sizeof(buf));
+  if (!f4_health_len_ok(len)) {
+    LOGE_100("panda health reply refused: %d bytes", len);
+    return std::nullopt;
+  }
+  health_t health;
+  memcpy(&health, buf, sizeof(health));
+  return health;
 }
 
 std::optional<can_health_t> Panda::get_can_state(uint16_t can_number) {
-  can_health_t can_health {0};
-  int err = handle->control_read(0xc2, can_number, 0, (unsigned char*)&can_health, sizeof(can_health));
-  return err >= 0 ? std::make_optional(can_health) : std::nullopt;
+  // the whole v5 struct or nothing: a reply of any other length is refused
+  uint8_t buf[CAN_HEALTH_PACKET_SIZE + 8] = {0};
+  int len = handle->control_read(0xc2, can_number, 0, buf, sizeof(buf));
+  if (!f4_can_health_len_ok(len)) {
+    LOGE_100("panda CAN health reply refused: bus %u, %d bytes", can_number, len);
+    return std::nullopt;
+  }
+  can_health_t can_health;
+  memcpy(&can_health, buf, sizeof(can_health));
+  return can_health;
 }
 
 void Panda::set_loopback(bool loopback) {
@@ -115,8 +152,9 @@ std::optional<std::string> Panda::get_serial() {
 
 bool Panda::up_to_date() {
   if (auto fw_sig = get_firmware_version()) {
-    for (auto fn : { "panda.bin.signed", "panda_h7.bin.signed" }) {
-      auto content = util::read_file(std::string("../../../panda/board/obj/") + fn);
+    // comma 3: the F4 image built by panda_tici
+    for (auto fn : { "panda.bin.signed" }) {
+      auto content = util::read_file(std::string("../../../panda_tici/board/obj/") + fn);
       if (content.size() >= fw_sig->size() &&
           memcmp(content.data() + content.size() - fw_sig->size(), fw_sig->data(), fw_sig->size()) == 0) {
         return true;
@@ -142,16 +180,17 @@ void Panda::set_can_speed_kbps(uint16_t bus, uint16_t speed) {
   handle->control_write(0xde, bus, (speed * 10));
 }
 
+// The F4 has classic CAN only: the CAN FD requests (0xe8, 0xf9, 0xfc) are never sent.
 void Panda::set_can_fd_auto(uint16_t bus, bool enabled) {
-  handle->control_write(0xe8, bus, enabled);
+  LOGE("CAN FD auto not supported on the comma 3 panda (bus %u)", bus);
 }
 
 void Panda::set_data_speed_kbps(uint16_t bus, uint16_t speed) {
-  handle->control_write(0xf9, bus, (speed * 10));
+  LOGE("CAN FD data speed not supported on the comma 3 panda (bus %u)", bus);
 }
 
 void Panda::set_canfd_non_iso(uint16_t bus, bool non_iso) {
-  handle->control_write(0xfc, bus, non_iso);
+  LOGE("CAN FD non-ISO not supported on the comma 3 panda (bus %u)", bus);
 }
 
 static uint8_t len_to_dlc(uint8_t len) {
@@ -177,8 +216,12 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
       continue;
     }
     auto can_data = cmsg.getDat();
+    if (!f4_can_data_len_ok(can_data.size())) {
+      // classic CAN only: a frame longer than 8 bytes is dropped here (the firmware would drop it too)
+      LOGE_100("CAN frame too long for the comma 3 panda: 0x%x, %zu bytes", cmsg.getAddress(), can_data.size());
+      continue;
+    }
     uint8_t data_len_code = len_to_dlc(can_data.size());
-    assert(can_data.size() <= 64);
     assert(can_data.size() == dlc_to_len[data_len_code]);
 
     can_header header = {};
