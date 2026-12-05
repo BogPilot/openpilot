@@ -1,0 +1,66 @@
+# bogpilot-tesla-c3 beta testing on a comma 3
+
+This guide is for beta testers with a comma 3 (device tree model `comma tici`). It is not for the comma 3X or the
+comma 4. You are always responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready
+to take over at any time.
+
+What this branch does on first start: it checks that the device is a comma 3, then updates AGNOS from stock 12.8 to
+this branch's AGNOS (18.4 userspace with the comma 3's 12.8 boot and bootloader), then starts BogPilot. Only the
+forward path from stock is supported: start from stock openpilot 0.10.0 on AGNOS 12.8.
+
+Report every time in US Eastern time (ET) and every temperature in degrees Fahrenheit (°F).
+
+## Before you start
+1. Put the device on stock. Either flash stock with flash.comma.ai, or check over SSH that `cat /VERSION` prints
+   `12.8` and that the device runs openpilot 0.10.0 (`release-tici`).
+2. Turn on SSH with your own key, and check that you can log in. Every recovery step below needs SSH or a PC.
+3. Keep the device on power for the whole install. Have a PC with Chrome ready for flash.comma.ai in case you need to
+   go back to stock.
+
+## Install
+4. On the setup screen choose Custom Software and enter `https://installer.bogpilot.app/bogpilot-tesla-c3`. If that
+   address gives an error, enter `BogPilot/bogpilot-tesla-c3` instead (comma's installer host, which also works on
+   AGNOS 12.8; see `docs/tici/INSTALLER.md`).
+5. Do not interrupt the AGNOS step. The device shows the AGNOS update progress and reboots by itself. Do not unplug it,
+   and do not hold the power button.
+   - There is no measured install time for a comma 3 yet, so write down how long it took. If the screen stays on
+     the plain background for over 30 minutes, log in over SSH and collect the logs in step 6 before you do
+     anything else. The updater is tried at most 10 times; after that openpilot is not started
+     and `/data/log/agnos_c3_updater_*.log` says why.
+6. Send back, with the ET time you started and the time it finished:
+   - `/data/log/agnos_c3_*.log` and `/data/log/bogpilot_c3_refused_*.log` (if any),
+   - `/data/bogpilot_installer.log`,
+   - `/tmp/launch_log`,
+   - the measurement report below.
+   Do not send drive logs, videos, your dongle ID, your VIN or locations.
+
+## Measure (no driving needed)
+Run the measurement script over SSH. It only reads system files and listens to openpilot's own messages; it writes
+nothing but its report in `/data/log` (`c3_measure_<date>_<time>_ET.json` and `.txt`), and the report has no VIN,
+no GPS and no dongle ID.
+
+- Boot time: power the device on, log in as soon as SSH answers, and run
+  `python3 /data/openpilot/tools/bogpilot/c3_measure.py --wait-ui 300 --seconds 60`.
+  `boot to UI` is the time from kernel start until the UI drew its first frame.
+- Steady state, parked with the car on (onroad) for at least 5 minutes first:
+  `python3 /data/openpilot/tools/bogpilot/c3_measure.py --seconds 120`.
+
+The report has: UI frames per second and frame time (`uiDebug`), model rate, frame drops and execution time
+(`modelV2`), camera frame rates, the highest CPU and GPU temperatures in °F (`deviceState`; it flags a GPU at or over
+203 °F, the stock comma 3 throttle point), memory use, whether the NVMe drive is mounted, the kernel version, the
+model string, `/VERSION`, the boot slot (`abctl --boot_slot`), the list of AGNOS logs, and the count of `arm-smmu`
+faults in `dmesg`. Also tell us, by eye: does touch work, is the picture the right way up, and is the brightness
+normal.
+
+## If the screen is black or wrong
+Log in over SSH and send the output of these, with the ET time:
+- `journalctl -u magic --no-pager | tail -50` (the display broker on this AGNOS)
+- `cat /proc/bus/input/devices` (touch)
+- `cat /sys/devices/platform/vendor/vendor:gpio-som-id/som_id` (screen orientation)
+- `cat /sys/class/backlight/panel0-backlight/bl_power /sys/class/backlight/panel0-backlight/brightness`
+- `dmesg | grep -i arm-smmu`
+
+## Going back to stock
+Use flash.comma.ai from a PC with Chrome. It writes stock AGNOS 12.8 to both slots and erases `/data` (your settings
+and logs on the device are lost, so copy the logs above first). Then install stock openpilot as usual. Do not try to
+install an older openpilot directly on top of this branch's AGNOS; always start again from a fresh stock flash.
