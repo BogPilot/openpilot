@@ -30,7 +30,7 @@ class PackageTests(unittest.TestCase):
     self.manifest = self.base / "artifacts.json"
     for name in m.SOURCE_REQUIRED:
       self.write(name, b"# synthetic fixture\n")
-    self.write("launch_env.sh", b'export AGNOS_VERSION="19.9"\n')
+    self.write("launch_env.sh", b'export AGNOS_VERSION="18.4"\n')
     self.write("openpilot/system/manager/process_config.py", b'procs = []\n')
     self.write("common/version.h", b'"synthetic"\n')
     self.write("openpilot/common/version.h", b'#define COMMA_VERSION "0.0.0-synthetic"\n')

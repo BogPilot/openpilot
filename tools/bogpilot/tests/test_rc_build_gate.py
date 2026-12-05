@@ -26,7 +26,7 @@ class BuildGateTests(unittest.TestCase):
     for rel in M.LAUNCHERS:
       p = self.source / rel
       p.parent.mkdir(parents=True, exist_ok=True)
-      text = '#!/bin/bash\nexport AGNOS_VERSION="19.9"\n' if p.suffix == ".sh" else '#!/usr/bin/env python3\n'
+      text = '#!/bin/bash\nexport AGNOS_VERSION="18.4"\n' if p.suffix == ".sh" else '#!/usr/bin/env python3\n'
       p.write_text(text)
       p.chmod(0o755)
     for name in M.VENDORS:
