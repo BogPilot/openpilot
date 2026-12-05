@@ -1,0 +1,21 @@
+# comma 3 (tici) branch: divergences and credits
+
+This branch runs only on a comma 3 (tici). Its internal panda is an STM32F413 ("dos") with classic CAN only.
+Each entry records where this branch differs from the shared BogPilot tree (H7 panda, CAN-FD) and why.
+References: BogPilot (this tree's `panda/`, `opendbc_repo/opendbc/safety/`), comma.ai panda and openpilot
+release for comma 3 (`release-tici`, comma.ai MIT licence). Tesla behaviour still comes only from BogPilot,
+Tinkla / BogGyver and NotAutopilot (NAP).
+
+## Panda (F4): 8-byte CAN packet shim
+- Platforms: comma 3 internal panda (F4) only. The H7 panda tree `panda/` and the live opendbc headers are unchanged.
+- Reference behaviour: live `opendbc/safety/can.h` sets `CANPACKET_DATA_SIZE_MAX 64U` unconditionally (CAN-FD), so
+  `CANPacket_t` is 72 bytes. comma's F4-era panda (`release-tici` `panda/board/can_declarations.h`) used 8 bytes on F4.
+- Our behaviour: `panda_tici/board/f4_shim/opendbc/safety/can.h` is the live header with `CANPACKET_DATA_SIZE_MAX 8U`
+  and a `_Static_assert(sizeof(CANPacket_t) == 16U)`. The F4 build puts `panda_tici/board/f4_shim` first on the
+  include path, so the live safety code compiles against 16-byte packets without editing any live header.
+- Why: the F4 has 128 KB of usable RAM below the stack top; 72-byte packets in the rx/tx rings overflow it.
+  Only classic CAN exists on this MCU, so no frame is lost.
+- Safety-relevant: yes. Every safety mode kept in the F4 build reads at most 8 data bytes (tested, see the F4 libsafety
+  tests). Any drift between the shim and the live header fails `test_f4_can_shim.py`.
+- Tests: `panda_tici/tests/safety_f4/test_f4_can_shim.py`.
+- Credits: struct layout from comma.ai opendbc / panda (MIT).
