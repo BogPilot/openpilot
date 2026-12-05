@@ -29,11 +29,13 @@ STALK_LEVEL_HOLD_FRAMES = 6
 
 # 0.9.7 frequency 0 (never marks the message missing) is NaN in the 0.11 parser.
 OPTIONAL = float('nan')
-# 0x186 (100 Hz on the logs) counts as present when seen within this; 0x398 is slow (about 1 Hz), so a longer window.
+# 0x186 (100 Hz on the logs) counts as present when seen within this.
 FRONT_MOTOR_MAX_AGE_S = 0.2
-CAR_CONFIG_MAX_AGE_S = 5.0
 # Stock 0x349 comes at about 1 Hz; two missed frames and its resume-prompt bit is unknown.
 STOCK_WARNING_MAX_AGE_S = 2.5
+# Bookkeeping that does not need the 100 Hz control rate, run every Nth step. Pedals, buttons, steering (angle, torque,
+# rate), cruise state, the 0x308 screen taps and everything safety-relevant still run on every step.
+DRIVE_DETECT_EVERY = 5    # trim detection (motor layout, Performance rear, rpm per m/s): 20 Hz
 
 
 def _saved_detection():
@@ -124,6 +126,9 @@ class CarState(CarStateBase):
     self.drive_detect = trims.DriveDetector(CP.carFingerprint, DT_CTRL * DRIVE_DETECT_EVERY, front_possible=True,
                                             seed=_saved_detection())
     self.drive_detect_left = 0
+    # 0x398 GTW_fourWheelDrive: the last decoded value and the receive time of the frame it came from (see _four_wheel_drive).
+    self.four_wheel_drive = None
+    self.four_wheel_drive_ts = 0
     # Auto Height (ride_height.py), AP1 Model S / X: the screen's 0x308 frames received this step (raw bytes, oldest first),
     # the newest one and its age, and the 0x398 air suspension flag (None until a fresh 0x398).
     self.ride_height_frames = []
@@ -492,13 +497,7 @@ class CarState(CarStateBase):
     # EMA time constant 10 s) is fed at 20 Hz with the matching dt (DriveDetector was built with DT_CTRL * DRIVE_DETECT_EVERY).
     if self.drive_detect_left <= 0:
       self.drive_detect_left = DRIVE_DETECT_EVERY
-      fwd = None
-      if self._fresh(cp, "GTW_carConfig", CAR_CONFIG_MAX_AGE_S):
-        try:
-          fwd = int(cp.vl["GTW_carConfig"]["GTW_fourWheelDrive"])
-        except (KeyError, TypeError, ValueError):
-          fwd = None
-      det.update(v_ego_raw, fp_ret.ap1MotorRpm, front_rpm, front_seen, fwd)
+      det.update(v_ego_raw, fp_ret.ap1MotorRpm, front_rpm, front_seen, self._four_wheel_drive(cp))
     self.drive_detect_left -= 1
     fp_ret.ap1FrontMotorTorqueNm = front_tq
     fp_ret.ap1FrontMotorRpm = front_rpm
@@ -507,6 +506,18 @@ class CarState(CarStateBase):
     fp_ret.ap1RearRpmPerMs = float(det.rear_k)
     fp_ret.ap1FrontRpmPerMs = float(det.front_k)
     fp_ret.ap1RpmPerMsMeasured = bool(det.measured)
+
+  def _four_wheel_drive(self, cp):
+    """0x398 GTW_fourWheelDrive for the detector. The frame comes about once a second, so it is decoded only when a new one
+    has arrived (its receive time moved); the 20 Hz ticks in between reuse that value. None until the first frame."""
+    ts = getattr(cp, "ts_nanos", {}).get("GTW_carConfig", {}).get("GTW_fourWheelDrive", 0)
+    if ts != self.four_wheel_drive_ts:
+      self.four_wheel_drive_ts = ts
+      try:
+        self.four_wheel_drive = int(cp.vl["GTW_carConfig"]["GTW_fourWheelDrive"]) if ts else None
+      except (KeyError, TypeError, ValueError):
+        self.four_wheel_drive = None
+    return self.four_wheel_drive
 
   def _update_ride_height(self, cp) -> None:
     """0x308 frames from the touchscreen (rebuilt byte for byte) and the 0x398 air suspension flag. Auto Height only."""
