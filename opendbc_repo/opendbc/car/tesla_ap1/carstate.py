@@ -121,17 +121,34 @@ class CarState(CarStateBase):
     self.cruise_set_scale = cruise_set_scale(cruise_set_scale_fix_enabled())
     # Trim detection (trims.py): motor layout from 0x186 / GTW_fourWheelDrive, Performance rear from the rpm ratio, and the
     # live rpm per m/s of each motor. Seeded from the last drive's saved detection (read once here, at car start).
-    self.drive_detect = trims.DriveDetector(CP.carFingerprint, DT_CTRL, front_possible=True, seed=_saved_detection())
+    self.drive_detect = trims.DriveDetector(CP.carFingerprint, DT_CTRL * DRIVE_DETECT_EVERY, front_possible=True,
+                                            seed=_saved_detection())
+    self.drive_detect_left = 0
     # Auto Height (ride_height.py), AP1 Model S / X: the screen's 0x308 frames received this step (raw bytes, oldest first),
     # the newest one and its age, and the 0x398 air suspension flag (None until a fresh 0x398).
     self.ride_height_frames = []
     self.ride_height_last = None
     self.ride_height_age_s = float("inf")
     self.air_suspension = None
+    self.ride_height_ts = 0   # parser time of the newest 0x308 frame (0 = none yet)
+    # Per-step memo for _fresh: (parser id, message name) -> newest receive time. Cleared at the start of each update.
+    self.fresh_last = {}
+
+  def _fresh(self, parser, msg_name: str, max_age_s: float = LIMIT_MAX_AGE_S) -> bool:
+    """speed_limit.frame_fresh with the message's newest receive time looked up once per step (several checks share it)."""
+    key = (id(parser), msg_name)
+    last = self.fresh_last.get(key)
+    if last is None:
+      ts = getattr(parser, "ts_nanos", {}).get(msg_name)
+      last = max(ts.values()) if ts else 0
+      self.fresh_last[key] = last
+    now = getattr(parser, "_last_update_nanos", 0) or getattr(parser, "last_nonempty_nanos", 0)
+    return last > 0 and (now - last) <= max_age_s * 1e9
 
   def update(self, can_parsers) -> structs.CarState:
     cp = can_parsers[Bus.chassis]
     cp_cam = can_parsers[Bus.cam]
+    self.fresh_last.clear()
     ret = structs.CarState()
     fp_ret = ret.bogpilot
 
@@ -154,7 +171,7 @@ class CarState(CarStateBase):
     booster = cp.vl["BrakeBoosterStroke"]
     ret.deprecated.brake = brake_level(booster["brakeRodStroke"], booster["brakeBoosterCounter"],
                                        booster["brakeBoosterChecksum"],
-                                       frame_fresh(cp, "BrakeBoosterStroke", BRAKE_LEVEL_MAX_AGE_S))
+                                       self._fresh(cp, "BrakeBoosterStroke", BRAKE_LEVEL_MAX_AGE_S))
 
     # Steering wheel
     epas_status = cp.vl["EPAS_sysStatus"]
@@ -370,7 +387,7 @@ class CarState(CarStateBase):
       # DI_brakePedalState (DI_torque2, stock DBC): iBooster applied, driver or OP. For the onroad decel bar colour ONLY
       # (BogPilot divergence); nothing in controls, the planner or safety reads it. SNA (3) when stale. Pre-AP keeps 3.
       fp_ret.ap1BrakePedalState = brake_pedal_state(cp.vl["DI_torque2"]["DI_brakePedalState"],
-                                                    frame_fresh(cp, "DI_torque2", DI_BRAKE_STATE_MAX_AGE_S))
+                                                    self._fresh(cp, "DI_torque2", DI_BRAKE_STATE_MAX_AGE_S))
       # Continuous UP/DN/RWD levels (button_states, not 10 ms buttonEvents) for the SLC software set and
       # confirmation (0.9.7 bogpilot_card._apply_ap1_stalk_levels). accelPressed is UP only, RWD is resumePressed.
       # Each level is at least STALK_LEVEL_HOLD_FRAMES wide (>= one planner tick) and ends at the release of a longer
@@ -462,18 +479,23 @@ class CarState(CarStateBase):
   def _update_drive_detect(self, cp, v_ego_raw, fp_ret) -> None:
     """0x186 front motor (NaN unless a fresh frame), the drive layout / Performance rear and the rpm per m/s of each motor.
     Display and comfort layers only (pedal gauge, regen-aware stop shaper); nothing in CarParams, the panda or safety."""
-    front_seen = frame_fresh(cp, "DI_torque1Front", FRONT_MOTOR_MAX_AGE_S)
+    front_seen = self._fresh(cp, "DI_torque1Front", FRONT_MOTOR_MAX_AGE_S)
     front = cp.vl.get("DI_torque1Front", {}) if front_seen else {}
     front_tq = float(front["DI_torqueMotorFront"]) if front_seen else float("nan")
     front_rpm = float(front["DI_motorRPMFront"]) if front_seen else float("nan")
-    fwd = None
-    if frame_fresh(cp, "GTW_carConfig", CAR_CONFIG_MAX_AGE_S):
-      try:
-        fwd = int(cp.vl["GTW_carConfig"]["GTW_fourWheelDrive"])
-      except (KeyError, TypeError, ValueError):
-        fwd = None
     det = self.drive_detect
-    det.update(v_ego_raw, fp_ret.ap1MotorRpm, front_rpm, front_seen, fwd)
+    # The front motor values above are published every step; the slow estimator (layout, Performance rear, rpm per m/s,
+    # EMA time constant 10 s) is fed at 20 Hz with the matching dt (DriveDetector was built with DT_CTRL * DRIVE_DETECT_EVERY).
+    if self.drive_detect_left <= 0:
+      self.drive_detect_left = DRIVE_DETECT_EVERY
+      fwd = None
+      if self._fresh(cp, "GTW_carConfig", CAR_CONFIG_MAX_AGE_S):
+        try:
+          fwd = int(cp.vl["GTW_carConfig"]["GTW_fourWheelDrive"])
+        except (KeyError, TypeError, ValueError):
+          fwd = None
+      det.update(v_ego_raw, fp_ret.ap1MotorRpm, front_rpm, front_seen, fwd)
+    self.drive_detect_left -= 1
     fp_ret.ap1FrontMotorTorqueNm = front_tq
     fp_ret.ap1FrontMotorRpm = front_rpm
     fp_ret.ap1DriveLayout = int(det.layout)
@@ -484,17 +506,24 @@ class CarState(CarStateBase):
 
   def _update_ride_height(self, cp) -> None:
     """0x308 frames from the touchscreen (rebuilt byte for byte) and the 0x398 air suspension flag. Auto Height only."""
+    # Every step: a screen tap must reach the Auto Height burst logic on the step it arrives. Most steps carry no 0x308
+    # frame (all 8 byte lists empty), so those skip the rebuild; the newest frame time only changes when frames arrive.
     rows = cp.vl_all.get("UI_rideHeightRequest", {})
-    cols = [rows.get(f"UI_rideHeightByte{i}", []) for i in range(8)]
-    n = min((len(c) for c in cols), default=0)
-    self.ride_height_frames = [bytes(int(cols[i][k]) & 0xFF for i in range(8)) for k in range(n)]
-    if n:
-      self.ride_height_last = self.ride_height_frames[-1]
-    ts = getattr(cp, "ts_nanos", {}).get("UI_rideHeightRequest")
-    last = max(ts.values()) if ts else 0
+    if rows.get("UI_rideHeightByte0"):
+      cols = [rows.get(f"UI_rideHeightByte{i}", []) for i in range(8)]
+      n = min((len(c) for c in cols), default=0)
+      self.ride_height_frames = [bytes(int(cols[i][k]) & 0xFF for i in range(8)) for k in range(n)]
+      if n:
+        self.ride_height_last = self.ride_height_frames[-1]
+      ts = getattr(cp, "ts_nanos", {}).get("UI_rideHeightRequest")
+      self.ride_height_ts = max(ts.values()) if ts else 0
+    elif self.ride_height_frames:
+      self.ride_height_frames = []
+    last = self.ride_height_ts
     now = getattr(cp, "_last_update_nanos", 0) or 0
     self.ride_height_age_s = (now - last) * 1e-9 if (last > 0 and self.ride_height_last is not None) else float("inf")
-    if frame_fresh(cp, "GTW_carConfig", CAR_CONFIG_MAX_AGE_S):
+    # The air suspension flag can only change when a new 0x398 arrives (about 1 Hz), so it is read on those steps only.
+    if cp.vl_all.get("GTW_carConfig", {}).get("GTW_airSuspensionInstalled"):
       air = ride_height.air_suspension_from_car_config(cp.vl["GTW_carConfig"]["GTW_airSuspensionInstalled"])
       if air is not None and air != self.air_suspension:
         self.air_suspension = air
@@ -548,11 +577,11 @@ class CarState(CarStateBase):
     settled = self.base_map_valid_nanos > 0 and (now - self.base_map_valid_nanos) >= BASE_MAP_VALID_S * 1e9 - 1
     vision = cp_cam.vl.get("AutopilotStatus", {}).get("DAS_visionOnlySpeedLimit")
     return {
-      "vision_phys": vision if frame_fresh(cp_cam, "AutopilotStatus") else None,
+      "vision_phys": vision if self._fresh(cp_cam, "AutopilotStatus") else None,
       "base_map_ms": (self.base_map_ms if settled else 0.0) if fresh else None,
       "hold_ms": self.dash_hold_ms,
       # Car map road class for the residential cap (class mapping inferred, speed_limit.RESIDENTIAL_ROAD_CLASS).
-      "road_class": cp.vl.get("UI_driverAssistMapData", {}).get("UI_roadClass") if frame_fresh(cp, "UI_driverAssistMapData") else None,
+      "road_class": cp.vl.get("UI_driverAssistMapData", {}).get("UI_roadClass") if self._fresh(cp, "UI_driverAssistMapData") else None,
     }
 
   @staticmethod
