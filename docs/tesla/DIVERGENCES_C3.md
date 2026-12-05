@@ -34,6 +34,8 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/ui/tests/test_c3_tici_fps.py`: "UI frame rate on the comma 3".
 - `openpilot/selfdrive/ui/soundd.py`: "Alert volume curve on the comma 3".
 - `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py`: "Alert volume curve on the comma 3".
+- `openpilot/common/hardware/comma/amplifier.py`: "Speaker amplifier configuration on the comma 3".
+- `tools/bogpilot/tests/test_c3_amplifier.py`: "Speaker amplifier configuration on the comma 3".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
@@ -82,3 +84,22 @@ built from this tree must be newer than their last source change.
   formula across 0-85 dB).
 - Credits: comma `release-tici` soundd (MIT); dragonpilot 0.11.1 `selfdrive/ui/soundd.py:33-34` read for comparison
   (it keeps AMBIENT_DB 24 on the comma 3; this branch follows stock instead).
+
+## Speaker amplifier configuration on the comma 3
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `openpilot/common/hardware/comma/amplifier.py` writes one fixed table, which is
+  comma's base table plus the comma 3X (`tizi`) speaker table (left and right speakers, no EQ), whatever the device.
+  Stock comma 3 (`release-tici` `system/hardware/tici/amplifier.py:9-24,63-75,142-156`) writes the base table plus a
+  `tici` table (right speaker only, volume 0x1c, DAI2 EQ on with five EQ bands) chosen by the device tree model.
+- Our behavior: `BASE_CONFIG` is unchanged and `CONFIGS` holds only the stock `tici` table, with comma's `EQParams` /
+  `configs_from_eq_params` helpers. `initialize_configuration(model=None)` reads the model from
+  `/sys/firmware/devicetree/base/model` when not given. Any model other than `tici` (including an unreadable model) gets
+  no configuration: it returns False and no I2C register is written. Callers in `hardware.py` are unchanged; a False
+  result is already reported as the existing amplifier-setup warning, which never blocks engaging.
+- Why: the comma 3X table drives a left speaker channel and EQ settings that do not match the comma 3 hardware; the
+  stock comma 3 values are the ones comma shipped for it. Fail closed on any other device.
+- Safety-relevant: low (alert audibility on the comma 3). Both tables are byte-for-byte equal to stock (sha256 pins in
+  the test).
+- Tests: `tools/bogpilot/tests/test_c3_amplifier.py` (tables equal stock; write order with shutdown first and last; no
+  left-speaker register on the comma 3; every other model refused with no I2C access; model parsing).
+- Credits: comma `release-tici` amplifier.py (MIT, Copyright (c) 2018, Comma.ai, Inc.).
