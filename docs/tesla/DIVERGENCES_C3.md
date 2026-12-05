@@ -724,3 +724,14 @@ ION builds. Release-artifact gate: pending.
   the signed image and the bootstub.
 - Tests: `test_panda_tici_prebuilt_guard.py` (real tree: images, vector, size, identity in tree and git mode; optional
   files checked when present; oversize image refused without the ELF), `test_err4_panda_pairing.py` real-tree pairing.
+
+## Installer: the weston installer was built once and checked on the host
+
+- Reference behavior: the stock comma 3 installer for AGNOS 12.8 is a committed-by-comma download served by the installer
+  host; this branch ignores installer outputs (`installer/installers/*`) and had no built weston installer.
+- This branch: `docs/tici/INSTALLER.md` records one build of `installer_c3_weston.cc` inside an AGNOS 12.8 container with
+  the release-tici Wayland raylib (comma, MIT): byte-identical on a second build, ELF check passing, no missing libraries,
+  highest glibc symbol 2.38, no private strings. No code changed; the binary is staged outside the repository and is not
+  installed, booted or published.
+- Why: so the host-side artifact gate can start from a known binary. Drawing under weston is unverified on
+  comma 3 hardware.
