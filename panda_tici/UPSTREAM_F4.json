@@ -86,6 +86,11 @@
   "board/stm32f4/stm32f4_config.h": "09a11759af8de3e4b202cec091112c54d50144ef68c9328d2610cdeda63b6343",
   "board/stm32f4/stm32f4_flash.ld": "34cf6cb9de9b5a08cc3d93245a34a4a6acb700a99cdc45993cec46ceb9f927c4",
   "board/utils.h": "332522eac8e044dd98e42aef8c27acc076780bbc028c1098631ed5b2bf685767",
+  "crypto/hash-internal.h": "7d4021b7d4735ade5a2d77cf0744f053a3bc699db6f7efaae10598bba2fbdc39",
+  "crypto/rsa.c": "2171f8a3562908854761da9360533eeb22bbd20759eefee8675c630efc7564dc",
+  "crypto/rsa.h": "336417b19a269555e085773320d49215dbfd66184cb4f3a49a170d742e8c0b03",
+  "crypto/sha.c": "ccb2320fa45158452055c94072e5528a0895e25dc0c706852f4f879c49fdcfe3",
+  "crypto/sha.h": "0bff080bf318baec74eeeba39124c4ffe4c3e7f29b03045bf2c55f1e7144997b",
   "tests/libpanda/SConscript": "8b0c3a00983926764a81d16dc9b1503cd81b4ac687bb1deff33eeb35f1000363",
   "tests/libpanda/panda.c": "a0fa6554d8c4441e9391da587af934b634e210b147fdd3b0ba16c5684b5600d0",
   "tests/misra/checkers.txt": "1bc6ed67df52895b7387996645dddeb2215fe017e7911cdcb6764e31c45262ab",
@@ -94,7 +99,7 @@
   "tests/misra/test_misra.sh": "bbc39372f3476eecee6e6f28fb5ee70776abafcaad674afa333d260a75c48038",
   "tests/misra/test_mutation.py": "6ab9d888eaa128c1d127b1d01c294f12912390be19213867710ffccfb630ae52"
  },
- "licence": "MIT, Copyright (c) 2016, Comma.ai, Inc. (panda_tici/LICENSE)",
+ "licence": "MIT, Copyright (c) 2016, Comma.ai, Inc. (panda_tici/LICENSE); crypto/*: The Android Open Source Project, BSD-style licence in each file header, shipped unchanged as comma ships it",
  "note": "sha256 of each file as imported. Files changed since import are listed in tests/safety_f4/test_upstream_f4.py MODIFIED.",
  "source": "comma.ai panda 136fc7c3, as shipped in openpilot release-tici 1508b2a6e31204c2fb41dd023412c90808236940 (panda/)"
 }
