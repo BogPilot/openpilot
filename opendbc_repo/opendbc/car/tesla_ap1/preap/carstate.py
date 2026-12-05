@@ -48,6 +48,7 @@ from opendbc.car.tesla_ap1.preap.pedal_feedback import PedalFeedback
 OPTIONAL = float('nan')   # 0.9.7 frequency 0 (never marks the message missing)
 PREAP_EPAS_NOT_ACTIVE = ("EAC_INHIBITED", "EAC_AVAILABLE", "SNA")   # carState.bogpilot.preapEpasNotActive (DBC VAL_ 880 names)
 ButtonType = structs.CarState.ButtonEvent.Type
+ESP_B_PERIOD_S = 2 * DT_CTRL   # 0x155 ESP_B (the vehicle speed the detector divides the rpm by) arrives at 50 Hz on the logs
 
 
 class PreApCarState(CarStateBase):
@@ -59,7 +60,8 @@ class PreApCarState(CarStateBase):
       seed = trims.read_detected()
     except Exception:
       seed = None
-    self.drive_detect = trims.DriveDetector(CP.carFingerprint, DT_CTRL, front_possible=False, seed=seed)
+    # Fed once per new 0x155 ESP_B frame (50 Hz), so the sample period is two control steps.
+    self.drive_detect = trims.DriveDetector(CP.carFingerprint, ESP_B_PERIOD_S, front_possible=False, seed=seed)
     self.steer_rate_source = 0
     self.can_define = CANDefine(DBC[CP.carFingerprint][Bus.chassis])
     self.button_states = {button.event_type: False for button in BUTTONS}
@@ -503,8 +505,10 @@ class PreApCarState(CarStateBase):
     di_torque1 = cp.vl["DI_torque1"]
     fp_ret.ap1MotorTorqueNm = float(di_torque1["DI_torqueMotor"])
     fp_ret.ap1MotorRpm = float(di_torque1["DI_motorRPM"])
-    # Trim detection (display / comfort only): single motor, no 0x186 front motor; the rear rpm per m/s is learned live.
-    self.drive_detect.update(ret.vEgoRaw, fp_ret.ap1MotorRpm)
+    # Trim detection (display / comfort only): single motor, no 0x186 front motor; the rear rpm per m/s is learned live. The
+    # speed it divides by comes in at 50 Hz and 0x108 at 100 Hz, so it takes a sample only on the steps a new 0x155 arrives.
+    if cp.vl_all["ESP_B"]["ESP_vehicleSpeed"]:
+      self.drive_detect.update(ret.vEgoRaw, fp_ret.ap1MotorRpm)
     fp_ret.ap1FrontMotorTorqueNm = float("nan")
     fp_ret.ap1FrontMotorRpm = float("nan")
     fp_ret.ap1DriveLayout = int(self.drive_detect.layout)
