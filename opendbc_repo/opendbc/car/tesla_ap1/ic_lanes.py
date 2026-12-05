@@ -146,8 +146,8 @@ def path_poly_unscaled(model_v2):
   return ModelPath(0.0, 0.0, _clip(c2, C2_RANGE), 0.0, float(clamp_view_range_m(view)))
 
 
-def corrected_lane_poly(model_v2, curvature: float):
-  """(ModelPath, source). Lane lines, else path, else actuator curvature."""
+def model_lane_poly(model_v2):
+  """(ModelPath, source) from modelV2 alone: lane lines, else path. (None, None) when neither fits."""
   if model_v2 is not None:
     p = lane_poly_from_model_v2(model_v2)
     if p is not None:
@@ -155,16 +155,35 @@ def corrected_lane_poly(model_v2, curvature: float):
     p = path_poly_unscaled(model_v2)
     if p is not None:
       return p, SRC_PATH
+  return None, None
+
+
+def curvature_lane_poly(curvature: float):
   return ModelPath(0.0, 0.0, _clip(float(curvature) / 2.0, C2_RANGE), 0.0, float(LANE_VIEW_RANGE_M)), SRC_CURV
 
 
+def corrected_lane_poly(model_v2, curvature: float):
+  """(ModelPath, source). Lane lines, else path, else actuator curvature."""
+  p, src = model_lane_poly(model_v2)
+  if p is not None:
+    return p, src
+  return curvature_lane_poly(curvature)
+
+
 class IcLanes:
-  """Toggle state (re-read at 1 Hz) and the corrected lane polynomial."""
+  """Toggle state (re-read at 1 Hz) and the corrected lane polynomial.
+
+  The lane-line / path fit depends only on the modelV2 message, which arrives at 20 Hz, so it is computed once per new
+  message (by identity: the provider hands back the same message object until a new one arrives) and reused on the 100 Hz
+  steps in between. The actuator-curvature fallback still follows the curvature on every step.
+  """
 
   def __init__(self, fingerprint):
     self.fingerprint = fingerprint
     self.mode = MODE_OFF
     self.frame = 0
+    self._fit_model = None
+    self._fit = (None, None)
 
   def poll(self) -> str:
     if self.frame % TOGGLE_POLL_FRAMES == 0:
@@ -177,4 +196,12 @@ class IcLanes:
     return self.mode != MODE_OFF
 
   def poly(self, model_v2, curvature):
-    return corrected_lane_poly(model_v2, curvature)
+    if model_v2 is None:
+      return curvature_lane_poly(curvature)
+    if model_v2 is not self._fit_model:
+      self._fit = model_lane_poly(model_v2)
+      self._fit_model = model_v2
+    p, src = self._fit
+    if p is not None:
+      return p, src
+    return curvature_lane_poly(curvature)
