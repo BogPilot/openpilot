@@ -35,9 +35,13 @@ Verbatim copies are in `openpilot/common/hardware/comma/tests/fixtures/`.
 boot rows", in stock order, and that the runtime check refuses the plain 18.4 or
 12.8 manifests, any changed size, hash, URL or flag, and missing or extra rows.
 
-`all-partitions.json` is composed the same way. The 18.4 list has no
-`userdata_30` image, which the 12.8 list has; this branch does not use that file
-for recovery (flash.comma.ai fetches its own release-tici list).
+`all-partitions.json` is composed the same way, plus one row: the 18.4 list has
+no `userdata_30` image, and flash.comma.ai picks `userdata_30` for every comma 3
+flash chip it knows, so the comma 3 list keeps the 12.8 `userdata_30` row, appended
+after the 18.4 userdata rows (`c3_manifest.compose_all_partitions`). The 18.4
+`userdata_90` and `userdata_89` rows stay as they are. `agnos.py` never flashes
+from this file and the flash manifest `agnos.json` has no userdata row; recovery
+still uses flash.comma.ai, which fetches its own release-tici list.
 
 The URLs answered HTTP 200 and the six small images (everything but `system`)
 were downloaded and matched size, `hash` and `hash_raw` when this was written.

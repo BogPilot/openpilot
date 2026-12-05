@@ -79,7 +79,7 @@ across directories). Each line names the entry that explains the change.
 - `docs/tici/AGNOS_C3.md`: AGNOS work: see "Per-feature divergence files".
 - `docs/tici/ROLLBACK.md`: AGNOS work: see "Per-feature divergence files".
 - `openpilot/common/hardware/comma/agnos.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
-- `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`; the `userdata_30` row: "AGNOS: userdata_30 row in the composed all-partitions list".
 - `openpilot/common/hardware/comma/agnos.py`: AGNOS swap through the preflight, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest and bounded updater loop, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
@@ -563,3 +563,18 @@ built from this tree must be newer than their last source change.
   prebuilt is in the tree.
 - Tests: the two files above; `tools/bogpilot/tests/test_panda_tici_prebuilt_guard.py::test_real_tree`.
 - Credits: BogPilot H7 guard and code 4 pairing tests.
+
+## AGNOS: userdata_30 row in the composed all-partitions list
+- Platforms: comma 3. Reference file only; nothing flashes from it.
+- Reference behaviour: comma's AGNOS 18.4 `all-partitions.json` (commaai/openpilot `c87f613659fa`) lists
+  `userdata_90` and `userdata_89` but no `userdata_30`; the 12.8 list (`release-tici` `551d0884`) has all three.
+  flash.comma.ai (`manager.js`) maps every comma 3 UFS part it recognises to `userdata_30`.
+- Our behaviour: `c3_manifest.compose_all_partitions` builds the committed `all-partitions.json` as before (18.4 rows,
+  12.8 abl and boot) and appends the 12.8 `userdata_30` row when 18.4 has none. The flash manifest `agnos.json`, the
+  pinned rows in `c3_manifest.PINNED` and every flash path are unchanged.
+- Why: a full-device image list for the comma 3 without the userdata image its flash chips use is incomplete.
+- Safety-relevant: no runtime change (`agnos.py` and the preflight never read this file).
+- Tests: `openpilot/common/hardware/comma/tests/test_c3_manifest.py` (exact composition; the row is the 12.8 row, last,
+  once; the 18.4 userdata rows unchanged; never in `agnos.json` or the pins; fails without the 12.8 row; an 18.4 row
+  would win).
+- Credits: comma.ai openpilot (MIT) manifests.
