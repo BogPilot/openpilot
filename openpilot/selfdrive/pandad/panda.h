@@ -11,7 +11,7 @@
 
 #include "openpilot/cereal/gen/cpp/car.capnp.h"
 #include "openpilot/cereal/gen/cpp/log.capnp.h"
-#include "panda/board/health.h"
+#include "selfdrive/pandad/panda_f4.h"
 #include "panda/board/can.h"
 #include "selfdrive/pandad/panda_comms_usb.h"
 
@@ -51,6 +51,7 @@ public:
   Panda(std::string serial);
 
   cereal::PandaState::PandaType hw_type = cereal::PandaState::PandaType::UNKNOWN;
+  F4Refusal refusal = F4Refusal::NONE;
 
   bool connected();
   bool comms_healthy();
@@ -91,6 +92,8 @@ protected:
   uint32_t receive_buffer_size = 0;
 
   Panda() {}
+  explicit Panda(std::unique_ptr<PandaCommsHandle> comms);
+  void init_checked();
   void pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data_list,
                          std::function<void(uint8_t *, size_t)> write_func);
   bool unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_frame> &out_vec);
