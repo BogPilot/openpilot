@@ -1,6 +1,7 @@
 """The trim detector reads each input only when a new frame for it has arrived.
 
 AP1: the 4WD flag (0x398 GTW_carConfig, about 1 Hz) is decoded when a new frame arrives, not on every 20 Hz detector tick.
+Pre-AP: the detector takes a sample only on a new 0x155 ESP_B frame (50 Hz), not on every 100 Hz step.
 The detector logic and thresholds are unchanged.
 """
 from types import SimpleNamespace
@@ -10,6 +11,8 @@ import pytest
 from opendbc.can.packer import CANPacker
 from opendbc.car.tesla_ap1 import trims as T
 from opendbc.car.tesla_ap1.carstate import CarState, DRIVE_DETECT_EVERY
+from opendbc.car.tesla_ap1.preap import params
+from opendbc.car.tesla_ap1.preap.carstate import PreApCarState
 from opendbc.car.tesla_ap1.values import CAR
 
 DBC = "tesla_ap1_can"
@@ -47,6 +50,12 @@ def _spy_detector(state):
 def _ap1():
   cp = SimpleNamespace(carFingerprint=CAR.TESLA_AP1_MODELS)
   return CarState(cp), CarState.get_can_parsers(cp)
+
+
+def _preap(monkeypatch, tmp_path):
+  monkeypatch.setattr(params, "_params_dir", tmp_path)
+  cp = SimpleNamespace(carFingerprint=CAR.TESLA_PREAP_MODELS, openpilotLongitudinalControl=True)
+  return PreApCarState(cp), PreApCarState.get_can_parsers(cp)
 
 
 def test_ap1_four_wheel_drive_decoded_once_per_frame_not_per_tick():
@@ -91,6 +100,47 @@ def test_ap1_detector_ignores_a_cached_flag_before_any_frame():
     _feed(parsers, (i + 1) * STEP_NS, [])
     state.update(parsers)
   assert [a[4] for a, _ in calls] == [None] * 4 and state.four_wheel_drive_ts == 0
+
+
+def test_preap_detector_samples_only_on_new_speed_frames(monkeypatch, tmp_path):
+  state, parsers = _preap(monkeypatch, tmp_path)
+  calls = _spy_detector(state)
+  arrivals = 0
+  for i in range(200):
+    frames = [("DI_torque1", {"DI_motorRPM": 5000})]   # 100 Hz
+    if i % 2 == 0:                                       # ESP_B at 50 Hz
+      frames.append(("ESP_B", {"ESP_vehicleSpeed": 72.0}))
+      arrivals += 1
+    _feed(parsers, (i + 1) * STEP_NS, frames)
+    state.update(parsers)
+  assert len(calls) == arrivals == 100
+  assert state.drive_detect.dt == pytest.approx(0.02)
+
+
+def test_preap_detector_not_fed_when_speed_frames_stop(monkeypatch, tmp_path):
+  state, parsers = _preap(monkeypatch, tmp_path)
+  calls = _spy_detector(state)
+  for i in range(50):
+    _feed(parsers, (i + 1) * STEP_NS, [("DI_torque1", {"DI_motorRPM": 5000}), ("ESP_B", {"ESP_vehicleSpeed": 72.0})] if i < 10 else
+           [("DI_torque1", {"DI_motorRPM": 5000})])
+    state.update(parsers)
+  assert len(calls) == 10
+
+
+def test_preap_still_measures_after_three_seconds(monkeypatch, tmp_path):
+  state, parsers = _preap(monkeypatch, tmp_path)
+  v_kph, rpm = 72.0, 20.0 * 250.0
+  for i in range(297):                             # speed frames on the even steps 0..296: 149 of them
+    frames = [("DI_torque1", {"DI_motorRPM": rpm})]
+    if i % 2 == 0:
+      frames.append(("ESP_B", {"ESP_vehicleSpeed": v_kph}))
+    _feed(parsers, (i + 1) * STEP_NS, frames)
+    state.update(parsers)
+  assert not state.drive_detect.measured
+  _feed(parsers, 298 * STEP_NS, [("DI_torque1", {"DI_motorRPM": rpm}), ("ESP_B", {"ESP_vehicleSpeed": v_kph})])   # the 150th = 3 s
+  ret = state.update(parsers)
+  assert state.drive_detect.measured and state.drive_detect.rear_k == pytest.approx(250.0, rel=1e-3)
+  assert ret.bogpilot.ap1RpmPerMsMeasured is True
 
 
 def test_detector_min_samples_is_three_seconds_at_each_feed_rate():
