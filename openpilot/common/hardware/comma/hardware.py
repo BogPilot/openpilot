@@ -431,6 +431,11 @@ class HardwareComma(HardwareBase):
 
     # pandad core
     affine_irq(3, "spi_geni")         # SPI
+    # comma 3: the internal panda is on USB, not SPI, so pandad's USB interrupts go to the pandad core too.
+    # Same IRQ names and gate as comma release-tici system/hardware/tici/hardware.py initialize_hardware(), "pandad core".
+    if "tici" in self.get_device_type():
+      affine_irq(3, "xhci-hcd:usb3")  # aux panda USB (or potentially anything else on USB)
+      affine_irq(3, "xhci-hcd:usb1")  # internal panda USB (also modem)
     try:
       pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
       subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])
