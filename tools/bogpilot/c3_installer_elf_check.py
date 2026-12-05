@@ -4,8 +4,8 @@
 Profiles:
   weston  for stock AGNOS 12.8 / AGNOS 13 and older (weston is the compositor, no magic): must link the Wayland
           client libraries and must not link libdrm or libgbm.
-  drm     for AGNOS 14 and newer (raylib comma DRM backend, display from AGNOS magic): must link libdrm and libgbm and
-          must not link the Wayland client libraries.
+  drm     for AGNOS 14 and newer (raylib comma DRM backend, display from AGNOS magic): must link libdrm, may link
+          libgbm (allowed, not required), and must not link any Wayland library (libwayland-*).
 Both: ELF64 little-endian aarch64, highest GLIBC symbol version <= --max-glibc (default 2.39, the glibc of AGNOS 12.8
 and 18.4), and the embedded repository URL and branch fields equal to the expected values.
 
@@ -29,7 +29,8 @@ BRANCH = "bogpilot-tesla-c3"
 
 PROFILES = {
   "weston": {"need": ("libwayland-client.so", "libwayland-egl.so"), "forbid": ("libdrm.so", "libgbm.so")},
-  "drm": {"need": ("libdrm.so", "libgbm.so"), "forbid": ("libwayland-client.so", "libwayland-egl.so")},
+  # libgbm is allowed but not required: a DRM installer may get its buffers without gbm.
+  "drm": {"need": ("libdrm.so",), "forbid": ("libwayland-",)},
 }
 
 
@@ -112,8 +113,9 @@ def check(data: bytes, profile: str, max_glibc: str = "2.39", git_url: str = GIT
     if not any(n.startswith(lib) for n in info["needed"]):
       errors.append(f"{profile}: {lib} not in NEEDED {info['needed']}")
   for lib in rule["forbid"]:
-    if any(n.startswith(lib) for n in info["needed"]):
-      errors.append(f"{profile}: links {lib}, which this profile must not")
+    for n in info["needed"]:
+      if n.startswith(lib):
+        errors.append(f"{profile}: links {n}, which this profile must not")
   if info["glibc"]:
     top = max(info["glibc"], key=_ver)
     if _ver(top) > _ver(max_glibc):
