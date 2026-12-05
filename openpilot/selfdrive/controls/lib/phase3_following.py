@@ -236,12 +236,24 @@ def get_T_FOLLOW(toggles, personality):
   return t
 
 
+_STALK_FOLLOW = None
+
+
+def _stalk_follow():
+  """opendbc tesla_ap1.stalk_follow, imported on first use and then kept (the 100 Hz selfdrived path calls through here)."""
+  global _STALK_FOLLOW
+  if _STALK_FOLLOW is None:
+    from opendbc.car.tesla_ap1 import stalk_follow
+    _STALK_FOLLOW = stalk_follow
+  return _STALK_FOLLOW
+
+
 def live_stalk_seconds(seconds, toggles):
   """opendbc tesla_ap1/stalk_follow.live_follow_seconds with the restored profile values (custom off ->
   identity, the stock times the personalities use then). The stalk publishes the stock detent seconds; detent 1
   (traffic) stays 1.0."""
   try:
-    from opendbc.car.tesla_ap1.stalk_follow import live_follow_seconds
+    live_follow_seconds = _stalk_follow().live_follow_seconds
   except ImportError:  # pragma: no cover
     return seconds
   return live_follow_seconds(seconds, toggles)
@@ -504,9 +516,8 @@ def ap1_personality_sync_for(CP, params):
 def ap1_personality_step(sync, CS, current, now):
   """selfdrived step: feed carState.bogpilot.ap1StalkFollowS (0 = not ready / twist following off) and return the
   personality to publish this step (the stalk value at once, else the current one)."""
-  from opendbc.car.tesla_ap1.stalk_follow import decision_from_seconds
   bp = getattr(CS, "bogpilot", None)
-  decision = decision_from_seconds(getattr(bp, "ap1StalkFollowS", 0.0))
+  decision = _stalk_follow().decision_from_seconds(getattr(bp, "ap1StalkFollowS", 0.0))
   if decision is not None:
     sync.update(decision, now)
   return current if sync.shown is None else sync.shown

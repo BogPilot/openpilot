@@ -11,7 +11,8 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.traffic_mode_hold import TrafficModeHold
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
-from openpilot.selfdrive.car.preap_card_step import PREAP_ENGAGE_SET_REFRESH_S, use_10hz_distance_button
+from openpilot.selfdrive.car.preap_card_step import PREAP_ENGAGE_SET_REFRESH_S
+from openpilot.selfdrive.car.ui_events import DistanceButtonReader
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.car import DT_CTRL, structs
@@ -70,7 +71,7 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'deviceState', 'bogpilotPlan'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'deviceState', 'bogpilotPlan', 'bogpilotUIEvent'])
     self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'bogpilotCarState'])
 
     self.can_rcv_cum_timeout_counter = 0
@@ -250,10 +251,8 @@ class Car:
 
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
-    # OnroadDistanceButtonPressed is read in the 10 Hz params thread on Pre-AP and AP1.
-    # Unknown cars keep the 92aa9ee1f path (read the button every 100 Hz step).
-    if use_10hz_distance_button(self.CP.carFingerprint):
-      self.onroad_distance_button = False
+    # The on-screen personality button arrives as bogpilotUIEvent on the SubMaster above (ui_events.py): no Params read.
+    self.distance_button = DistanceButtonReader()
     # Tesla trim detection (opendbc tesla_ap1/trims.py): saved from the params thread when something new is known.
     from openpilot.selfdrive.car.tesla_trim_persist import TrimPersist
     self.trim_persist = TrimPersist(self.CP.carFingerprint) if self.CP.brand == "tesla_ap1" else None
@@ -308,13 +307,9 @@ class Car:
       except Exception:
         cloudlog.exception("card: AP1 stalk traffic failed")
     self.traffic_mode_hold.apply_stalk(stalk_traffic)
-    if use_10hz_distance_button(self.CP.carFingerprint):
-      distance_pressed = self.onroad_distance_button
-    else:
-      # 92aa9ee1f: read every 100 Hz step on unknown cars (Pre-AP and AP1 use the 10 Hz snapshot)
-      distance_pressed = self.params.get_bool("OnroadDistanceButtonPressed")
+    now = time.monotonic()
     CS.bogpilot.trafficModeEnabled = self.traffic_mode_hold.update_button(
-      distance_pressed, time.monotonic())
+      self.distance_button.update(self.sm, now), now)
 
     # Update radar tracks from CAN
     if self.preap_refusals is not None and hasattr(self.RI, "preap_v_ego"):
@@ -568,8 +563,6 @@ class Car:
   def params_thread(self, evt):
     last_engage_set = 0.0
     while not evt.is_set():
-      if use_10hz_distance_button(self.CP.carFingerprint):
-        self.onroad_distance_button = self.params.get_bool("OnroadDistanceButtonPressed")
       self.is_metric = self.params.get_bool("IsMetric")
       saved_experimental = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
       self.experimental_pending.resolve_into(saved_experimental, self, "experimental_mode")

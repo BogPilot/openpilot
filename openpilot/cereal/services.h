@@ -83,6 +83,7 @@ static std::map<std::string, service> services = {
   { "bogpilotNavigation", {"bogpilotNavigation", true, 1.000000, 10, 256000}},
   { "bogpilotOnroadEvents", {"bogpilotOnroadEvents", true, 1.000000, 1, 256000}},
   { "bogpilotPlan", {"bogpilotPlan", true, 20.000000, 5, 256000}},
+  { "bogpilotUIEvent", {"bogpilotUIEvent", true, 0.000000, 1, 256000}},
   { "bogpilotRadarState", {"bogpilotRadarState", true, 20.000000, 5, 256000}},
   { "customReservedRawData0", {"customReservedRawData0", true, 0.000000, -1, 256000}},
   { "mapdOut", {"mapdOut", true, 20.000000, 20, 2097152}},

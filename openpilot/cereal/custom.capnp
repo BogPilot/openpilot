@@ -281,7 +281,11 @@ struct BogPilotRadarState @0xcb9fd56c7057593a {
 struct CustomReserved7 @0xb86e6369214c01c8 {
 }
 
-struct CustomReserved10 @0xc7195fc350bd23ea {
+# UI -> card events. The on-screen driving-personality button sends its press here instead of writing a Params file that
+# card polls: distanceButtonPressed is the level (finger down on the button), sent on press, on release and every 0.2 s
+# while held. Takes the CustomReserved10 id, as the BogPilot structs above took theirs.
+struct BogPilotUIEvent @0xc7195fc350bd23ea {
+  distanceButtonPressed @0 :Bool;
 }
 
 struct CustomReserved11 @0xc2243c65e0340384 {

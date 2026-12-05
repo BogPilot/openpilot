@@ -475,15 +475,15 @@ struct CustomReserved7 {
   };
 };
 
-struct CustomReserved10 {
-  CustomReserved10() = delete;
+struct BogPilotUIEvent {
+  BogPilotUIEvent() = delete;
 
   class Reader;
   class Builder;
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(c7195fc350bd23ea, 0, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(c7195fc350bd23ea, 1, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -2400,9 +2400,9 @@ private:
 };
 #endif  // !CAPNP_LITE
 
-class CustomReserved10::Reader {
+class BogPilotUIEvent::Reader {
 public:
-  typedef CustomReserved10 Reads;
+  typedef BogPilotUIEvent Reads;
 
   Reader() = default;
   inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
@@ -2417,6 +2417,8 @@ public:
   }
 #endif  // !CAPNP_LITE
 
+  inline bool getDistanceButtonPressed() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -2429,9 +2431,9 @@ private:
   friend class ::capnp::Orphanage;
 };
 
-class CustomReserved10::Builder {
+class BogPilotUIEvent::Builder {
 public:
-  typedef CustomReserved10 Builds;
+  typedef BogPilotUIEvent Builds;
 
   Builder() = delete;  // Deleted to discourage incorrect usage.
                        // You can explicitly initialize to nullptr instead.
@@ -2445,6 +2447,9 @@ public:
   inline ::kj::StringTree toString() const { return asReader().toString(); }
 #endif  // !CAPNP_LITE
 
+  inline bool getDistanceButtonPressed();
+  inline void setDistanceButtonPressed(bool value);
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -2455,9 +2460,9 @@ private:
 };
 
 #if !CAPNP_LITE
-class CustomReserved10::Pipeline {
+class BogPilotUIEvent::Pipeline {
 public:
-  typedef CustomReserved10 Pipelines;
+  typedef BogPilotUIEvent Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
@@ -5589,6 +5594,20 @@ inline  ::int32_t BogPilotRadarState::LeadData::Builder::getRadarTrackId() {
 inline void BogPilotRadarState::LeadData::Builder::setRadarTrackId( ::int32_t value) {
   _builder.setDataField< ::int32_t>(
       ::capnp::bounded<13>() * ::capnp::ELEMENTS, value, -1);
+}
+
+inline bool BogPilotUIEvent::Reader::getDistanceButtonPressed() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline bool BogPilotUIEvent::Builder::getDistanceButtonPressed() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotUIEvent::Builder::setDistanceButtonPressed(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool MapdDownloadLocationDetails::Reader::hasLocation() const {
