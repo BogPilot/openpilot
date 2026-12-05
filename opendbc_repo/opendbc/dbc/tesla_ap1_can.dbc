@@ -686,6 +686,12 @@ BO_ 925 BrakeBoosterStroke: 4 XXX
  SG_ brakeBoosterCounter : 8|4@1+ (1,0) [0|15] "" XXX
  SG_ brakeRodStroke : 16|16@1+ (1,0) [0|65535] "" XXX
 
+BO_ 841 DAS_warningMatrix3: 8 XXX
+ SG_ DAS_w193_camWindshieldUnclean : 0|1@1+ (1,0) [0|1] "" XXX
+ SG_ DAS_w194_accDriverResumeRqrd : 1|1@1+ (1,0) [0|1] "" XXX
+ SG_ DAS_w221_accRadarBlind : 28|1@1+ (1,0) [0|1] "" XXX
+ SG_ DAS_w222_accCameraBlind : 29|1@1+ (1,0) [0|1] "" XXX
+
 BO_ 921 AutopilotStatus: 8 XXX
  SG_ autopilotStatus : 0|4@1+ (1,0) [0|0] "" XXX
  SG_ DAS_blindSpotRearLeft : 4|2@1+ (1,0) [0|0] "" XXX

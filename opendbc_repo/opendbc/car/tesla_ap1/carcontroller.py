@@ -279,10 +279,12 @@ class CarController(CarControllerBase):
         can_sends.append(self.tesla_can.create_action_request(CS.msg_stw_actn_req, True, CANBUS.autopilot_chassis, counter))
 
     # AP1 Hold clear. Tinkla HUD_module zeros DAS_gas_to_resume (bit 1 of
-    # 0x349 byte 0) and sends the frame. Not sent unless longitudinal is allowed.
+    # 0x349 byte 0) and sends the frame. Not sent unless longitudinal is allowed, and only while the stock 0x349 shows the
+    # resume prompt (actuator_plan.ap1_should_send_hold_clear).
     long_allowed = longitudinal_command_allowed(
       self.CP.openpilotLongitudinalControl, CC.enabled, CC.longActive)
-    if ap1_should_send_hold_clear(chassis_das_only, long_allowed, CS.acc_state, self.frame):
+    if ap1_should_send_hold_clear(chassis_das_only, long_allowed, CS.acc_state,
+                                   getattr(CS, "stock_resume_prompt", None)):
       can_sends.append(self.tesla_can.create_ap1_hold_clear())
 
     # Auto Height (ride_height.py): one 2 s 0x308 burst per Park entry, never while engaged. Not an actuator frame.

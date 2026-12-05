@@ -127,7 +127,8 @@ class TeslaCAN:
 
     That is bit 1 of byte 0. HUD_module.py sets DAS_gas_to_resume = 0 before
     the send. This frame is that clear: every warning bit 0. 0x349 is not in
-    tesla_can.dbc, so this does not invent a DBC signal name.
+    tesla_can.dbc; tesla_ap1_can.dbc has it as DAS_warningMatrix3 for the stock read only. Only sent while the stock frame has
+    the resume prompt set (actuator_plan.ap1_should_send_hold_clear).
     Returned as CanData(address, dat, src).
     """
     return CanData(0x349, b"\x00" * 8, bus)

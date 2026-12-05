@@ -31,6 +31,8 @@ OPTIONAL = float('nan')
 # 0x186 (100 Hz on the logs) counts as present when seen within this; 0x398 is slow (about 1 Hz), so a longer window.
 FRONT_MOTOR_MAX_AGE_S = 0.2
 CAR_CONFIG_MAX_AGE_S = 5.0
+# Stock 0x349 comes at about 1 Hz; two missed frames and its resume-prompt bit is unknown.
+STOCK_WARNING_MAX_AGE_S = 2.5
 
 
 def _saved_detection():
@@ -61,6 +63,9 @@ class CarState(CarStateBase):
     self.eac_status = None
     self.eac_fault = False
     self.acc_state = 0
+    # AP1 only. Stock DAS_warningMatrix3 (0x349) DAS_w194_accDriverResumeRqrd, read from bus 2: True / False from a stock frame
+    # seen within STOCK_WARNING_MAX_AGE_S, None when there is none (never seen, or silent). Read-only; gates the hold clear.
+    self.stock_resume_prompt = None
     self.das_control_counters = deque(maxlen=32)
     # DTR_Dist_Rq decision. Python only; cereal was not extended.
     self.spd_ctrl_lvr = 0
@@ -287,6 +292,10 @@ class CarState(CarStateBase):
     # Messages needed by carcontroller
     self.msg_stw_actn_req = copy.copy(cp.vl["STW_ACTN_RQ"])
     self.acc_state = cp_cam.vl["DAS_control"]["DAS_accState"]
+    if ap1 and frame_fresh(cp_cam, "DAS_warningMatrix3", STOCK_WARNING_MAX_AGE_S):
+      self.stock_resume_prompt = bool(cp_cam.vl["DAS_warningMatrix3"]["DAS_w194_accDriverResumeRqrd"])
+    else:
+      self.stock_resume_prompt = None
     self.das_control_counters.extend(cp_cam.vl_all["DAS_control"]["DAS_controlCounter"])
     # AP1 Model S and Model X: stock cluster frames for the cluster substitution.
     self.cluster_stock = self.new_cluster_frames(cp_cam) if ap1 else {}
@@ -557,6 +566,10 @@ class CarState(CarStateBase):
       # sig_address, frequency
       ("DAS_control", 40),
     ]
+    if is_ap1_family(CP.carFingerprint):
+      # Stock DAS_warningMatrix3 (0x349) for the hold clear gate (actuator_plan.ap1_should_send_hold_clear). The frame is already on
+      # bus 2 at about 1 Hz, so this adds no bus traffic. Frequency 0: a car without it never trips canValid.
+      cam_messages.append(("DAS_warningMatrix3", OPTIONAL))
 
     if CP.carFingerprint == CAR.TESLA_AP1_MODELS:
       # Stock cluster frames for the AP1 cluster substitution. Frequency 0:
