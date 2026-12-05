@@ -35,9 +35,9 @@ class TestImagePaths(unittest.TestCase):
 
   def test_image_published_only_after_signed_gate(self):
     text = (PANDA_TICI / 'SConscript').read_text()
-    self.assertIn('bs_env.Objcopy(BOOTSTUB_IMAGE, bs_elf)', text)
+    self.assertIn('bootstub_image = env.Command(BOOTSTUB_IMAGE, [bs_bin, bs_ok], Copy("$TARGET", "$SOURCE"))', text)
+    self.assertIn('Default(app_image, bootstub_image)', text)
     self.assertIn('env.Command(APP_IMAGE, [signed, signed_ok], Copy("$TARGET", "$SOURCE"))', text)
-    self.assertIn('Default(app_image)', text)
     # the signer writes only the unchecked copy
     self.assertRegex(text, r'signed = env\.Command\(f"\{project_dir\}/\{project_name\}\.bin\.signed\.unchecked"')
     self.assertEqual(text.count('APP_IMAGE'), 2)
