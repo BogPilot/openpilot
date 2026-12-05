@@ -36,13 +36,28 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py`: "Alert volume curve on the comma 3".
 - `openpilot/common/hardware/comma/amplifier.py`: "Speaker amplifier configuration on the comma 3".
 - `tools/bogpilot/tests/test_c3_amplifier.py`: "Speaker amplifier configuration on the comma 3".
+- `openpilot/common/hardware/comma/updater`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
+- `openpilot/common/hardware/comma/updater_magic`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
+- `openpilot/common/hardware/comma/updater_weston`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
+- `tools/bogpilot/tests/test_c3_updater_wrapper.py`: "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)".
 
 ## Committed binaries
 Every committed binary that differs from the base is listed here with its sha256 and source. Each one must pass the
 release-artifact gate on the exact outgoing tree before any release: the bytes must match the cited source, and binaries
 built from this tree must be newer than their last source change.
 
-- none yet.
+- `openpilot/common/hardware/comma/updater_weston`: sha256
+  `eba5f44e6a763e1f74d1c718993218adcc72cba4caafe99b595fa701151a4c54`, 10,448,792 bytes, ELF 64-bit aarch64. Byte copy
+  of comma `release-tici` `system/hardware/tici/updater` at `551d088497144425feb14299c6d725b63f1b942e` (git blob
+  `5773489ecaa783d455c6b9cd39a40d74afdd6373`), openpilot 0.10.0, MIT. Not built from this tree: the gate must check the
+  bytes against that blob, not a rebuild. **Release-artifact gate: pending.**
+- `openpilot/common/hardware/comma/updater_magic`: sha256
+  `f92c0a9b41613e063b6a1cd086729f5555d9df6482249e171ed1e276272cad7d`, 24,709,520 bytes. The same bytes as the base's
+  `openpilot/common/hardware/comma/updater` (renamed only; the report lists it as added and the old name as replaced by
+  the wrapper script). **Release-artifact gate: pending** (unchanged bytes; it still has to run on AGNOS 18.4).
+- Follow-up for packaging: `tools/bogpilot/rc_package.py:190` treats `openpilot/common/hardware/comma/updater` as the
+  native updater artifact. On this branch that path is the wrapper script and the two binaries above are the artifacts;
+  release packaging for this branch must list them before it is used.
 
 ## Branch scaffolding: divergence doc, report tool, README section
 - Platforms: comma 3 only (this branch).
@@ -103,3 +118,23 @@ built from this tree must be newer than their last source change.
 - Tests: `tools/bogpilot/tests/test_c3_amplifier.py` (tables equal stock; write order with shutdown first and last; no
   left-speaker register on the comma 3; every other model refused with no I2C access; model parsing).
 - Credits: comma `release-tici` amplifier.py (MIT, Copyright (c) 2018, Comma.ai, Inc.).
+
+## AGNOS update screen on stock AGNOS 12.8 (updater wrapper)
+- Platforms: comma 3.
+- Reference behavior: bogpilot-tesla-fix `launch_chffrplus.sh:27-29` runs `openpilot/common/hardware/comma/updater`
+  (a Python zipapp that gets the display from AGNOS `magic` over `/tmp/drmfd.sock`). A comma 3 starts from stock AGNOS
+  12.8, where weston owns the display and there is no `magic`, so that updater cannot draw the AGNOS update progress.
+  Stock comma 3 (`release-tici` `system/hardware/tici/updater`) is a Wayland client for weston. dragonpilot 0.11.1
+  (`system/hardware/tici/updater:13-17`) switches between the two by `systemctl is-active --quiet weston-ready`.
+- Our behavior: the old zipapp is renamed `updater_magic` (bytes unchanged), the stock comma 3 updater is added as
+  `updater_weston` (bytes unchanged), and `updater` is a new 30-line bash wrapper written for this branch: it requires
+  exactly two arguments, runs `updater_weston` when `weston-ready` is active and `updater_magic` otherwise (including
+  when `systemctl` is missing), passes the arguments through with `exec`, and exits 1 without running anything on bad
+  arguments or a missing or non-executable updater. The path called by `launch_chffrplus.sh` is unchanged.
+- Why: without it the first boot on stock 12.8 shows no update progress, or the update never starts.
+- Safety-relevant: device bring-up only (which updater UI runs during the AGNOS install); no driving code. What gets
+  flashed is decided by `agnos.py` and the manifest, not by this wrapper.
+- Tests: `tools/bogpilot/tests/test_c3_updater_wrapper.py` (sha256 and size pins, ELF aarch64 header, fake systemctl:
+  weston-ready active, inactive, no systemctl; bad argument counts; missing or non-executable updater; launch path
+  unchanged; shellcheck when installed). Not run on a comma 3 yet.
+- Credits: comma `release-tici` updater (MIT). Selection behaviour as dragonpilot, no code copied.
