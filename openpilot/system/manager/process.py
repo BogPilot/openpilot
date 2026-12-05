@@ -72,6 +72,9 @@ class ManagerProcess(ABC):
   enabled = True
   name = ""
   shutting_down = False
+  # restart this process when it has exited on its own while it should be running (crash), rate limited
+  restart_if_crash = False
+  last_crash_restart = float("-inf")
 
   @abstractmethod
   def start(self) -> None:
@@ -161,12 +164,13 @@ class NativeProcess(ManagerProcess):
 
 
 class PythonProcess(ManagerProcess):
-  def __init__(self, name, module, should_run, enabled=True, sigkill=False):
+  def __init__(self, name, module, should_run, enabled=True, sigkill=False, restart_if_crash=False):
     self.name = name
     self.module = module
     self.should_run = should_run
     self.enabled = enabled
     self.sigkill = sigkill
+    self.restart_if_crash = restart_if_crash
     self.launcher = launcher
 
   def start(self) -> None:
@@ -226,6 +230,21 @@ class DaemonProcess(ManagerProcess):
     pass
 
 
+CRASH_RESTART_MIN_INTERVAL = 2.0  # seconds between two crash restarts of the same process
+
+
+def restart_if_crashed(p: ManagerProcess, now: float) -> bool:
+  """Clear a crashed process so the next start() relaunches it. Only for processes marked restart_if_crash."""
+  if not p.restart_if_crash or p.proc is None or p.proc.exitcode is None or p.shutting_down:
+    return False
+  if now - p.last_crash_restart < CRASH_RESTART_MIN_INTERVAL:
+    return False
+  cloudlog.error(f"{p.name} exited with {p.proc.exitcode} while it should run, restarting")
+  p.last_crash_restart = now
+  p.stop(block=False)
+  return True
+
+
 def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Params, CP: car.CarParams,
                    not_run: list[str] | None=None) -> list[ManagerProcess]:
   if not_run is None:
@@ -234,6 +253,7 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
   running = []
   for p in procs:
     if p.enabled and p.name not in not_run and p.should_run(started, params, CP):
+      restart_if_crashed(p, time.monotonic())
       running.append(p)
     else:
       p.stop(block=False)

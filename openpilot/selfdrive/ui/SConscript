@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 
 Import('env', 'arch', 'common')
@@ -13,10 +14,11 @@ if GetOption('extras') and arch == "comma_arm64":
 
   raylib_libs = common + ["raylib_comma", "GLESv2", "EGL", "gbm", "drm"]
 
-  # BogPilot installers: the git URL is in installer.cc, the branch is set here
+  # BogPilot installers: the git URL is in installer.cc, the branch is set here.
+  # comma 3 branch: only this branch's installer. This one uses the raylib comma DRM backend (display from AGNOS
+  # magic), so it is for AGNOS 14 and newer, e.g. setup run again after the AGNOS 18.4 update.
   installers = [
-    ("bogpilot", "bogpilot-tesla"),
-    ("bogpilot_fix", "bogpilot-tesla-fix"),
+    ("bogpilot_c3", "bogpilot-tesla-c3"),
   ]
 
   cont = raylib_env.Command("installer/continue_openpilot.o", "installer/continue_openpilot.sh",
@@ -33,4 +35,24 @@ if GetOption('extras') and arch == "comma_arm64":
     obj = raylib_env.Object(f"installer/installers/installer_{name}.o", ["installer/installer.cc"], CPPDEFINES=d)
     f = raylib_env.Program(f"installer/installers/installer_{name}", [obj, cont, inter, inter_bold, inter_light], LIBS=raylib_libs)
     # keep installers small
+    assert f[0].get_size() < 2500*1e3, f[0].get_size()
+
+  # A comma 3 on stock AGNOS 12.8 (anything up to AGNOS 13) runs weston and has no magic, so the installer above cannot
+  # draw there. This variant links a Wayland-platform raylib instead, with the libraries the stock comma 3 installer
+  # used on larch64 (release-tici selfdrive/ui/SConscript: raylib, GLESv2, wayland-client, wayland-egl, EGL). It is only
+  # built when C3_WESTON_RAYLIB_DIR points at such a raylib (include/raylib.h, lib/libraylib.a) built for the AGNOS 12.8
+  # userspace; the result must then pass the installer ELF check (tools/bogpilot/c3_installer_elf_check.py).
+  weston_raylib = os.environ.get("C3_WESTON_RAYLIB_DIR")
+  if weston_raylib:
+    weston_dir = Path(weston_raylib)
+    weston_env = env.Clone()
+    weston_env['CPPPATH'] += [str(weston_dir / "include")]
+    weston_env['LIBPATH'] += [str(weston_dir / "lib")]
+    weston_env['LINKFLAGS'].append('-Wl,-strip-debug')
+    weston_libs = common + ["raylib", "GLESv2", "wayland-client", "wayland-egl", "EGL"]
+    weston_defines = {'BRANCH': "'\"bogpilot-tesla-c3\"'", 'INSTALLER_WESTON': '1'}
+    obj = weston_env.Object("installer/installers/installer_bogpilot_c3_weston.o", ["installer/installer.cc"],
+                            CPPDEFINES=weston_defines)
+    f = weston_env.Program("installer/installers/installer_bogpilot_c3_weston", [obj, cont, inter, inter_bold, inter_light],
+                           LIBS=weston_libs)
     assert f[0].get_size() < 2500*1e3, f[0].get_size()
