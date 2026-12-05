@@ -88,6 +88,8 @@ function launch {
   # hardware specific init
   if [ -f /AGNOS ]; then
     agnos_init
+    # comma 3 NVMe on the realdata directory; never formats and never blocks boot (launch_env.sh)
+    c3_mount_nvme
   fi
 
   # write tmux scrollback to a file

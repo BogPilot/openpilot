@@ -22,16 +22,17 @@ def write_stub(box, name, calls, body=""):
   stub.chmod(0o755)
 
 
-def make_launch_files(dest, model, log_dir, staging, block_check=None):
+def make_launch_files(dest, model, log_dir, staging, extra_subs=()):
   """Copy launch_env.sh / launch_chffrplus.sh with the real device paths pointed at temp paths."""
   env_src = (ROOT / "launch_env.sh").read_text()
   assert env_src.count(MODEL_PATH) == 1 and env_src.count(LOG_DEFAULT) == 1
   env_src = env_src.replace(MODEL_PATH, str(model)).replace(LOG_DEFAULT, f"${{2:-{log_dir}}}").replace(STAGING, str(staging))
-  if block_check:
-    # a regular file stands in for the NVMe block device
-    env_src = env_src.replace(*block_check)
-  (dest / "launch_env.sh").write_text(env_src)
   launcher = (ROOT / "launch_chffrplus.sh").read_text().replace(STAGING, str(staging))
+  for old, new in extra_subs:
+    # each device path is replaced where it appears in either script, and must appear somewhere
+    assert old in env_src or old in launcher, old
+    env_src, launcher = env_src.replace(old, new), launcher.replace(old, new)
+  (dest / "launch_env.sh").write_text(env_src)
   (dest / "launch_chffrplus.sh").write_text(launcher)
   (dest / "launch_chffrplus.sh").chmod(0o755)
 
@@ -43,6 +44,8 @@ def make_box(tmp_path, model_bytes, name="box", extra_stubs=()):
   calls = tmp_path / "calls.txt"
   for stub in RECORDED + tuple(extra_stubs):
     write_stub(box, stub, calls)
+  # the launcher ends in `while true; do sleep 1`: a real short sleep keeps that loop from spinning
+  write_stub(box, "sleep", calls, "exec /bin/sleep 0.05\n")
   mgr = box / "openpilot/system/manager/manager.py"
   mgr.write_text(f'#!/bin/sh\necho manager_started >> "{calls}"\n')
   mgr.chmod(0o755)
