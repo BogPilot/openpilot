@@ -4,6 +4,9 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
 
 source "$DIR/launch_env.sh"
 
+# comma 3 (tici) only: refuse anything else before agnos_init, abctl, an AGNOS flash or any other step
+c3_require_tici || exit 1
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
@@ -56,8 +59,9 @@ function launch {
           mv "$DIR" /data/safe_staging/old_openpilot
           mv "${STAGING_ROOT}/finalized" "$DIR"
           cd "$DIR"
-          # releases before the openpilot/ move can't swap AGNOS on newer AGNOS, use ours
-          [ ! -L system/hardware/tici/agnos.json ] && /data/safe_staging/old_openpilot/openpilot/common/hardware/comma/agnos.py --verify system/hardware/tici/agnos.json && sudo reboot
+          # Stock ran the previous tree's agnos.py here against an incoming tree whose agnos.json is not the
+          # symlink (a release from before the openpilot/ move). That could verify, swap to and flash a manifest this
+          # branch did not compose, so it is gone: the only AGNOS step is agnos_init, with this tree's manifest.
 
           echo "Restarting launch script ${LAUNCHER_LOCATION}"
           unset AGNOS_VERSION
@@ -84,6 +88,8 @@ function launch {
   # hardware specific init
   if [ -f /AGNOS ]; then
     agnos_init
+    # comma 3 NVMe on the realdata directory; never formats and never blocks boot (launch_env.sh)
+    c3_mount_nvme
   fi
 
   # write tmux scrollback to a file

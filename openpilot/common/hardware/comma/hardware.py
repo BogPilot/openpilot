@@ -109,7 +109,8 @@ class HardwareComma(HardwareBase):
       return int(f.read())
 
   def set_ir_power(self, percent: int):
-    if self.get_device_type() == "tizi":
+    # the comma 3 has no IR LEDs (release-tici hardware.h set_ir_power() returns for tici as well as tizi)
+    if self.get_device_type() == "tici":
       return
 
     value = int((percent / 100) * 300)
@@ -430,6 +431,11 @@ class HardwareComma(HardwareBase):
 
     # pandad core
     affine_irq(3, "spi_geni")         # SPI
+    # comma 3: the internal panda is on USB, not SPI, so pandad's USB interrupts go to the pandad core too.
+    # Same IRQ names and gate as comma release-tici system/hardware/tici/hardware.py initialize_hardware(), "pandad core".
+    if "tici" in self.get_device_type():
+      affine_irq(3, "xhci-hcd:usb3")  # aux panda USB (or potentially anything else on USB)
+      affine_irq(3, "xhci-hcd:usb1")  # internal panda USB (also modem)
     try:
       pid = subprocess.check_output(["pgrep", "-f", "spi0"], encoding='utf8').strip()
       subprocess.call(["sudo", "chrt", "-f", "-p", "1", pid])
