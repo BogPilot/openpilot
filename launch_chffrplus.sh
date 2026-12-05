@@ -59,8 +59,9 @@ function launch {
           mv "$DIR" /data/safe_staging/old_openpilot
           mv "${STAGING_ROOT}/finalized" "$DIR"
           cd "$DIR"
-          # releases before the openpilot/ move can't swap AGNOS on newer AGNOS, use ours
-          [ ! -L system/hardware/tici/agnos.json ] && /data/safe_staging/old_openpilot/openpilot/common/hardware/comma/agnos.py --verify system/hardware/tici/agnos.json && sudo reboot
+          # Stock ran the previous tree's agnos.py here against an incoming tree whose agnos.json is not the
+          # symlink (a release from before the openpilot/ move). That could verify, swap to and flash a manifest this
+          # branch did not compose, so it is gone: the only AGNOS step is agnos_init, with this tree's manifest.
 
           echo "Restarting launch script ${LAUNCHER_LOCATION}"
           unset AGNOS_VERSION
