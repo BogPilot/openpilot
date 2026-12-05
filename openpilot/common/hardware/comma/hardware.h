@@ -8,25 +8,30 @@
 
 #include "common/util.h"
 #include "common/hardware/base.h"
+#include "common/hardware/comma/device_id.h"
 
 class HardwareComma : public HardwareNone {
 public:
+  // "tici" on a comma 3, "" on anything else (the stock substr() threw on a short or missing model file)
   static std::string get_name() {
-    static const std::string name = []() {
-      std::string model = util::read_file("/sys/firmware/devicetree/base/model");
-      return util::strip(model.substr(std::string("comma ").size()));
-    }();
+    static const std::string name = c3::name_from_model(util::read_file(c3::MODEL_PATH));
     return name;
   }
 
+  // This branch runs only on a comma 3: any other model aborts here (release-tici hardware.h get_device_type()
+  // also lists tizi and mici, which are dropped on purpose; see docs/tesla/DIVERGENCES_C3.md).
   static cereal::InitData::DeviceType get_device_type() {
     static const std::map<std::string, cereal::InitData::DeviceType> device_map = {
-      {"tizi", cereal::InitData::DeviceType::TIZI},
-      {"mici", cereal::InitData::DeviceType::MICI}
+      {"tici", cereal::InitData::DeviceType::TICI},
     };
-    static const auto it = device_map.find(get_name());
-    assert(it != device_map.end());
-    return it->second;
+    static const cereal::InitData::DeviceType type = []() {
+      const auto it = device_map.find(get_name());
+      if (it == device_map.end()) {
+        c3::refuse_and_abort(util::read_file(c3::MODEL_PATH));
+      }
+      return it->second;
+    }();
+    return type;
   }
 
   static std::string get_serial() {
@@ -49,7 +54,8 @@ public:
 
   static void set_ir_power(int percent) {
     auto device = get_device_type();
-    if (device == cereal::InitData::DeviceType::TIZI) {
+    // the comma 3 has no IR LEDs (release-tici hardware.h set_ir_power() returns for tici too)
+    if (device == cereal::InitData::DeviceType::TICI) {
       return;
     }
 

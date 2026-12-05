@@ -12,6 +12,7 @@ from openpilot.common.utils import atomic_write
 from openpilot.common.params import Params, ParamKeyFlag
 from openpilot.common.text_window import TextWindow
 from openpilot.common.hardware import HARDWARE
+from openpilot.common.hardware.comma.device_id import require_tici
 from openpilot.system.manager.helpers import unblock_stdout, save_bootlog
 from openpilot.system.manager.process import ensure_running
 from openpilot.system.manager.process_config import managed_processes
@@ -183,6 +184,8 @@ def manager_thread() -> None:
 
 
 def main() -> None:
+  # comma 3 only: raises DeviceNotSupported on any other model, before bootlog, params or any process
+  require_tici()
   manager_init()
   if os.getenv("PREPAREONLY") is not None:
     return
