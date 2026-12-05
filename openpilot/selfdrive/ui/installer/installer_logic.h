@@ -148,4 +148,15 @@ inline std::vector<std::string> wrap_text(const std::string &text, size_t width)
   return lines;
 }
 
+// This branch runs only on the comma 3 (device tree model "comma tici"). Every other device, including one whose
+// model cannot be read, is refused before anything is downloaded.
+inline bool device_supported(const std::string &type) {
+  return type == "tici";
+}
+
+inline std::string refusal_text(const std::string &type, const std::string &branch) {
+  return branch + " is for the comma 3 only. This device is " + (type.empty() ? std::string("unknown") : type) +
+         ". Nothing was downloaded or installed. Choose software made for this device.";
+}
+
 }  // namespace installer
