@@ -184,7 +184,7 @@ def _agnos_box(tmp_path, model_bytes, present=True, mount_fails=False):
   if present:
     fake_dev.write_text("")
   (tmp_path / "AGNOS").write_text("")
-  (tmp_path / "VERSION").write_text("19.9")
+  (tmp_path / "VERSION").write_text("18.4")  # the AGNOS version launch_env.sh pins
   subs = [(DEV, str(fake_dev)), (MNT, str(fake_mnt)), ("/AGNOS", str(tmp_path / "AGNOS")), ("/VERSION", str(tmp_path / "VERSION")),
           ('[ -b "$1" ]', '[ -e "$1" ]')]
   sb.make_launch_files(box, model, tmp_path / "log", tmp_path / "staging", extra_subs=subs)
