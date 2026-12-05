@@ -29,6 +29,8 @@ REFUSED = {
   "tici_without_prefix": b"tici\x00",
   "tici2": b"comma tici2\x00",
   "tici_prefix_of_longer": b"comma tici-x\x00",
+  "leading_garbage": b"xcomma tici\x00",
+  "tici_inside_longer": b"a comma tici b\x00",
   "double_space": b"comma  tici\x00",
   "upper_case": b"Comma Tici\x00",
   "embedded_nul": b"comma\x00tici\x00",
