@@ -14,7 +14,8 @@ Behaviour and every number are unchanged from that source. Not ported: the weath
 no weather source) and the speed limit controller. Changes for C3X: the Params store is injected,
 stored learning data is validated before use, and CurvatureData, CalibrationProgress and
 CalibratedLateralAcceleration are saved together at most every 60 s after a new sample (plus once on
-the edge into Park) instead of after every training window. Each bucket also keeps "last", the sample
+the edge into Park) instead of after every training window; the two derived values are written only when their rounded value
+changed, so a save is usually one CurvatureData write. Each bucket also keeps "last", the sample
 number it was last seen at, and the data is capped at MAX_BUCKETS: past it the least recently seen
 bucket is dropped (0.9.7 grew without bound, ~15,000 buckets / 0.8 MB). Files from before this have no
 "last"; their buckets count as the oldest, in the order they were first created.
@@ -50,6 +51,7 @@ MIN_CURVATURE = 0.001
 PERCENTILE = 90
 ROUNDING_PRECISION = 5
 STEP = 0.001
+DERIVED_KEYS = {"CalibrationProgress": 1, "CalibratedLateralAcceleration": 2}   # key -> decimals a move must reach to be saved
 MAX_BUCKETS = 5000                        # ~350 kB of CurvatureData at most; the least recently seen bucket goes first
 
 
@@ -237,6 +239,10 @@ class CurveSpeedController:
     # Optional brand cap on the learned cornering limit (AP1: curve_speed_planner.TESLA_CSC_MAX_LAT_ACCEL).
     self.max_lateral_acceleration = max_lateral_acceleration
 
+    # CalibrationProgress and CalibratedLateralAcceleration are only shown by the Settings page and are rebuilt from CurvatureData:
+    # each is written only when its rounded value moved from what the store holds, so a save is one write, not three.
+    self._derived_saved = {key: self._saved_derived(key, nd) for key, nd in DERIVED_KEYS.items()}
+
     self.curvature_data = load_curvature_data(self._read("CurvatureData"))
     self.sample_number = max((d["last"] for d in self.curvature_data.values()), default=0)
 
@@ -258,6 +264,26 @@ class CurveSpeedController:
       self.store.put(key, value)
     except Exception:
       pass
+
+  def _saved_derived(self, key, ndigits):
+    try:
+      return round(float(self._read(key)), ndigits)
+    except (TypeError, ValueError):
+      return None
+
+  def _put_derived(self, key, value):
+    """Write a derived value only when its rounded value differs from the last one stored."""
+    value = float(value)
+    shown = round(value, DERIVED_KEYS[key])
+    if self._derived_saved.get(key) == shown:
+      return
+    if self.store is None:
+      return
+    try:
+      self.store.put(key, value)          # the exact value is saved; only the decision to save uses the rounding
+    except Exception:
+      return
+    self._derived_saved[key] = shown
 
   def log_data(self, v_ego, tracking_lead, long_active, driving_in_curve, blinker, lateral_acceleration, road_curvature):
     self.enable_training = v_ego > CRUISING_SPEED
@@ -321,9 +347,9 @@ class CurveSpeedController:
     return (progress / len(self.required_curvatures)) * 100
 
   def persist(self):
-    self._put("CalibrationProgress", float(self.calibration_progress()))
+    self._put_derived("CalibrationProgress", self.calibration_progress())
     self._put("CurvatureData", json.dumps(self.curvature_data))
-    self._put("CalibratedLateralAcceleration", float(self.lateral_acceleration))
+    self._put_derived("CalibratedLateralAcceleration", self.lateral_acceleration)
     self.checkpoint.saved()
 
   def flush(self) -> bool:
