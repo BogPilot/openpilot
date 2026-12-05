@@ -261,6 +261,7 @@ class HudComposer:
     self.drive_start = 0.0
     self._button_press_t0 = None
     self._button_press_pos = None
+    self._button_events = None                 # created on the first press (button_events.py)
 
   # ---- lifecycle ----
   def _lifecycle(self, now):
@@ -268,6 +269,8 @@ class HudComposer:
     if sf != self._started:
       self._started = sf
       self.drive_start = now
+      if getattr(self, "_button_press_t0", None) is not None:
+        self._write_button_pressed(False)     # a press cut off by the drive change must not stay down in card
       self._button_press_t0 = None
       self._button_press_pos = None
       self.disabled.clear()
@@ -433,12 +436,18 @@ class HudComposer:
     self.dm.render(self.dm_rect(rect, f) if f is not None else rect)   # stock DriverStateRenderer.render()
     self.order.append("stock_dm")
 
+  def tick_button(self, now) -> None:
+    """Once per UI frame: a held press is sent again so card's lease does not run out."""
+    if getattr(self, "_button_press_t0", None) is not None and getattr(self, "_button_events", None) is not None:
+      self._button_events.heartbeat(now)
+
   def render(self, rect):
     if not self._armed:
       self.begin_frame(False)
     self._armed = False
     now = self.clock()
     self._lifecycle(now)
+    self.tick_button(now)
     self._redesign_frame = bool(self.toggle_get("RedesignUI"))
     if not self._redesign_frame:
       self._stock(rect)
@@ -547,15 +556,17 @@ class HudComposer:
   def _write_button_pressed(self, value, write_pressed=None) -> None:
     try:
       if write_pressed is None:
-        from openpilot.common.params import Params
-        Params().put_bool("OnroadDistanceButtonPressed", bool(value))
+        if getattr(self, "_button_events", None) is None:
+          from openpilot.selfdrive.ui.onroad.bogpilot.button_events import DistanceButtonEvents
+          self._button_events = DistanceButtonEvents(clock=self.clock)
+        self._button_events.send(bool(value))   # bogpilotUIEvent message to card (button_events.py); no Params write
       else:
         write_pressed(bool(value))
     except Exception:
-      cloudlog.exception("hud_compose: OnroadDistanceButtonPressed write failed")
+      cloudlog.exception("hud_compose: personality button message failed")
 
   def handle_button_press(self, pos, now=None, write_pressed=None) -> bool:
-    """Start a personality-button press. card watches OnroadDistanceButtonPressed and toggles Traffic Mode
+    """Start a personality-button press. card reads the bogpilotUIEvent message and toggles Traffic Mode
     after ONROAD_TRAFFIC_HOLD. Returns True when the press was on the button (so it does not toggle the sidebar)."""
     if not self._personality_hit(pos):
       return False

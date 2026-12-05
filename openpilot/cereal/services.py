@@ -101,6 +101,7 @@ _services: dict[str, tuple] = {
   "bogpilotNavigation": (True, 1., 10),
   "bogpilotOnroadEvents": (True, 1., 1),
   "bogpilotPlan": (True, 20., 5),
+  "bogpilotUIEvent": (True, 0., 1),
   "bogpilotRadarState": (True, 20., 5),
   "customReservedRawData0": (True, 0.),
   # mapd v2 (only runs when "Use mapd v2" is on): mapdOut logged at 1 Hz (decimation 20), the rest not logged.
