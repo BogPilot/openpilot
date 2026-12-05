@@ -77,3 +77,23 @@ work was read for behaviour only.
 - Tests: `panda_tici/tests/safety_f4/test_f4_link_gate.py` (synthetic ARM ELFs; each limit passes at its boundary
   and fails one step past it; parse errors fail closed).
 - Credits: limits from comma.ai panda (MIT) F4 sources.
+
+## Panda (F4): board source imported from comma's F4-era panda
+- Platforms: comma 3 internal panda (F4).
+- Reference: the shared tree's `panda/` is H7 only. comma.ai panda `136fc7c3`, as shipped in openpilot `release-tici`
+  (`1508b2a6`), is the last comma release that builds the comma 3 F4 ("dos") firmware.
+- Our behaviour: `panda_tici/` holds the F4 board sources, linker script, startup file, CMSIS headers, the host
+  `tests/libpanda` build and the MISRA config from that release, byte for byte, with the sha256 of each imported file in
+  `panda_tici/UPSTREAM_F4.json`. Not imported: H7 sources (`board/stm32h7`, H7 boards, FD-CAN driver), the jungle,
+  prebuilt objects, debug scripts, the Python package and the signing keys. The F4 build uses the signing keys and
+  `crypto/` already in `panda/board/crypto/` (no key is duplicated). The F4 board detection accepts only the comma 3
+  "dos" board; any other board stops at `assert_fatal(hw_type != HW_TYPE_UNKNOWN, ...)`.
+- Why: a clean, comma-MIT base for the F4 build with a reviewable diff for every later change. No dragonpilot-authored
+  code is used.
+- Safety-relevant: yes (firmware base). Later changes to imported files are listed in `MODIFIED` in
+  `panda_tici/tests/safety_f4/test_upstream_f4.py` and described in this file.
+- Licence note: `board/stm32f4/stm32f4_flash.ld` carries an Atollic header with its own distribution terms, as in
+  comma's repository.
+- Tests: `panda_tici/tests/safety_f4/test_upstream_f4.py` (imported files unchanged unless listed, no H7/jungle/FD-CAN
+  sources, no key material under `panda_tici/`).
+- Credits: comma.ai panda (MIT, Copyright (c) 2016 Comma.ai, Inc.).
