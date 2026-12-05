@@ -13,6 +13,7 @@ from opendbc.can.packer import CANPacker
 from opendbc.car import Bus
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.tesla_ap1.carstate import CarState
+from opendbc.car.tesla_ap1.preap.carstate import PreApCarState
 from opendbc.car.tesla_ap1.values import CAR
 
 PACKER = CANPacker("tesla_ap1_can")
@@ -25,12 +26,19 @@ class EveryStep(CarState):
     return True
 
 
+class PreApEveryStep(PreApCarState):
+  """The previous behaviour: the limit work runs on every step."""
+  def _speed_limit_due(self, cp):
+    return True
+
+
 class Rig:
   def __init__(self, state_cls, fingerprint, split=False):
     self.split = split   # a second, empty parser update() between the frames and the CarState read (clears vl_all)
     cp = SimpleNamespace(carFingerprint=fingerprint, openpilotLongitudinalControl=True)
     self.state, self.parsers = state_cls(cp), state_cls.get_can_parsers(cp)
     self.chassis, self.cam = self.parsers[Bus.chassis], self.parsers.get(Bus.cam)
+    self.preap = isinstance(self.state, PreApCarState)
     self.runs = 0
     inner = self.state._update_speed_limit
 
@@ -48,6 +56,8 @@ class Rig:
       if self.split:
         self.cam.update([(t + 1, [])])
     out = self.state.update(self.parsers)
+    if self.preap:
+      return out.bogpilot.dashboardSpeedLimit, self.state.engage_limit_ms
     return out.bogpilot.dashboardSpeedLimit, self.state._sl_engage, self.state.dash_hold_ms, out.cruiseState.speed
 
 
@@ -91,7 +101,8 @@ def _stream(seed, n_steps):
     yield t, ch, cam
 
 
-CASES = [(EveryStep, CarState, CAR.TESLA_AP1_MODELS), (EveryStep, CarState, CAR.TESLA_AP1_MODELX)]
+CASES = [(EveryStep, CarState, CAR.TESLA_AP1_MODELS), (EveryStep, CarState, CAR.TESLA_AP1_MODELX),
+         (PreApEveryStep, PreApCarState, CAR.TESLA_PREAP_MODELS)]
 
 
 @pytest.mark.parametrize("old_cls,new_cls,fingerprint", CASES)
@@ -114,7 +125,7 @@ def test_limits_match_the_every_step_version(old_cls, new_cls, fingerprint, seed
   assert new.runs < steps * 0.4, new.runs   # the random streams are busier than the car; the real ratio is in the replay notes
 
 
-@pytest.mark.parametrize("new_cls,fingerprint", [(CarState, CAR.TESLA_AP1_MODELS)])
+@pytest.mark.parametrize("new_cls,fingerprint", [(CarState, CAR.TESLA_AP1_MODELS), (PreApCarState, CAR.TESLA_PREAP_MODELS)])
 def test_idle_bus_runs_only_for_the_time_flips(new_cls, fingerprint):
   """No frame at all after the first: the chain reruns only when a window runs out, not every step."""
   new = Rig(new_cls, fingerprint)
