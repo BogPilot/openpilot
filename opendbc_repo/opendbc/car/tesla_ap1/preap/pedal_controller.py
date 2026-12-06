@@ -66,6 +66,13 @@ class PedalZeroTorque:
         self.value + ZERO_TORQUE_ADAPT_RATE,
       ))
 
+  def seed(self, value: float):
+    """Start from a zero-torque pedal measured on a driver gas press (Pre-AP gas seed, gas_seed.py). Never lowers what has
+    been learned; the learner keeps refining it as before."""
+    if isfinite(value) and value > self.value:
+      self.value = float(value)
+      self._target = max(self._target, float(value))
+
   def get(self, v_ego: float) -> float:
     if v_ego < 5.0 * CV.MPH_TO_MS:
       return PEDAL_DI_ZERO
