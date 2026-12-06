@@ -71,6 +71,9 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_launch_guard.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/test_c3_manager_gate.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `docs/tici/BETA_TESTING.md`: "Beta-test guide and measurement script".
+- `docs/tici/PANDA_USB_CHECK.md`: "pandad: panda USB access probe, one-node chmod fallback, image check".
+- `tools/bogpilot/agnos_usb_access_evidence.py`: "pandad: panda USB access probe, one-node chmod fallback, image check".
+- `tools/bogpilot/evidence/agnos_18.4_usb_access.json`: "pandad: panda USB access probe, one-node chmod fallback, image check".
 - `tools/bogpilot/c3_measure.py`: "Beta-test guide and measurement script".
 - `tools/bogpilot/tests/test_c3_measure.py`: "Beta-test guide and measurement script".
 - `tools/bogpilot/rc_package.py`: "Packaging: updater script and gated updater prebuilts".
