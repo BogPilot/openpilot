@@ -29,6 +29,7 @@ except Exception:
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.phase3_following import FollowingPlanner
 from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
+from openpilot.selfdrive.controls.lib.radar_priority import cap_lead_decel, inhibit_cruise_accel
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -253,6 +254,9 @@ class LongitudinalPlanner:
     action_t = action_delay + DT_MDL
     output_a_target_mpc = get_accel_from_plan(self.v_desired_trajectory, self.a_desired_trajectory, CONTROL_N_T_IDX,
                                               action_t=action_t)
+    # Radar priority lead (radar only, not camera confirmed): its braking is capped until the camera confirms. Only ever
+    # raises a harder request; no mark, no change.
+    output_a_target_mpc = cap_lead_decel(output_a_target_mpc, sm['radarState'].leadOne)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
@@ -264,6 +268,8 @@ class LongitudinalPlanner:
     # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
     # previous plan output (braking untouched).
     self.a_cruise = self.curve_speed.cap_cruise_accel(self.a_cruise, a_prev)
+    # Radar priority lead closing fast inside 100 m: no positive cruise accel (a lower cruise candidate only removes acceleration).
+    self.a_cruise = inhibit_cruise_accel(self.a_cruise, sm['radarState'].leadOne)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
