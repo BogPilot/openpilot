@@ -103,6 +103,13 @@ _add("DisengageVolume", "Disengage Volume", "Volume of the sound played when ope
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
 _add("RefuseVolume", "Refuse Volume", "Volume of the sound played when openpilot refuses an engage request." + _VOL_COMMON,
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
+_add("RegenLimitVolume", "Regen Limit Volume",
+     "Volume of the Pre-AP \"Brake if needed\" alert, shown when openpilot wants to slow down harder than regen alone can. Auto "
+     "plays it like the other prompts, at the Prompt Volume level. A percent sets this alert only, and Muted silences it.",
+     when="Mute it if the on-screen alert and the red border are enough for you.",
+     note="Pre-AP Model S with openpilot longitudinal only. Muting it never mutes any other alert, and the alert still shows on "
+          "screen. Every other prompt and warning keeps its own row and floor.",
+     default="Auto (same as Prompt Volume)", range="Muted, 1 to 100 percent, or Auto")
 _add("PromptVolume", "Prompt Volume",
      "Volume of prompt alerts: the low-level sounds for things like a lane departure warning, steering assist unavailable, or a "
      "car detected in the blind spot when a lane change is blocked. The Green Light and Lead Departed alerts use it too."

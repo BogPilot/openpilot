@@ -20,6 +20,7 @@ BOGPILOT_VOLUME_DEFAULTS: dict[str, str] = {
   "RefuseVolume": "101",
   "WarningSoftVolume": "101",
   "WarningImmediateVolume": "101",
+  "RegenLimitVolume": "101",
 }
 
 # One-time AP1 shipping profile for alert volumes ONLY.
@@ -50,7 +51,26 @@ VOLUME_PARAM_KEYS: tuple[str, ...] = (
   "PromptDistractedVolume",
   "WarningSoftVolume",
   "WarningImmediateVolume",
+  "RegenLimitVolume",
 )
+
+# Pre-AP regen-limit alert ("Brake if needed", selfdrived/events.py preapRegenLimit). It plays promptRepeat, so by default it uses
+# PromptVolume and its floors. RegenLimitVolume is its own row: 101 (Auto, the default) keeps exactly the PromptVolume level and floors,
+# and a level from 0 (Muted) to 100 percent applies to this alert only, with no floor. The on-screen alert is unchanged. Every other
+# prompt keeps PromptVolume, and the prefix matches alert_banner_logic.REGEN_LIMIT_ALERT.
+REGEN_LIMIT_VOLUME_KEY = "RegenLimitVolume"
+REGEN_LIMIT_ALERT_PREFIX = "preapRegenLimit/"
+
+
+def alert_volume_key(sound_key: str | None, alert_type, percents) -> str | None:
+  """Volume key for the sound that is playing. Only the regen-limit alert leaves PromptVolume, and only while its row holds a level."""
+  if sound_key != "PromptVolume" or not str(alert_type or "").startswith(REGEN_LIMIT_ALERT_PREFIX):
+    return sound_key
+  try:
+    pct = int(percents.get(REGEN_LIMIT_VOLUME_KEY, AUTO_VOLUME_PERCENT))
+  except (AttributeError, TypeError, ValueError):
+    return sound_key
+  return sound_key if pct >= AUTO_VOLUME_PERCENT else REGEN_LIMIT_VOLUME_KEY
 
 
 def values_equal(stored: str | None, expected) -> bool:

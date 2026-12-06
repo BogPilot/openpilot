@@ -323,6 +323,7 @@ def reset_defaults() -> dict[str, str | None]:
   values.update({k: FILE_CHOICES[k][0] for k in FILE_CHOICE_RESET_KEYS})
   values["OffroadScreensaver"] = "0"
   values["AlertVolumeControl"] = "0"
+  values["RegenLimitVolume"] = "101"  # file-only Alert Volume row (phase2_sounds), back to Auto
   for k in values:
     if k.endswith("Volume"):
       values[k] = "101"
@@ -351,6 +352,7 @@ def shipping_defaults() -> dict[str, str | None]:
   values.update({k: FILE_CHOICES[k][0] for k in FILE_CHOICE_RESET_KEYS})
   values["OffroadScreensaver"] = "0"
   values["AlertVolumeControl"] = "0"
+  values["RegenLimitVolume"] = "101"  # file-only Alert Volume row (phase2_sounds), back to Auto
   for k in values:
     if k.endswith("Volume"):
       values[k] = "101"
