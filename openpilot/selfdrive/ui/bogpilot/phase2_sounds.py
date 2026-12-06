@@ -57,6 +57,7 @@ VOLUME_ROWS: tuple[tuple[str, str, int, int], ...] = (
   ("PromptVolume", "Prompt Volume", 25, AUTO),
   ("PromptDistractedVolume", "Prompt Distracted Volume", 25, AUTO),
   ("RefuseVolume", "Refuse Volume", 0, AUTO),
+  ("RegenLimitVolume", "Regen Limit Volume", 0, AUTO),   # Pre-AP "Brake if needed" only; Auto = Prompt Volume, can be muted
   ("WarningSoftVolume", "Warning Soft Volume", 25, AUTO),
   ("WarningImmediateVolume", "Warning Immediate Volume", 25, AUTO),
 )

@@ -42,7 +42,8 @@
     "TeslaRadarBehindNosecone",
     "TeslaRadarIgnoreHwFail",
     "TeslaHasIBooster",
-    "TeslaPreApAutoSpeed"
+    "TeslaPreApAutoSpeed",
+    "RegenLimitVolume"
   ],
   "setting_keys": [
     "AccelerationPath",
