@@ -13,6 +13,7 @@ from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
+from openpilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ap1_planning import (
@@ -119,6 +120,7 @@ class LongitudinalPlanner:
     self.a_cruise = init_a
     self.output_a_target = init_a
     self.output_should_stop = False
+    self.stop_hold = StopHold(self.dt)
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -292,7 +294,8 @@ class LongitudinalPlanner:
       self.mpc.source = {"mpc": self.mpc.source, "e2e": LongitudinalPlanSource.e2e}.get(winner, LongitudinalPlanSource.cruise)
     else:
       output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
-    self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
+    # A stop in force is released only after 0.75 s of continuous launch request (no brake hunting at a stopped lead).
+    self.output_should_stop = self.stop_hold.update(v_ego, any(should_stop for _, _, should_stop in candidates))
     output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
     output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
     output_a_target = self._apply_comfort_regen(sm, output_a_target, v_ego, t_follow, reset_state)
