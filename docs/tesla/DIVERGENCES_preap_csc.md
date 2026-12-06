@@ -29,10 +29,13 @@ Credit: BogPilot 0.9.7 / na-preap 568fea947 (FrogPilot Curve Speed Controller li
 - Everything else is the AP1 CSC unchanged: the curve speed planner (`curve_speed_planner.py`: model and mapd v2 curve
   speeds, fail-closed checks, the 2.0 m/s^2 Tesla cap, distance-based braking with the Pre-AP 0.4 s actuator delay, no
   hold after the curve), never raising the driver's set speed, blinker suspension, and the AP1 comfort arbitration (`longitudinal_planner.py:91`), which now also runs on Pre-AP pedal cars.
-- Curve speed planner (`curve_speed_planner.py` `curve_speed_planner_for`): built on the same platforms. Its floor stays
-  `A_MIN = -1.2` m/s^2 (`:41`), inside the Pre-AP regen range (`vdas_constants.REGEN_MAX` -1.5). Accel limits
-  (`preap/accel_limits.py`) and the pedal command limit (`preap/pedal_can.py`, panda `tesla_preap.h` 2500) are unchanged;
-  CSC can only lower demand.
+- Curve speed planner (`curve_speed_planner.py` `curve_speed_planner_for`): built on the same platforms. AP1 keeps its
+  floor `A_MIN = -1.2` m/s^2 (CurveMaxDecel). On Pre-AP the floor is the pedal's own limit, `vdas_constants.REGEN_MAX`
+  (Pedal Regen Limit, -1.5), via `pedal_curve_floor` (`ap1_curve_speed.py`), unless CurveMaxDecel is set gentler than
+  shipped. That is the clip `preap/pedal_controller.py` and `virtual_das.py` already apply to every accel request, not
+  a regen estimate, so a curve can ask for full regen and the no-regen-left alert (`selfdrived/preap_regen.py`, its own
+  1.2 m/s^2 threshold) hands over when regen is not enough. Accel limits (`preap/accel_limits.py`), the pedal command limit
+  (`preap/pedal_can.py`, panda `tesla_preap.h` 2500) and the planner ACCEL_MIN are unchanged; CSC can only lower demand.
 - Toggle: the existing `CurveSpeedController` (default ON at level 1, `common/bogpilot_params.py:101`) and `ShowCSCStatus`
   (display only, `:344`). No new param.
 - Settings row: `csc_row_visible` (`csc_platform.py:82`) is the visibility rule: AP1 with openpilot long, or Pre-AP with a
@@ -52,7 +55,7 @@ Credit: BogPilot 0.9.7 / na-preap 568fea947 (FrogPilot Curve Speed Controller li
 - Settings row before the pedal is calibrated: hidden until the stored pedal is detected and calibrated.
 - ShowCSCStatus on Pre-AP: same param, default ON at level 2, display only.
 - Map curvature: mapd v2 map curve speed (Map Curve Speed, on by default with mapd v2). 0x3C8 curvature: not ported.
-- Default ON at level 1 (as 0.9.7) and the curve-brake floor -1.2 m/s^2 (not the full Pre-AP regen -1.5).
+- Default ON at level 1 (as 0.9.7). Curve-brake floor: -1.2 m/s^2 on AP1, the Pedal Regen Limit (-1.5) on Pre-AP.
 
 ## Tests
 `openpilot/selfdrive/controls/tests/test_csc_platform_gate.py` (gate: no pedal, uncalibrated, steering only, FULL, AP1,
