@@ -402,6 +402,9 @@ def _read_text(store, key):
     return None
 
 
+ERROR_LOG_POLL_S = 1.0   # how often the crash-log marker file is looked for
+
+
 class DriverAlertRuntime:
   """SelfdriveD adapter. Own SubMaster for bogpilotPlan (selfdrived's main one stays untouched, so a missing
   planner can never raise commIssue). Every input is optional: a missing field means no alert, never a fault."""
@@ -421,6 +424,8 @@ class DriverAlertRuntime:
     self._follow_toggles_t = -1e9
     self._lane_settings = None
     self._lane_settings_t = -1e9
+    self._error_log = False
+    self._error_log_t = -1e9
     self.injected_settings = None  # tests only
 
   # -- toggles --------------------------------------------------------------------------------------------
@@ -513,10 +518,14 @@ class DriverAlertRuntime:
       lane_change_left = bool(no_lane[2]) if len(no_lane) > 2 else False
       min_width = float(getattr(settings, "minimum_width", 0.) or 0.) if settings is not None else 0.
     if error_log is None:
-      try:
-        error_log = _module("openpilot.system.bogpilot.crash_log").error_log_present()
-      except Exception:
-        error_log = False
+      # The marker is a file stat; once a second is enough, and a crash also shows through the down process at once.
+      if not 0. <= now - self._error_log_t < ERROR_LOG_POLL_S:
+        self._error_log_t = now
+        try:
+          self._error_log = bool(_module("openpilot.system.bogpilot.crash_log").error_log_present())
+        except Exception:
+          self._error_log = False
+      error_log = self._error_log
     # The saved texts are only read for the one frame that shows the startup message (DriverInput's defaults otherwise).
     top, bottom = self.startup_texts() if startup else (STARTUP_MESSAGE_TOP, STARTUP_MESSAGE_BOTTOM)
     s = DriverInput(
