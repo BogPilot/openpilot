@@ -52,6 +52,10 @@ model string, `/VERSION`, the boot slot (`abctl --boot_slot`), the list of AGNOS
 faults in `dmesg`. Also tell us, by eye: does touch work, is the picture the right way up, and is the brightness
 normal.
 
+## Panda USB check (no driving needed)
+Run the read-only check in `docs/tici/PANDA_USB_CHECK.md` once after the install (`id comma`, the panda's USB node
+permissions and pandad's startup line) and send its output with the ET time.
+
 ## If the screen is black or wrong
 Log in over SSH and send the output of these, with the ET time:
 - `journalctl -u magic --no-pager | tail -50` (the display broker on this AGNOS)
