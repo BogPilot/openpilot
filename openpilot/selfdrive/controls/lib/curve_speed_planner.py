@@ -60,6 +60,7 @@ MAPD_JERK = 0.6                # m/s^3, target_speed_jerk
 MAPD_TIME_OFFSET = 10.0        # s, curve_target_speed_time_offset (mapd_v2.MAP_CURVE_TIME_OFFSET, test_mapd_v2 checks)
 MAP_HORIZON_M = 500.0          # m, road mapd always has loaded ahead (mapd_v2.MAP_HORIZON_M, mapd MIN_WAY_DIST)
 MAP_SPEED_STEP = 0.1           # m/s, a mapCurveSpeed change larger than this is a different curve (distance re-seeded)
+MAP_REFINE_RATIO = 0.75        # a lower mapd value at least this fraction of the old one is the same bend measured again, closer
 MAP_SEED_MARGIN_S = 1.0        # s of travel taken off the seed: mapd checks its trigger once per GPS fix, with its own aEgo
 MAP_GAP_S = 3.0                # s, a mapd curve value that drops to 0 and returns within this is the same curve (mapd briefly
                                # loses the curve when it switches to the next way)
@@ -150,7 +151,10 @@ class MapCurvePoint:
       speed, so mapd does not report it).
   It is dropped when the countdown reaches 0 (the curve is behind) or the gap outlasts both rules.
   When the same value returns after a gap, the distance is the nearer of the countdown and a fresh trigger seed (mapd
-  reporting again means the curve is inside its trigger distance), so a gap can only move the curve closer, never farther."""
+  reporting again means the curve is inside its trigger distance), so a gap can only move the curve closer, never farther.
+
+  A slightly lower value (down to MAP_REFINE_RATIO of the old one) while the point is still ahead is the same bend
+  measured again as it gets closer: the point keeps its counted-down distance (see update), not a fresh seed."""
 
   def __init__(self):
     self.reset()
@@ -184,8 +188,16 @@ class MapCurvePoint:
     if self.speed <= 0.0 or v_map_raw < self.speed - MAP_SPEED_STEP:
       # New or slower: that curve has just come inside mapd's trigger distance, so it is at most that far (a little
       # closer by the time mapd notices: MAP_SEED_MARGIN_S).
+      seed = self._seed(v_map_raw, v, a_ego)
+      counted = max(self.distance - v * dt, 0.0)
+      if self.speed > 0.0 and v_map_raw >= MAP_REFINE_RATIO * self.speed and counted > MIN_DISTANCE:
+        # Refined, not new: mapd measures a bend more tightly as it comes into range (the far value is the coarse one), so
+        # a slightly lower value while the point it reported is still ahead is that same bend. Keep the counted-down
+        # distance instead of re-seeding it a whole trigger distance back, which hid a bend only metres ahead; the nearer
+        # of the two stays (the point can only move closer). A much lower value is another, tighter curve: seeded as before.
+        seed = min(seed, counted)
       self.speed = v_map_raw
-      self.distance = self._seed(v_map_raw, v, a_ego)
+      self.distance = seed
     elif v_map_raw > self.speed + MAP_SPEED_STEP:
       # Faster: the slower curve (or its tightest part) is behind the car and mapd now reports a curve it triggered
       # earlier, while the slower one hid it. How far it is is unknown (at most its trigger distance), so take it as here.
