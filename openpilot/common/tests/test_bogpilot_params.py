@@ -36,8 +36,8 @@ REF.update(BOGPILOT_ADDED_KEYS)
 # New in 0.11; not in the 367e1fe snapshot. Replaced AP1TapFromZeroMph (whole mph, default "15").
 REQUESTED_AP1_TAP_FROM_ZERO = {"AP1TapFromZeroMs": ["6.7056", 1, "6.7056"]}
 REF.update(REQUESTED_AP1_TAP_FROM_ZERO)
-# Lead-aware accel cap for the legacy Teslas (NAP-style Adaptive Accel Limits): new in this branch, OFF by default, Standard level.
-REQUESTED_ADAPTIVE_ACCEL_LEAD = {"AdaptiveAccelLead": ["0", 2, "0"]}
+# Lead-aware accel cap for the legacy Teslas (NAP-style Adaptive Accel Limits): ON by default, Standard level, stock "0".
+REQUESTED_ADAPTIVE_ACCEL_LEAD = {"AdaptiveAccelLead": ["1", 2, "0"]}
 REF.update(REQUESTED_ADAPTIVE_ACCEL_LEAD)
 # mapd v2 (map curve speed preview for CSC, live speed limits during downloads): both new, ON by default.
 REQUESTED_MAPD_V2 = {"CSCMapCurvature": ["1", 2, "0"], "MapdV2": ["1", 0, "0"]}

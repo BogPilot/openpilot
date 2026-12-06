@@ -10,7 +10,7 @@ always empty defaults.
 DEFAULT_ROWS: tuple[tuple[str, str, int, str], ...] = (
   ('AccelerationPath', '1', 2, '0'),
   ('AccelerationProfile', '2', 0, '0'),
-  ('AdaptiveAccelLead', '0', 2, '0'),
+  ('AdaptiveAccelLead', '1', 2, '0'),
   ('AdjacentLeadsUI', '1', 0, '0'),
   ('AdjacentPath', '0', 3, '0'),
   ('AdjacentPathMetrics', '0', 3, '0'),
