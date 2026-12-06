@@ -12,6 +12,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.hardware.comma.device_id import is_tizi_test
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.pandad import usb_access
 
 
 def record_panda_firmware(text: str) -> None:
@@ -59,6 +60,9 @@ READY, MISSING, BOOTSTUB, OUT_OF_DATE, UNREADABLE = "ready", "missing", "bootstu
 NEEDS_FLASH = (BOOTSTUB, OUT_OF_DATE, UNREADABLE)
 # comma 3: a panda that answered but is not the internal F4 hw type 6 is never flashed, recovered or used
 REFUSED = "refused"
+# comma 3: the panda is on the USB bus but this process cannot open its device node (permission denied). Not a missing
+# panda: it is never counted towards the DFU recovery, and never reflashed; pandad waits and checks again.
+NO_ACCESS = "no_access"
 # hw type the panda reported when it last answered (None until it has); handed to the DFU recovery check
 last_hw_type = None
 
@@ -90,11 +94,26 @@ def wait_for_panda(wait_s: float, alert_after_s: float | None = None, on_slow=No
   return remaining > 0 and bool(Panda.wait_for_panda(None, timeout=remaining))
 
 
+def usb_check():
+  """The panda USB access probe (usb_access.check). Never raises: the probe is a diagnosis, it must not stop pandad."""
+  try:
+    return usb_access.check(cloudlog)
+  except Exception:
+    cloudlog.exception("pandad.usb_access_check_failed")
+    return None
+
+
 def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow=None) -> str:
-  """READY, MISSING, BOOTSTUB, OUT_OF_DATE, UNREADABLE or REFUSED (records what it found for the Vehicle screen)."""
+  """READY, MISSING, NO_ACCESS, BOOTSTUB, OUT_OF_DATE, UNREADABLE or REFUSED (records what it found for the Vehicle
+  screen)."""
   global last_hw_type
   try:
     if not wait_for_panda(wait_s, alert_after_s, on_slow):
+      access = usb_check()
+      if access is not None and access.state == usb_access.PERMISSION_DENIED:
+        cloudlog.error("panda found on USB but permission denied on its device node")
+        record_panda_firmware("No USB access (permission denied)")
+        return NO_ACCESS
       cloudlog.warning("no panda found")
       record_panda_firmware("Not found")
       return MISSING
@@ -136,6 +155,8 @@ def next_action(state: str, missing_in_a_row: int) -> str:
     return "run"
   if state == REFUSED:
     return "refuse"
+  if state == NO_ACCESS:
+    return "retry"
   if state in NEEDS_FLASH:
     return "flash"
   return "flash" if missing_in_a_row >= MISSING_BEFORE_RECOVER else "retry"
@@ -211,6 +232,9 @@ def main() -> None:
   do_exit = False
   signal.signal(signal.SIGINT, signal_handler)
 
+  # comma 3: log who pandad runs as and whether it can open the panda's USB node, once at startup
+  usb_check()
+
   # check health for lost heartbeat
   try:
     for s in Panda.list():
@@ -261,7 +285,7 @@ def main() -> None:
         continue
       if action == "retry":
         set_alert(True)
-        sleep_unless_exit(backoff_s(missing - 1))
+        sleep_unless_exit(backoff_s(len(RETRY_BACKOFF_S)) if state == NO_ACCESS else backoff_s(missing - 1))
         continue
       if action == "flash":
         set_alert(True)
