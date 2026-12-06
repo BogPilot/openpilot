@@ -731,3 +731,23 @@ ION builds. Release-artifact gate: pending.
   the signed image and the bootstub.
 - Tests: `test_panda_tici_prebuilt_guard.py` (real tree: images, vector, size, identity in tree and git mode; optional
   files checked when present; oversize image refused without the ELF), `test_err4_panda_pairing.py` real-tree pairing.
+
+## pandad: panda USB access probe, one-node chmod fallback, image check
+
+- Reference behavior: comma's comma 3 release (release-tici, AGNOS 12.8) opens the 3801 panda as the comma user with no
+  vendor udev rule and no access step; it relies on the udev default (USB nodes 0664, group root) and on comma being in
+  group root. A panda node it cannot open looks the same as no panda (it is counted towards the DFU recovery).
+- This branch: the same access model, plus `openpilot/selfdrive/pandad/usb_access.py` (written for this branch). At
+  startup pandad logs its uid, gid and groups and each panda node's mode, user and group (`pandad.usb_access`). When no panda
+  answers, a panda node that exists but is not readable and writable is a separate state, `no_access` ("No USB access
+  (permission denied)" on the Vehicle screen): it is never counted towards the DFU recovery or reflashed, and pandad
+  retries at the longest backoff. In that case only, it runs one `sudo -n chmod 0666` on that one node, at most once per
+  process, with a 5 s timeout, and logs the command and the result. No udev rule is written. The host test
+  `test_c3_agnos_usb_access.py` checks the recorded AGNOS 18.4 image facts (comma in group root, passwordless sudo, USB
+  default 0664 with no tighter rule, comma.service as User=comma, continue.sh not under sudo) from
+  `tools/bogpilot/evidence/agnos_18.4_usb_access.json`; `tools/bogpilot/agnos_usb_access_evidence.py refresh` re-collects
+  it from an extracted root filesystem. Beta testers run `docs/tici/PANDA_USB_CHECK.md`.
+- Why: if an image change ever removed the group membership, the failure would otherwise look like a missing panda and
+  start needless DFU reflashes. Not yet run on a real comma 3.
+- Tests: `test_c3_pandad_usb_access.py` (probe states, logged identity, one bounded chmod on that node only, refusals,
+  pandad state machine), `test_c3_agnos_usb_access.py` (image facts, each broken fact reported, refresh round trip).
