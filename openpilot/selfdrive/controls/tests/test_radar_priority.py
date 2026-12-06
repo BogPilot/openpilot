@@ -50,6 +50,10 @@ def test_stationary_and_slow_targets_never_qualify():
   assert run(p, lambda k: {1: tr(80.0 - 20.0 * k * DT, vrel=-V)}, 25) is None            # overhead sign, lead speed 0
   p = rp.RadarPriority(DT, enabled=True)
   assert run(p, lambda k: {1: tr(80.0 - 17.5 * k * DT, vrel=-17.5)}, 25) is None         # lead speed 2.5 m/s
+  p = rp.RadarPriority(DT, enabled=True)
+  assert run(p, lambda k: {1: tr(80.0 - 16.2 * k * DT, vrel=-16.2)}, 25) is None         # lead speed 3.8 m/s, below the 4 m/s floor
+  p = rp.RadarPriority(DT, enabled=True)
+  assert run(p, lambda k: {1: tr(80.0 - 15.8 * k * DT, vrel=-15.8)}, 25) is not None     # lead speed 4.2 m/s
 
 
 def test_not_closing_out_of_range_or_out_of_lane_never_qualifies():
