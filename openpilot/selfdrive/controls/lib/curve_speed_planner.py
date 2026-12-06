@@ -86,7 +86,9 @@ def _median3(a):
   if len(a) < 3:
     return a
   p = np.concatenate([a[:1], a, a[-1:]])
-  return np.median(np.stack([p[:-2], p[1:-1], p[2:]]), axis=0)
+  x, y, z = p[:-2], p[1:-1], p[2:]
+  # min/max form of the 3-point median; the + 0.0 turns a -0.0 result into +0.0 exactly as np.median does.
+  return np.maximum(np.minimum(x, y), np.minimum(np.maximum(x, y), z)) + 0.0
 
 
 def vision_curve_points(x_path, v_path, yaw_rate_path, t_path, a_lat):
