@@ -271,12 +271,29 @@ def rows() -> list[dict]:
     muted = is_muted(key)
     out.append({
       "key": key, "title": title, "type": "slider", "min": lo, "max": hi,
-      "value": v, "label": label(v), "visible": on,
+      "value": v, "label": label(v), "visible": on and row_shown(key),
       "muted": muted, "mute_title": mute_button_title(key),
       "can_silence": lo == 0,
       "buttons": [mute_button_title(key), MINUS_GLYPH, label(v), PLUS_GLYPH],
     })
   return out
+
+
+REGEN_LIMIT_KEY = "RegenLimitVolume"
+
+
+def row_shown(key: str) -> bool:
+  """Regen Limit Volume is Pre-AP only: its alert (selfdrived/preap_regen.py) never fires on another car. Same car read as the
+  Pre-AP rows on the Vehicle page (phase2_vehicle.is_preap on ui_state.CP, the persisted CarParams). Unknown car: hidden. Every
+  other row always shows. Visibility only: the saved value, soundd and the resets are unchanged."""
+  if key != REGEN_LIMIT_KEY:
+    return True
+  try:
+    from openpilot.selfdrive.ui.ui_state import ui_state
+    from openpilot.selfdrive.ui.bogpilot.phase2_vehicle import is_preap
+    return bool(is_preap(ui_state.CP))
+  except Exception:
+    return False
 
 
 def effective_gain(key: str, ambient: float) -> float:
@@ -403,7 +420,7 @@ def create_volume_layout():
       self.controller.action_item.set_state(enabled)
       self.reset.set_visible(enabled)
       for key, row in self.volumes.items():
-        row.set_visible(enabled)
+        row.set_visible(enabled and row_shown(key))   # Regen Limit Volume: Pre-AP only, read on the existing ~1 s refresh
         # Highlight Mute/Min when the row is in the muted/floor-with-restore state.
         action = row.action_item
         if hasattr(action, "set_selected_button"):
