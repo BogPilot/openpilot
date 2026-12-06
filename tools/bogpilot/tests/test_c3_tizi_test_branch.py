@@ -275,3 +275,12 @@ def test_pandad_idle_exits_on_sigint():
   """)
   p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
   assert p.returncode == 0 and "returned" in p.stdout, p.stderr
+
+
+def test_pandad_usb_access_probe_never_runs_on_a_comma_3x():
+  """The comma 3 panda USB probe (and its one-node chmod fallback) comes after the comma 3X idle return in main()."""
+  src = (ROOT / "openpilot/selfdrive/pandad/pandad.py").read_text()
+  main = src[src.index("def main() -> None:"):]
+  idle, probe = main.index("if is_tizi_test():"), main.index("usb_check()")
+  assert idle < main.index("return", idle) < probe
+  assert main.count("usb_check()") == 1

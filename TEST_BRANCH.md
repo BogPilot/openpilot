@@ -15,6 +15,8 @@ Everything is behind one flag per language, all set to true here: `TIZI_TEST_BRA
   loop.
 - `pandad` on a comma 3X does nothing: it never scans, resets, flashes or recovers the 3X's panda. The 3X keeps its own
   panda firmware untouched.
+- The comma 3 panda USB access probe in `pandad.py` (and its one-node `sudo -n chmod` fallback) runs after that
+  comma 3X return, so it never runs on a 3X.
 
 ## What it does not do
 - No change to the shared panda, camera or hardware C++ code, so no prebuilt binary was rebuilt. `camerad`, `encoderd`
