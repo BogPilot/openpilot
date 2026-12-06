@@ -742,6 +742,68 @@ def apply_legacy_tesla_ce_off_once(params=None, bogpilot_dir: Path | None = None
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Adaptive Accel Near Lead On on every legacy Tesla (AP1 Model S, AP1 Model X, Pre-AP Model S), forced once.
+#
+# The registry default is "1" (fresh installs and "Reset BogPilot Settings to Defaults"). A device updated from an earlier build
+# may hold "0" (the old default, or a value saved on the Longitudinal Tuning page), so it gets "1" written once:
+#   1. only on a legacy Tesla (CarModel, else CarParamsPersistent); no car known yet = nothing written and no marker (later start)
+#   2. written whatever the stored value is, and even when the Longitudinal Tuning page was used (the adoption ACK is ignored)
+#   3. once per device (marker AdaptiveLeadForcedOn2). The value is written with block=True before the marker, so a lost marker
+#      only repeats the same write
+#   4. after that the driver's choice stays: a change of the toggle in Settings (configure(), comma 3X and comma 4) writes the
+#      marker too, so a choice made before the first forcing start is kept as well. The marker is never cleared by a reset and is
+#      not in any settings backup scope, so a restored backup keeps the value it holds
+#   5. "Reset to stock" (AP1StockReset1) suppresses it (bogpilot_startup). The cap still needs Longitudinal Tuning on and a lead.
+# Never raises.
+ADAPTIVE_LEAD_FORCED_ON: dict[str, str] = {"AdaptiveAccelLead": "1"}
+ADAPTIVE_LEAD_MARKER_NAME = "AdaptiveLeadForcedOn2"
+
+
+def adaptive_lead_marker_path(bogpilot_dir: Path | None = None) -> Path:
+  return Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR) / ADAPTIVE_LEAD_MARKER_NAME
+
+
+def mark_adaptive_lead_choice(bogpilot_dir: Path | None = None) -> bool:
+  """The driver set Adaptive Accel Near Lead: record the one-time force as done. True when the marker exists. Never raises."""
+  try:
+    marker = adaptive_lead_marker_path(bogpilot_dir)
+    if not marker.exists():
+      marker.parent.mkdir(parents=True, exist_ok=True)
+      _write_marker_durable(marker, "1\n")
+    return True
+  except Exception:
+    return False
+
+
+def apply_legacy_tesla_adaptive_lead_on_once(params=None, bogpilot_dir: Path | None = None, refresh: bool = True) -> list[str]:
+  """Write ADAPTIVE_LEAD_FORCED_ON once per legacy Tesla (rules above). Returns the keys written. Never raises."""
+  try:
+    if params is None:
+      params = StoreParams()
+    elif not hasattr(params, "invalidate"):
+      params = StoreParams(_shared_store(params))
+    directory = Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR)
+    marker = adaptive_lead_marker_path(directory)
+    if marker.exists() or not is_legacy_tesla_platform(params):
+      return []
+    written: list[str] = []
+    for key, value in ADAPTIVE_LEAD_FORCED_ON.items():
+      if not values_equal(params.get(key), value):
+        params.put(key, value, block=True)      # persisted before the once-only marker below
+        written.append(key)
+    directory.mkdir(parents=True, exist_ok=True)
+    _write_marker_durable(marker, "1\n")
+    if written and refresh:
+      try:
+        params.invalidate()
+      except Exception:
+        pass
+    return written
+  except Exception:
+    return []
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Retired: the AP1 Model X visual profile (marker AP1XVisualDefaultsApplied1). The AP1 Model X now gets the whole AP1 profile above,
 # like the Model S. The marker name stays so "Reset toggles to default" still removes an old marker.
 AP1X_VISUAL_MARKER_NAME = "AP1XVisualDefaultsApplied1"
