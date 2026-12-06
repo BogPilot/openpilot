@@ -27,6 +27,9 @@ Rules:
   - The commanded-accel seed is used only from a fresh press (GAS_SEED_HOLD_S), only when the request on the ACQUIRE frame
     is at or above 0, and is never above that request or the personality envelope: it never asks for more than the planner
     did (no command above the set speed or a tap latch). A lower plan is reached through the jerk limiter.
+  - No accel continuation at or above the set speed (openpilot's set, CarControl hudControl.setSpeed, already in the CC
+    the controller gets): within GAS_SEED_AT_SET_MARGIN of the set counts as at the set, and no set (0 or unset) counts as
+    not below it. The zero-torque seed still applies there: it only puts the pedal back at the car's coast point.
   - A press older than GAS_SEED_HOLD_S (engage from a coast) still gives the zero-torque estimate, up to
     GAS_SEED_TRIM_HOLD_S. No press in that time: the old start, unchanged.
 """
@@ -57,6 +60,18 @@ GAS_SEED_ZERO_TORQUE_MAX = 25.0
 GAS_SEED_ACCEL_MAX = 2.0
 # Samples needed in the window for a press to count (0.2 s at 100 Hz): a tap of the pedal is not a measurement.
 GAS_SEED_MIN_SAMPLES = 20
+
+# m/s. No accel continuation at or above the set speed; within 0.5 mph of the set counts as at the set.
+GAS_SEED_AT_SET_MARGIN = 0.5 * 0.44704
+# m/s. openpilot's unset set speed is 255 km/h (selfdrived reads vCruise > 250 as unset): treated as no set.
+GAS_SEED_SET_UNSET = 250.0 / 3.6
+
+
+def below_set_speed(v_ego: float, set_speed: float) -> bool:
+  """True only with a real set speed more than GAS_SEED_AT_SET_MARGIN above v_ego. No set (0, unset, non-finite) is False."""
+  return math.isfinite(set_speed) and math.isfinite(v_ego) and 0.0 < set_speed < GAS_SEED_SET_UNSET \
+    and v_ego < set_speed - GAS_SEED_AT_SET_MARGIN
+
 
 class PreAPGasSeed:
   """Keeps what the driver's last gas press measured, for the pedal ACQUIRE frame."""
@@ -103,13 +118,14 @@ class PreAPGasSeed:
         self.zero_torque_est = None
         self.accel_peak = 0.0
 
-  def engage_seed(self, request: float, v_ego: float, engage_a_max: float) -> tuple[float, float | None]:
-    """(commanded accel seed, zero-torque estimate or None) for the ACQUIRE frame; (0.0, None) is the old start."""
+  def engage_seed(self, request: float, v_ego: float, engage_a_max: float, *, set_speed: float) -> tuple[float, float | None]:
+    """(commanded accel seed, zero-torque estimate or None) for the ACQUIRE frame; (0.0, None) is the old start.
+    set_speed: openpilot's set (m/s). At or above it (below_set_speed False) the accel seed is 0; the zero-torque one stays."""
     if self.zero_torque_est is None or not (v_ego >= GAS_SEED_MIN_SPEED):
       return 0.0, None
     zero_torque = float(np.clip(self.zero_torque_est, 0.0, GAS_SEED_ZERO_TORQUE_MAX))
     seed = 0.0
-    if self.age_s <= GAS_SEED_HOLD_S and request >= 0.0:
+    if self.age_s <= GAS_SEED_HOLD_S and request >= 0.0 and below_set_speed(v_ego, set_speed):
       seed = float(np.clip(min(self.accel_peak, request, engage_a_max), 0.0, GAS_SEED_ACCEL_MAX))
     self.accel_peak = 0.0          # the accel continuation is used once; the zero-torque estimate stays until it ages out
     if not (math.isfinite(zero_torque) and math.isfinite(seed)):

@@ -215,7 +215,10 @@ class PreAPLongController:
         # is 0 DI until pedal long has run, so after a gas press the pedal used to start near 0 DI and the car regenerated
         # until the learner caught up. The press measured the zero-torque pedal: seed the learner with it (never lowers a
         # learned value), and a fresh press also continues the driver's accel (never above this frame's request).
-        self.engage_seed_accel, zero_torque_seed = self.gas_seed.engage_seed(float(actuators.accel), CS.out.vEgo, self.engage_a_max)
+        # No accel continuation at or above openpilot's set speed (hudControl.setSpeed, already in CC); the zero-torque seed stays.
+        set_speed = float(getattr(getattr(CC, "hudControl", None), "setSpeed", 0.0) or 0.0)
+        self.engage_seed_accel, zero_torque_seed = self.gas_seed.engage_seed(float(actuators.accel), CS.out.vEgo, self.engage_a_max,
+                                                                             set_speed=set_speed)
         if zero_torque_seed is not None:
           get_zero_torque().seed(zero_torque_seed)
         zero_torque_di = get_zero_torque().get(CS.out.vEgo)

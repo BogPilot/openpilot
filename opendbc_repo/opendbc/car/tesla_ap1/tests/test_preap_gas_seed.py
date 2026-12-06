@@ -13,6 +13,7 @@ from opendbc.car.tesla_ap1.preap.pedal_can import PedalCommandCounter
 
 K = gs.GAS_SEED_TORQUE_PER_DI
 V = 7.5   # m/s, the logged first engage
+SET = 12.0   # m/s, a set well above V
 
 
 @pytest.fixture(autouse=True)
@@ -40,10 +41,10 @@ def test_press_gives_the_zero_torque_estimate():
 
 def test_no_press_or_short_press_gives_nothing():
   s = gs.PreAPGasSeed()
-  assert s.engage_seed(0.5, V, 1.1) == (0.0, None)
+  assert s.engage_seed(0.5, V, 1.1, set_speed=SET) == (0.0, None)
   _press(s, frames=gs.GAS_SEED_MIN_SAMPLES - 1)
   assert s.zero_torque_est is None
-  assert s.engage_seed(0.5, V, 1.1) == (0.0, None)
+  assert s.engage_seed(0.5, V, 1.1, set_speed=SET) == (0.0, None)
 
 
 def test_only_positive_torque_samples_count():
@@ -77,7 +78,7 @@ def test_lift_samples_read_low_not_high():
 def test_estimate_is_capped():
   s = gs.PreAPGasSeed()
   _press(s, pedal=60.0, torque=10.0)
-  _, zt = s.engage_seed(0.5, V, 1.1)
+  _, zt = s.engage_seed(0.5, V, 1.1, set_speed=SET)
   assert zt == gs.GAS_SEED_ZERO_TORQUE_MAX
 
 
@@ -85,27 +86,27 @@ def test_accel_seed_is_never_above_the_request_or_the_envelope():
   for request, a_max, want in ((0.3, 1.1, 0.3), (2.0, 1.1, 1.1), (2.0, 3.0, 1.3)):
     s = gs.PreAPGasSeed()
     _press(s, accel=1.3)
-    seed, _ = s.engage_seed(request, V, a_max)
+    seed, _ = s.engage_seed(request, V, a_max, set_speed=SET)
     assert seed == pytest.approx(want)
 
 
 def test_braking_request_gets_no_accel_seed_but_keeps_the_zero_torque():
   s = gs.PreAPGasSeed()
   _press(s)
-  seed, zt = s.engage_seed(-0.2, V, 1.1)
+  seed, zt = s.engage_seed(-0.2, V, 1.1, set_speed=SET)
   assert seed == 0.0 and zt == pytest.approx(22.0 - 58.0 / K)
 
 
 def test_accel_seed_is_used_once_and_only_while_fresh():
   s = gs.PreAPGasSeed()
   _press(s)
-  assert s.engage_seed(0.5, V, 1.1)[0] > 0.0
-  assert s.engage_seed(0.5, V, 1.1)[0] == 0.0, "second ACQUIRE (retry) does not continue the old press"
+  assert s.engage_seed(0.5, V, 1.1, set_speed=SET)[0] > 0.0
+  assert s.engage_seed(0.5, V, 1.1, set_speed=SET)[0] == 0.0, "second ACQUIRE (retry) does not continue the old press"
   s = gs.PreAPGasSeed()
   _press(s)
   for _ in range(int(gs.GAS_SEED_HOLD_S / s.dt) + 2):
     s.observe(False, V, -0.2, -2.0, -20.0)
-  seed, zt = s.engage_seed(0.5, V, 1.1)
+  seed, zt = s.engage_seed(0.5, V, 1.1, set_speed=SET)
   assert seed == 0.0 and zt is not None, "engage from a coast: zero torque only"
 
 
@@ -114,13 +115,13 @@ def test_estimate_ages_out():
   _press(s)
   for _ in range(int(gs.GAS_SEED_TRIM_HOLD_S / s.dt) + 2):
     s.observe(False, V, -0.2, -2.0, -20.0)
-  assert s.engage_seed(0.5, V, 1.1) == (0.0, None)
+  assert s.engage_seed(0.5, V, 1.1, set_speed=SET) == (0.0, None)
 
 
 def test_below_min_speed_at_engage_gives_nothing():
   s = gs.PreAPGasSeed()
   _press(s)
-  assert s.engage_seed(0.5, gs.GAS_SEED_MIN_SPEED - 0.1, 1.1) == (0.0, None)
+  assert s.engage_seed(0.5, gs.GAS_SEED_MIN_SPEED - 0.1, 1.1, set_speed=SET) == (0.0, None)
 
 
 # ---- PedalZeroTorque.seed ----
@@ -154,11 +155,12 @@ def _cs():
                          preap_pedal_bus_ok=True, cruise_buttons=0, prev_cruise_buttons=0, pedal_unavailable=False)
 
 
-def _cc(on, accel):
-  return SimpleNamespace(enabled=on, longActive=on, actuators=SimpleNamespace(accel=accel), orientationNED=[])
+def _cc(on, accel, set_speed=SET):
+  return SimpleNamespace(enabled=on, longActive=on, actuators=SimpleNamespace(accel=accel), orientationNED=[],
+                         hudControl=SimpleNamespace(setSpeed=set_speed))
 
 
-def _drive(press, request=0.5, engage_frames=4, a_ego=1.3):
+def _drive(press, request=0.5, engage_frames=4, a_ego=1.3, set_speed=SET):
   ctl = lc.PreAPLongController(PedalCommandCounter(), lambda: 2)
   ctl._personality_cache, ctl._personality_read_mono = 1, 1e18
   cs, frame = _cs(), 0
@@ -180,7 +182,7 @@ def _drive(press, request=0.5, engage_frames=4, a_ego=1.3):
   firsts = []
   for _ in range(engage_frames):
     cs.pedal.idx = (cs.pedal.idx + 1) % 16
-    ctl.update(_cc(True, request), cs, frame, long_ok=True)
+    ctl.update(_cc(True, request, set_speed), cs, frame, long_ok=True)
     if ctl.pedal_authority.state == lc.PedalAuthorityState.ACTIVE:   # from the ACQUIRE frame on
       firsts.append((ctl.prev_pedal_di, ctl.vdas.jerk_limiter.a_limited, ctl.engage_seed_accel))
     frame += 1
@@ -212,6 +214,59 @@ def test_braking_request_starts_from_zero_accel():
   ctl, firsts = _drive(press=True, request=-0.5, engage_frames=10)
   assert ctl.engage_seed_accel == 0.0
   assert all(a <= 1e-9 for _, a, _ in firsts)
+
+
+# ---- no accel carry-over at or above the set speed ----
+
+def test_below_set_speed_margin_and_no_set():
+  m = gs.GAS_SEED_AT_SET_MARGIN
+  assert m == pytest.approx(0.5 * 0.44704)
+  assert gs.below_set_speed(V, V + m + 0.01)
+  assert not gs.below_set_speed(V, V + m - 0.01), "within 0.5 mph of the set counts as at the set"
+  assert not gs.below_set_speed(V, V)
+  assert not gs.below_set_speed(V, V - 1.0)
+  for no_set in (0.0, -1.0, 255.0 / 3.6, float("nan"), float("inf")):
+    assert not gs.below_set_speed(V, no_set), no_set
+
+
+@pytest.mark.parametrize("set_speed", [V - 1.0, V, V + 0.2, 0.0, 255.0 / 3.6])
+def test_no_accel_seed_at_or_above_set_but_the_zero_torque_seed_stays(set_speed):
+  s = gs.PreAPGasSeed()
+  _press(s)
+  seed, zt = s.engage_seed(0.5, V, 1.1, set_speed=set_speed)
+  assert seed == 0.0
+  assert zt == pytest.approx(22.0 - 58.0 / K)
+
+
+def test_accel_seed_still_applies_below_set():
+  s = gs.PreAPGasSeed()
+  _press(s)
+  seed, zt = s.engage_seed(0.5, V, 1.1, set_speed=V + gs.GAS_SEED_AT_SET_MARGIN + 0.05)
+  assert seed == pytest.approx(0.5) and zt is not None
+
+
+@pytest.mark.parametrize("set_speed", [V - 1.0, V, V + 0.2, 0.0])
+def test_controller_at_or_above_set_seeds_the_learner_only(set_speed):
+  ctl, firsts = _drive(press=True, set_speed=set_speed, engage_frames=20)
+  est = 22.0 - 58.0 / K
+  assert ctl.engage_seed_accel == 0.0
+  assert all(a <= 1e-9 for _, a, _ in firsts[:1]), "starts from 0 commanded accel, as before"
+  assert pc.get_zero_torque().value == pytest.approx(est), "learner seed applies at or above the set too"
+  assert firsts[0][0] >= est - 1e-6, "the pedal still starts at the measured zero torque"
+
+
+def test_controller_below_set_continues_the_press():
+  ctl, _ = _drive(press=True, set_speed=V + 1.0)
+  assert 0.0 < ctl.engage_seed_accel <= 0.5
+  assert pc.get_zero_torque().value == pytest.approx(22.0 - 58.0 / K)
+
+
+def test_controller_capnp_carcontrol_without_a_set_gets_no_accel_seed():
+  """A CarControl with hudControl.setSpeed left at 0 (as in the other Pre-AP tests) reads as no set."""
+  from opendbc.car import structs
+  cc = structs.CarControl.new_message(enabled=True, longActive=True).as_reader()
+  assert float(cc.hudControl.setSpeed) == 0.0
+  assert not gs.below_set_speed(V, float(cc.hudControl.setSpeed))
 
 
 def test_preap_does_not_import_the_ap1_seed():
