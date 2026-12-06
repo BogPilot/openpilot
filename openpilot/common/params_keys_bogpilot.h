@@ -3,7 +3,7 @@
     {"AP1TapFromZeroMs", {PERSISTENT, FLOAT, "6.7056"}},
     {"AccelerationPath", {PERSISTENT, BOOL, "1"}},
     {"AccelerationProfile", {PERSISTENT, INT, "2"}},
-    {"AdaptiveAccelLead", {PERSISTENT, BOOL, "0"}},
+    {"AdaptiveAccelLead", {PERSISTENT, BOOL, "1"}},
     {"AdjacentLeadsUI", {PERSISTENT, BOOL, "1"}},
     {"AdjacentPath", {PERSISTENT, BOOL, "0"}},
     {"AdjacentPathMetrics", {PERSISTENT, BOOL, "0"}},
