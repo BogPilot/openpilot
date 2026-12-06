@@ -50,9 +50,33 @@ def adjacent_side(track, model, exclude_ids) -> tuple[bool, bool]:
   return (far_left < y < left and in_range), (right < y < far_right and in_range)
 
 
-def get_adjacent_lead(tracks: dict, model, left: bool, exclude_ids=()) -> dict[str, Any]:
-  side = 0 if left else 1
-  candidates = [t for t in tracks.values() if adjacent_side(t, model, exclude_ids)[side]]
+def _adjacent_candidates(tracks: dict, model, exclude_ids) -> tuple[list, list]:
+  """(left, right) tracks, in track order, that adjacent_side() puts on each side.
+
+  adjacent_side() converts the four lane lines to arrays for every track on every side. Here the lines are converted once and
+  np.interp runs once over all moving tracks, which gives each track the same four numbers, so the same side and the same
+  lead."""
+  eligible = [t for t in tracks.values() if not (getattr(t, "vLeadK", 0.0) < 1 or t.identifier in exclude_ids)]
+  if not eligible:
+    return [], []
+  lines = model.laneLines
+  if len(lines) < 4 or len(model.position.x) == 0:
+    return [], []
+  d = np.array([t.dRel for t in eligible], dtype=float)
+  y = -np.array([t.yRel for t in eligible], dtype=float)
+  edges = []
+  for i in range(4):   # capnp lists take an integer index only; a slice raises TypeError
+    line = lines[i]
+    xp = np.asarray(line.x, dtype=float)
+    edges.append(np.interp(d, xp, np.asarray(line.y, dtype=float)) if len(xp) else np.zeros_like(d))
+  far_left, left, right, far_right = edges
+  in_range = d < model.position.x[-1]
+  on_left = (far_left < y) & (y < left) & in_range
+  on_right = (right < y) & (y < far_right) & in_range
+  return [t for t, hit in zip(eligible, on_left) if hit], [t for t, hit in zip(eligible, on_right) if hit]
+
+
+def _lead_dict(candidates: list) -> dict[str, Any]:
   if not candidates:
     return {"status": False}
   closest = min(candidates, key=lambda t: t.dRel)
@@ -60,6 +84,16 @@ def get_adjacent_lead(tracks: dict, model, left: bool, exclude_ids=()) -> dict[s
   lead.pop("present", None)
   lead["status"] = True
   return lead
+
+
+def get_adjacent_lead(tracks: dict, model, left: bool, exclude_ids=()) -> dict[str, Any]:
+  return _lead_dict(_adjacent_candidates(tracks, model, exclude_ids)[0 if left else 1])
+
+
+def get_adjacent_leads(tracks: dict, model, exclude_ids=()) -> tuple[dict[str, Any], dict[str, Any]]:
+  """(leadLeft, leadRight): get_adjacent_lead() for both sides from one pass over the tracks."""
+  left, right = _adjacent_candidates(tracks, model, exclude_ids)
+  return _lead_dict(left), _lead_dict(right)
 
 
 def live_tracks(tracks: dict) -> list[dict[str, Any]]:
@@ -75,7 +109,7 @@ class BogPilotRadar:
     self.last_refresh = -1e9
     self.lead_left: dict[str, Any] = {"status": False}
     self.lead_right: dict[str, Any] = {"status": False}
-    self.tracks: list[dict[str, Any]] = []
+    self._radar_tracks: dict = {}
 
   def refresh_toggles(self, now: float | None = None) -> None:
     now = time.monotonic() if now is None else now
@@ -92,6 +126,11 @@ class BogPilotRadar:
     except Exception:
       from openpilot.common.swaglog import cloudlog
       cloudlog.exception("bogpilot radar: toggles unreadable")
+
+  @property
+  def tracks(self) -> list[dict[str, Any]]:
+    """Every radar track as (trackId, dRel, yRel, vRel), built when read: nothing reads it per tick."""
+    return live_tracks(self._radar_tracks)
 
   @property
   def adjacent_enabled(self) -> bool:
@@ -112,13 +151,12 @@ class BogPilotRadar:
 
   def update(self, RD, sm, now: float | None = None) -> None:
     self.refresh_toggles(now)
-    self.tracks = live_tracks(RD.tracks)
+    self._radar_tracks = RD.tracks
     if self.adjacent_enabled and RD.ready and RD.radar_state is not None:
       rs = RD.radar_state
       exclude = {rs.leadOne.radarTrackId, rs.leadTwo.radarTrackId} - {-1}
       model = sm['modelV2']
-      self.lead_left = get_adjacent_lead(RD.tracks, model, True, exclude)
-      self.lead_right = get_adjacent_lead(RD.tracks, model, False, exclude)
+      self.lead_left, self.lead_right = get_adjacent_leads(RD.tracks, model, exclude)
     else:
       self.lead_left = {"status": False}
       self.lead_right = {"status": False}
