@@ -27,7 +27,7 @@ from openpilot.selfdrive.selfdrived.preap_brake import PreapHeldBrake, brake_dis
 from openpilot.selfdrive.ui.bogpilot.phase2_alerts import create_optional_alert_runtime, dispatch_optional_alerts
 from openpilot.selfdrive.ui.bogpilot.phase2_driver_alerts import create_driver_alert_runtime, dispatch_driver_alerts
 from openpilot.selfdrive.selfdrived.alert_rate import RatedDriverAlerts, RatedOptionalAlerts
-from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime
+from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime, filter_duplicate_stock_chimes
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 from openpilot.selfdrive.selfdrived.audio_amp_alert import AudioAmpAlert
@@ -651,6 +651,7 @@ class SelfdriveD:
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                 self.state_machine.soft_disable_timer, pers])
+    alerts = filter_duplicate_stock_chimes(getattr(self, "cruise_chimes", None), alerts, self.CP, self.sm.frame)
     self.AM.add_many(self.sm.frame, alerts)
     if self.bogpilot_alerts is not None:
       # Rate limited to modelV2 frames and every 5th frame (alert_rate.py); the unrated call is the fallback.
