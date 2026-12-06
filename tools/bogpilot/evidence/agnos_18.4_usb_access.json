@@ -1,0 +1,202 @@
+{
+ "agnos_version": "18.4",
+ "comma_service": {
+  "ExecStart": [
+   "/bin/bash -c \"/usr/bin/tmux new-session -s comma -d /usr/comma/comma.sh\""
+  ],
+  "User": [
+   "comma"
+  ],
+  "file": "lib/systemd/system/comma.service"
+ },
+ "comma_sh": {
+  "continue_path": "CONTINUE=\"/data/continue.sh\"",
+  "continue_under_sudo": false,
+  "sudo_lines": [
+   "sudo timeout --kill-after=2 5 /home/comma/power_burn_max 0.3 2",
+   "echo 1689600 | sudo tee /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq",
+   "echo 1689600 | sudo tee /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq",
+   "sudo chown comma: /data",
+   "sudo chown comma: /data/media",
+   "sudo abctl --set_success"
+  ]
+ },
+ "files_sha256": {
+  "VERSION": "ad83c9c095995f98f5b31a246f106182e8cc8512a69de9b2b1d31fdd7f24da7d",
+  "etc/group": "06e5b8c7cb3724e07de33fcd4ca2956199b84fe9ce6963f3c3cc44ddb8489156",
+  "etc/passwd": "a99229e8ce7b61144c187cf8f5fad2c92203c22a5996e75a2c6aedbfcc9dea90",
+  "etc/sudoers": "c238207f81b6685ddf8492c70e93b085721f92d30c05d28094dbf4f36976ef43",
+  "etc/udev/rules.d/50-log.rules": "d7dd1bbf09eb7afe38988cb6c41647bb8e795116f51b90618080f88cbf37de62",
+  "etc/udev/rules.d/78-modem.rules": "f73a427710b0b19295e9796c614a17195551eb9d7f30a7aebcd1b1df33024d6a",
+  "etc/udev/rules.d/92-dsp.rules": "8460fe70f417afa89a0a8edadb122e934af69c13815e0f076f2a4a285b4e81a5",
+  "etc/udev/rules.d/93-input.rules": "95e42155a3f27792d761a0d837351040bf190cb136709db4e27d56b196688cc8",
+  "etc/udev/rules.d/94-backlight.rules": "99e1469a1dd0abc909c344f4a1452ddd5646220ddc8a4d9d8b8e56b042960344",
+  "etc/udev/rules.d/95-gpu.rules": "2dc18c694131829f383cb0994bf642e3c74dd65b196422e52b97c10efd159202",
+  "etc/udev/rules.d/96-i2c.rules": "c6e6af49b0943e8371e3c25c0ac693a0d77633c41ac44191cff524dd27fc7ed8",
+  "etc/udev/rules.d/97-tty.rules": "949844b90948b9bd7ab375c68f0b3f0f020afb318179bce626b5aef9c963b210",
+  "etc/udev/rules.d/98-panda.rules": "5705c2288860c860f647038887bba3d169258484a273c1a33e77a765d9614dba",
+  "etc/udev/rules.d/99-gpio.rules": "d0b5ac66763335ec4f80c9320ff1bb96f183cfa7c77b97d59acde3004f998f50",
+  "etc/udev/rules.d/comma-polkit.rules": "7e563ab9fa47d4655fa51369564d188269b7978ddebd57743107849cc951355e",
+  "etc/udev/rules.d/mountpartitions.rules": "ceb01c7d8a18e841f792092a29ef27ca6b669bbf36e51a3a5f3ed5cdf22471f4",
+  "lib/systemd/system/comma.service": "eb5b82d979b5e94cdf2f089736a9d72e1b72cd08a465393405fb1c24057248bb",
+  "lib/udev/rules.d/01-md-raid-creating.rules": "79f5ab1e4c7ca00916e1444d8d47e1181ff6e9bd5fc8a511bf84a16a7ca833ee",
+  "lib/udev/rules.d/40-vm-hotadd.rules": "c9cbdf55ad0dfbc292c3e4789ba2e7d171fd350c08bbfe6335ba2c1d3ed527ba",
+  "lib/udev/rules.d/50-apport.rules": "9bfce97dbac8962faad011a6d7ba87dc89f5ec11fcf6b9a6fb421b5b27bf9a42",
+  "lib/udev/rules.d/50-firmware.rules": "37895a6ae81ab0e8753eb97a7c11b7cf578549e06fbbf2d6b192d109bc2cd9a3",
+  "lib/udev/rules.d/50-udev-default.rules": "e51112614d0c2074aeedf3973c8b74806d85b4ec15f8557527a1ed302d702d36",
+  "lib/udev/rules.d/55-dm.rules": "c3fd84a8b465ffdcb9768ff8297ba308ae240cf812640f78162fb55b6854dccd",
+  "lib/udev/rules.d/55-scsi-sg3_id.rules": "92e699f8c8240023cbe3b992c288e26af3e784db1777dc98ac0754329aa3475e",
+  "lib/udev/rules.d/56-dm-mpath.rules": "56ca2bc19339291d06d19e86422967066b818ec19be776b721eb6e0fa109415e",
+  "lib/udev/rules.d/56-dm-parts.rules": "f10ec92c2556a8b99df202b167fdc3e7d0858b5507b5af93b7ae192326e50fcf",
+  "lib/udev/rules.d/56-lvm.rules": "4107716d0cb0b46a62091a21e2f10443f4347d6a71935d2f2deaf75e81826ab9",
+  "lib/udev/rules.d/58-scsi-sg3_symlink.rules": "e657c4eb3b51f83231115f2b8ee0a0a2e3a6503cda7a31e21b63417643a585ca",
+  "lib/udev/rules.d/60-autosuspend.rules": "ef171e3921df1aa26414a383bc62a9ba82995257e0601fd3d58eb75b93f5ab78",
+  "lib/udev/rules.d/60-block.rules": "bd9988b957ba416bfdd72f6cc94a7d0e3c0b4d793fe85141ce4920bd1a747c1d",
+  "lib/udev/rules.d/60-cdrom_id.rules": "16f44dc355a6b5ada3a0706b2f84c95b25ed6c2a09e4e201da94885c93d1a4d2",
+  "lib/udev/rules.d/60-dfu-util.rules": "f456d99dcfabef2db0e25da0fa030850c6b525f5b7cdd5f18eadb818e2d45edd",
+  "lib/udev/rules.d/60-dmi-id.rules": "855fba740f62290b92e9db0b0911dc3aa2704072e3be40b3141b62bd5447eb71",
+  "lib/udev/rules.d/60-drm.rules": "52be111d855eacb6a39947bb4d55a4d60003a13b34fce8d8a6decccf118e6ac6",
+  "lib/udev/rules.d/60-evdev.rules": "3f3378676ce59e4488285c5c6bccbfcae24bb3baf00b64de2a43ae614e970fbd",
+  "lib/udev/rules.d/60-fido-id.rules": "cca02ad85534572cdbd125bdba411417de1158b0709825114882cb8b8b7735e6",
+  "lib/udev/rules.d/60-i2c-tools.rules": "0e81326cc46136f78a32cf57445101b45a0fa5104143bd6622c11cd47a55cb48",
+  "lib/udev/rules.d/60-infiniband.rules": "ca03e7bd22edb998ae25cb16d1c86dc517e1232e879b598d6b47b02231204375",
+  "lib/udev/rules.d/60-input-id.rules": "2983389654fbf42eca6b703543f76867dbf53eeec9288c2c88d0fcb338a2c265",
+  "lib/udev/rules.d/60-multipath.rules": "f543968457224a8cf718b136412b8eddfeff54238fb7a1f6abd6ed490d8f3ebc",
+  "lib/udev/rules.d/60-persistent-alsa.rules": "09b1687035afc5c5a5f839d637b72ed9ae901000915b8b5e93586ecfc35e0d00",
+  "lib/udev/rules.d/60-persistent-input.rules": "735be66ee3c6c39c57b1d0377c9975b8285f3eb021989891421082eae83fc1fb",
+  "lib/udev/rules.d/60-persistent-storage-dm.rules": "31a088ec6e41872ad4ab3d6781bb419ea2aa270826475e9055229ac85d6ecdf0",
+  "lib/udev/rules.d/60-persistent-storage-mtd.rules": "dfcf0368c920cc08825f10aa1b305b810515ac25b79f32aa56a74303ce3b20d6",
+  "lib/udev/rules.d/60-persistent-storage-tape.rules": "ed249cb6b7567b2e7bbfdff3dd9669b5665e6a576974741fc306f0e6f06fc22c",
+  "lib/udev/rules.d/60-persistent-storage.rules": "e34320b2d970d6fc3a06fad6873f970c4d825b478bc14da7a7a62c55dccb8faa",
+  "lib/udev/rules.d/60-persistent-v4l.rules": "d5a6c72c7c3a50e251f74c15672a47f63674aa12eda64086a7daffa49c4c55f8",
+  "lib/udev/rules.d/60-sensor.rules": "0e8bbe52adaa173d3deba22f9c3a1c7447884ab5c625d3c3b4fdce60e52bd6d3",
+  "lib/udev/rules.d/60-serial.rules": "50bb6f79da19b52e82d273b8e142d49905bc69bdf765bf0545f2a20349d7d0aa",
+  "lib/udev/rules.d/61-persistent-storage-android.rules": "9da728ccc7cdfe91c888ee95b635f4e1f2085be69ee3b550b45a44da3fe748df",
+  "lib/udev/rules.d/63-md-raid-arrays.rules": "dac8eaa0f059e71c1c19d9c1e62f7209cdccb3d53233b0f0abca5d62ba7c2627",
+  "lib/udev/rules.d/64-btrfs-dm.rules": "ba9da67a41dce05c3b9606dac86fd514e41635b0280371df1f46046a3ae485ee",
+  "lib/udev/rules.d/64-btrfs-zoned.rules": "dfa477a4af0399a5da49fcb1ffc6c5fbb4da6bf2ba69cbab91aef77c07fb2e90",
+  "lib/udev/rules.d/64-btrfs.rules": "a4bc67740cd0988415907b0fdb5e9cd955be2626b5095b55c7eed4aa4e99bb53",
+  "lib/udev/rules.d/64-md-raid-assembly.rules": "aa38af1505f51abf054c92ed9497a5c72d53b9c14288900db26d0dd47d8577ab",
+  "lib/udev/rules.d/64-xfs.rules": "508d52bbb7192db89b5a0fb97fc2c5360809e1faa63e937b7aac1b20a1ff3175",
+  "lib/udev/rules.d/65-libwacom.rules": "6dafaa34fb0da666a2bd0856602d2ef06287b7a4995c97b9bd82040a4d9b912b",
+  "lib/udev/rules.d/68-del-part-nodes.rules": "8b98c6d7dd840432c8433d29496428220808c77579c6b3ba38a819018152d065",
+  "lib/udev/rules.d/69-bcache.rules": "74a317af45465004b4f7d0abb313f85c3b3fc7bb67bae16a3c11b8718891fcd3",
+  "lib/udev/rules.d/69-lvm.rules": "0ec4b37fce745eccb21e58de1cc342ba953bd61f13a7b18c6ea3d12b484c0517",
+  "lib/udev/rules.d/69-md-clustered-confirm-device.rules": "29e943ad89929f8512b34ece38bb772416266a58153815e74c91a6366eabbb81",
+  "lib/udev/rules.d/70-camera.rules": "3e1f5427d0f051324afeb0285e3a83f266f8a12532a9320c3ef7b24fc285d6fd",
+  "lib/udev/rules.d/70-joystick.rules": "199e72c162185b62c0888791c9b3cde2c8b180fae4e4ae3a29564f933d0adffd",
+  "lib/udev/rules.d/70-memory.rules": "46b8696d6ad29b2e80b9dcad60ddb2e4a3deee5a5b1df09f116f1ca9d4dfb150",
+  "lib/udev/rules.d/70-mouse.rules": "d495d2b8523e7f8175a9b06704f168e14ab97a8a333d4a52ec9501bc0c509ecb",
+  "lib/udev/rules.d/70-power-switch.rules": "94d8ca323df93e7a40c06eee31aba4c03d0bd7a719c67675a6eb57eaf16d6452",
+  "lib/udev/rules.d/70-touchpad.rules": "8d81de6a6d5b5703098518f977c3b984bdf179238402a8ca0205f85cde798a27",
+  "lib/udev/rules.d/70-uaccess.rules": "4d35c39e93fea7cbcde5d08f77fea8b9f7995ec8f793a6646cb24fc7cce37718",
+  "lib/udev/rules.d/71-power-switch-proliant.rules": "bb21a846365b3a8450e801164b6818dd8b99929afad661c4311ef349edfa90aa",
+  "lib/udev/rules.d/71-seat.rules": "a9644057ebdc016bc1590404e5b7fda7892586770b3950c3bc407884b58c66e0",
+  "lib/udev/rules.d/73-seat-late.rules": "959f9e5e3b149bdf01eeedf9950bbf526bdcb949993afda3a870ec200f6e9cc3",
+  "lib/udev/rules.d/73-special-net-names.rules": "fcbf4bbd63bec2c63f9b9d11b90cac3a137f37cf69692033108426d44a8e6cea",
+  "lib/udev/rules.d/75-casync.rules": "92d7c83aaef763f5e8d45817dfa9e54f7d459a16aeff05de562b219dd69790e1",
+  "lib/udev/rules.d/75-net-description.rules": "b4ffc9178da4c87f9844bb7534ef0e1f7fa9fd7d3e7874195d9b2813d9b94d23",
+  "lib/udev/rules.d/75-probe_mtd.rules": "54256aa2ca91172cbce3ea805ccf2cd52de8acbbc2db88d209de84655fa997c5",
+  "lib/udev/rules.d/77-mm-quectel-port-types.rules": "94615940781e34e9ef09230d12a342ab2e493f22abdf90c4749e2031d14c23e0",
+  "lib/udev/rules.d/78-graphics-card.rules": "2b3f8b1c844842005d752993b3c6d6f03d9dec3ddd202bc7da04da5dbe8dfa5b",
+  "lib/udev/rules.d/78-sound-card.rules": "ec291608292fe2de555e8a1e5ce574acf315fe65268c469872614073d5e36cae",
+  "lib/udev/rules.d/80-debian-compat.rules": "a76997a57ec03550753cc9adb362e1e788fa4a845fa2ac896afb1031f70ce1e5",
+  "lib/udev/rules.d/80-drivers.rules": "0941cea0be8d3564556b5787a87cf55971fd3e46e19c56ad68a4205e8ad3a560",
+  "lib/udev/rules.d/80-ifupdown.rules": "f087f692d64c22a11e0570f9c56abe2150e4f94e7903fb4629105343dbcb5c59",
+  "lib/udev/rules.d/80-libinput-device-groups.rules": "35f6ece1a8e5f20fe65640f40e87e3e2144ca07f7c5274eb50bfa08aab5fb318",
+  "lib/udev/rules.d/80-mm-candidate.rules": "8c8c51e0eb3480e17111d98b408234514072e02547cf315193e14d9589afd780",
+  "lib/udev/rules.d/80-net-setup-link.rules": "7056ebc8ef611d0f61b2ac01e20fa8cca035f957e58fd60600e3eec9bab927c2",
+  "lib/udev/rules.d/81-net-dhcp.rules": "3438299d7e6254472600168b557a467a497d537353511ec07657b494d1b13fec",
+  "lib/udev/rules.d/84-nm-drivers.rules": "123dac1d3cc01d7eae08870b434c1afd9d76c1a15d4579427885e6ed46fcf171",
+  "lib/udev/rules.d/85-hdparm.rules": "75dc932efcc367dfa13f7bac3f6c3cd0b74cc1fad9aa9533fde4b45107beb519",
+  "lib/udev/rules.d/85-nm-unmanaged.rules": "afce2a870bf2cefb2b52214ed959d0e0025ed2efef5c05871895f6edbedec24a",
+  "lib/udev/rules.d/90-alsa-restore.rules": "6899f54687d4353aa6c8798a5265f06a907c22980ef3df0657ef42b807e18047",
+  "lib/udev/rules.d/90-console-setup.rules": "01468d685ee97aecd6b66413f6bdf8ffe696ba7c65146fef842ff4fa3d814621",
+  "lib/udev/rules.d/90-iocost.rules": "39b1d6239c29d1a42fd4d8563ce55916958590021b947c534a630c80b7952815",
+  "lib/udev/rules.d/90-libinput-fuzz-override.rules": "5ccc9410710a42f42fb662e3fe68e9443a22abccb4249ac3df9c1127a7872fbc",
+  "lib/udev/rules.d/90-nm-thunderbolt.rules": "a5d7612f4e5de1cfa7459be7c01b09835099ea70097375bdf7572458ccd0c88c",
+  "lib/udev/rules.d/95-dm-notify.rules": "2bbb8e2eded56b6fc80d7f0d8235c17a352d84301b0a81a21370d8a04b01a59e",
+  "lib/udev/rules.d/95-kpartx.rules": "a64567831a8f6e8ff28aa4ba45bd4d9d6b5e0b3346ab4a386e60956b20c677b1",
+  "lib/udev/rules.d/96-e2scrub.rules": "e9648d1e428a759e9f31ac1b9f375a2545b4495d9b31f2b47066d106ed502654",
+  "lib/udev/rules.d/99-nfs.rules": "a95d0d793199da7e9d5cdb78b69ab2cc8b5a1fc643353eb7365f758924750aeb",
+  "lib/udev/rules.d/99-systemd.rules": "53fa6f119ce8ed7954c931e16c63bc6960659d51bcb2bbd0151a6657f3a081ce",
+  "usr/comma/comma.sh": "bcba2b336cf0ca852786f8a58bbce407e0e9fe952c26fc5d903f6d9a34b44b4f"
+ },
+ "groups": {
+  "comma": {
+   "gid": 1000,
+   "members": []
+  },
+  "dialout": {
+   "gid": 20,
+   "members": [
+    "comma"
+   ]
+  },
+  "gpu": {
+   "gid": 1002,
+   "members": [
+    "comma"
+   ]
+  },
+  "plugdev": {
+   "gid": 46,
+   "members": []
+  },
+  "root": {
+   "gid": 0,
+   "members": [
+    "comma"
+   ]
+  },
+  "sudo": {
+   "gid": 27,
+   "members": [
+    "comma"
+   ]
+  },
+  "video": {
+   "gid": 44,
+   "members": [
+    "comma"
+   ]
+  }
+ },
+ "passwd_comma": "comma:x:1000:1000::/home/comma:/bin/bash",
+ "schema": 1,
+ "source": "AGNOS 18.4 system image, extracted root filesystem",
+ "sudoers_comma": [
+  "comma ALL=(ALL) NOPASSWD: ALL"
+ ],
+ "sudoers_d": [
+  "README"
+ ],
+ "system_hash_raw": "ef0d879302cb29e72110e9c8d3f947c830fd7d37c8192744fc9dbea1af78501f",
+ "usb_rules": [
+  {
+   "file": "lib/udev/rules.d/50-udev-default.rules",
+   "line": 72,
+   "text": "SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", MODE=\"0664\""
+  },
+  {
+   "file": "lib/udev/rules.d/50-udev-default.rules",
+   "line": 89,
+   "text": "SUBSYSTEM==\"usb\", ENV{DEVTYPE}==\"usb_device\", ENV{ID_USB_INTERFACES}==\"*:0701??:*\", GROUP=\"lp\""
+  },
+  {
+   "file": "etc/udev/rules.d/98-panda.rules",
+   "line": 1,
+   "text": "SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"bbaa\", ATTRS{idProduct}==\"ddee\", MODE=\"0666\""
+  },
+  {
+   "file": "etc/udev/rules.d/98-panda.rules",
+   "line": 2,
+   "text": "SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"bbaa\", ATTRS{idProduct}==\"ddcc\", MODE=\"0666\""
+  },
+  {
+   "file": "etc/udev/rules.d/98-panda.rules",
+   "line": 3,
+   "text": "SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"0483\", ATTRS{idProduct}==\"df11\", MODE=\"0666\""
+  }
+ ]
+}
