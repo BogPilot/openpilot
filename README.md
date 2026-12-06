@@ -176,7 +176,7 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
   nothing. Experimental Mode is still alpha.
 - **Longitudinal profiles from 0.9.7** on AP1 and Pre-AP: applied once at start up without overwriting anything you
   changed. Turning Longitudinal Tuning off returns to the stock limits.
-- **Camera View** (default Auto), **Confidence ball** (default On), **Sidebar** temperature, Power, GPU and MODELD
+- **Camera View** (default Auto), **Confidence ball** (default On), **Sidebar** temperature, Power and GPU
   readouts.
 
 ## Testing status

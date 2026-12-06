@@ -62,9 +62,9 @@ class TestSlots(unittest.TestCase):
     seen = []
     chip = "cpu"
     for _ in range(4):
-      chip = SM.slot_choices({**flags(), **SM.cycle_chip(chip), "ModeldChip": SM.next_chip(chip) == "modeld"})[0]
+      chip = SM.slot_choices({**flags(), **SM.cycle_chip(chip)})[0]
       seen.append(chip)
-    self.assertEqual(seen, ["gpu", "modeld", "cpu", "gpu"])
+    self.assertEqual(seen, ["gpu", "cpu", "gpu", "cpu"])
     seen, memory = [], "memory"
     for _ in range(4):
       memory = SM.slot_choices({**flags(), **SM.cycle_memory(memory)})[1]
@@ -82,8 +82,7 @@ class TestSlots(unittest.TestCase):
     for current in SM.CHIP_CYCLE:
       writes = SM.cycle_chip(current)
       self.assertEqual(sorted(writes), sorted(SM.CHIP_KEYS))
-      # the MODELD step clears both Params flags; the SidebarChipSlot file choice selects it
-      self.assertEqual(sum(writes.values()), 0 if SM.next_chip(current) == "modeld" else 1)
+      self.assertEqual(sum(writes.values()), 1)
     for current in SM.MEMORY_CYCLE:
       writes = SM.cycle_memory(current)
       self.assertEqual(sorted(writes), sorted(SM.MEMORY_KEYS))
@@ -237,13 +236,11 @@ class TestSidebar(unittest.TestCase):
       s._draw_metrics(m.rl.Rectangle(0, 0, 300, 1080))
     return m, s, writes, tap
 
-  def test_tap_in_the_chip_box_cycles_cpu_gpu_modeld_and_saves_it(self):
+  def test_tap_in_the_chip_box_cycles_cpu_gpu_and_saves_it(self):
     m, s, writes, tap = self.tapper({"ShowCPU": "1", "ShowMemoryUsage": "1", "NumericalTemp": "1"})
     tap(100, 496 + 60)
     self.assertEqual(writes, {"ShowCPU": False, "ShowGPU": True})
     self.assertEqual(s._slot_chip, "gpu")
-    tap(100, 496 + 60)
-    self.assertEqual((writes["ShowCPU"], writes["ShowGPU"], s._slot_chip), (False, False, "modeld"))   # MODELD: file choice
     tap(100, 496 + 60)
     self.assertEqual((writes["ShowCPU"], writes["ShowGPU"], s._slot_chip), (True, False, "cpu"))
 
@@ -275,8 +272,6 @@ class TestSidebar(unittest.TestCase):
   def test_the_cycle_starts_from_what_is_stored_not_from_zero(self):
     m, s, writes, tap = self.tapper({"ShowGPU": "1", "ShowMemoryUsage": "1", "NumericalTemp": "1"})
     self.assertEqual((s._slot_chip, s._temp_mode), ("gpu", "fahrenheit"))
-    tap(100, 496 + 60)
-    self.assertEqual(s._slot_chip, "modeld")
     tap(100, 496 + 60)
     self.assertEqual(s._slot_chip, "cpu")
     tap(100, 338 + 60)
@@ -318,7 +313,7 @@ class TestSidebar(unittest.TestCase):
   def test_stale_device_state_shows_dashes(self):
     m, s = make_sidebar({"ShowGPU": True, "ShowStorageLeft": True})
     s._update_hardware_metrics(None, fresh=False)
-    self.assertEqual({k: v.value for k, v in s._extra_status.items()}, {"gpu": "--", "modeld": "--", "storage_left": "--", "storage_used": "--"})
+    self.assertEqual({k: v.value for k, v in s._extra_status.items()}, {"gpu": "--", "storage_left": "--", "storage_used": "--"})
 
 
 def native_window(title: str) -> None:
