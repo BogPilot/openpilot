@@ -405,6 +405,13 @@ class Ap1PersonalitySync:
     self._traffic = False      # ring resting on detent 1
     self.shown = None          # in-memory personality, None = use the stored value
     self.writes = 0
+    self._step_follow_s = None  # ap1_personality_step: the follow time last handed to update() ...
+    self._step_decision = None  # ... and the stalk decision it maps to
+
+  @property
+  def idle(self):
+    """No stalk write waiting for the ring to rest and none waiting for its read back: _tick has nothing to do."""
+    return not self._pending and self._written is None
 
   def _stored(self):
     try:
@@ -506,7 +513,16 @@ def ap1_personality_step(sync, CS, current, now):
   personality to publish this step (the stalk value at once, else the current one)."""
   from opendbc.car.tesla_ap1.stalk_follow import decision_from_seconds
   bp = getattr(CS, "bogpilot", None)
-  decision = decision_from_seconds(getattr(bp, "ap1StalkFollowS", 0.0))
-  if decision is not None:
+  follow_s = getattr(bp, "ap1StalkFollowS", 0.0)
+  fed = follow_s == getattr(sync, "_step_follow_s", None)   # the same follow time as the last step (False for NaN)
+  if fed:
+    decision = sync._step_decision
+  else:
+    decision = decision_from_seconds(follow_s)
+    sync._step_follow_s, sync._step_decision = follow_s, decision
+  # The decision is the same one update() already saw and nothing is waiting on a timer, so update() would change nothing:
+  # the detent has not moved, and with no pending write or read back _tick() does nothing. Otherwise it runs every step, so
+  # the settle and read-back timers keep their step-by-step timing.
+  if decision is not None and not (fed and sync.idle):
     sync.update(decision, now)
   return current if sync.shown is None else sync.shown
