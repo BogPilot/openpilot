@@ -17,7 +17,7 @@ from openpilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ap1_planning import (
-  Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE,
+  Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE, AP1, AP1_X, PREAP,
 )
 from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
 from openpilot.selfdrive.controls.lib.comfort_regen import ComfortRegen
@@ -51,7 +51,7 @@ def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
 def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle, profile_limits=None,
-                     throttle_cut=None, ap1_shape=False):
+                     throttle_cut=None, ap1_shape=False, above_set=False):
   max_accel = ACCEL_MAX if e2e else get_max_accel(v_ego)
 
   if profile_limits is not None and not e2e:
@@ -77,6 +77,11 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
     # stock one; there is no extra floor here, so it can never be applied twice. Lead braking is untouched.
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
   target_accel = np.clip(speed_error, min_accel, max_accel)
+  if above_set:
+    # Legacy Teslas, the car is above the driver set speed (a down tap, a lower set or limit): no positive accel is carried over.
+    # The jerk limit below shapes the braking from 0; without this it also ran the old positive accel down to 0 first
+    # (about 0.35 s at 15 m/s for +0.4, longer for more). The caller decides above_set from the set speed, not a planner target.
+    a_cruise_prev = min(a_cruise_prev, 0.0)
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
   target_accel = float(np.clip(target_accel, a_cruise_prev - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
@@ -93,6 +98,7 @@ class LongitudinalPlanner:
     self.curve_speed = Ap1CurveSpeed(CP, dt)
     self.arbiter = CurveArbiter(dt) if self.curve_speed.available else None  # CSC cars (AP1, Pre-AP pedal): comfort arbitration
     self.arbiter_clock = ModelClock(dt)
+    self.no_accel_above_set = CP.carFingerprint in (AP1, AP1_X, PREAP)   # legacy Teslas only; every other car keeps the stock law
     try:
       self.long_accel = LongAccelPort(CP, dt)
       self.long_stopping = LongStoppingRuntime(self.long_accel.store, CP, dt)
@@ -157,6 +163,9 @@ class LongitudinalPlanner:
     # it after the update. No panda / safety change.
     if sm["controlsState"].forceDecel:
       v_cruise = 0.0
+    # The driver set speed (stalk set or tap latch, SLC): the car above it carries no positive accel (legacy Teslas). Taken here,
+    # before the curve and forced-stop targets lower v_cruise further, so those keep their own behaviour.
+    above_set = self.no_accel_above_set and v_cruise < v_ego
 
     # BogPilot phase3 following: ONE effective T-follow (custom profile / AP1 stalk / weather / human following),
     # also handed to the Gas/Brake consumers (context["t_follow"]). follow None -> exact stock path.
@@ -266,7 +275,7 @@ class LongitudinalPlanner:
     self.a_cruise = get_cruise_accel(experimental, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
-                                     ap1_shape=self.ap1_plan.active)
+                                     ap1_shape=self.ap1_plan.active, above_set=above_set)
     # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
     # previous plan output (braking untouched).
     self.a_cruise = self.curve_speed.cap_cruise_accel(self.a_cruise, a_prev)
@@ -290,7 +299,8 @@ class LongitudinalPlanner:
         named.append(("e2e", output_a_target_e2e))
       if self.curve_speed.a_curve < 0.0:
         named.append(("curve", self.curve_speed.a_curve))
-      output_a_target, winner, _ = self.arbiter.arbitrate(named, dt_model, reset_state)
+      output_a_target, winner, _ = self.arbiter.arbitrate(named, dt_model, reset_state,
+                                                          above_set=above_set)
       self.mpc.source = {"mpc": self.mpc.source, "e2e": LongitudinalPlanSource.e2e}.get(winner, LongitudinalPlanSource.cruise)
     else:
       output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
