@@ -293,9 +293,9 @@ def test_map_point_seeds_from_mapd_trigger_rule_and_counts_down():
   d1 = m.update(15.0, 25.0, 0.0, DT)
   assert d1 == pytest.approx(d0 - 25.0 * DT)
   assert m.update(15.05, 25.0, 0.0, DT) == pytest.approx(d1 - 25.0 * DT)   # same curve
-  assert m.update(12.0, 25.0, 0.0, DT) == pytest.approx(map_trigger_distance(25.0, 0.0, 12.0) - 25.0 * C.MAP_SEED_MARGIN_S)  # new curve
+  assert m.update(9.0, 25.0, 0.0, DT) == pytest.approx(map_trigger_distance(25.0, 0.0, 9.0) - 25.0 * C.MAP_SEED_MARGIN_S)  # new curve
   d2 = m.update(0.0, 25.0, 0.0, DT)                                   # mapd gap: kept and counted down
-  assert d2 is not None and m.speed == 12.0
+  assert d2 is not None and m.speed == 9.0
   for _ in range(int(C.MAP_GAP_S / DT) + 2):
     out = m.update(0.0, 25.0, 0.0, DT)
   assert out is None and m.speed == 0.0                               # gap longer than MAP_GAP_S: dropped
@@ -356,6 +356,112 @@ def test_map_point_faster_value_is_taken_as_here():
   assert m.update(15.0, 12.0, 0.0, DT) == 0.0 and m.speed == 15.0
   assert m.update(15.0, 12.0, 0.0, DT) == 0.0
   assert m.update(11.0, 12.0, 0.0, DT) == pytest.approx(map_trigger_distance(12.0, 0.0, 11.0) - 12.0 * C.MAP_SEED_MARGIN_S)  # fresh trigger
+
+
+# --- a lower value for a bend the point already tracks (mapd measures it tighter as it comes into range) ---
+
+def test_map_refined_value_keeps_the_counted_down_distance():
+  """The 12.2 -> 10.0 m/s refinement seen only about 13 m from a bend: the point stays about 13 m ahead instead of being
+  re-seeded a whole trigger distance back (which showed the planner a bend that was already almost here)."""
+  m = MapCurvePoint()
+  v = 11.0
+  m.update(12.2, v, 0.0, DT)
+  m.distance = 14.0
+  d = m.update(10.0, v, 0.0, DT)
+  assert d == pytest.approx(14.0 - v * DT) and m.speed == 10.0
+  assert d < _seed(10.0, v) / 5.0
+  assert m.update(10.0, v, 0.0, DT) == pytest.approx(14.0 - 2 * v * DT)      # and counts down from there
+
+
+def test_map_refinement_never_moves_the_point_farther():
+  m = MapCurvePoint()
+  v = 14.0
+  m.update(12.0, v, 0.0, DT)
+  m.distance = 900.0                         # a countdown that is too far: the fresh trigger seed is the nearer one
+  assert m.update(10.0, v, 0.0, DT) == pytest.approx(_seed(10.0, v))
+
+
+def test_map_much_lower_value_is_another_curve_and_is_reseeded():
+  m = MapCurvePoint()
+  v = 14.0
+  m.update(12.0, v, 0.0, DT)
+  m.distance = 20.0
+  low = 12.0 * C.MAP_REFINE_RATIO - 0.5
+  assert m.update(low, v, 0.0, DT) == pytest.approx(_seed(low, v)) and m.speed == low
+  m2 = MapCurvePoint()
+  m2.update(12.0, v, 0.0, DT)
+  m2.distance = 20.0
+  assert m2.update(12.0 * C.MAP_REFINE_RATIO, v, 0.0, DT) == pytest.approx(20.0 - v * DT)   # at the ratio: a refinement
+
+
+def test_map_refinement_needs_the_point_still_ahead():
+  """Within MIN_DISTANCE of the old point the bend is here: a lower value after that is a new curve, seeded as before."""
+  m = MapCurvePoint()
+  v = 10.0
+  m.update(12.0, v, 0.0, DT)
+  m.distance = MIN_DISTANCE + v * DT - 0.01  # the counted-down distance would be just under MIN_DISTANCE
+  assert m.update(11.0, v, 0.0, DT) == pytest.approx(_seed(11.0, v))
+
+
+def test_map_refinement_after_a_gap_keeps_the_countdown():
+  m = MapCurvePoint()
+  v = 11.0
+  m.update(12.2, v, 0.0, DT)
+  m.distance = 30.0
+  m.update(0.0, v, 0.0, DT)                  # mapd loses the curve for a tick
+  d = m.update(10.0, v, 0.0, DT)
+  assert d == pytest.approx(30.0 - 2 * v * DT, abs=1e-6)
+
+
+def _drive(p, v, n, map_raw, **kw):
+  a = 0.0
+  for _ in range(n):
+    a = p.update(v, DT, LAT, 0.35, vision=None, map_speed=max(map_raw, 5.0), map_speed_raw=map_raw, **kw)
+  return a
+
+
+def test_late_lower_map_value_brakes_at_once_and_only_lowers_speed():
+  """The real defect: mapd holds 12.2 m/s (above the car, so no braking) until the bend is about 13 m away, then reports
+  10.0. The planner must start braking within a second (it used to see a bend 100 m away and ask for almost nothing), keep
+  the curve limit at mapd's 10.0 (never above it) and never ask for acceleration."""
+  v = 11.0
+  p = CurveSpeedPlanner()
+  p.map_point.update(12.2, v, 0.0, DT)
+  p.map_point.distance = 14.0
+  p.map_point.speed = 12.2
+  assert _drive(p, v, 5, 12.2) == 0.0        # 12.2 is above the car: nothing to brake for
+  assert p.v_limit == pytest.approx(12.2)
+  p.map_point.distance = 14.0
+  a = 0.0
+  for _ in range(int(1.0 / DT)):
+    a = p.update(v, DT, LAT, 0.35, vision=None, map_speed=10.0, map_speed_raw=10.0)
+    assert a <= 0.0 and p.v_limit == pytest.approx(10.0)
+  assert a < -0.5 and a >= A_MIN - 1e-9
+  assert p.map_distance < 14.0
+
+  old = CurveSpeedPlanner()                   # what re-seeding does: the point jumps back to a full trigger distance
+  old.map_point.update(12.2, v, 0.0, DT)
+  old.map_point.distance = 14.0
+  old.map_point.speed = 12.2
+  old.map_point.update = lambda raw, ve, ae, dt, cap=0.0, _m=old.map_point: (setattr(_m, 'speed', raw), setattr(_m, 'distance', _seed(raw, ve)), _m.distance)[-1]
+  a_old = 0.0
+  for _ in range(int(1.0 / DT)):
+    a_old = old.update(v, DT, LAT, 0.35, vision=None, map_speed=10.0, map_speed_raw=10.0)
+  assert a < a_old
+
+
+def test_refined_map_value_cannot_command_above_the_curve_limit_or_accelerate():
+  rng = np.random.default_rng(3)
+  p = CurveSpeedPlanner()
+  v, raw = 12.0, 12.0
+  for i in range(2000):
+    if i % 40 == 0:
+      raw = float(max(rng.uniform(0.7, 1.1) * raw, 6.0)) if rng.random() < 0.7 else float(rng.uniform(8.0, 16.0))
+    a = p.update(v, DT, LAT, 0.35, vision=None, map_speed=raw, map_speed_raw=raw)
+    assert a <= 0.0 and a >= A_MIN - 1e-9
+    if math.isfinite(p.v_limit):
+      assert p.v_limit <= max(raw, 5.0) + 1e-9
+    v = max(v + min(a, 0.0) * DT + (0.2 * DT if a == 0.0 and v < 12.0 else 0.0), 5.0)
 
 
 def test_map_seed_never_beyond_the_loaded_map():
