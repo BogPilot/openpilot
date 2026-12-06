@@ -31,6 +31,23 @@ def store(tmp_path, monkeypatch):
   return tmp_path
 
 
+def _cp(fingerprint, long=True):
+  return SimpleNamespace(carFingerprint=fingerprint, dashcamOnly=False, openpilotLongitudinalControl=long)
+
+
+PREAP_CP, AP1_S_CP, AP1_X_CP = _cp("TESLA_PREAP_MODELS"), _cp("TESLA_AP1_MODELS"), _cp("TESLA_AP1_MODELX")
+
+
+@pytest.fixture
+def car(monkeypatch):
+  """Set the car the settings page sees (ui_state.CP, as the Vehicle page reads it)."""
+  from openpilot.selfdrive.ui.ui_state import ui_state
+
+  def set_car(cp):
+    monkeypatch.setattr(ui_state, "CP", cp, raising=False)
+  return set_car
+
+
 def _event_alerts():
   """(event name, AudibleAlert name) for every literal Alert in events.py, read from the source."""
   src = (ROOT / "selfdrive/selfdrived/events.py").read_text()
@@ -184,7 +201,8 @@ def test_soundd_loads_the_row(store):
   assert s._bp_volume_percents[KEY] == 101
 
 
-def test_ui_row_uses_the_volume_layout(store):
+def test_ui_row_uses_the_volume_layout(car, store):
+  car(PREAP_CP)
   assert (KEY, "Regen Limit Volume", 0, ps.AUTO) in ps.VOLUME_ROWS
   assert KEY not in ps.WARNING_FLOOR_KEYS and ps.mute_button_title(KEY) == "Mute"
   ps.set_controller(True)
@@ -211,6 +229,21 @@ def test_section_and_global_resets_restore_auto(store):
   assert toggle_reset.shipping_defaults()[KEY] == "101" and toggle_reset.reset_defaults()[KEY] == "101"
   from openpilot.system.bogpilot.settings_backup import FILE_KEYS
   assert KEY in FILE_KEYS
+
+
+@pytest.mark.parametrize("cp, shown", [(PREAP_CP, True), (_cp("TESLA_PREAP_MODELS", long=False), True), (AP1_S_CP, False),
+                                       (AP1_X_CP, False), (None, False), (_cp("TOYOTA_COROLLA"), False),
+                                       (SimpleNamespace(carFingerprint="TESLA_PREAP_MODELS", dashcamOnly=True), False)])
+def test_row_shown_on_pre_ap_only(car, store, cp, shown):
+  car(cp)
+  ps.set_controller(True)
+  assert ps.row_shown(KEY) is shown
+  assert all(ps.row_shown(k) for k in ps.VOLUME_KEYS if k != KEY)   # every other row ignores the car
+  vis = {r["key"]: r["visible"] for r in ps.rows()[1:]}
+  assert vis[KEY] is shown and all(v for k, v in vis.items() if k != KEY)
+  # hidden is visibility only: the saved value and soundd's key choice are unchanged
+  ps.set_volume(KEY, 0)
+  assert ps.read_volume(KEY) == 0 and av.alert_volume_key("PromptVolume", REGEN, {KEY: 0}) == KEY
 
 
 def test_row_level_matches_the_controller():
@@ -265,13 +298,13 @@ def _render(layout, frames=3, shot=None):
     rl.end_drawing()
 
 
-def _render_rows(layout, shot):
+def _render_rows(layout, shot, y=-560):
   """Evidence only: the page drawn taller than the headless window and shifted up, so the rows around the new one show."""
   import pyray as rl
   for i in range(3):
     rl.begin_drawing()
     rl.clear_background(rl.BLACK)
-    layout.render(rl.Rectangle(550, -560, 1560, 1640))
+    layout.render(rl.Rectangle(550, y, 1560, 1100 - y))
     if i == 2:
       img = rl.load_image_from_screen()
       rl.export_image(img, shot)
@@ -280,7 +313,8 @@ def _render_rows(layout, shot):
 
 
 @HEADLESS
-def test_native_row_mutes_only_this_alert(layout, store):
+def test_native_row_mutes_only_this_alert(car, layout, store):
+  car(PREAP_CP)
   from openpilot.selfdrive.ui.bogpilot.gated_actions import GatedValueStepAction
   row = layout.volumes[KEY]
   a = row.action_item
@@ -311,3 +345,96 @@ def test_native_row_mutes_only_this_alert(layout, store):
     assert ps.toggle_mute(KEY) == 0 and ps.is_muted(KEY)
     layout.refresh(force=True)
     _render_rows(layout, os.path.join(shots, "alert_volume_regen_muted.png"))
+
+
+@HEADLESS
+@pytest.mark.parametrize("name, cp, shown", [("preap", PREAP_CP, True), ("ap1_ms", AP1_S_CP, False), ("ap1_mx", AP1_X_CP, False)])
+def test_native_row_on_pre_ap_only(car, layout, store, name, cp, shown):
+  car(cp)
+  ps.set_controller(True)
+  layout.refresh(force=True)
+  _render(layout)
+  assert layout.volumes[KEY].is_visible is shown
+  assert all(row.is_visible for k, row in layout.volumes.items() if k != KEY)
+  shots = os.getenv("REGEN_SHOTS")
+  if shots:
+    _render_rows(layout, os.path.join(shots, f"alert_volume_{name}.png"), y=-420)
+
+
+# ---- comma 4 (mici): the same 3X page drawn off screen becomes cards (layout.PageHost), so the row and its gate carry over
+def _comma4_rows(layout):
+  import pyray as rl
+  from openpilot.selfdrive.ui.bogpilot import row_model as rm
+  from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.layout import HOST_RECT
+  return [rm.Row(i) for i in rm.record(layout, rl.Rectangle(*HOST_RECT))]
+
+
+def _shot(draw, shot):
+  import pyray as rl
+  for i in range(3):
+    rl.begin_drawing()
+    rl.clear_background(rl.BLACK)
+    rl.begin_scissor_mode(0, 0, 2160, 1080)   # the headless backend writes the batch to the screen on this flush
+    draw()
+    rl.end_scissor_mode()
+    if i == 2:
+      img = rl.load_image_from_screen()
+      rl.export_image(img, shot)
+      rl.unload_image(img)
+    rl.end_drawing()
+
+
+def _render_comma4(rows, shot, stepper=None):
+  """Evidence only: the volume cards from Refuse on, at the comma 4 card size (402x180); and, when the Regen Limit Volume card
+  exists, its stepper page (536x240) in a second file. Drawn on the larger test window."""
+  import pyray as rl
+  from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import StepperPage, cards_for
+  start = next(i for i, r in enumerate(rows) if r.title() == "Refuse Volume")
+  cards = [c for r in rows[start:start + 3] for c in cards_for(r, lambda *_: None, lambda *_: None)]
+  _shot(lambda: [card.render(rl.Rectangle(20 + n * 420, 20, 402, 180)) for n, card in enumerate(cards)], shot)
+  if stepper is not None:
+    page = StepperPage(stepper)
+
+    def draw():
+      page.render(rl.Rectangle(0, 0, 536, 240))
+      rl.draw_rectangle_lines(0, 0, 537, 241, rl.GRAY)   # the comma 4 screen outline
+    _shot(draw, shot.replace(".png", "_stepper.png"))
+
+
+@HEADLESS
+@pytest.mark.parametrize("name, cp, shown", [("preap", PREAP_CP, True), ("ap1_ms", AP1_S_CP, False), ("ap1_mx", AP1_X_CP, False)])
+def test_comma4_card_matches_the_3x_row(car, layout, store, name, cp, shown):
+  from openpilot.selfdrive.ui.bogpilot import row_model as rm
+  from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import cards_for, mici_title
+  car(cp)
+  ps.set_controller(True)
+  layout.refresh(force=True)
+  rows = _comma4_rows(layout)
+  titles = [r.title() for r in rows]
+  assert ("Regen Limit Volume" in titles) is shown
+  # the other volume rows are on the comma 4 for every car
+  for _k, title, _lo, _hi in ps.VOLUME_ROWS:
+    if title != "Regen Limit Volume":
+      assert title in titles
+  regen = next((r for r in rows if r.title() == "Regen Limit Volume"), None)
+  if shown:
+    assert regen.kind == rm.STEPPER and regen.help_key == KEY == layout.volumes[KEY].help_key
+    assert (regen.value(), regen.leading(), regen.trailing()) == ("Auto", ["Mute"], [])
+    assert "Auto" in regen.hint() and not regen.highlighted()
+    cards = cards_for(regen, lambda *_: None, lambda *_: None)
+    refuse = cards_for(next(r for r in rows if r.title() == "Refuse Volume"), lambda *_: None, lambda *_: None)[0]
+    # nested under the controller like its siblings: same "↳ " card prefix as Refuse Volume
+    assert len(cards) == 1 and cards[0].text == refuse.text.replace(mici_title("Refuse Volume"), mici_title("Regen Limit Volume"))
+    assert cards[0].text.endswith(mici_title("Regen Limit Volume")) and cards[0].value == "Auto"
+    # same buttons as the 3X row: Mute -> Muted (0), Mute again -> Auto, then the 0 to Auto range
+    assert regen.press_leading(0) and regen.value() == "Muted" and ps.read_volume(KEY) == 0
+    assert regen.press_leading(0) and regen.value() == "Auto"
+    assert regen.minus() and regen.value() == "100%"
+    for _ in range(120):
+      regen.minus()
+    assert regen.value() == "Muted" and ps.read_volume(KEY) == 0
+    assert regen.plus() and regen.value() == "1%"
+    ps.set_volume(KEY, 101)
+  shots = os.getenv("REGEN_SHOTS")
+  if shots:
+    _render_comma4(rows, os.path.join(shots, f"comma4_alert_volume_{name}.png"), stepper=regen)
