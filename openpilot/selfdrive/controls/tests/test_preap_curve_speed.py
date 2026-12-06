@@ -102,8 +102,24 @@ def test_controls_only_in_full_mode():
   assert any(ctl for _, _, ctl in outs)
   assert min(o for o, _, _ in outs) < 30.0 - 1.0
   assert all(o <= 30.0 + 1e-9 for o, _, _ in outs)              # never raises the set
-  assert any(a < 0.0 for _, a, _ in outs) and all(a >= A_MIN - 1e-9 for _, a, _ in outs)
+  assert any(a < 0.0 for _, a, _ in outs)
+  # Pre-AP: the request may go past CurveMaxDecel, down to the pedal's own limit (Pedal Regen Limit) and no further
+  from opendbc.car.tesla_ap1.preap.vdas_constants import REGEN_MAX
+  assert min(a for _, a, _ in outs) < A_MIN - 0.01 and all(a >= REGEN_MAX - 1e-9 for _, a, _ in outs)
   assert c.valid
+
+
+def test_ap1_curve_request_keeps_the_curve_max_decel_floor():
+  """The same curve on AP1 (friction brakes blend in): the request never goes past CurveMaxDecel."""
+  cp = SimpleNamespace(carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True, pcmCruise=False)
+  c = Ap1CurveSpeed(cp, DT_MDL, ToggleStore())
+  assert c.available and not c.preap
+  mins = []
+  for i in range(int(6.0 / DT_MDL)):
+    s = 200.0 + 20.0 * i * DT_MDL
+    c.update(SM(msgs(20.0, s, road(), mode=FULL)), 20.0, 30.0, False)
+    mins.append(c.a_curve)
+  assert min(mins) < -0.5 and min(mins) >= A_MIN - 1e-9 and min(mins) == pytest.approx(A_MIN)
 
 
 @pytest.mark.parametrize("mode", [OFF, LAT_PENDING, LAT_ONLY])
