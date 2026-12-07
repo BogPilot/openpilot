@@ -47,6 +47,7 @@ EXPECTED = {
   "steering_tuning": op.REBOOT, "lane_changes": op.REBOOT, "driving_model": op.REBOOT,
   "car_selection": op.REBOOT, "vehicle_controls": op.REBOOT, "stalk_controls": op.REBOOT,
   "gas_brake": op.ONROAD, "tesla_tuning": op.LOCKED,
+  "jetlink_model": op.LOCKED,   # Jetlink big model pick, list refresh and comma download: car off only
 }
 
 

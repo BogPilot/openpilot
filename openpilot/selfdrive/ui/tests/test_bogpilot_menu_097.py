@@ -11,7 +11,7 @@ from pathlib import Path
 
 EXPECTED_ROWS = (
   ("alerts_sounds", "Alerts and Sounds", ("MANAGE",)),
-  ("driving", "Driving Controls", ("DRIVING MODEL", "GAS / BRAKE", "STEERING")),
+  ("driving", "Driving Controls", ("DRIVING MODEL", "GAS / BRAKE", "STEERING", "JETLINK MODEL")),   # JETLINK MODEL: Jetlink on only
   ("navigation", "Navigation", ("MAPS", "NAVIGATION")),
   ("system", "System Settings", ("DATA", "DEVICE CONTROLS", "UTILITIES")),
   ("theme", "Appearance", ("APPEARANCE",)),
@@ -178,12 +178,17 @@ class TestTuningLevel(MenuCase):
     patcher = mock.patch.object(tesla_tuning_menu, "current_car", lambda: "TESLA_AP1_MODELS")
     patcher.start()
     self.addCleanup(patcher.stop)
+    # JETLINK MODEL follows the Jetlink switch; with it on, the full set is every pill.
+    from openpilot import jetlink_adapter
+    link = mock.patch.object(jetlink_adapter, "link_on_cached", lambda: True)
+    link.start()
+    self.addCleanup(link.stop)
     nav = self.nav()
     self.assertEqual(self.tl.effective_level(), 3)
     self.assertFalse(self.tl.is_confirmed())
     full = self.shown(nav, 3)
     self.assertEqual(tuple(full), tuple(r[0] for r in EXPECTED_ROWS))
-    self.assertEqual(sum(len(v) for v in full.values()), 13)
+    self.assertEqual(sum(len(v) for v in full.values()), 14)
     # a saved but never confirmed level is ignored: still Developer
     self.save_level(0, confirmed=False)
     self.assertEqual(self.tl.effective_level(), 3)

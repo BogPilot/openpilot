@@ -7,27 +7,68 @@ answers as if the link were off, so Jetlink can never take manager, modeld, self
 manager imports this module to build its process list and runs it as the gadget daemon (jetlinkd), so the top level
 imports the standard library only. The adapter class is defined lazily because jetlink/ may be missing or too old.
 """
+import dataclasses
 import functools
 import os
+import sys
 import time
 
 API = 3              # the jetlink.openpilot API this adapter is written to
 DAEMON = 'jetlinkd'   # manager's name for the gadget daemon
+PROVISION = 'jetlink.openpilot.provision'  # Jetlink's provisioning run, started as python -m
+CAMERA_CONNECT_S = 5.0  # the early warp's camera clients: how long a join waits for camerad
 
 
 def _adapter_class():
   from jetlink.openpilot.stock import Stock
 
   class Adapter(Stock):
-    """Stock openpilot's paths. BogPilot's driving-model pick is not shared with Jetlink (Keys.big_model stays unset), so
-    Jetlink runs the model picked on the attached computer, else its default. The optional early warp
-    (camera_clients) is not offered: it would add two camera clients and GPU work on the comma."""
+    """Stock openpilot's paths, plus BogPilot's three additions:
+
+    - KEYS.big_model is JetlinkBigModel, the BogPilot menu's Jetlink model page (layouts/settings/bogpilot), so the
+      comma's pick is the one Jetlink runs; unset, the attached computer's pick (or Jetlink's default) runs, and a newer
+      pick made on the computer is written back here by Jetlink.
+    - the comma-side download (the fallback when the computer is offline) runs under jetlink_download's rules: car off,
+      Wi-Fi preferred, 6 GB kept free, resumable, cancellable and shown.
+    - the early warp (camera_clients): on by default on this test branch, off with the JetlinkEarlyWarp Developer toggle.
+      Jetlink asks for the cameras only on a join, which needs the link on, and runs the warp only while the big model
+      drives, so it costs nothing with the link off."""
+
+    KEYS = dataclasses.replace(Stock.KEYS, big_model='JetlinkBigModel')
+
+    def camera_clients(self):
+      if self.get('JetlinkEarlyWarp') is False:
+        return None
+      from msgq.visionipc import VisionIpcClient
+      from openpilot.cereal.visionipc import VisionStreamType
+      streams = VisionIpcClient.available_streams('camerad', block=False)
+      if not streams:
+        return None
+      kinds = [k for k in (VisionStreamType.VISION_STREAM_NARROW_ROAD, VisionStreamType.VISION_STREAM_WIDE_ROAD) if k in streams]
+      clients = [VisionIpcClient('camerad', k, True) for k in kinds]
+      end = time.monotonic() + CAMERA_CONNECT_S
+      for client in clients:
+        while not client.connect(False):
+          if time.monotonic() > end:
+            return None
+          time.sleep(0.05)
+      return (clients[0], clients[-1]) if clients else None
 
   return Adapter
 
 
 def adapter():
-  return _adapter_class()()
+  made = _adapter_class()()
+  if _provisioning():
+    # the comma-side download's rules (jetlink_download), only in the provisioning run, the one process that downloads
+    from openpilot import jetlink_download
+    jetlink_download.install()
+  return made
+
+
+def _provisioning() -> bool:
+  spec = getattr(sys.modules.get('__main__'), '__spec__', None)
+  return getattr(spec, 'name', None) == PROVISION
 
 
 def owner_config():

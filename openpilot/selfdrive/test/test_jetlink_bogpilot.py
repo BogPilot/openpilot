@@ -1,0 +1,399 @@
+"""BogPilot's additions over Jetlink: the read-only Big model line, the Jetlink Model page, the comma-side download rules and
+the early warp hook. Pure Python: fake params, a fake Models, no network, no cameras."""
+import json
+import time
+import types
+
+import pytest
+
+from openpilot import jetlink_adapter, jetlink_download as dl
+from openpilot.selfdrive.ui import jetlink_ui
+from openpilot.selfdrive.ui.bogpilot import jetlink_model_picker as picker
+
+pytest.importorskip("jetlink.openpilot.models")
+GB = 1024 ** 3
+
+
+class FakeParams(dict):
+  def get(self, key, block=False):
+    return dict.get(self, key)
+
+  def put(self, key, value, block=False):
+    self[key] = value
+
+  def put_bool(self, key, value, block=False):
+    self[key] = bool(value)
+
+  def get_bool(self, key, block=False):
+    return bool(dict.get(self, key))
+
+  def remove(self, key):
+    self.pop(key, None)
+
+
+# ---------------------------------------------------------------- download rules
+
+def ok_free(_):
+  return 100 * GB
+
+
+@pytest.mark.parametrize("params,state", [
+  ({"IsOffroad": False}, dl.CAR_ON),
+  ({"IsOffroad": True, dl.PAUSED_KEY: True}, dl.PAUSED),
+  ({"IsOffroad": True, "NetworkMetered": True}, dl.WAIT_WIFI),
+  ({"IsOffroad": True, "NetworkMetered": True, dl.CELLULAR_KEY: True}, None),
+  ({"IsOffroad": True}, None),
+])
+def test_check_rules(tmp_path, params, state):
+  p = FakeParams(params)
+  assert dl.check(p.get, GB, tmp_path / "m.onnx", free=ok_free)[0] == state
+
+
+def test_check_keeps_six_gb_free(tmp_path):
+  p = FakeParams({"IsOffroad": True})
+  dest = tmp_path / "m.onnx"
+  assert dl.check(p.get, 2 * GB, dest, free=lambda _: 8 * GB)[0] is None              # 8 - 2 = 6 left: allowed
+  state, why = dl.check(p.get, 2 * GB, dest, free=lambda _: 8 * GB - 1)
+  assert state == dl.LOW_SPACE and "6 GB" in why
+
+
+def test_check_counts_the_part_already_downloaded(tmp_path):
+  p = FakeParams({"IsOffroad": True})
+  dest = tmp_path / "m.onnx"
+  with open(str(dest) + ".part", "wb") as f:
+    f.truncate(1 << 20)
+  # 6 GB + (size - part) exactly: allowed only because the .part counts
+  assert dl.check(p.get, 2 << 20, dest, free=lambda _: 6 * GB + (1 << 20))[0] is None
+
+
+class FakeModels:
+  def __init__(self, op, dest, size=4 << 20, have=False):
+    self.op, self._dest, self._size, self._have, self.calls = op, dest, size, have, []
+
+  def selected_model(self):
+    return {"name": "Big One", "ref": "abc", "oid": "0" * 64, "size": self._size}
+
+  def has_file(self, model):
+    return self._have
+
+  def model_path(self, model):
+    return self._dest
+
+  def fetch_shipped_model(self, progress=None, should_stop=None, retrying=None):
+    self.calls.append(1)
+    if self._have:
+      return self._dest
+    for i in range(1, 5):
+      if should_stop is not None and should_stop():
+        raise RuntimeError("stopped")
+      if progress is not None:
+        progress(i / 4)
+    return self._dest
+
+
+def fake(tmp_path, params, **kw):
+  op = types.SimpleNamespace(get=params.get, put=params.put)
+  m = FakeModels(op, tmp_path / "m.onnx", **kw)
+  m.fetch = dl.guard(FakeModels.fetch_shipped_model).__get__(m)
+  return m
+
+
+def test_guard_runs_and_shows_progress(tmp_path, monkeypatch):
+  monkeypatch.setattr(dl, "free_bytes", ok_free)
+  p = FakeParams({"IsOffroad": True})
+  m = fake(tmp_path, p)
+  seen = []
+  assert m.fetch(progress=seen.append) == tmp_path / "m.onnx"
+  assert seen == [0.25, 0.5, 0.75, 1.0]
+  assert p[dl.STATE_KEY]["state"] == dl.DONE
+
+
+@pytest.mark.parametrize("params,state", [({"IsOffroad": False}, dl.CAR_ON), ({"IsOffroad": True, "NetworkMetered": True}, dl.WAIT_WIFI),
+                                          ({"IsOffroad": True, dl.PAUSED_KEY: True}, dl.PAUSED)])
+def test_guard_holds_without_downloading(tmp_path, monkeypatch, params, state):
+  monkeypatch.setattr(dl, "free_bytes", ok_free)
+  p = FakeParams(params)
+  m = fake(tmp_path, p)
+  with pytest.raises(dl.DownloadHeld):
+    m.fetch()
+  assert m.calls == [] and p[dl.STATE_KEY]["state"] == state
+
+
+def test_cancel_stops_a_running_download_and_keeps_it_held(tmp_path, monkeypatch):
+  monkeypatch.setattr(dl, "free_bytes", ok_free)
+  monkeypatch.setattr(dl, "CHECK_EVERY_S", 0.0)
+  p = FakeParams({"IsOffroad": True})
+  m = fake(tmp_path, p)
+
+  def progress(frac):
+    if frac >= 0.5:
+      p[dl.PAUSED_KEY] = True   # the Cancel button
+  with pytest.raises(RuntimeError):
+    m.fetch(progress=progress)
+  assert p[dl.STATE_KEY]["state"] == dl.PAUSED
+  p[dl.PAUSED_KEY] = False      # Resume
+  assert m.fetch() == tmp_path / "m.onnx"
+
+
+def test_car_on_mid_download_stops_it(tmp_path, monkeypatch):
+  monkeypatch.setattr(dl, "free_bytes", ok_free)
+  monkeypatch.setattr(dl, "CHECK_EVERY_S", 0.0)
+  p = FakeParams({"IsOffroad": True})
+  m = fake(tmp_path, p)
+  with pytest.raises(RuntimeError):
+    m.fetch(progress=lambda f: p.update(IsOffroad=False) if f >= 0.25 else None)
+  assert p[dl.STATE_KEY]["state"] == dl.CAR_ON
+
+
+def test_a_model_already_here_is_not_checked(tmp_path):
+  p = FakeParams({"IsOffroad": False})
+  m = fake(tmp_path, p, have=True)
+  assert m.fetch() == tmp_path / "m.onnx" and dl.STATE_KEY not in p
+
+
+def test_install_wraps_once():
+  from jetlink.openpilot.models import Models
+  assert dl.install()
+  once = Models.fetch_shipped_model
+  assert dl.install() and Models.fetch_shipped_model is once
+  assert getattr(once, "__bogpilot_guard__", False)
+
+
+def test_parse_state():
+  assert dl.parse_state(json.dumps({"state": "done"})) == {"state": "done"}
+  assert dl.parse_state(b"") is None and dl.parse_state("nope") is None and dl.parse_state(None) is None
+
+
+# ---------------------------------------------------------------- adapter
+
+def test_adapter_shares_the_big_model_pick():
+  a = jetlink_adapter.adapter()
+  assert a.KEYS.big_model == "JetlinkBigModel"
+  assert a.KEYS.link == "JetlinkLink"
+
+
+def test_early_warp_off_hands_over_no_cameras(monkeypatch):
+  a = jetlink_adapter.adapter()
+  monkeypatch.setattr(type(a), "get", lambda self, key: False if key == "JetlinkEarlyWarp" else None)
+  assert a.camera_clients() is None
+
+
+class FakeVipc:
+  streams: set = set()
+  connects = True
+
+  def __init__(self, name, stream, conflate):
+    self.stream = stream
+
+  @staticmethod
+  def available_streams(name, block):
+    return FakeVipc.streams
+
+  def connect(self, blocking):
+    return FakeVipc.connects
+
+
+@pytest.fixture
+def vipc(monkeypatch):
+  mod = pytest.importorskip("msgq.visionipc")
+  monkeypatch.setattr(mod, "VisionIpcClient", FakeVipc)
+  monkeypatch.setattr(jetlink_adapter, "CAMERA_CONNECT_S", 0.1)
+  FakeVipc.streams, FakeVipc.connects = set(), True
+  a = jetlink_adapter.adapter()
+  monkeypatch.setattr(type(a), "get", lambda self, key: None)
+  return mod, a
+
+
+def test_early_warp_without_camerad_is_none(vipc):
+  assert vipc[1].camera_clients() is None
+
+
+def test_early_warp_pairs_road_and_wide(vipc):
+  _, a = vipc
+  from openpilot.cereal.visionipc import VisionStreamType as T
+  FakeVipc.streams = {T.VISION_STREAM_NARROW_ROAD, T.VISION_STREAM_WIDE_ROAD}
+  main, extra = a.camera_clients()
+  assert (main.stream, extra.stream) == (T.VISION_STREAM_NARROW_ROAD, T.VISION_STREAM_WIDE_ROAD)
+  FakeVipc.streams = {T.VISION_STREAM_WIDE_ROAD}
+  main, extra = a.camera_clients()
+  assert main is extra and main.stream == T.VISION_STREAM_WIDE_ROAD
+
+
+def test_early_warp_gives_up_when_camerad_does_not_answer(vipc):
+  _, a = vipc
+  from openpilot.cereal.visionipc import VisionStreamType as T
+  FakeVipc.streams, FakeVipc.connects = {T.VISION_STREAM_NARROW_ROAD}, False
+  assert a.camera_clients() is None
+
+
+def test_download_rules_only_in_the_provisioning_run(monkeypatch):
+  import sys
+  from jetlink.openpilot.models import Models
+  calls = []
+  monkeypatch.setattr(dl, "install", lambda: calls.append(1) or True)
+  jetlink_adapter.adapter()
+  assert calls == []
+  main = types.ModuleType("__main__")
+  main.__spec__ = types.SimpleNamespace(name="jetlink.openpilot.provision")
+  monkeypatch.setitem(sys.modules, "__main__", main)
+  jetlink_adapter.adapter()
+  assert calls == [1]
+  assert Models is not None
+
+
+def test_the_early_warp_is_only_asked_on_a_join():
+  # Jetlink asks the adapter for cameras only from ahead.prepare, which only a join (link on) calls
+  import inspect
+  from jetlink.openpilot import ahead, joining
+  assert "camera_clients" in inspect.getsource(ahead.prepare)
+  assert "ahead.prepare" in inspect.getsource(joining)
+
+
+# ---------------------------------------------------------------- Big model line
+
+class St(types.SimpleNamespace):
+  pass
+
+
+def status(**kw):
+  base = dict(active_model=None, model=None, default_model="Cinque Terre V3", phase="waiting", shown=True, progress={})
+  base.update(kw)
+  return St(**base)
+
+
+@pytest.fixture
+def fresh(monkeypatch):
+  monkeypatch.setattr(jetlink_ui, "_status", (-1e9, None, None))
+  calls = []
+
+  class H:
+    def status(self):
+      calls.append(time.monotonic())
+      return status()
+  monkeypatch.setattr(jetlink_adapter, "hooks", lambda: H())
+  monkeypatch.setattr(jetlink_ui, "_read_download", lambda: None)
+  return calls
+
+
+def test_one_status_read_a_second(fresh):
+  for _ in range(50):
+    jetlink_ui.model_value()
+    jetlink_ui.snapshot()
+  assert len(fresh) == 1
+
+
+def test_model_value_words(fresh):
+  assert jetlink_ui.model_value(status()) == "Cinque Terre V3, waiting"
+  assert jetlink_ui.model_value(status(model="Big One", active_model="Big One", phase="active")) == "Big One, active"
+  assert jetlink_ui.model_line(status()) == "Big model: Cinque Terre V3, waiting"
+
+
+def test_model_value_unavailable(monkeypatch):
+  monkeypatch.setattr(jetlink_ui, "_status", (time.monotonic(), None, None))
+  assert jetlink_ui.model_value() == "none, unavailable"
+
+
+def test_a_held_download_shows(monkeypatch, fresh):
+  monkeypatch.setattr(jetlink_ui, "_read_download", lambda: {"state": dl.WAIT_WIFI, "msg": "waiting for Wi-Fi (cellular downloads are off)"})
+  assert jetlink_ui.model_value() == "Cinque Terre V3, waiting for Wi-Fi"
+  assert jetlink_ui.download_held().startswith("waiting for Wi-Fi")
+
+
+def test_warp_switch_defaults_on():
+  assert jetlink_ui.warp_on(FakeParams()) is True
+  assert jetlink_ui.warp_on(FakeParams(JetlinkEarlyWarp=False)) is False
+
+
+# ---------------------------------------------------------------- Jetlink Model page
+
+def snap(pick=picker.DEFAULT_ID, offroad=True):
+  e = (picker.Entry("", "Default (A)"), picker.Entry("a", "A", "1" * 64, 10), picker.Entry("b", "B", "2" * 64, 20))
+  return picker.Snapshot(e, pick, offroad, 1.0)
+
+
+def test_step_targets():
+  assert picker.step_target(snap(), -1) is None
+  assert picker.step_target(snap(), 1).id == "a"
+  assert picker.step_target(snap("b"), 1) is None
+  assert picker.step_target(snap("b"), -1).id == "a"
+  assert picker.step_target(snap("gone"), 1).id == "a"    # an unlisted pick steps from Default
+
+
+def test_read_pick():
+  assert picker.read_pick({"ref": "a", "displayName": "A"}) == "a"
+  assert picker.read_pick(json.dumps({"ref": "b"})) == "b"
+  assert picker.read_pick(None) == picker.DEFAULT_ID and picker.read_pick("x{") == picker.DEFAULT_ID
+
+
+def test_select_writes_only_offroad(tmp_path):
+  p = FakeParams()
+  on = [False]
+  c = picker.PickerController(p, lambda: on[0], index_path=tmp_path / "index.json")
+  assert c.select(picker.Entry("a", "A", "1" * 64)) is False and picker.PARAM not in p
+  on[0] = True
+  assert c.select(picker.Entry("a", "A", "1" * 64))
+  assert p[picker.PARAM] == {"displayName": "A", "ref": "a", "sha256": "1" * 64}
+  assert c.select(picker.Entry("", "Default"))
+  assert picker.PARAM not in p
+
+
+def test_offroad_doubt_is_no_write(tmp_path):
+  def boom():
+    raise RuntimeError
+  p = FakeParams()
+  c = picker.PickerController(p, boom, index_path=tmp_path / "index.json")
+  assert c.select(picker.Entry("a", "A")) is False and not p
+
+
+def test_no_index_lists_default_only(tmp_path):
+  c = picker.PickerController(FakeParams(), lambda: True, index_path=tmp_path / "index.json")
+  s = c.snapshot()
+  assert [e.id for e in s.entries] == [picker.DEFAULT_ID] and s.listed_at is None
+  assert "Refresh" in picker.list_text(s, "")
+
+
+def test_refresh_is_only_the_tap(tmp_path):
+  calls = []
+  c = picker.PickerController(FakeParams(), lambda: True, index_path=tmp_path / "index.json",
+                              catalog=lambda sel: calls.append(sel) or {"bundles": [{}, {}]})
+  c.snapshot()
+  assert calls == []
+  assert c.refresh_list() and calls == [picker.CATALOG_SELECTOR] and c.list_note == "2 models"
+  bad = picker.PickerController(FakeParams(), lambda: True, index_path=tmp_path / "i.json",
+                                catalog=lambda sel: (_ for _ in ()).throw(OSError("offline")))
+  assert bad.refresh_list() is False and "could not" in bad.list_note and not bad.busy
+
+
+def test_cancel_and_resume(tmp_path):
+  p = FakeParams()
+  c = picker.PickerController(p, lambda: True, index_path=tmp_path / "index.json")
+  c.set_paused(True)
+  assert c.paused() and p[dl.PAUSED_KEY] is True
+  c.set_paused(False)
+  assert not c.paused()
+
+
+def test_short_names_and_states():
+  assert picker.short("Fairy tale model (November 18, 2026)") == "Fairy tale model"
+  assert picker.short("No date") == "No date"
+  assert picker.shown_name(snap()) == "Default" and picker.shown_name(snap("b")) == "B"
+  assert picker.download_state(None) == "not needed"
+  assert picker.download_state({"state": dl.WAIT_WIFI, "msg": "long words"}) == dl.WAIT_WIFI
+  assert picker.download_state({"state": dl.DOWNLOADING, "msg": "downloading 1 of 9 MB"}) == "downloading 1 of 9 MB"
+
+
+def test_download_text():
+  assert picker.download_text(None) == "not needed"
+  assert picker.download_text({"state": "downloading", "msg": "downloading 5 of 900 MB", "name": "A"}) == "A: downloading 5 of 900 MB"
+
+
+def test_the_page_is_in_the_menu_and_hidden_with_the_link_off(monkeypatch):
+  from openpilot.selfdrive.ui.layouts.settings import bogpilot
+  from openpilot.selfdrive.ui.bogpilot import onroad_policy
+  pills = {p.key: p for s in bogpilot.menu_sections() for p in s.pills}
+  pill = pills[picker.PAGE_KEY]
+  monkeypatch.setattr(jetlink_adapter, "link_on_cached", lambda: False)
+  assert pill.visible() is False
+  monkeypatch.setattr(jetlink_adapter, "link_on_cached", lambda: True)
+  assert pill.visible() is True
+  assert onroad_policy.PAGE_CLASS[picker.PAGE_KEY] == onroad_policy.LOCKED

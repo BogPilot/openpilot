@@ -79,6 +79,10 @@ class DeveloperLayoutMici(NavScroller):
     # Its text is set from the shared once-a-second status read, only while it shows.
     self._jetlink_model = GreyBigButton(jetlink_ui.MODEL_TITLE.lower(), "")
     self._jetlink_model.set_visible(lambda: self._jetlink_toggle._checked)
+    # Early warp switch (JetlinkEarlyWarp, on by default on this test branch), shown only while Jetlink is on; car off only
+    self._jetlink_warp = BigToggle(jetlink_ui.WARP_TITLE.lower(), initial_state=jetlink_ui.warp_on(ui_state.params),
+                                   toggle_callback=lambda on: ui_state.params.put_bool(jetlink_ui.WARP_KEY, bool(on)))
+    self._jetlink_warp.set_visible(lambda: self._jetlink_toggle._checked)
     self._joystick_toggle = BigToggle("joystick debug mode",
                                       initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode)
@@ -101,6 +105,7 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_keys_btn,
       self._jetlink_toggle,
       self._jetlink_model,
+      self._jetlink_warp,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -118,7 +123,7 @@ class DeveloperLayoutMici(NavScroller):
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
       ("ShowDebugInfo", self._debug_mode_toggle),
     )
-    onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle, self._jetlink_toggle)
+    onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle, self._jetlink_toggle, self._jetlink_warp)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
     engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
 
@@ -176,6 +181,7 @@ class DeveloperLayoutMici(NavScroller):
     self._jetlink_toggle.set_value(jetlink_ui.phase(ui_state.params))
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._jetlink_warp.set_checked(jetlink_ui.warp_on(ui_state.params))   # unset counts as on (the key's default), as on the 3X
 
   def _on_jetlink(self, state: bool):
     jetlink_ui.set_on(ui_state.params, state)

@@ -71,6 +71,7 @@ PAGE_CLASS: dict[str, str] = {
   "steering_tuning": REBOOT,     # 0.9.7 Lateral
   "lane_changes": REBOOT,        # 0.9.7 Lateral (lane change rows sit in lateral_settings.cc)
   "driving_model": REBOOT,       # 0.9.7 Model
+  "jetlink_model": LOCKED,       # Jetlink big model pick, list refresh and comma-side download: car off only
   "gas_brake": ONROAD,           # 0.9.7 Longitudinal: no lock, no prompt. Rows read once at start are REBOOT in ROW_CLASS
   # Vehicle Settings
   "car_selection": REBOOT,       # 0.9.7 Vehicles: Car Make / Model

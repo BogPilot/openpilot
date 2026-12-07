@@ -750,6 +750,35 @@ def override_sensitivity_help_key(car_fingerprint=None):
   from opendbc.car.tesla_ap1.values import is_preap
   return "OverrideSensitivityPreAp" if is_preap(car_fingerprint) else "OverrideSensitivity"
 
+# ---------------------------------------------------------------- Jetlink Model
+
+_add("jetlink_model.now", "Now",
+     "The big model Jetlink runs on the attached computer, and what it is doing: the same line as under the Jetlink "
+     "switch in Developer settings.")
+_add("jetlink_model.pick", "Big model",
+     "Steps through the models in Jetlink's list with - and +, Default first. Default runs the model picked on the computer, "
+     "else Jetlink's own default. A change is confirmed first and is used from the next time the computer loads a model.",
+     when="Only with the car off. The page is shown only while the Jetlink switch in Developer settings is on.",
+     note="The big model plans within the same limits as every other model: it never drives above the set speed.",
+     default="Default")
+_add("jetlink_model.refresh", "Model list",
+     "Fetches Jetlink's model list from the internet. It is fetched only when you tap Refresh; the page never checks on its own.")
+_add("jetlink_model.download", "Comma download",
+     "When the computer is offline and does not have the picked model, the device downloads it on its own connection and "
+     "hands it to the computer over USB. Only with the car off, on Wi-Fi unless Download on cellular is on, and only while at "
+     "least 6 GB stays free. It carries on where it stopped. Cancel stops it and holds it until Resume.")
+_add("jetlink_model.cancel", "Download",
+     "Cancel stops a comma download and holds it; Resume lets it carry on from where it stopped.",
+     when="Any time. A cancelled download stays held until you tap Resume.")
+_add("JetlinkDownloadCellular", "Download on cellular",
+     "Lets the device download a big model over a cellular connection. Models are about 0.8 to 1.8 GB.",
+     default="Off")
+_add("JetlinkEarlyWarp", "Jetlink early warp",
+     "Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
+     "link. Only while Jetlink is on and the big model drives.",
+     note="Costs some CPU and GPU time on the device while the big model drives. Nothing while Jetlink is off.",
+     default="On (test branch)")
+
 # ---------------------------------------------------------------- Driving Model
 
 _add("driving_model.status", "Driving Model",

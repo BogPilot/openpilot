@@ -64,7 +64,15 @@ class DeveloperLayout(Widget):
     )
     # Read-only "Big model: <name>, <state>" under it, shown only while the switch is on (nest reads the switch, not a param)
     self._jetlink_model = text_item(lambda: tr(jetlink_ui.MODEL_TITLE), lambda: jetlink_ui.model_value())
-    nest(self._jetlink_toggle, self._jetlink_model)
+    # Early warp (on by default on this test branch): JetlinkEarlyWarp, read when Jetlink next joins; car off only
+    self._jetlink_warp = toggle_item(
+      lambda: tr(jetlink_ui.WARP_TITLE),
+      description=lambda: tr(jetlink_ui.WARP_HELP),
+      initial_state=jetlink_ui.warp_on(self._params),
+      callback=lambda on: self._params.put_bool(jetlink_ui.WARP_KEY, bool(on)),
+      enabled=ui_state.is_offroad,
+    )
+    nest(self._jetlink_toggle, self._jetlink_model, self._jetlink_warp)
 
     self._joystick_toggle = toggle_item(
       lambda: tr("Joystick Debug Mode"),
@@ -110,6 +118,7 @@ class DeveloperLayout(Widget):
       self._ssh_keys,
       self._jetlink_toggle,
       self._jetlink_model,
+      self._jetlink_warp,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -156,6 +165,7 @@ class DeveloperLayout(Widget):
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
     self._jetlink_toggle.action_item.set_state(jetlink_ui.is_on(self._params))
+    self._jetlink_warp.action_item.set_state(jetlink_ui.warp_on(self._params))
     for key, item in (
       ("AdbEnabled", self._adb_toggle),
       ("SshEnabled", self._ssh_toggle),
