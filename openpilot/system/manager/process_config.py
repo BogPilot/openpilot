@@ -8,6 +8,7 @@ from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.system.bogpilot.osm.supervisor import manager_condition as bogpilot_mapd_wanted
 from openpilot.system.manager.nologging import no_logging
+from openpilot.system.manager.nouploads import no_uploads
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -32,6 +33,11 @@ def logging_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def allow_logging(started: bool, params: Params, CP: car.CarParams) -> bool:
   return logging_allowed(started, params, CP) and logging(started, params, CP)
+
+# BogPilot: Disable Uploads (NoUploads, under DeviceManagement) stops the uploader; Disable Onroad Only
+# (DisableOnroadUploads) stops it only while driving. Default OFF: the uploader runs as in stock.
+def uploads_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return not no_uploads(params, started)
 
 def ublox_available() -> bool:
   return os.path.exists('/dev/ttyHS0') and not os.path.exists('/persist/comma/use-quectel-gps')
@@ -125,6 +131,7 @@ procs = [
   PythonProcess("modem", "openpilot.common.hardware.comma.modem", always_run, enabled=COMMA_HARDWARE),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
+  PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploads_allowed),
 
   # debug procs
   NativeProcess("bridge", "openpilot/cereal/messaging", ["./bridge"], notcar),
