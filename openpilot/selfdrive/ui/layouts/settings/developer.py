@@ -1,5 +1,6 @@
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.widgets.ssh_key import ssh_key_item
+from openpilot.selfdrive.ui import jetlink_ui
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import toggle_item
@@ -52,6 +53,15 @@ class DeveloperLayout(Widget):
     )
     self._ssh_keys = ssh_key_item(lambda: tr("SSH Keys"), description=lambda: tr(DESCRIPTIONS["ssh_key"]))
 
+    # Jetlink (comma 3X and comma 4): the same row, words and offroad-only rule in both panels (selfdrive/ui/jetlink_ui.py)
+    self._jetlink_toggle = toggle_item(
+      lambda: tr(jetlink_ui.TITLE),
+      description=lambda: jetlink_ui.description(self._params),
+      initial_state=jetlink_ui.is_on(self._params),
+      callback=self._on_jetlink,
+      enabled=ui_state.is_offroad,
+    )
+
     self._joystick_toggle = toggle_item(
       lambda: tr("Joystick Debug Mode"),
       description="",
@@ -94,6 +104,7 @@ class DeveloperLayout(Widget):
       self._adb_toggle,
       self._ssh_toggle,
       self._ssh_keys,
+      self._jetlink_toggle,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -139,6 +150,7 @@ class DeveloperLayout(Widget):
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
+    self._jetlink_toggle.action_item.set_state(jetlink_ui.is_on(self._params))
     for key, item in (
       ("AdbEnabled", self._adb_toggle),
       ("SshEnabled", self._ssh_toggle),
@@ -154,6 +166,9 @@ class DeveloperLayout(Widget):
     self._params.put_bool("ShowDebugInfo", state, block=True)
     gui_app.set_show_touches(state)
     gui_app.set_show_fps(state)
+
+  def _on_jetlink(self, state: bool):
+    jetlink_ui.set_on(self._params, state)
 
   def _on_enable_adb(self, state: bool):
     self._params.put_bool("AdbEnabled", state, block=True)

@@ -15,6 +15,7 @@ from msgq.visionipc import VisionIpcClient
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper, DT_CTRL
 from openpilot.common.swaglog import cloudlog
+from openpilot import jetlink_adapter
 from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_events import CarEvents
@@ -67,7 +68,8 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 # BogPilot: local-only helper daemons whose failure must never raise processNotRunning (no-entry / disengage).
-NON_ESSENTIAL_PROCESSES = frozenset({"bogpilot_trackd", "bogpilot_mapd"})
+# Jetlink's gadget daemon is one too: a dead daemon sends the drive back to the small model and must not block engaging.
+NON_ESSENTIAL_PROCESSES = frozenset({"bogpilot_trackd", "bogpilot_mapd", "jetlinkd"})
 # Tesla AP1 (0.9.7): GPS is optional. The manager never restarts a crashed process, so a qcomgpsd that exits (modem setup
 # retries exhausted, malformed report) would hold processNotRunning, and with it no-entry / disengage, for the whole drive.
 # GPS consumers (Speed Limit Controller, maps) keep using gpsLocation while the daemon runs and fall back when it does not.
@@ -94,6 +96,8 @@ class SelfdriveD:
   # 20 Hz limiters for the two informational dispatchers (alert_rate.py); absent means evaluate on every frame.
   bogpilot_optional_rate = None
   bogpilot_driver_rate = None
+  # Jetlink swap events (hooks.SwapTracker); None means none, also for partially built instances
+  jetlink_swaps = None
   ap1_personality_step = staticmethod(_lazy_ap1_personality_step)
 
   def __init__(self, CP=None):
@@ -122,6 +126,8 @@ class SelfdriveD:
     self.big_model_active = False
     self.big_model_failed = False
     self.big_model_ready_t = 0.
+    # a big model that joins mid-drive over Jetlink: binds nothing, link on or off; None when Jetlink is unusable
+    self.jetlink_swaps = jetlink_adapter.hooks().swap_events(DT_CTRL)
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
@@ -252,6 +258,19 @@ class SelfdriveD:
       self.events.add(EventName.bigModelFailed)
       self.big_model_ready_t = time.monotonic()
     self.big_model_failed = big_failed
+
+    if self.jetlink_swaps is not None and jetlink_adapter.link_on_cached():
+      # the big model joins only while nothing is in control, and can leave again; the small model then drives on
+      model_ok = self.sm.alive['modelV2'] and self.sm.valid['modelV2']
+      flags = self.jetlink_swaps.update(model_ok, model_ok and self.sm['modelV2'].big, self.enabled)
+      if flags.no_entry:
+        self.events.add(EventName.bigModelLoading)   # no engaging for the second after a swap
+      if flags.offer:
+        self.events.add(EventName.jetlinkOffer)
+      if flags.link_lost:
+        self.events.add(EventName.jetlinkLost)
+      if flags.chime:
+        self.events.add(EventName.jetlinkReady)
 
     # soft disable if the big model fails
     if big_active:
@@ -495,7 +514,8 @@ class SelfdriveD:
     has_disable_events = self.events.contains(ET.NO_ENTRY) and (self.events.contains(ET.SOFT_DISABLE) or self.events.contains(ET.IMMEDIATE_DISABLE))
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
     warmup_sec = 5.
-    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec
+    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec \
+      or (self.jetlink_swaps is not None and self.jetlink_swaps.settling)
     if not self.sm.all_checks() and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
       if not self.sm.all_alive():
         self.events.add(EventName.commIssue)

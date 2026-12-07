@@ -1,0 +1,102 @@
+"""Jetlink (MIT, Zeph Leggett; the vendored package is jetlink/) over BogPilot's openpilot.
+
+Jetlink lets the comma run openpilot's large driving model on an attached computer over USB. It stays off, and costs
+nothing but this module's import, until the JetlinkLink setting is turned on. When Jetlink fails in any way, every hook
+answers as if the link were off, so Jetlink can never take manager, modeld, selfdrived, hardwared or the UI down.
+
+manager imports this module to build its process list and runs it as the gadget daemon (jetlinkd), so the top level
+imports the standard library only. The adapter class is defined lazily because jetlink/ may be missing or too old.
+"""
+import functools
+import os
+import time
+
+API = 3              # the jetlink.openpilot API this adapter is written to
+DAEMON = 'jetlinkd'   # manager's name for the gadget daemon
+
+
+def _adapter_class():
+  from jetlink.openpilot.stock import Stock
+
+  class Adapter(Stock):
+    """Stock openpilot's paths. BogPilot's driving-model pick is not shared with Jetlink (Keys.big_model stays unset), so
+    Jetlink runs the model picked on the attached computer, else its default. The optional early warp
+    (camera_clients) is not offered: it would add two camera clients and GPU work on the comma."""
+
+  return Adapter
+
+
+def adapter():
+  return _adapter_class()()
+
+
+def owner_config():
+  return _adapter_class().owner_config()
+
+
+def main():
+  _adapter_class().main()
+
+
+def link_on() -> bool:
+  """The Jetlink setting, read as a file, so it works with no jetlink at all."""
+  prefix = os.environ.get('OPENPILOT_PREFIX', '')
+  root = os.environ.get('PARAMS_ROOT') or ('/data/params' if os.path.isfile('/AGNOS') else
+                                           os.path.expanduser(f'~/.comma{prefix}/params'))
+  try:
+    with open(os.path.join(root, os.environ.get('OPENPILOT_PREFIX', 'd'), 'JetlinkLink')) as f:
+      return f.read().strip() not in ('', '0')
+  except OSError:
+    return False
+
+
+_LINK_TTL_S = 1.0
+_link_seen = (-1e9, False)
+
+
+def link_on_cached() -> bool:
+  """link_on(), read at most once a second per process. manager asks on every loop for the daemon's should_run, and
+  hardwared and selfdrived ask on their loops: this keeps the link-off cost at one small file read a second."""
+  global _link_seen
+  now = time.monotonic()
+  if now - _link_seen[0] >= _LINK_TTL_S:
+    _link_seen = (now, link_on())
+  return _link_seen[1]
+
+
+def _cloudlog():
+  from openpilot.common.swaglog import cloudlog
+  return cloudlog
+
+
+class _NoJetlink:
+  """The hooks with no usable jetlink checkout: the link off on every one."""
+  def __init__(self, why): self._why = why
+  def should_run(self, started, params, CP): return False
+  def status(self): return None
+  def reason(self): return self._why if link_on() else None
+  def prepare(self, chestnut): return False
+  def attach(self, model, small, cam_w, cam_h): return model
+  def handed_over(self, model): return False
+  def state(self, model): return 'none'
+  def shutdown_step(self, should_shutdown, reason=''): return should_shutdown
+  def runtime(self): return None
+  def swap_events(self, tick_s): return None
+
+
+@functools.cache
+def hooks():
+  """What every hook line calls, one per process. Never raises."""
+  try:
+    from jetlink.openpilot.hooks import Hooks
+    return Hooks(API, adapter, link_on=link_on_cached, log=_cloudlog)
+  except Exception as e:
+    try:
+      from jetlink.openpilot.hooks import Off
+    except Exception:
+      return _NoJetlink(f"jetlink is missing: {e}")
+    return Off(str(e), link_on=link_on_cached)
+
+
+def should_run(started, params, CP) -> bool:
+  return hooks().should_run(started, params, CP)

@@ -1,0 +1,172 @@
+"""Jetlink (vendored in jetlink/) over BogPilot: the adapter, the modeld seam, the fallback, and the link-off guarantees.
+
+Jetlink's own published checks (jetlink.openpilot.testing) hold the adapter module, the modeld hook lines and the no-jetlink
+fallback to its contract. The rest pins what BogPilot promises: with the setting off nothing runs, binds or is polled; a dead
+daemon never blocks engaging; the manager restarts the daemon; every new event has an alert.
+"""
+import os
+import pathlib
+
+import pytest
+
+from openpilot import jetlink_adapter
+from openpilot.common.basedir import BASEDIR
+
+testing = pytest.importorskip("jetlink.openpilot.testing")
+
+OP = pathlib.Path(BASEDIR) / "openpilot"
+HEAVY = ("openpilot.common.params", "openpilot.common.swaglog", "openpilot.cereal")
+HOOKS = ("should_run", "status", "reason", "prepare", "handed_over", "state", "shutdown_step", "runtime", "swap_events")
+
+GUARD = testing.install_guard()
+
+
+@pytest.fixture(autouse=True)
+def params_root(tmp_path, monkeypatch):
+  """Every test gets a params store of its own: link_on() reads the setting as a file."""
+  monkeypatch.setenv("PARAMS_ROOT", str(tmp_path))
+  monkeypatch.setenv("OPENPILOT_PREFIX", "jetlink_test")
+  (tmp_path / "jetlink_test").mkdir()
+  jetlink_adapter._link_seen = (-1e9, False)
+  jetlink_adapter.hooks.cache_clear()
+  yield tmp_path
+
+
+@pytest.fixture
+def guarded():
+  """Jetlink's guard around a link-off test: nothing may touch the gadget, the network or the camera."""
+  GUARD.start()
+  yield
+  assert GUARD.stop() == []
+
+
+def set_link(root, value):
+  (root / "jetlink_test" / "JetlinkLink").write_text(str(value))
+  jetlink_adapter._link_seen = (-1e9, False)
+
+
+def test_the_adapter():
+  assert testing.check_adapter(jetlink_adapter, heavy=HEAVY) == []
+
+
+def test_the_modeld_seam():
+  assert testing.check_seam(OP / "selfdrive/modeld/modeld.py") == []
+
+
+def test_the_fallback():
+  assert testing.check_fallback(jetlink_adapter._NoJetlink("jetlink is missing"), HOOKS, link_on=jetlink_adapter.link_on) == []
+
+
+def test_link_on_reads_the_setting(params_root, guarded):
+  assert jetlink_adapter.link_on() is False   # no file
+  for text, expected in (("0", False), ("", False), ("1", True), ("2", True), ("3", True)):
+    set_link(params_root, text)
+    assert jetlink_adapter.link_on() is expected, text
+
+
+def test_link_off_runs_and_binds_nothing(params_root, guarded):
+  set_link(params_root, 0)
+  hooks = jetlink_adapter.hooks()
+  assert jetlink_adapter.should_run(True, None, None) is False
+  assert hooks.prepare(False) is False
+  sentinel = object()
+  assert hooks.attach(sentinel, None, 1928, 1208) is sentinel
+  assert hooks.handed_over(sentinel) is False
+  assert hooks.state(sentinel) == "none"
+  assert hooks.runtime() is None
+  assert hooks.reason() is None
+  assert getattr(hooks, "_bound", None) is None, "a link-off drive must not bind the Jetlink adapter"
+
+
+def test_link_off_swap_events_say_nothing(params_root, guarded):
+  set_link(params_root, 0)
+  swaps = jetlink_adapter.hooks().swap_events(0.01)
+  flags = swaps.update(True, False, False)
+  assert not any(flags) and swaps.settling is False
+
+
+def test_the_owner_is_restarted_and_never_essential():
+  from openpilot.selfdrive.selfdrived.selfdrived import NON_ESSENTIAL_PROCESSES
+  from openpilot.system.manager.process import PythonProcess, RestartingPythonProcess
+  from openpilot.system.manager.process_config import managed_processes
+  assert jetlink_adapter.DAEMON in NON_ESSENTIAL_PROCESSES
+  assert issubclass(RestartingPythonProcess, PythonProcess)
+  assert isinstance(managed_processes[jetlink_adapter.DAEMON], RestartingPythonProcess)
+
+
+def test_the_restarting_process_starts_a_dead_one_again():
+  from openpilot.system.manager.process import RestartingPythonProcess
+
+  class Dead:
+    exitcode = 1
+
+  calls = []
+  p = RestartingPythonProcess("jetlinkd", "openpilot.jetlink_adapter", lambda *a: True)
+  p.proc = Dead()
+  p.stop = lambda *a, **k: (calls.append("stop"), setattr(p, "proc", None))
+  started = []
+  from openpilot.system.manager import process as proc_mod
+  orig = proc_mod.PythonProcess.start
+  proc_mod.PythonProcess.start = lambda self: started.append(self.proc)
+  try:
+    p.start()
+  finally:
+    proc_mod.PythonProcess.start = orig
+  assert calls == ["stop"] and started == [None]
+
+
+def test_the_owner_only_runs_with_the_setting_on(params_root, guarded):
+  from openpilot.system.manager.process_config import managed_processes
+  daemon = managed_processes[jetlink_adapter.DAEMON]
+  set_link(params_root, 0)
+  assert daemon.should_run(False, None, None) is False
+  assert daemon.should_run(True, None, None) is False
+
+
+def test_every_jetlink_event_has_an_alert():
+  from openpilot.cereal import log
+  from openpilot.selfdrive.selfdrived.events import EVENTS, ET
+  names = log.OnroadEvent.EventName
+  for name in ("jetlinkOffer", "jetlinkLost", "jetlinkReady"):
+    assert name in names.schema.enumerants
+    ev = EVENTS[getattr(names, name)]
+    assert ET.NO_ENTRY not in ev and ET.SOFT_DISABLE not in ev and ET.IMMEDIATE_DISABLE not in ev, f"{name} must never block or disengage"
+  assert ET.WARNING in EVENTS[names.jetlinkLost]
+
+
+def test_the_offroad_alert_is_a_param():
+  import json
+  alerts = json.loads((OP / "selfdrive/selfdrived/alerts_offroad.json").read_text())
+  assert alerts["Offroad_JetlinkUnavailable"]["severity"] == 0
+  header = (OP / "common/params_keys.h").read_text()
+  for key in ("JetlinkLink", "JetlinkProgress", "JetlinkSpec", "JetlinkChargePhone", "Offroad_JetlinkUnavailable"):
+    assert f'"{key}"' in header
+
+
+def test_jetlink_row_helpers(params_root):
+  from openpilot.selfdrive.ui import jetlink_ui
+
+  class P:
+    def __init__(self): self.v = {}
+    def get(self, k): return self.v.get(k, 0)
+    def put(self, k, v): self.v[k] = v
+
+  p = P()
+  assert jetlink_ui.is_on(p) is False and jetlink_ui.phase(p) == "off" and jetlink_ui.status_line(p) == ""
+  assert jetlink_ui.description(p) == jetlink_ui.HELP
+  jetlink_ui.set_on(p, True)
+  assert p.v["JetlinkLink"] == 1 and jetlink_ui.is_on(p) is True
+  p.v["JetlinkLink"] = 2   # iPhone cable mode, set over SSH, reads as on
+  assert jetlink_ui.is_on(p) is True
+  jetlink_ui.set_on(p, False)
+  assert p.v["JetlinkLink"] == 0 and jetlink_ui.is_on(p) is False
+
+
+def test_no_xnor_or_frog_art_in_the_vendored_package():
+  root = pathlib.Path(BASEDIR) / "jetlink"
+  for path in root.rglob("*"):
+    if path.is_file() and path.suffix in (".py", ".sh", ".md"):
+      text = path.read_text(errors="replace").lower()
+      assert "xnor" not in text and "frogpilot" not in text, path
+  assert (root / "LICENSE").read_text().startswith("MIT License")
+  assert "Zeph Leggett" in (root / "LICENSE").read_text()
