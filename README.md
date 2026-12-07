@@ -164,6 +164,10 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
   - Those volume settings are used only when **Alert Volume Controller** is on. If the controller is off, every alert follows the automatic volume, which follows how loud the cabin is, and a saved Muted on Engage Volume or Disengage Volume is not applied.
   - If the controller is on and one of those volume rows is Muted, that sound stays silent even when Cruise Engage and Disengage Chimes is on.
 
+- **comma connect and log upload.** This branch includes comma connect (registration, QR pairing, uploads, the Connect
+  link and the live cabin camera view with the car off). Uploads and the Connect link start only once the device is paired
+  to a comma account. It also includes an optional menu to upload sanitized rlogs from the device to BogPilot servers.
+  See Privacy below.
 - **Pedal gauge** (Pedals on Screen, default On): three bars for brake, regen and acceleration while openpilot
   longitudinal is active. Display only.
 - **Override Sensitivity** (default 2): how hard you push the wheel to take over steering, 2.5 Nm at level 1 down to
@@ -194,12 +198,21 @@ Read this before you drive.
 
 ## Privacy
 
-BogPilot keeps stock openpilot 0.11.2's comma connect. The device registers with comma (api.commadotai.com) on first
-boot, so that first boot needs internet, and then runs the athena link to comma connect. Pairing an account is optional:
-use Pair Device in Device settings on the comma 3X, or pair to connect on the device page on the comma 4. The uploader
-sends the small qlog and qcamera files of each drive and the boot log to comma, as stock openpilot does. Raw logs and
-full-resolution video are sent only when you ask for them in comma connect. The cabin camera can be streamed live from
-comma connect while the car is off. The NoLogging setting records nothing, so nothing is left to upload.
+This branch includes comma connect, as in stock openpilot 0.11.2, and an optional way to send logs to BogPilot. Nothing
+goes to comma until the device is paired, and nothing goes to BogPilot unless you turn the log upload on.
+
+- **Registration.** The device registers with comma (api.commadotai.com) on its first boot, so that first boot needs
+  internet.
+- **Pairing.** Pair the device with a comma account from Pair Device in Device settings on the comma 3X, or pair to
+  connect on the device page on the comma 4. The pairing QR code is made on the device, so you can pair before anything
+  else is sent. Pairing is optional.
+- **comma connect, only once paired.** Until the device is paired it sends no logs to comma and the comma connect link
+  stays off. Once it is paired (no restart needed) it works as stock openpilot does: the small qlog and qcamera files of
+  each drive and the boot log upload to comma, raw logs and full video are sent only when you ask for them in comma
+  connect, and the cabin camera can be streamed live from comma connect while the car is off.
+- **NoLogging.** With NoLogging on, nothing is recorded, so there is nothing to upload.
+- **Optional BogPilot log upload.** This branch also has a menu to upload sanitized rlogs, with personal data removed,
+  straight from the device to BogPilot servers. It is off by default and you choose what is sent.
 
 ## Credits
 
