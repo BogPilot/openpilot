@@ -8,6 +8,7 @@ from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult
+from openpilot.selfdrive.ui.bogpilot.log_upload_panel import LogUploadSection
 
 # Description constants
 DESCRIPTIONS = {
@@ -90,6 +91,9 @@ class DeveloperLayout(Widget):
     )
     self._on_enable_ui_debug(self._params.get_bool("ShowDebugInfo"))
 
+    # BogPilot Log Upload (off by default, offroad only); the comma 4 shows the same rows as cards
+    self._log_upload = LogUploadSection()
+
     self._scroller = Scroller([
       self._adb_toggle,
       self._ssh_toggle,
@@ -99,6 +103,7 @@ class DeveloperLayout(Widget):
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
       self._ui_debug_toggle,
+      *self._log_upload.items,
     ], line_separator=True, spacing=0)
 
     # Toggles should be not available to change in onroad state
@@ -114,6 +119,7 @@ class DeveloperLayout(Widget):
 
   def _update_toggles(self):
     ui_state.update_params()
+    self._log_upload.update_visibility()
 
     # Hide non-release toggles on release builds
     # TODO: we can do an onroad cycle, but alpha long toggle requires a deinit function to re-enable radar and not fault

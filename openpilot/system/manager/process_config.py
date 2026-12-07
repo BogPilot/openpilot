@@ -7,6 +7,7 @@ from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
 from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
 from openpilot.system.bogpilot.osm.supervisor import manager_condition as bogpilot_mapd_wanted
+from openpilot.system.bogpilot.log_upload.common import manager_condition as bogpilot_log_upload_wanted
 from openpilot.system.manager.nologging import no_logging
 from openpilot.system.manager.nouploads import no_uploads
 from openpilot.system.manager.pairing import is_paired
@@ -127,6 +128,10 @@ procs = [
   # a region is selected and the pinned binary verifies: never on a default install. Runs offroad too (region downloads, as 0.9.7).
   PythonProcess("bogpilot_mapd", "openpilot.system.bogpilot.osm.supervisor", bogpilot_mapd_wanted),
   PythonProcess("deleter", "openpilot.system.loggerd.deleter", always_run),
+  # BogPilot Log Upload (not the comma uploader above): runs only offroad AND with Developer > BogPilot Log Upload on
+  # (off by default); sends only what the driver queued, cleaned on the device, Wi-Fi only. Its own switch: it does not
+  # follow comma pairing or NoUploads / DisableOnroadUploads (comma connect uploads). docs/tesla/DIVERGENCES_log_upload.md
+  PythonProcess("bogpilot_log_uploadd", "openpilot.system.bogpilot.log_upload.uploaderd", bogpilot_log_upload_wanted),
   PythonProcess("dmonitoringd", "openpilot.selfdrive.monitoring.dmonitoringd", driverview, enabled=(WEBCAM or not PC)),
   PythonProcess("qcomgpsd", "openpilot.system.qcomgpsd.qcomgpsd", qcomgps, enabled=COMMA_HARDWARE),
   PythonProcess("pandad", "openpilot.selfdrive.pandad.pandad", always_run),

@@ -1,0 +1,460 @@
+#!/usr/bin/env python3
+"""BogPilot log upload process ("bogpilot_log_uploadd"). Separate from the comma uploader (system/loggerd/uploader.py).
+
+The manager starts it only while offroad AND Developer > Log Upload is on (common.manager_condition), and stops it
+the moment the car turns on, so it never runs next to the driving processes. It also runs at nice 19 / idle I/O,
+writes no Params (status goes to a small file in /dev/shm), and does one item at a time.
+
+Per item: lock the segment (deleter.py skips dirs with a *.lock) -> scrub in a child process -> sha256 ->
+init upload -> 8 MB chunks (the server reports chunks it already has, so a reboot, Wi-Fi drop or car start
+resumes) -> complete -> unlock and drop the staging copy. Nothing is sent unless the user queued it.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from openpilot.system.bogpilot.log_upload import common as C
+
+CHUNK_SIZE = 8 * 1024 * 1024
+RATE_CAP_BPS = 2 * 1024 * 1024
+MIN_FREE_BYTES = 6 * 1024 ** 3          # above deleter.py's 5 GB floor
+SCRUB_TIMEOUT_S = 1800
+ITEM_GIVE_UP_S = 24 * 3600
+BACKOFF_S = (5, 15, 30, 60, 120, 300, 600)
+ID_RE = re.compile(r"\A[A-Za-z0-9]{8,64}\Z")
+TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{32,128}\Z")
+WIFI_TYPES = ("wifi", "ethernet")
+
+
+def _now() -> float:
+  return time.time()
+
+
+def build_id() -> str:
+  try:
+    from openpilot.common.version import get_build_metadata
+    return (get_build_metadata().openpilot.git_commit or "")[:9]
+  except Exception:
+    return ""
+
+
+def car_profile() -> str:
+  try:
+    from openpilot.common.params import Params
+    from openpilot.cereal import car
+    raw = Params().get("CarParamsPersistent")
+    if raw:
+      with car.CarParams.from_bytes(raw) as cp:
+        return str(cp.carFingerprint)[:40]
+  except Exception:
+    pass
+  return "unknown"
+
+
+def sha256_file(p: Path) -> str:
+  h = hashlib.sha256()
+  with open(p, "rb") as f:
+    for b in iter(lambda: f.read(1 << 20), b""):
+      h.update(b)
+  return h.hexdigest()
+
+
+def network_ok_from_device_state(ds) -> tuple[bool, str]:
+  """Wi-Fi (or Ethernet) and not metered. Anything else, including no deviceState yet, waits."""
+  if ds is None:
+    return False, "Waiting for Wi-Fi"
+  try:
+    t = str(ds.networkType)
+    metered = bool(ds.networkMetered)
+  except Exception:
+    return False, "Waiting for Wi-Fi"
+  if t not in WIFI_TYPES or metered:
+    return False, "Waiting for Wi-Fi (cellular is not used)"
+  return True, ""
+
+
+def run_scrub_child(args: list[str]) -> dict:
+  cmd = [sys.executable, "-m", "openpilot.system.bogpilot.log_upload.scrub", *args]
+  try:
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=SCRUB_TIMEOUT_S)
+  except subprocess.TimeoutExpired:
+    return {"ok": False, "error": "scrub timed out"}
+  for line in reversed((p.stdout or "").strip().splitlines()):
+    try:
+      doc = json.loads(line)
+      if isinstance(doc, dict):
+        return doc
+    except ValueError:
+      continue
+  return {"ok": False, "error": f"scrub failed rc={p.returncode}"}
+
+
+class Uploader:
+  def __init__(self, client_factory=None, network=None, scrub=run_scrub_child, clock=_now, sleep=time.sleep,
+               rate_cap=RATE_CAP_BPS, min_free=MIN_FREE_BYTES):
+    from openpilot.system.bogpilot.log_upload import client as client_mod
+    self.client_mod = client_mod
+    self.client_factory = client_factory or (lambda token: client_mod.Client(token))
+    self.network = network or (lambda: (False, "Waiting for Wi-Fi"))
+    self.scrub = scrub
+    self.clock = clock
+    self.sleep = sleep
+    self.rate_cap = rate_cap
+    self.min_free = min_free
+    self.status: dict = {"state": "idle", "message": ""}
+    self.retry_at = 0.0
+    self.fail_count = 0
+    self._build = None
+    self._profile = None
+
+  # ------------------------------------------------------------ status / small helpers
+  def set_status(self, state: str, message: str = "", **kw) -> None:
+    dev = C.linked()
+    self.status = {"state": state, "message": message, "linked": dev is not None,
+                   "label": (dev or {}).get("label", ""), "t": int(self.clock()), **kw}
+    try:
+      C.write_json_atomic(C.status_path(), self.status, mode=0o644)
+    except OSError:
+      pass
+
+  def token(self) -> str | None:
+    try:
+      fd = os.open(C.token_path(), os.O_RDONLY | os.O_NOFOLLOW)
+      with os.fdopen(fd) as f:
+        t = f.read(256).strip()
+      return t if TOKEN_RE.match(t) else None
+    except OSError:
+      return None
+
+  def _backoff(self) -> None:
+    self.retry_at = self.clock() + BACKOFF_S[min(self.fail_count, len(BACKOFF_S) - 1)]
+    self.fail_count += 1
+
+  def build(self) -> str:
+    if self._build is None:
+      self._build = build_id()
+    return self._build
+
+  def profile(self) -> str:
+    if self._profile is None:
+      self._profile = car_profile()
+    return self._profile
+
+  # ------------------------------------------------------------ link / unlink
+  def handle_unlink(self) -> bool:
+    if not C.unlink_request_path().exists():
+      return False
+    tok = self.token()
+    ok, _ = self.network()
+    if tok and ok:
+      try:
+        self.client_factory(tok).unenroll()
+      except self.client_mod.UploadError:
+        pass   # local unlink still happens; the device can also be revoked on the server
+    self.clear_job(cancel_remote=False)
+    C.remove_quiet(C.token_path())
+    C.remove_quiet(C.device_path())
+    C.remove_quiet(C.unlink_request_path())
+    self.set_status("idle", "Unlinked")
+    return True
+
+  def handle_link(self) -> bool:
+    req = C.read_json(C.link_request_path())
+    if req is None:
+      return False
+    code = C.normalize_invite(str(req.get("invite_code", ""))) if isinstance(req, dict) else None
+    if code is None:
+      C.remove_quiet(C.link_request_path())
+      self.set_status("idle", "Invite code format is wrong")
+      return True
+    ok, why = self.network()
+    if not ok:
+      self.set_status("waiting_network", why)
+      return True
+    if self.clock() < self.retry_at:
+      return True
+    try:
+      doc = self.client_factory(None).enroll(code, self.build(), self.profile())
+    except self.client_mod.UploadError as e:
+      if e.retry:
+        self._backoff()
+        self.set_status("linking", "Server not reachable, retrying")
+      else:
+        C.remove_quiet(C.link_request_path())
+        self.set_status("idle", "Invite code not accepted" if e.status in (400, 403, 404, 409, 410) else str(e))
+      return True
+    tok, dev_id = str(doc.get("token", "")), str(doc.get("device_id", ""))
+    if not TOKEN_RE.match(tok) or not ID_RE.match(dev_id):
+      C.remove_quiet(C.link_request_path())
+      self.set_status("idle", "Server reply was not valid")
+      return True
+    C.upload_root().mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = C.token_path().with_name(".device_token.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+      f.write(tok)
+    os.replace(tmp, C.token_path())
+    label = re.sub(r"[^A-Za-z0-9 _.-]", "", str(doc.get("label", "")))[:40]
+    C.write_json_atomic(C.device_path(), {"device_id": dev_id, "label": label, "linked_at": int(self.clock())})
+    C.remove_quiet(C.link_request_path())
+    self.fail_count = 0
+    self.set_status("idle", "Linked")
+    return True
+
+  # ------------------------------------------------------------ job state
+  def load_job(self) -> dict | None:
+    q = C.read_json(C.queue_path())
+    j = C.read_json(C.journal_path())
+    if isinstance(q, dict) and (not isinstance(j, dict) or j.get("id") != q.get("id")):
+      j = self.expand(q)
+      C.write_json_atomic(C.journal_path(), j)
+    return j if isinstance(j, dict) and j.get("items") is not None else None
+
+  def expand(self, q: dict) -> dict:
+    kind = q.get("kind")
+    items = []
+    if kind == "errorlogs":
+      logs = C.list_error_logs()
+      if logs:
+        items.append({"type": "errorlogs", "files": [e.path for e in logs], "state": "pending"})
+    elif kind in ("all_rlogs", "rlog"):
+      segs = {s.name: s for s in C.list_segments()}
+      names = list(segs) if kind == "all_rlogs" else [n for n in q.get("segments", []) if n in segs]
+      for n in names:
+        items.append({"type": "rlog", "segment": n, "rlog": segs[n].rlog, "state": "pending"})
+    return {"id": q.get("id"), "kind": kind, "items": items, "created": q.get("created", int(self.clock()))}
+
+  def save_job(self, job: dict) -> None:
+    C.write_json_atomic(C.journal_path(), job)
+
+  def clear_job(self, cancel_remote: bool = True) -> None:
+    job = C.read_json(C.journal_path())
+    tok = self.token()
+    if isinstance(job, dict):
+      for it in job.get("items", []):
+        if cancel_remote and tok and it.get("upload_id") and it.get("state") not in ("done", "failed"):
+          try:
+            self.client_factory(tok).cancel(it["upload_id"])
+          except self.client_mod.UploadError:
+            pass
+        if it.get("type") == "rlog":
+          self.unlock(it["segment"])
+    shutil.rmtree(C.staging_dir(), ignore_errors=True)
+    for p in (C.queue_path(), C.journal_path(), C.cancel_path(), C.pause_path()):
+      C.remove_quiet(p)
+
+  def lock(self, segment: str) -> bool:
+    d = C.log_root() / segment
+    if not d.is_dir() or d.is_symlink():
+      return False
+    try:
+      C.touch(d / C.UPLOAD_LOCK)
+      return True
+    except OSError:
+      return False
+
+  def unlock(self, segment: str) -> None:
+    if C.SEGMENT_RE.match(segment or ""):
+      C.remove_quiet(C.log_root() / segment / C.UPLOAD_LOCK)
+
+  def release_stale_locks(self) -> None:
+    for s in C.list_segments():
+      C.remove_quiet(C.log_root() / s.name / C.UPLOAD_LOCK)
+
+  def summary(self, job: dict) -> dict:
+    items = job.get("items", [])
+    return {"job_kind": job.get("kind"), "items_total": len(items),
+            "items_done": sum(1 for i in items if i.get("state") == "done"),
+            "items_failed": sum(1 for i in items if i.get("state") in ("failed", "skipped"))}
+
+  # ------------------------------------------------------------ one item
+  def prepare(self, job: dict, idx: int, it: dict) -> bool:
+    """Scrub into staging. Returns True when the item is staged (or finished as failed/skipped)."""
+    stage = C.staging_dir()
+    stage.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if shutil.disk_usage(stage).free < self.min_free:
+      self.set_status("waiting", "Not enough free storage to prepare the upload", **self.summary(job))
+      return False
+    out = stage / f"{idx:05d}"
+    shutil.rmtree(out, ignore_errors=True)
+    if it["type"] == "rlog":
+      if not self.lock(it["segment"]):
+        it.update(state="skipped", error="drive was deleted")
+        return True
+      self.set_status("scrubbing", f"Removing personal data {idx + 1}/{len(job['items'])}", **self.summary(job))
+      res = self.scrub(["rlog", str(C.log_root() / it["segment"] / it["rlog"]), str(out)])
+    else:
+      self.set_status("scrubbing", "Removing personal data from error logs", **self.summary(job))
+      res = self.scrub(["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]])
+    if not res.get("ok"):
+      it.update(state="failed", error="privacy check did not pass" if res.get("hits") else str(res.get("error", "scrub failed"))[:120])
+      self.unlock(it.get("segment", ""))
+      return True
+    p = Path(res["output"])
+    if not p.is_file() or out not in p.parents:
+      it.update(state="failed", error="scrub output missing")
+      return True
+    it.update(state="staged", staged=str(p), size=p.stat().st_size, sha256=sha256_file(p), scrub_s=res.get("elapsed_s"))
+    return True
+
+  def meta(self, it: dict, token: str) -> dict:
+    m = {"scrubbed": True, "build": self.build(), "car_profile": self.profile(), "scrub_tool": "bogpilot_rlog_sanitize"}
+    if it["type"] == "rlog":
+      mt = C.SEGMENT_RE.match(it["segment"])
+      seg = next((s for s in C.list_segments() if s.name == it["segment"]), None)
+      m.update(route_key=hmac.new(token.encode(), mt.group("route").encode(), hashlib.sha256).hexdigest()[:16],
+               segment=int(mt.group("seg")), duration_s=C.SEGMENT_SECONDS,
+               start_minute=int(seg.start_time // 60 * 60) if seg else 0)
+    return m
+
+  def send(self, job: dict, idx: int, it: dict, token: str) -> str:
+    """Returns 'sent' (item finished, sent or failed), 'wait' (pause/network/backoff) or 'stop' (cancel or unlinked)."""
+    cl = self.client_factory(token)
+    kind = "rlog" if it["type"] == "rlog" else "errorlog"
+    try:
+      init = cl.init_upload(kind, it["size"], it["sha256"], CHUNK_SIZE, self.meta(it, token))
+      up_id = str(init.get("upload_id", ""))
+      if not ID_RE.match(up_id):
+        raise self.client_mod.UploadError("bad upload id", 502, retry=True)
+      it["upload_id"] = up_id
+      chunk = int(init.get("chunk_size") or CHUNK_SIZE)
+      if not 64 * 1024 <= chunk <= CHUNK_SIZE:
+        raise self.client_mod.UploadError("bad chunk size", 502, retry=True)
+      have = {int(n) for n in init.get("received", []) if str(n).isdigit()}
+      self.save_job(job)
+      n_chunks = max(1, -(-it["size"] // chunk))
+      with open(it["staged"], "rb") as f:
+        for n in range(n_chunks):
+          if C.cancel_path().exists():
+            return "stop"
+          if C.pause_path().exists():
+            return "wait"
+          ok, why = self.network()
+          if not ok:
+            self.set_status("waiting_network", why, **self.summary(job))
+            return "wait"
+          if n in have:
+            continue
+          f.seek(n * chunk)
+          data = f.read(chunk)
+          t0 = time.monotonic()
+          cl.put_chunk(up_id, n, data)
+          dt = time.monotonic() - t0
+          if self.rate_cap:
+            self.sleep(max(0.0, len(data) / self.rate_cap - dt))
+          self.set_status("uploading", f"Uploading {idx + 1}/{len(job['items'])}", item_progress=round((n + 1) / n_chunks, 3),
+                          **self.summary(job))
+      cl.complete(up_id)
+    except self.client_mod.UploadError as e:
+      if e.status == 401:
+        self.set_status("error", "This device is not linked (or was revoked)", **self.summary(job))
+        return "stop"
+      if e.retry and self.clock() - it.setdefault("first_try", int(self.clock())) < ITEM_GIVE_UP_S:
+        self._backoff()
+        self.set_status("waiting", "Server not reachable, retrying", **self.summary(job))
+        return "wait"
+      it.update(state="failed", error=str(e)[:120])
+      self.finish_item(it)
+      return "sent"
+    it["state"] = "done"
+    self.fail_count = 0
+    self.finish_item(it)
+    return "sent"
+
+  def finish_item(self, it: dict) -> None:
+    if it.get("staged"):
+      shutil.rmtree(Path(it["staged"]).parent, ignore_errors=True)
+      it.pop("staged", None)
+    if it.get("type") == "rlog":
+      self.unlock(it["segment"])
+
+  # ------------------------------------------------------------ main step
+  def step(self) -> str:
+    if self.handle_unlink():
+      return "unlink"
+    if self.handle_link():
+      return "link"
+    job = self.load_job()
+    if job is None:
+      if self.status.get("state") not in ("idle", "done", "cancelled", "error"):
+        self.set_status("idle", "")
+      return "idle"
+    if C.cancel_path().exists():
+      self.clear_job()
+      self.set_status("cancelled", "Cancelled")
+      return "cancelled"
+    if C.pause_path().exists():
+      self.set_status("paused", "Paused", **self.summary(job))
+      return "paused"
+    token = self.token()
+    if token is None:
+      self.set_status("error", "Link this device first (Developer > Log Upload)", **self.summary(job))
+      return "unlinked"
+    pending = [(i, it) for i, it in enumerate(job["items"]) if it.get("state") in ("pending", "staged")]
+    if not pending:
+      s = self.summary(job)
+      for p in (C.queue_path(), C.journal_path()):
+        C.remove_quiet(p)
+      self.set_status("done", "Done" if s["items_failed"] == 0 else f"Done, {s['items_failed']} not sent", **s)
+      return "done"
+    if self.clock() < self.retry_at:
+      return "backoff"
+    ok, why = self.network()
+    if not ok:
+      self.set_status("waiting_network", why, **self.summary(job))
+      return "network"
+    idx, it = pending[0]
+    if it["state"] == "pending":
+      if not self.prepare(job, idx, it):
+        return "storage"
+      self.save_job(job)
+      if it["state"] != "staged":
+        return "item"
+    r = self.send(job, idx, it, token)
+    self.save_job(job)
+    if r == "stop" and C.cancel_path().exists():
+      self.clear_job()
+      self.set_status("cancelled", "Cancelled")
+    return r
+
+
+def _lower_priority() -> None:
+  try:
+    os.nice(19)
+  except OSError:
+    pass
+  try:
+    import psutil
+    psutil.Process().ionice(psutil.IOPRIO_CLASS_IDLE)
+  except Exception:
+    pass
+
+
+def main() -> None:
+  _lower_priority()
+  import openpilot.cereal.messaging as messaging
+  sm = messaging.SubMaster(["deviceState"])
+
+  def network():
+    sm.update(0)
+    return network_ok_from_device_state(sm["deviceState"] if sm.seen["deviceState"] else None)
+
+  up = Uploader(network=network)
+  up.release_stale_locks()
+  up.set_status("idle", "")
+  while True:
+    r = up.step()
+    time.sleep(0.2 if r in ("item", "sent", "link") else 1.0)
+
+
+if __name__ == "__main__":
+  main()
