@@ -49,8 +49,11 @@ class UIState:
   def _initialize(self):
     self.params = Params()
     # BogPilot: gpsLocationExternal (u-blox) or gpsLocation (qcomgpsd), the same choice selfdrived and timed make.
-    # UbloxAvailable is a persistent param, so it already holds this device's receiver when the UI starts.
+    # UbloxAvailable is a persistent param, so after the first boot it already holds this device's receiver when the UI
+    # starts. On the very first boot the manager may write it after the UI has started: update_params re-reads it while
+    # offroad and update() swaps this one subscription (_swap_gps_service) before the drive starts.
     self.gps_service: str = get_gps_location_service(self.params)
+    self._gps_service_wanted: str = self.gps_service
     _ui_services = [
         "modelV2",
         "controlsState",
@@ -151,11 +154,42 @@ class UIState:
       self._params_thread = threading.Thread(target=self._params_refresh_worker, daemon=True)
       self._params_thread.start()
 
+    self._follow_gps_service()
     self.sm.update(0)
     self._update_state()
     self._update_status()
     self._update_chestnut_state()
     device.update()
+
+  def _refresh_gps_service_wanted(self) -> None:
+    # BogPilot: params thread (PARAM_UPDATE_TIME, not the frame rate), offroad only: the GPS receiver the manager saved;
+    # update() swaps the subscription if it differs (first boot)
+    if not self.started:
+      self._gps_service_wanted = get_gps_location_service(self.params)
+
+  def _follow_gps_service(self) -> None:
+    # one string compare per frame; the param itself is read on the params thread
+    if not self.started and self._gps_service_wanted != self.gps_service:
+      self._swap_gps_service(self._gps_service_wanted)
+
+  def _swap_gps_service(self, new: str) -> None:
+    """BogPilot: replace the one GPS subscription (first boot: UbloxAvailable written after the UI started). A new
+    SubMaster with the same services but the GPS one, carrying over every other service's last message and state, so
+    nothing else sees a gap; the old sockets close with the old SubMaster. Offroad only, at most once per change."""
+    old_sm, old = self.sm, self.gps_service
+    if new == old or new not in SERVICE_LIST:
+      self._gps_service_wanted = old
+      return
+    services = [new if s == old else s for s in old_sm.services]
+    sm = messaging.SubMaster(services)
+    for s in services:
+      if s == new:
+        continue
+      for attr in ("seen", "recv_time", "recv_frame", "logMonoTime", "alive", "freq_ok", "valid", "data", "freq_tracker"):
+        getattr(sm, attr)[s] = getattr(old_sm, attr)[s]
+    sm.frame = old_sm.frame
+    self.sm, self.gps_service = sm, new
+    cloudlog.info(f"ui: GPS subscription {old} -> {new}")
 
   def _params_refresh_worker(self):
     drop_realtime()
@@ -257,6 +291,7 @@ class UIState:
         self.has_longitudinal_control = self.CP.openpilotLongitudinalControl
 
     self.recording_audio = self.params.get_bool("RecordAudio") and self.started
+    self._refresh_gps_service_wanted()
     self.is_metric = self.params.get_bool("IsMetric")
     self.always_on_dm = self.params.get_bool("AlwaysOnDM")
     self.experimental_mode = self.params.get_bool("ExperimentalMode")

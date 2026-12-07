@@ -261,5 +261,67 @@ class TestHudWiring(unittest.TestCase):
       self.assertFalse(H.update_no_gps(ind, 106.0))
 
 
+class TestFirstBootGpsService(unittest.TestCase):
+  """First boot: UbloxAvailable is written by the manager after the UI has started. The UI re-reads it offroad (params
+  thread) and swaps its one GPS subscription before the drive; onroad it never swaps."""
+
+  def make(self, ublox, started=False):
+    from openpilot.cereal import messaging
+    from openpilot.selfdrive.ui.ui_state import UIState
+    st = object.__new__(UIState)
+    st.params = NS(get_bool=lambda k: k == "UbloxAvailable" and ublox[0])
+    st.started = started
+    st.gps_service = "gpsLocation"           # what a first boot starts with (param not saved yet)
+    st._gps_service_wanted = "gpsLocation"
+    st.sm = messaging.SubMaster(["deviceState", "carState", "gpsLocation"])
+    return st
+
+  def test_swaps_once_offroad_and_keeps_the_rest(self):
+    ublox = [False]
+    st = self.make(ublox)
+    old = st.sm
+    old.frame, old.recv_frame["deviceState"], old.seen["deviceState"], old.recv_time["carState"] = 77, 42, True, 12.5
+    st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertIs(st.sm, old)                                  # nothing saved yet / qcom: no swap
+    ublox[0] = True                                            # the manager saves the u-blox receiver
+    st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertEqual(st.gps_service, "gpsLocationExternal")
+    self.assertEqual(st.sm.services, ["deviceState", "carState", "gpsLocationExternal"])   # still one GPS socket
+    self.assertNotIn("gpsLocation", st.sm.sock)
+    self.assertEqual((st.sm.frame, st.sm.recv_frame["deviceState"], st.sm.seen["deviceState"], st.sm.recv_time["carState"]),
+                     (77, 42, True, 12.5))
+    swapped = st.sm
+    for _ in range(5):                                         # no further swaps while it stays the same
+      st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertIs(st.sm, swapped)
+    from openpilot.cereal import log
+    msg = log.Event.new_message(gpsLocationExternal={"hasFix": True}, valid=True)
+    st.sm.update_msgs(100.0, [msg.as_reader()])               # messages on the new service land
+    self.assertTrue(st.sm.updated["gpsLocationExternal"] and st.sm["gpsLocationExternal"].hasFix)
+
+  def test_never_swaps_onroad(self):
+    ublox = [True]
+    st = self.make(ublox, started=True)
+    old = st.sm
+    st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertIs(st.sm, old)
+    self.assertEqual(st.gps_service, "gpsLocation")
+    st._gps_service_wanted = "gpsLocationExternal"             # even if a re-read slipped in, onroad keeps the socket
+    st._follow_gps_service()
+    self.assertIs(st.sm, old)
+    st.started = False                                         # the next offroad moment swaps
+    st._follow_gps_service()
+    self.assertEqual(st.gps_service, "gpsLocationExternal")
+
+  def test_wired_on_the_params_thread_and_before_the_frame_update(self):
+    src = (UI / "ui_state.py").read_text()
+    upd = src[src.index("  def update(self) -> None:"):src.index("  def _follow_gps_service")]
+    self.assertLess(upd.index("self._follow_gps_service()"), upd.index("self.sm.update(0)"))
+    params = src[src.index("  def update_params(self) -> None:"):]
+    self.assertIn("self._refresh_gps_service_wanted()", params)
+    follow = src[src.index("  def _follow_gps_service"):src.index("  def _swap_gps_service")]
+    self.assertNotIn("self.params", follow)                    # the frame path never reads a param
+
+
 if __name__ == "__main__":
   unittest.main()
