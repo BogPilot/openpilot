@@ -124,5 +124,57 @@ class TestLayout(Base):
       self.assertNotIn(INLINE_TITLE, [item.title for item in layout.scroller._items][1:])
 
 
+  def _fake_measure(self, rl):
+    return lambda font, text, size, spacing=0: rl.Vector2(len(text) * 20, size)
+
+  def test_value_pill_fits_the_selected_model_name(self):
+    from openpilot.selfdrive.ui.bogpilot import bogpilot_model_selector as bms
+    rl, gui_app, mock = self._gui()
+    name = "Cheddar (comma.ai)"
+    fx.install_model(self.root, "cheddar", name=name)
+    with mock.patch.object(gui_app, "font", lambda *a: rl.Font()), \
+         mock.patch("openpilot.system.ui.lib.text_measure.measure_text_cached", self._fake_measure(rl)):
+      c = self.ctrl()
+      self.assertTrue(c.select("cheddar").ok)
+      layout = create_driving_model_layout(c)
+      layout.show_event()
+      inline = layout.scroller._items[1].action_item
+      minus, value, plus = inline._button_widths
+      self.assertEqual((minus, plus), (150, 150))
+      self.assertEqual(value, len(name) * 20 + 1 + 2 * bms.VALUE_PAD)   # the whole name fits inside the pill
+      self.assertEqual(inline.buttons[1](), name)
+
+  def test_a_very_long_model_name_is_shortened_inside_the_pill(self):
+    from openpilot.selfdrive.ui.bogpilot import bogpilot_model_selector as bms
+    rl, gui_app, mock = self._gui()
+    fx.install_model(self.root, "long", name="A Very Long Community Driving Model Name v2")
+    with mock.patch.object(gui_app, "font", lambda *a: rl.Font()), \
+         mock.patch("openpilot.system.ui.lib.text_measure.measure_text_cached", self._fake_measure(rl)):
+      c = self.ctrl()
+      self.assertTrue(c.select("long").ok)
+      layout = create_driving_model_layout(c)
+      layout.show_event()
+      inline = layout.scroller._items[1].action_item
+      self.assertEqual(inline._button_widths[1], bms.VALUE_MAX_WIDTH)
+      text = inline.buttons[1]()
+      self.assertTrue(text.endswith("..."), text)
+      self.assertLessEqual(len(text) * 20, bms.VALUE_MAX_WIDTH - 2 * bms.VALUE_PAD)
+
+  def test_open_description_is_measured_again_at_the_page_width(self):
+    rl, gui_app, mock = self._gui()
+    with mock.patch.object(gui_app, "font", lambda *a: rl.Font()):
+      layout = create_driving_model_layout(self.ctrl())
+      layout.show_event()
+      status = layout.scroller._items[0]
+      self.assertTrue(status.description_visible)
+      self.assertIsNone(layout._fit_width)   # opened before the first layout: measured again on the next frame
+      calls = []
+      with mock.patch.object(type(status), "get_item_height", lambda item, font, w: calls.append(w) or 321.0):
+        layout._fit_open_rows(1560)
+        layout._fit_open_rows(1560)   # same width: not measured again
+      self.assertEqual(calls, [1520])
+      self.assertEqual(status._rect.height, 321.0)
+
+
 if __name__ == "__main__":
   unittest.main()

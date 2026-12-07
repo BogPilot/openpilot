@@ -474,6 +474,40 @@ class TestMenuNative(NativeCase):
         self.assertGreaterEqual(pr.y, r.y)
         self.assertLessEqual(pr.y + pr.height, r.y + r.height)
 
+  def test_crowded_rows_shrink_their_pills_to_fit(self):
+    """AP1 with Jetlink on: Driving Controls has four pills and Vehicle Settings three. They lose padding and then font
+    size until every pill is inside the row (the last one used to run off the right screen edge)."""
+    from unittest import mock
+    from openpilot.selfdrive.ui.bogpilot import jetlink_model_picker, tesla_tuning_menu
+    from openpilot.selfdrive.ui.layouts.settings.bogpilot import menu_sections
+    from openpilot.selfdrive.ui.layouts.settings.menu_097 import build_menu
+    from openpilot.system.ui.lib.text_measure import measure_text_cached
+    with mock.patch.object(jetlink_model_picker, "pill_visible", lambda *a, **k: True), \
+         mock.patch.object(tesla_tuning_menu, "pill_visible", lambda *a, **k: True):
+      self.menu.hide_event()
+      self.menu = build_menu(menu_sections(), store=self.store, can_edit=lambda: True, show_warning=self.warned.append)
+      self.menu.show_event()
+      self.draw()
+      rows = {r.title: r for r in self.home_rows() if r.is_visible}
+      for title, count in (("Driving Controls", 4), ("Vehicle Settings", 3)):
+        row = rows[title]
+        r = row._rect
+        right = row.get_right_item_rect(r)
+        pills = row.action_item.pill_rects(right)
+        self.assertEqual(len(pills), count, title)
+        font, _ = row.action_item._fit(right.width)
+        self.assertLess(font, 40, title)   # these rows do not fit at full size on the 3X
+        title_w = measure_text_cached(row._font, row.title, 50).x
+        for _key, text, pr in pills:
+          self.assertGreater(pr.x, r.x + 20 + 80 + 20 + title_w, text)
+          self.assertLessEqual(pr.x + pr.width, r.x + r.width + 1, text)
+          self.assertLessEqual(measure_text_cached(row.action_item._font, text, font).x, pr.width, text)
+      # rows that fit keep the full-size pills
+      for title in ("Tuning Level", "System Settings"):
+        row = rows[title]
+        right = row.get_right_item_rect(row._rect)
+        self.assertEqual(row.action_item._fit(right.width), (40, row.action_item._widths()), title)
+
   def test_every_row_has_help_and_an_icon_and_a_level_gate_free_home(self):
     from openpilot.selfdrive.ui.bogpilot.toggle_help import HELP, resolve
     for row in self.home_rows():

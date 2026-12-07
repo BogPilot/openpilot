@@ -21,6 +21,9 @@ INLINE_TITLE = "Driving Model"
 INLINE_DESC = ("Step through the usable models with - and +. A change is confirmed first, can only be made while the car "
                "is off, and applies from the next drive.")
 _REFRESH_S = 1.0
+VALUE_FONT_SIZE = 40      # the value pill's text size (GatedMultipleButtonAction)
+VALUE_PAD = 30            # space left and right of the model name inside the value pill
+VALUE_MAX_WIDTH = 640     # longer names are shortened with ...
 
 
 @dataclass(frozen=True)
@@ -283,14 +286,15 @@ def offroad_gate():
 def create_driving_model_layout(controller=None):
   import time
 
-  from openpilot.system.ui.lib.application import gui_app
+  from openpilot.system.ui.lib.application import FontWeight, gui_app
   from openpilot.system.ui.lib.multilang import tr
+  from openpilot.system.ui.lib.text_measure import measure_text_cached
   from openpilot.system.ui.widgets import DialogResult, Widget
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-  from openpilot.system.ui.widgets.list_view import button_item, text_item
+  from openpilot.system.ui.widgets.list_view import ITEM_PADDING, button_item, text_item
   from openpilot.system.ui.widgets.scroller_tici import Scroller
   from openpilot.selfdrive.ui.bogpilot.toggle_help import attach_help
-  from openpilot.selfdrive.ui.bogpilot.gated_actions import MINUS, PLUS, gated_value_step_item
+  from openpilot.selfdrive.ui.bogpilot.gated_actions import MINUS, PLUS, STEP_BUTTON_WIDTH, gated_value_step_item
 
   if controller is None:
     from openpilot.selfdrive.ui.bogpilot import onroad_policy
@@ -307,12 +311,31 @@ def create_driving_model_layout(controller=None):
       self._refreshed_at = 0.0
       self._visible = False
       self._busy = False   # a download is running in the background
+      self._fit_width = None   # page width the open descriptions were measured at (None: measure on the next frame)
+      self._value_font = gui_app.font(FontWeight.MEDIUM)
+
+    def _value_width(self):
+      """Width of the inline row's value pill: the longest usable model name fits, within VALUE_MAX_WIDTH."""
+      names = [n for _, n in (self._snapshot.choices if self._snapshot else ())] or [STOCK_NAME]
+      text = max(measure_text_cached(self._value_font, n, VALUE_FONT_SIZE).x for n in names)
+      return int(min(VALUE_MAX_WIDTH, max(STEP_BUTTON_WIDTH, int(text) + 1 + 2 * VALUE_PAD)))
+
+    def _fit_value(self, name, width):
+      """`name`, shortened with ... when it is wider than the value pill."""
+      room = width - 2 * VALUE_PAD
+      if measure_text_cached(self._value_font, name, VALUE_FONT_SIZE).x <= room:
+        return name
+      while len(name) > 1 and measure_text_cached(self._value_font, name + "...", VALUE_FONT_SIZE).x > room:
+        name = name[:-1]
+      return name.rstrip() + "..."
 
     def _inline_row(self):
       """[-] [model name] [+], the Alert Volume value-row style. Taps ask first; nothing is saved without a yes."""
+      value_width = self._value_width()
+
       def value():
         lines = inline_text(self._snapshot) if self._snapshot else []
-        return lines[1][2:-2] if lines else STOCK_NAME
+        return self._fit_value(lines[1][2:-2] if lines else STOCK_NAME, value_width)
 
       def stepped(direction):
         target = step_target(self._snapshot, direction) if self._snapshot else None
@@ -326,7 +349,8 @@ def create_driving_model_layout(controller=None):
 
       row = gated_value_step_item(lambda: tr(INLINE_TITLE), lambda: tr(INLINE_DESC), value,
                                   on_minus=lambda: stepped(-1), on_plus=lambda: stepped(1), minus=MINUS, plus=PLUS,
-                                  selected_index=1, button_width=150, enabled=enabled,
+                                  selected_index=1, button_widths=[STEP_BUTTON_WIDTH, value_width, STEP_BUTTON_WIDTH],
+                                  enabled=enabled,
                                   default_text=lambda: STOCK_NAME,
                                   is_default=lambda: bool(self._snapshot is None or self._snapshot.pick == STOCK_ID),
                                   translate=tr)
@@ -424,6 +448,17 @@ def create_driving_model_layout(controller=None):
           item._set_description_visible(True)
         except Exception:
           item.description_visible = True
+      # Opened before the rows were laid out, so their text was measured at the default row width (too tall, leaving a
+      # big empty gap above the rows below). Measure again at the page width on the next frame.
+      self._fit_width = None
+
+    def _fit_open_rows(self, width):
+      if self._fit_width == width:
+        return
+      self._fit_width = width
+      for item in self._open_desc:
+        if getattr(item, "description_visible", False):
+          item._rect.height = item.get_item_height(item._font, int(width - ITEM_PADDING * 2))
 
     def _confirm(self, model_id, name):
       row = next((r for r in (self._snapshot.rows if self._snapshot else ()) if r.id == model_id), None)
@@ -463,6 +498,7 @@ def create_driving_model_layout(controller=None):
     def _render(self, rect):
       self._refresh_ui(force=False)
       if self.scroller is not None:
+        self._fit_open_rows(rect.width)
         self.scroller.render(rect)
 
   return DrivingModelLayout()

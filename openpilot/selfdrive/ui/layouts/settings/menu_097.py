@@ -279,6 +279,8 @@ def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None,
   PILL_FONT = 40
   PILL_PAD = 38
   PILL_MIN = 170
+  PILL_PAD_MIN = 16    # a row whose pills do not fit first loses padding, then font size, down to these
+  PILL_FONT_MIN = 26
   SUBTITLE_FONT = 36
   SUBTITLE_GAP = 4
   SUBTITLE_MIN = 26
@@ -303,29 +305,50 @@ def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None,
       return [max(PILL_MIN, int(measure_text_cached(self._font, text, PILL_FONT).x) + 2 * PILL_PAD + 1)
               for _, text in self._labels()]
 
+    def _fit(self, room: float):
+      """(font size, widths) for the pills inside `room` px: the full size when they fit, otherwise less padding and then a
+      smaller font, so the last pill is never cut off at the screen edge."""
+      labels = self._labels()
+      widths = self._widths()
+      gaps = RIGHT_ITEM_PADDING * max(0, len(widths) - 1)
+      if not labels or sum(widths) + gaps <= room:
+        return PILL_FONT, widths
+      room -= RIGHT_ITEM_PADDING   # keep a gap after the row title
+      font = PILL_FONT
+      texts = [measure_text_cached(self._font, text, font).x for _, text in labels]
+      pad = (room - gaps - sum(texts)) / (2 * len(texts))
+      if pad < PILL_PAD_MIN:
+        pad = PILL_PAD_MIN
+        font = max(PILL_FONT_MIN, int(PILL_FONT * (room - gaps - 2 * pad * len(texts)) / max(1.0, sum(texts))))
+        texts = [measure_text_cached(self._font, text, font).x for _, text in labels]
+      return font, [int(t + 2 * min(pad, PILL_PAD)) for t in texts]
+
     def get_width_hint(self) -> float:
       widths = self._widths()
       return sum(widths) + RIGHT_ITEM_PADDING * max(0, len(widths) - 1)
 
     def pill_rects(self, rect: rl.Rectangle):
       y = rect.y + (rect.height - BUTTON_HEIGHT) / 2
-      out, x = [], rect.x
-      for (key, text), w in zip(self._labels(), self._widths(), strict=True):
+      widths = self._fit(rect.width)[1]
+      used = sum(widths) + RIGHT_ITEM_PADDING * max(0, len(widths) - 1)
+      out, x = [], rect.x + max(0.0, rect.width - used)   # right-aligned, as the full-size pills are
+      for (key, text), w in zip(self._labels(), widths, strict=True):
         out.append((key, text, rl.Rectangle(x, y, w, BUTTON_HEIGHT)))
         x += w + RIGHT_ITEM_PADDING
       return out
 
     def _render(self, rect):
       selected = self._selected() if self._selected else None
+      font_size = self._fit(rect.width)[0]
       for key, text, r in self.pill_rects(rect):
         down = self.enabled and self.is_pressed and rl.check_collision_point_rec(rl.get_mouse_position(), r)
         color = GREEN if key == selected else (PRESSED if down else GRAY)
         if not self.enabled:
           color = rl.Color(color.r, color.g, color.b, 150)
         rl.draw_rectangle_rounded(r, 1.0, 20, color)
-        size = measure_text_cached(self._font, text, PILL_FONT)
+        size = measure_text_cached(self._font, text, font_size)
         tc = rl.Color(228, 228, 228, 255) if self.enabled else rl.Color(150, 150, 150, 255)
-        rl.draw_text_ex(self._font, text, rl.Vector2(r.x + (r.width - size.x) / 2, r.y + (r.height - size.y) / 2), PILL_FONT, 0, tc)
+        rl.draw_text_ex(self._font, text, rl.Vector2(r.x + (r.width - size.x) / 2, r.y + (r.height - size.y) / 2), font_size, 0, tc)
 
     def _handle_mouse_release(self, mouse_pos):
       if not self.enabled:
