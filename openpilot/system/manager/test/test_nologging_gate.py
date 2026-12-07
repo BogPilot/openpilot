@@ -51,7 +51,8 @@ class FakeParams:
 class _Proc:
   def __init__(self, name, *args, enabled=True, **kw):
     self.name, self.enabled = name, enabled
-    self.should_run = next((a for a in args if callable(a)), lambda *a, **k: True)   # DaemonProcess without a gate always runs
+    # DaemonProcess takes its gate as condition=; one without a gate always runs
+    self.should_run = kw.get("condition") or next((a for a in args if callable(a)), lambda *a, **k: True)
 
 
 def _module(name, **attrs):
@@ -146,19 +147,42 @@ def test_no_separate_qcamera_encoder_process(env):
 
 
 def test_nologging_keeps_the_comma_connect_link(env):
-  _set(DeviceManagement=1, NoLogging=1)
+  _set(DeviceManagement=1, NoLogging=1, PrimeType=0)
   assert "manage_athenad" in _running(env.pc, True) and "manage_athenad" in _running(env.pc, False)
 
 
 @pytest.mark.parametrize("started", [True, False])
-def test_uploader_runs_by_default_and_stops_with_disable_uploads(env, started):
+@pytest.mark.parametrize("prime", [None, -2, -1, "junk"])
+def test_nothing_goes_to_comma_until_paired(env, started, prime):
+  if prime is not None:
+    _set(PrimeType=prime)
+  running = _running(env.pc, started)
+  assert "uploader" not in running and "manage_athenad" not in running
+  assert {"pandad", "ui"} <= _running(env.pc, True) | running   # the rest of the manager is untouched
+
+
+@pytest.mark.parametrize("started", [True, False])
+@pytest.mark.parametrize("prime", [0, 1, 3, 5])
+def test_uploader_and_athenad_start_once_paired_without_a_restart(env, started, prime):
+  before = _running(env.pc, started)
+  assert "uploader" not in before and "manage_athenad" not in before
+  _set(PrimeType=prime)   # what the UI's PrimeState writes when comma reports the device as paired
+  after = _running(env.pc, started)   # the manager re-evaluates should_run every loop
+  assert {"uploader", "manage_athenad"} <= after
+  assert after - before == {"uploader", "manage_athenad"}
+
+
+@pytest.mark.parametrize("started", [True, False])
+def test_paired_uploader_stops_with_disable_uploads(env, started):
+  _set(PrimeType=0)
   assert "uploader" in _running(env.pc, started)
   _set(DeviceManagement=1, NoUploads=1)
   assert "uploader" not in _running(env.pc, started)
+  assert "manage_athenad" in _running(env.pc, started)   # Disable Uploads is about uploads, not the Connect link
 
 
 def test_disable_onroad_uploads_only_stops_the_uploader_while_driving(env):
-  _set(DeviceManagement=1, NoUploads=1, DisableOnroadUploads=1)
+  _set(PrimeType=0, DeviceManagement=1, NoUploads=1, DisableOnroadUploads=1)
   assert "uploader" not in _running(env.pc, True)
   assert "uploader" in _running(env.pc, False)
 

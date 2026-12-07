@@ -186,16 +186,16 @@ class PythonProcess(ManagerProcess):
 class DaemonProcess(ManagerProcess):
   """Python process that has to stay running across manager restart.
   This is used for athena so you don't lose SSH access when restarting manager."""
-  def __init__(self, name, module, param_name, enabled=True):
+  def __init__(self, name, module, param_name, enabled=True, condition=None):
     self.name = name
     self.module = module
     self.param_name = param_name
     self.enabled = enabled
     self.params = None
+    self.condition = condition  # BogPilot: optional gate; None keeps stock (always run)
 
-  @staticmethod
-  def should_run(started, params, CP):
-    return True
+  def should_run(self, started, params, CP):
+    return True if self.condition is None else bool(self.condition(started, params, CP))
 
   def start(self) -> None:
     if self.params is None:

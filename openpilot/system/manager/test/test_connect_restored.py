@@ -49,10 +49,41 @@ def test_cloud_processes_are_started_by_the_manager():
   src = (OP / "system/manager/process_config.py").read_text()
   for name in CLOUD_PROCS:
     assert f'"{name}"' in src, name
-  assert 'DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid")' in src
+  assert 'DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", condition=paired)' in src
   assert 'PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploads_allowed)' in src
   assert "IsLiveStreaming" in src
   assert '["./camerad"], or_(driverview, livestream),' in src
+
+
+# ---- paired gating (nothing goes to comma until the device is paired) -------------------------------------------------
+
+@pytest.mark.parametrize("value,expected", [(None, False), (-2, False), (-1, False), ("-1", False), ("junk", False),
+                                            (0, True), ("0", True), (2, True), (5, True)])
+def test_is_paired_reads_the_prime_type_the_ui_keeps(value, expected):
+  from openpilot.system.manager.pairing import is_paired
+  assert is_paired(FakeParams(PrimeType=value) if value is not None else FakeParams()) is expected
+
+
+def test_pairing_ui_needs_neither_athenad_nor_the_uploader():
+  """The QR is made on the device (own key, comma's API), so unpaired devices can pair with athenad and the uploader off."""
+  for rel in ["selfdrive/ui/widgets/pairing_dialog.py", "selfdrive/ui/lib/prime_state.py", "selfdrive/ui/lib/api_helpers.py",
+              "selfdrive/ui/mici/layouts/settings/device/prime.py", "selfdrive/ui/widgets/setup.py"]:
+    mods = set(_imports(OP / rel))
+    assert not {m for m in mods if m.startswith("openpilot.system.athena.athenad") or m.startswith("openpilot.system.loggerd")
+                or m.startswith("openpilot.system.athena.manage_athenad")}, (rel, mods)
+
+
+def test_pairing_token_is_made_on_the_device(monkeypatch):
+  jwt = pytest.importorskip("jwt")
+  rsa = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.rsa")
+  from cryptography.hazmat.primitives import serialization
+  key = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+  from openpilot.common import api
+  monkeypatch.setattr(api, "get_key_pair", lambda: ("RS256", key, "unused"))   # throwaway key, never a device key
+  token = api.Api("synthetic-id").get_token({"pair": True})
+  claims = jwt.decode(token, options={"verify_signature": False})
+  assert claims["pair"] is True and claims["identity"] == "synthetic-id"
 
 
 def test_manager_registers_and_skips_cloud_processes_without_an_id():

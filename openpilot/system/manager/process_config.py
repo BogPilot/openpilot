@@ -9,6 +9,7 @@ from openpilot.system.manager.process import PythonProcess, NativeProcess, Daemo
 from openpilot.system.bogpilot.osm.supervisor import manager_condition as bogpilot_mapd_wanted
 from openpilot.system.manager.nologging import no_logging
 from openpilot.system.manager.nouploads import no_uploads
+from openpilot.system.manager.pairing import is_paired
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -34,10 +35,11 @@ def logging_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
 def allow_logging(started: bool, params: Params, CP: car.CarParams) -> bool:
   return logging_allowed(started, params, CP) and logging(started, params, CP)
 
-# BogPilot: Disable Uploads (NoUploads, under DeviceManagement) stops the uploader; Disable Onroad Only
-# (DisableOnroadUploads) stops it only while driving. Default OFF: the uploader runs as in stock.
+# BogPilot: the uploader runs only once the device is paired to a comma account. On top of that, Disable Uploads
+# (NoUploads, under DeviceManagement) stops it; Disable Onroad Only (DisableOnroadUploads) stops it only while driving.
+# Both default OFF, so once paired the uploader runs as in stock.
 def uploads_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return not no_uploads(params, started)
+  return paired(started, params, CP) and not no_uploads(params, started)
 
 def ublox_available() -> bool:
   return os.path.exists('/dev/ttyHS0') and not os.path.exists('/persist/comma/use-quectel-gps')
@@ -69,6 +71,11 @@ def qcomgps(started: bool, params: Params, CP: car.CarParams) -> bool:
 def always_run(started: bool, params: Params, CP: car.CarParams) -> bool:
   return True
 
+# BogPilot: nothing goes to comma (uploads, the athena link) until the device is paired to a comma account. Pairing itself
+# does not need either (the QR is made on the device), and both start as soon as the UI sees the device is paired.
+def paired(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return is_paired(params)
+
 def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started
 
@@ -85,7 +92,7 @@ def and_(*fns):
   return lambda *args: operator.and_(*(fn(*args) for fn in fns))
 
 procs = [
-  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid"),
+  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", condition=paired),
 
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], allow_logging),
   NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], and_(only_onroad, logging_allowed)),

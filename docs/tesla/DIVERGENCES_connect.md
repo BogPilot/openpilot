@@ -13,12 +13,21 @@ It reverses the removal that `DIVERGENCES_nologging.md` was written against.
   - Registration: `manager` calls `register()` and `hardwared` holds an unregistered device offroad, both as stock. A
     stored `UnregisteredDevice` or `offline-` id from earlier BogPilot builds is replaced (`is_placeholder_dongle_id`),
     since stock `register()` would otherwise keep it forever. The first boot needs internet.
-  - athena: `manage_athenad` is the first process again; it is skipped without a dongle id, as stock.
-  - Uploader: stock rules (qlog and qcamera.ts, boot logs, rlog and video only when requested in comma connect). The
-    local `crash/` folder is not sent. The stock `uploader` process is started through `uploads_allowed`, which stops it
-    when `DeviceManagement`, `NoUploads` (and `DisableOnroadUploads` while offroad) are set (`system/manager/nouploads.py`,
-    read straight from params like `nologging.py`). Both params default to `0`, so the default is stock. No settings row
-    exists for them yet.
+  - Paired only: nothing goes to comma until the device is paired to a comma account. `system/manager/pairing.py`
+    `is_paired()` reads the persistent `PrimeType` param (> -1) that the UI's `PrimeState` already keeps from comma's
+    device API (5 s until paired, then 60 s). The manager adds no polling. Pairing itself needs neither athenad nor the
+    uploader: `PairingDialog` signs the pairing token on the device with its own key and `PrimeState` uses comma's API
+    directly. As soon as the UI sees the device is paired the manager loop starts both, with no restart; a device that was
+    paired before starts them at boot, since `PrimeType` is persistent. Until the first answer from comma (or while the car
+    is on and the UI has not asked yet) both stay off. If the device is later unpaired the uploader stops; an athenad that
+    is already running stays up until the next manager restart (daemons are not stopped by the manager).
+  - athena: `manage_athenad` is the first process again, gated by the paired check (`DaemonProcess(condition=paired)`;
+    `DaemonProcess` stays stock when no condition is given). It is skipped without a dongle id, as stock.
+  - Uploader: stock rules once paired (qlog and qcamera.ts, boot logs, rlog and video only when requested in comma
+    connect). The local `crash/` folder is not sent. The `uploader` process is started through `uploads_allowed`: paired
+    and not stopped by `DeviceManagement` + `NoUploads` (`DisableOnroadUploads` narrows that to onroad;
+    `system/manager/nouploads.py`, read straight from params like `nologging.py`). Both params default to `0`. No settings
+    row exists for them yet.
   - Live stream: `webrtcd`, `encoderd --stream` and `camerad` start only while `IsLiveStreaming` is set, which stock
     allows only offroad.
   - UI: `prime_state` polls comma's API every 5 s until the device is paired, then every 60 s (stock stays at 5 s).
