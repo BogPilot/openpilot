@@ -3,7 +3,8 @@ from openpilot.selfdrive.ui.widgets.ssh_key import ssh_key_item
 from openpilot.selfdrive.ui import jetlink_ui
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
-from openpilot.system.ui.widgets.list_view import toggle_item
+from openpilot.system.ui.widgets.list_view import text_item, toggle_item
+from openpilot.selfdrive.ui.bogpilot.nesting import nest
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.lib.application import gui_app
@@ -61,6 +62,9 @@ class DeveloperLayout(Widget):
       callback=self._on_jetlink,
       enabled=ui_state.is_offroad,
     )
+    # Read-only "Big model: <name>, <state>" under it, shown only while the switch is on (nest reads the switch, not a param)
+    self._jetlink_model = text_item(lambda: tr(jetlink_ui.MODEL_TITLE), lambda: jetlink_ui.model_value())
+    nest(self._jetlink_toggle, self._jetlink_model)
 
     self._joystick_toggle = toggle_item(
       lambda: tr("Joystick Debug Mode"),
@@ -105,6 +109,7 @@ class DeveloperLayout(Widget):
       self._ssh_toggle,
       self._ssh_keys,
       self._jetlink_toggle,
+      self._jetlink_model,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,

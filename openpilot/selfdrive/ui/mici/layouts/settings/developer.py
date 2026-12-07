@@ -75,6 +75,10 @@ class DeveloperLayoutMici(NavScroller):
     self._jetlink_toggle = BigToggle("jetlink", value=jetlink_ui.phase(ui_state.params),
                                      initial_state=jetlink_ui.is_on(ui_state.params),
                                      toggle_callback=self._on_jetlink)
+    # Read-only "big model" card under it (the 3X row's words, jetlink_ui.model_value), shown only while the switch is on.
+    # Its text is set from the shared once-a-second status read, only while it shows.
+    self._jetlink_model = GreyBigButton(jetlink_ui.MODEL_TITLE.lower(), "")
+    self._jetlink_model.set_visible(lambda: self._jetlink_toggle._checked)
     self._joystick_toggle = BigToggle("joystick debug mode",
                                       initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode)
@@ -96,6 +100,7 @@ class DeveloperLayoutMici(NavScroller):
       self._ssh_toggle,
       self._ssh_keys_btn,
       self._jetlink_toggle,
+      self._jetlink_model,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -139,6 +144,8 @@ class DeveloperLayoutMici(NavScroller):
   def _update_state(self):
     super()._update_state()
     self._ssh_fetcher.update()
+    if self._jetlink_model.is_visible:
+      self._jetlink_model.set_value(jetlink_ui.model_value())
 
   def show_event(self):
     super().show_event()
