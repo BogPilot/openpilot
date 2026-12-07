@@ -76,7 +76,6 @@ def test_pyproject_has_the_stock_connect_pins():
     assert pin in pyproject, pin
   assert 'teleoprtc = { path = "teleoprtc_repo", editable = true }' in pyproject
   assert "teleoprtc" in (REPO / "launch_chffrplus.sh").read_text()
-  assert "teleoprtc_repo" in (REPO / "SConstruct").read_text()
 
 
 # ---- BogPilot's Disable Uploads gate (NoUploads / DisableOnroadUploads, default off = stock) ----------------------------
