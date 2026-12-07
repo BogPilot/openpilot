@@ -2,10 +2,10 @@
 camera view (comma 4), shown onroad while there is no usable GPS fix.
 
 Corner speeds from maps (mapd) need a GPS position, so while this icon is up the map-based corner speeds may be
-missing or stale; once it goes away they are back. "Usable" is the same test the mapd position feed applies
-(system/bogpilot/osm/gps_feed.validate_fix: a fix flag, a sane position and horizontal accuracy within its limit; the
-UI may not import that package, so the test is restated here and a unit test keeps the two equal), on the GPS message
-the UI already receives (ui_state's one GPS subscription), so this adds no reads of its own.
+missing or stale; once it goes away they are back. "Usable" is the test the mapd position feed applies, from one
+shared helper (system/bogpilot/gps_fix.position_usable: a fix flag, a sane position and horizontal accuracy within its
+limit, where a comma 3X qcomgpsd fix reports no accuracy), on the GPS message the UI already receives (ui_state's one
+GPS subscription), so this adds no reads of its own.
 
 0.9.7 showed it after liveLocationKalman.gpsOK had been false for 5 s, with the red slash blinking 1 s on / 1 s off.
 liveLocationKalman is gone in 0.11, so the fix comes from the GPS message directly; the debounce and blink are kept.
@@ -13,33 +13,12 @@ Pure logic (no pyray): the painters are redesign.paint_no_gps_indicator and c4_p
 """
 from __future__ import annotations
 
-import math
+from openpilot.system.bogpilot.gps_fix import MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
 
 SHOW_AFTER_S = 5.0     # no usable fix for this long before the icon shows (0.9.7 NOGPS_DEBOUNCE_MS)
 HIDE_AFTER_S = 2.0     # a usable fix held this long before it hides, so a fix that comes and goes does not flicker
 STALE_S = 2.0          # no GPS message for this long counts as no fix (selfdrived's gps_ok uses the same 2 s)
 BLINK_S = 1.0          # red slash 1 s on / 1 s off
-MAX_HORIZONTAL_ACCURACY_M = 30.0   # gps_feed.MAX_HORIZONTAL_ACCURACY_M
-
-
-def _finite(x):
-  try:
-    x = float(x)
-  except (TypeError, ValueError):
-    return None
-  return x if math.isfinite(x) else None
-
-
-def position_usable(has_fix, lat, lon, h_acc) -> bool:
-  """gps_feed.validate_fix(...) is not None: the mapd position feed would take this fix."""
-  if not has_fix:
-    return False
-  lat, lon, h_acc = _finite(lat), _finite(lon), _finite(h_acc)
-  if lat is None or lon is None or h_acc is None:
-    return False
-  if abs(lat) > 90.0 or abs(lon) > 180.0 or (lat == 0.0 and lon == 0.0):
-    return False
-  return 0.0 < h_acc <= MAX_HORIZONTAL_ACCURACY_M
 
 
 def fix_usable(sm, service: str, started_frame: int, now: float) -> bool:
@@ -50,7 +29,7 @@ def fix_usable(sm, service: str, started_frame: int, now: float) -> bool:
     if now - sm.recv_time[service] > STALE_S:
       return False
     g = sm[service]
-    return position_usable(g.hasFix, g.latitude, g.longitude, g.horizontalAccuracy)
+    return position_usable(g.hasFix, g.latitude, g.longitude, g.horizontalAccuracy, getattr(g, "source", None))
   except (KeyError, AttributeError, TypeError, ValueError):
     return False
 
