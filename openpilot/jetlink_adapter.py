@@ -1,4 +1,4 @@
-"""Jetlink (MIT, Zeph Leggett; the vendored package is jetlink/) over BogPilot's openpilot.
+"""Jetlink (MIT, see jetlink/LICENSE; the vendored package is jetlink/) over BogPilot's openpilot.
 
 Jetlink lets the comma run openpilot's large driving model on an attached computer over USB. It stays off, and costs
 nothing but this module's import, until the JetlinkLink setting is turned on. When Jetlink fails in any way, every hook
