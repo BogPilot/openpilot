@@ -6,6 +6,7 @@ from openpilot.common.params import Params
 from openpilot.common.version import get_build_metadata
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
 from openpilot.selfdrive.ui.widgets.exp_mode_button import ExperimentalModeButton
+from openpilot.selfdrive.ui.widgets.setup import SetupWidget
 from openpilot.selfdrive.ui.widgets.bogpilot_stats import BogPilotStatsWidget
 from openpilot.selfdrive.ui.widgets.bogpilot_upload_stats import UploadStatsCard
 from openpilot.selfdrive.ui.widgets.bogpilot_drive_summary import DriveSummaryCard
@@ -60,6 +61,9 @@ class HomeLayout(Widget):
     self.alert_notif_rect = rl.Rectangle(0, 0, 220, HEADER_HEIGHT - 10)
 
     self._stats_widget = BogPilotStatsWidget(self.params)
+    # comma connect pairing prompt: shown only while the device is not paired (the comma prime panel stays out of the
+    # left column, which keeps the BogPilot stats).
+    self._setup_widget = SetupWidget()
     # Custom Log Upload Stats: drawn under the Experimental Mode button only while the toggle is on and a manually
     # installed uploader reports fresh status; otherwise the column stays as it is.
     self._upload_card = UploadStatsCard()
@@ -217,12 +221,16 @@ class HomeLayout(Widget):
       self.right_column_rect.x, self.right_column_rect.y, self.right_column_rect.width, exp_height
     )
     self._exp_mode_button.render(exp_rect)
+    top = exp_rect.y + exp_height + SPACING
+    bottom = self.right_column_rect.y + self.right_column_rect.height
     if self._upload_card.refresh():
-      top = exp_rect.y + exp_height + SPACING
-      room = self.right_column_rect.y + self.right_column_rect.height - top
+      room = bottom - top
       if room > 0:
-        self._upload_card.render(rl.Rectangle(self.right_column_rect.x, top, self.right_column_rect.width,
-                                              min(self._upload_card.height(), room)))
+        card_height = min(self._upload_card.height(), room)
+        self._upload_card.render(rl.Rectangle(self.right_column_rect.x, top, self.right_column_rect.width, card_height))
+        top += card_height + SPACING
+    if self._setup_widget.needs_pairing() and bottom - top > 0:
+      self._setup_widget.render(rl.Rectangle(self.right_column_rect.x, top, self.right_column_rect.width, bottom - top))
 
 
   def _refresh(self):
