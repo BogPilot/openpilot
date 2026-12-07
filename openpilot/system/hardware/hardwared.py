@@ -32,6 +32,7 @@ from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, 
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
 from openpilot.system.hardware.chestnut.status import ChestnutStatus
 from openpilot.common.version import terms_version, training_version
+from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
@@ -497,7 +498,11 @@ def hardware_thread(end_event, hw_queue) -> None:
       msg.deviceState.fanSpeedPercentDesired = 100
     timer.mark("startup_conditions")
 
-    # BogPilot: no comma registration/cloud account gate for onroad (local-only build).
+    # *** registration check ***
+    if not PC:
+      # we enforce this for our software, but you are welcome
+      # to make a different decision in your software
+      startup_conditions["registered_device"] = PC or (params.get("DongleId") != UNREGISTERED_DONGLE_ID)
 
     # Power save, before the onroad decision: the CPU step is written inline here, so going onroad below always sees the
     # big cluster online. The amplifier step is only posted to the power save thread and never waits on its I2C bus.
