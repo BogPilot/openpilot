@@ -644,11 +644,11 @@ def _arc_pts(cx: float, cy: float, rx: float, ry: float, a0_deg: float, span_deg
   return pts
 
 
-def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool) -> None:
-  d = REC_DIAMETER
+def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_DIAMETER) -> None:
   u = d / 124.0 * 1.18
-  fill_circle(cx, cy, d / 2 - 2, C(14, 17, 22, 190))
-  stroke_circle(cx, cy, d / 2 - 2, 3, C(255, 255, 255, 60))
+  k = d / REC_DIAMETER
+  fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
+  stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
   white = C(255, 255, 255)
   sx, sy = cx, cy - 4 * u
   rl.draw_rectangle_rec(rect(sx - 12 * u, sy - 12 * u, 24 * u, 24 * u), white)
