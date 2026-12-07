@@ -194,7 +194,12 @@ Read this before you drive.
 
 ## Privacy
 
-BogPilot does not register with comma servers and does not upload driving data to comma by default.
+BogPilot keeps stock openpilot 0.11.2's comma connect. The device registers with comma (api.commadotai.com) on first
+boot, so that first boot needs internet, and then runs the athena link to comma connect. Pairing an account is optional:
+use Pair Device in Device settings on the comma 3X, or pair to connect on the device page on the comma 4. The uploader
+sends the small qlog and qcamera files of each drive and the boot log to comma, as stock openpilot does. Raw logs and
+full-resolution video are sent only when you ask for them in comma connect. The cabin camera can be streamed live from
+comma connect while the car is off. The NoLogging setting records nothing, so nothing is left to upload.
 
 ## Credits
 

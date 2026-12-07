@@ -144,7 +144,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 - AP1 fingerprint needs the CAN signature (or developer `FINGERPRINT`); empty FW table
 - Drive Stats producer needs extra verification before you rely on it
 - AOL core excluded; only the stock driving model ships; Goat Scream skipped
-- Telemetry: the tip's own cloud/uploader toggles default OFF and are audited by tests; no claim beyond what those tests prove (see the README's Privacy section)
+- comma connect: registration, athena, the qlog/qcamera uploader and the offroad cabin live stream are on as in stock 0.11.2, and the first boot needs internet to register (see the README's Privacy section and `docs/tesla/DIVERGENCES_connect.md`)
 - Lineage note: Pre-AP signal definitions come from BogPilot 0.9.7, Tinkla / BogGyver and NotAutopilot (NAP). The Pre-AP pedal longitudinal controller and the radar donor VIN are derived from NAP; see `docs/bogpilot_c3x_provenance.md`.
 
 ## After install checklist

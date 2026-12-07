@@ -1,7 +1,7 @@
 """Custom Log Upload Stats: on-screen upload rate and backlog for a manually installed log uploader.
 
-BogPilot ships no uploader and starts none. This only reads the one-line status file that two manually installed
-uploader scripts already write, and draws what they report:
+This is separate from the comma uploader. It only reads the one-line status file that two manually installed
+uploader scripts already write (the comma uploader does not write it), and draws what they report:
   * the rsync uploader (rlogsync.sh, v3.2 and later): finished segments to a private server over ssh + rsync;
   * the Nextcloud uploader bundle (rlogsync.sh, Nextcloud edition): finished rlogs (optionally road video) to the
     user's own Nextcloud with rclone over WebDAV.
