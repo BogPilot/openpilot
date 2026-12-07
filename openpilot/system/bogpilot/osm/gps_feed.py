@@ -2,16 +2,17 @@
 validates a gpsLocation message and writes the same {"latitude","longitude","bearing"} JSON.
 
 Fail-closed: no valid fix, a poor fix, or a stale one removes LastGPSPosition (as 0.9.7 did when gpsOK was false),
-so mapd stops producing new output and the reader's freshness check drops the limit.
+so mapd stops producing new output and the reader's freshness check drops the limit. Whether a fix is usable is
+system/bogpilot/gps_fix.position_usable, the same test the no-GPS icon uses (a comma 3X fix reports no accuracy).
 """
 from __future__ import annotations
 
 import json
 import math
 
+from openpilot.system.bogpilot.gps_fix import MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
 from openpilot.system.bogpilot.osm.memparams import MemParams
 
-MAX_HORIZONTAL_ACCURACY_M = 30.0
 MIN_BEARING_SPEED_MS = 3.0         # GNSS course over ground is noise below this
 STALE_S = 3.0
 
@@ -24,17 +25,12 @@ def _finite(x):
   return x if math.isfinite(x) else None
 
 
-def validate_fix(lat, lon, has_fix, h_acc, speed, bearing_deg):
-  """Returns (lat, lon, bearing|None) when the fix is usable, else None. bearing None = not trustworthy yet."""
-  if not has_fix:
+def validate_fix(lat, lon, has_fix, h_acc, speed, bearing_deg, source=None):
+  """Returns (lat, lon, bearing|None) when the fix is usable, else None. bearing None = not trustworthy yet.
+  source: the message's GpsLocationData.SensorSource (qcomdiag fixes report no horizontal accuracy)."""
+  if not position_usable(has_fix, lat, lon, h_acc, source):
     return None
-  lat, lon, h_acc = _finite(lat), _finite(lon), _finite(h_acc)
-  if lat is None or lon is None or h_acc is None:
-    return None
-  if abs(lat) > 90.0 or abs(lon) > 180.0 or (lat == 0.0 and lon == 0.0):
-    return None
-  if not (0.0 < h_acc <= MAX_HORIZONTAL_ACCURACY_M):
-    return None
+  lat, lon = float(lat), float(lon)
   speed, bearing = _finite(speed), _finite(bearing_deg)
   if speed is not None and bearing is not None and speed >= MIN_BEARING_SPEED_MS and 0.0 <= bearing < 360.0 + 1e-6:
     return lat, lon, bearing % 360.0
@@ -48,9 +44,9 @@ class GpsFeed:
     self.last_fix_t = None
     self.published = False
 
-  def update(self, now: float, lat, lon, has_fix, h_acc, speed, bearing_deg) -> bool:
+  def update(self, now: float, lat, lon, has_fix, h_acc, speed, bearing_deg, source=None) -> bool:
     """Feed one gpsLocation sample (now = monotonic seconds). True when a position was published."""
-    v = validate_fix(lat, lon, has_fix, h_acc, speed, bearing_deg)
+    v = validate_fix(lat, lon, has_fix, h_acc, speed, bearing_deg, source)
     if v is None:
       return self._drop()
     lat, lon, bearing = v

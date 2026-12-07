@@ -85,7 +85,7 @@ class OwnGps:
       for svc in GPS_SERVICES:
         if sm.updated[svc] and sm.valid[svc]:
           g = sm[svc]
-          v = validate_fix(g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg)
+          v = validate_fix(g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg, getattr(g, "source", None))
           if v is None:
             self.position = None
             continue

@@ -129,6 +129,46 @@ class TestFixUsable(unittest.TestCase):
     self.assertGreater(n, 5000)
 
 
+class TestQcomFix(unittest.TestCase):
+  """QCOM_0: comma 3X qcomgpsd fixes carry horizontalAccuracy 0.0 (never filled); they count as a fix, u-blox 0.0 does not."""
+
+  def test_qcom_fix_without_accuracy_is_usable(self):
+    q = gps(acc=0.0)
+    q.source = "qcomdiag"
+    self.assertTrue(NG.fix_usable(sm_with("gpsLocation", q), "gpsLocation", 5, 100.5))
+    q.hasFix = False
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q), "gpsLocation", 5, 100.5))
+
+  def test_qcom_fix_still_stale_and_drive_checked(self):
+    q = gps(acc=0.0)
+    q.source = "qcomdiag"
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q, recv_time=97.0), "gpsLocation", 5, 100.5))
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q, recv_frame=3), "gpsLocation", 5, 100.5))
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q, valid=False), "gpsLocation", 5, 100.5))
+
+  def test_ublox_zero_accuracy_still_no_fix(self):
+    u = gps(acc=0.0)
+    u.source = "ublox"
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocationExternal", u), "gpsLocationExternal", 5, 100.5))
+
+  def test_icon_clears_on_a_qcom_drive(self):
+    q = gps(acc=0.0)
+    q.source = "qcomdiag"
+    ind = NG.NoGpsIndicator()
+    vis = [ind.update(100.0 + t / 10, True, NG.fix_usable(sm_with("gpsLocation", q, recv_time=100.0 + t / 10), "gpsLocation", 5,
+                                                         100.0 + t / 10)) for t in range(100)]
+    self.assertFalse(any(vis))
+
+  def test_same_test_as_the_mapd_feed_with_sources(self):
+    from openpilot.system.bogpilot.osm import gps_feed
+    for src in ("qcomdiag", "ublox", None):
+      for fix in (True, False):
+        for lat, lon in ((10.0, 20.0), (0.0, 0.0), (91.0, 20.0)):
+          for acc in (0.0, 5.0, 30.01, float("nan")):
+            want = gps_feed.validate_fix(lat, lon, fix, acc, 10.0, 90.0, src) is not None
+            self.assertEqual(NG.position_usable(fix, lat, lon, acc, src), want, (src, fix, lat, lon, acc))
+
+
 class TestGpsService(unittest.TestCase):
   """ui_state subscribes to the receiver that publishes: u-blox gpsLocationExternal, otherwise qcomgpsd gpsLocation."""
 
