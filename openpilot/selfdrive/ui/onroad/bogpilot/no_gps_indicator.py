@@ -1,0 +1,91 @@
+"""No-GPS indicator: the crossed-out satellite beside the record button (comma 3X) and in the lower right of the
+camera view (comma 4), shown onroad while there is no usable GPS fix.
+
+Corner speeds from maps (mapd) need a GPS position, so while this icon is up the map-based corner speeds may be
+missing or stale; once it goes away they are back. "Usable" is the same test the mapd position feed applies
+(system/bogpilot/osm/gps_feed.validate_fix: a fix flag, a sane position and horizontal accuracy within its limit; the
+UI may not import that package, so the test is restated here and a unit test keeps the two equal), on the GPS message
+the UI already receives (ui_state's one GPS subscription), so this adds no reads of its own.
+
+0.9.7 showed it after liveLocationKalman.gpsOK had been false for 5 s, with the red slash blinking 1 s on / 1 s off.
+liveLocationKalman is gone in 0.11, so the fix comes from the GPS message directly; the debounce and blink are kept.
+Pure logic (no pyray): the painters are redesign.paint_no_gps_indicator and c4_paint.paint_no_gps_indicator.
+"""
+from __future__ import annotations
+
+import math
+
+SHOW_AFTER_S = 5.0     # no usable fix for this long before the icon shows (0.9.7 NOGPS_DEBOUNCE_MS)
+HIDE_AFTER_S = 2.0     # a usable fix held this long before it hides, so a fix that comes and goes does not flicker
+STALE_S = 2.0          # no GPS message for this long counts as no fix (selfdrived's gps_ok uses the same 2 s)
+BLINK_S = 1.0          # red slash 1 s on / 1 s off
+MAX_HORIZONTAL_ACCURACY_M = 30.0   # gps_feed.MAX_HORIZONTAL_ACCURACY_M
+
+
+def _finite(x):
+  try:
+    x = float(x)
+  except (TypeError, ValueError):
+    return None
+  return x if math.isfinite(x) else None
+
+
+def position_usable(has_fix, lat, lon, h_acc) -> bool:
+  """gps_feed.validate_fix(...) is not None: the mapd position feed would take this fix."""
+  if not has_fix:
+    return False
+  lat, lon, h_acc = _finite(lat), _finite(lon), _finite(h_acc)
+  if lat is None or lon is None or h_acc is None:
+    return False
+  if abs(lat) > 90.0 or abs(lon) > 180.0 or (lat == 0.0 and lon == 0.0):
+    return False
+  return 0.0 < h_acc <= MAX_HORIZONTAL_ACCURACY_M
+
+
+def fix_usable(sm, service: str, started_frame: int, now: float) -> bool:
+  """True when the latest message on `service` (already in the UI SubMaster) is a usable fix for this drive."""
+  try:
+    if sm.recv_frame[service] < started_frame or not sm.valid[service]:
+      return False
+    if now - sm.recv_time[service] > STALE_S:
+      return False
+    g = sm[service]
+    return position_usable(g.hasFix, g.latitude, g.longitude, g.horizontalAccuracy)
+  except (KeyError, AttributeError, TypeError, ValueError):
+    return False
+
+
+class NoGpsIndicator:
+  """Debounced show / hide. update() returns whether the icon is shown this frame; offroad it is always hidden."""
+
+  def __init__(self, show_after_s: float = SHOW_AFTER_S, hide_after_s: float = HIDE_AFTER_S):
+    self.show_after_s = show_after_s
+    self.hide_after_s = hide_after_s
+    self.reset()
+
+  def reset(self) -> None:
+    self.visible = False
+    self._since = None      # time the raw state last flipped against the shown state
+    self._shown_at = None
+
+  def update(self, now: float, onroad: bool, fix_ok: bool) -> bool:
+    if not onroad:
+      self.reset()
+      return False
+    want = not fix_ok
+    if want == self.visible:
+      self._since = None
+    else:
+      if self._since is None:
+        self._since = now
+      if now - self._since >= (self.show_after_s if want else self.hide_after_s):
+        self.visible = want
+        self._since = None
+        self._shown_at = now if want else None
+    return self.visible
+
+  def slash_on(self, now: float) -> bool:
+    """Red slash phase: on for BLINK_S, off for BLINK_S, starting on when the icon appears."""
+    if not self.visible or self._shown_at is None:
+      return False
+    return int((now - self._shown_at) // BLINK_S) % 2 == 0

@@ -28,8 +28,9 @@ from openpilot.selfdrive.ui.onroad.bogpilot import developer_hud as DEVP
 from openpilot.selfdrive.ui.onroad.bogpilot import fps_counter as FPS
 from openpilot.selfdrive.ui.onroad.bogpilot import overlay_gate as OVG
 from openpilot.selfdrive.ui.onroad.bogpilot import upload_stats_paint as USP
+from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NOGPS
 from openpilot.selfdrive.ui.bogpilot import upload_stats as US
-from openpilot.selfdrive.ui.onroad.bogpilot.style import record_hit_rect
+from openpilot.selfdrive.ui.onroad.bogpilot.style import record_hit_rect, nogps_center
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.lib.application import gui_app
@@ -217,6 +218,15 @@ def _fresh(sm, name) -> bool:
     return False
 
 
+def update_no_gps(indicator, now=None) -> bool:
+  """No-GPS icon state for this frame from the GPS message the UI already receives (no reads of its own)."""
+  now = time.monotonic() if now is None else now
+  service = getattr(ui_state, "gps_service", "gpsLocationExternal")
+  onroad = bool(ui_state.started)
+  fix = onroad and NOGPS.fix_usable(ui_state.sm, service, ui_state.started_frame, now)
+  return indicator.update(now, onroad, fix)
+
+
 class ArcTapButton(ExpButton):
   """Daily redesign: the steering arc (+ its surroundings) is the Experimental Mode button. Same toggle rules as the
   stock ExpButton (ExperimentalModeConfirmed and longitudinal control); paints nothing, the arc shows the state."""
@@ -319,6 +329,8 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
     self._bp_fps = FPS.FpsTracker()
     self._bp_fps_drive = None
     self._bp_upload = US.UploadStatsReader()   # Custom Log Upload Stats; reads nothing while the toggle is off
+    self._bp_nogps = NOGPS.NoGpsIndicator()
+    self.bp_nogps = False             # no-GPS icon shown this frame (onroad, no usable fix for NOGPS.SHOW_AFTER_S)
 
   def _update_state(self):
     super()._update_state()
@@ -330,7 +342,8 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
     self.bp_dev_cells = None
     try:
       if self._bp_dev_policy.get():
-        inputs = DEV.inputs_from_messages(ui_state.sm, ui_state.started_frame, ui_state.is_metric, ui_state.CP)
+        inputs = DEV.inputs_from_messages(ui_state.sm, ui_state.started_frame, ui_state.is_metric, ui_state.CP,
+                                          gps_service=getattr(ui_state, "gps_service", "gpsLocationExternal"))
         if inputs is not None:
           self.bp_dev_cells = DEV.cells(inputs)
     except Exception:  # display-only panel must never break the onroad HUD
@@ -345,6 +358,11 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
       self.bp_arc.reset()
       self.bp_arc_failed = False
     self.bp_rhd = bool(_fresh(sm, "driverMonitoringState") and sm["driverMonitoringState"].isRHD)
+    try:
+      self.bp_nogps = update_no_gps(self._bp_nogps, now)
+    except Exception:  # display-only icon must never break the onroad HUD
+      cloudlog.exception("no-GPS icon inputs failed")
+      self.bp_nogps = False
     live = bool(toggles.get("RedesignUI")) and all(_fresh(sm, n) for n in ("controlsState", "carState", "carControl"))
     if not live:
       self.bp_arc_live = False
@@ -498,6 +516,15 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
         self.bp_extra_keepouts.append(hit)
       except Exception:
         cloudlog.exception("record button failed")
+    if self.bp_nogps:
+      # beside the record button, as on 0.9.7; not drawn at all once there is a fix
+      try:
+        cx, cy = nogps_center(rect, scale, widget_w, self.bp_rhd)
+        d = R.REC_DIAMETER * scale
+        R.paint_no_gps_indicator(cx, cy, self._bp_nogps.slash_on(time.monotonic()), d)
+        self.bp_extra_keepouts.append(rl.Rectangle(cx - d / 2, cy - d / 2, d, d))
+      except Exception:
+        cloudlog.exception("no-GPS icon failed")
 
   def _draw_set_speed(self, rect):
     if not toggles.get("RedesignUI"):
@@ -521,6 +548,8 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self.bp_c4_gauge = None          # pedal_gauge3.Gauge3 to draw, or None when the pedal display is off
     self._bp_c4_pedals = None        # pedals.PedalGauge (shared inputs, colour-source hysteresis, regen smoothing)
     self.bp_c4_rec = False           # record button shown (ScreenRecorder toggle, same rule as the wide layout)
+    self._bp_c4_nogps_ind = NOGPS.NoGpsIndicator()
+    self.bp_c4_nogps = False         # no-GPS icon shown (same source and rule as the wide layout)
     self._bp_c4_leads = None         # c4_leads.Comma4Leads, made on the first comma 4 frame
     self._bp_c4_lead_policy = None   # hud_compose.PolicyToggles (HideLeadMarker, AdjacentLeadsUI)
     self._bp_c4_arc = None           # steering_arc.ArcState for the comma 4 arc, made on the first comma 4 frame
@@ -536,6 +565,11 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self._bp_update()
     self.bp_c4 = C4.comma4_device(ui_state.sm)
     if self.bp_c4:
+      try:
+        self.bp_c4_nogps = update_no_gps(self._bp_c4_nogps_ind)
+      except Exception:  # display-only icon must never break the onroad HUD
+        cloudlog.exception("comma 4 no-GPS icon inputs failed")
+        self.bp_c4_nogps = False
       try:
         self._bp_c4_update()
       except Exception:
@@ -748,6 +782,11 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     if vis.gauge and self.bp_c4_gauge is not None:
       lay.update(C4P.paint_gauge(self.bp_c4_gauge, ox, oy))
     lay.update(C4P.paint_personality_button(self.bp_c4_personality, traffic, vis.take_control, ox, oy))
+    if getattr(self, "bp_c4_nogps", False):
+      try:
+        lay.update(C4P.paint_no_gps_indicator(self._bp_c4_nogps_ind.slash_on(time.monotonic()), ox, oy))
+      except Exception:
+        cloudlog.exception("comma 4 no-GPS icon failed")
     ti = self._turn_intent
     lay.update(C4P.paint_turn_intent(ti._txt_turn_intent_left, ti._txt_turn_intent_right, ti._turn_intent_direction,
                                      ti._turn_intent_alpha_filter.x, ti._turn_intent_rotation_filter.x, ox, oy))
@@ -792,6 +831,8 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       keepouts = []
       if not alert_shown:
         keepouts += ([C4.gauge_rect()] if gauge_on else []) + [C4.PILL, C4.DM_ICON]
+      if getattr(self, "bp_c4_nogps", False):
+        keepouts.append(C4.nogps_rect())
       ti = self._turn_intent
       if ti._turn_intent_alpha_filter.x > 1e-2:
         keepouts.append(C4.turn_intent_bbox(ti._turn_intent_rotation_filter.x))
