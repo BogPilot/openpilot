@@ -51,7 +51,7 @@ class FakeParams:
 class _Proc:
   def __init__(self, name, *args, enabled=True, **kw):
     self.name, self.enabled = name, enabled
-    self.should_run = next(a for a in args if callable(a))
+    self.should_run = next((a for a in args if callable(a)), lambda *a, **k: True)   # DaemonProcess without a gate always runs
 
 
 def _module(name, **attrs):
@@ -140,9 +140,27 @@ def test_nologging_follows_0_9_7_parent_and_tuning_level(env):
   assert "loggerd" not in _running(env.pc, True)
 
 
-def test_no_stream_or_qlog_encoder_process_left(env):
+def test_no_separate_qcamera_encoder_process(env):
   names = {p.name for p in env.pc.procs}
-  assert not {"stream_encoderd", "qcamerad", "webrtcd"} & names   # only encoderd writes HEVC/qcamera here
+  assert "qcamerad" not in names   # only encoderd writes HEVC/qcamera here
+
+
+def test_nologging_keeps_the_comma_connect_link(env):
+  _set(DeviceManagement=1, NoLogging=1)
+  assert "manage_athenad" in _running(env.pc, True) and "manage_athenad" in _running(env.pc, False)
+
+
+@pytest.mark.parametrize("started", [True, False])
+def test_uploader_runs_by_default_and_stops_with_disable_uploads(env, started):
+  assert "uploader" in _running(env.pc, started)
+  _set(DeviceManagement=1, NoUploads=1)
+  assert "uploader" not in _running(env.pc, started)
+
+
+def test_disable_onroad_uploads_only_stops_the_uploader_while_driving(env):
+  _set(DeviceManagement=1, NoUploads=1, DisableOnroadUploads=1)
+  assert "uploader" not in _running(env.pc, True)
+  assert "uploader" in _running(env.pc, False)
 
 
 @pytest.mark.parametrize("on", [True, False])

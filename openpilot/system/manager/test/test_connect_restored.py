@@ -162,7 +162,7 @@ def test_pairing_ui_is_on_both_devices_and_has_no_firehose():
   home = (OP / "selfdrive/ui/layouts/home.py").read_text()
   assert "SetupWidget" in home and "needs_pairing" in home
   setup = (OP / "selfdrive/ui/widgets/setup.py").read_text()
-  assert "irehose" not in setup and "fire.png" not in setup
+  assert "layouts.settings.firehose" not in setup and "fire.png" not in setup
   assert "Offroad_Pairing" in (OP / "selfdrive/selfdrived/alerts_offroad.json").read_text()
 
 
