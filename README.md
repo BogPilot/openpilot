@@ -211,8 +211,12 @@ goes to comma until the device is paired, and nothing goes to BogPilot unless yo
   each drive and the boot log upload to comma, raw logs and full video are sent only when you ask for them in comma
   connect, and the cabin camera can be streamed live from comma connect while the car is off.
 - **NoLogging.** With NoLogging on, nothing is recorded, so there is nothing to upload.
-- **Optional BogPilot log upload.** This branch also has a menu to upload sanitized rlogs, with personal data removed,
-  straight from the device to BogPilot servers. It is off by default and you choose what is sent.
+- **Optional BogPilot log upload.** This branch also has a menu (Developer > BogPilot Log Upload) to upload sanitized
+  rlogs and error logs, with personal data removed on the device, straight from the device to BogPilot servers
+  (realdata.bogpilot.app). It is off by default and you choose what is sent. It sends only after you link the device
+  with an invite code from the BogPilot team, and only with the car off and on Wi-Fi. It is separate from comma
+  connect: it does not need pairing and does not follow comma's upload settings. Details:
+  `docs/tesla/DIVERGENCES_log_upload.md`.
 
 ## Credits
 
