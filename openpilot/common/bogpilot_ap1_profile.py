@@ -342,7 +342,7 @@ def clear_ap1_defaults_marker(bogpilot_dir: Path | None = None) -> None:
   directory = Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR)
   for path in (marker_path(bogpilot_dir), theme_marker_path(bogpilot_dir), legacy_slc_marker_path(bogpilot_dir),
                legacy_tesla_long_marker_path(bogpilot_dir), legacy_tesla_ce_marker_path(bogpilot_dir),
-               preap_adaptive_lead_marker_path(bogpilot_dir), ap1x_visual_marker_path(bogpilot_dir),
+               ap1x_visual_marker_path(bogpilot_dir),
                *(directory / n for n in OLD_THEME_MARKER_NAMES), *(directory / n for n in OLD_LEGACY_SLC_MARKER_NAMES)):
     try:
       path.unlink(missing_ok=True)
@@ -742,49 +742,55 @@ def apply_legacy_tesla_ce_off_once(params=None, bogpilot_dir: Path | None = None
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Adaptive Accel Near Lead on by default on the Pre-AP Model S only (NAP ships its Pre-AP adaptive accel on: params default "1").
+# Adaptive Accel Near Lead On on every legacy Tesla (AP1 Model S, AP1 Model X, Pre-AP Model S), forced once.
 #
-# The registry default stays "0" (one compiled table for every car, so the AP1 Model S and Model X keep it off), and the Pre-AP
-# default is a one-time write, like the long-tune and Conditional Experimental Mode defaults above:
-#   1. only on TESLA_PREAP_MODELS (CarModel, else CarParamsPersistent); every other car is untouched and gets no marker
-#   2. written only while the key is unset or still at the registry default "0"
-#   3. never when the driver has adopted the Longitudinal Tuning profile group (Phase3LongAccelProfilesEnabled): every change
-#      made on that page, including this row, sets it, so a value the driver picked there (On or Off) always stays
-#   4. once per device (marker PreApAdaptiveLeadOnApplied1); "Reset BogPilot Settings to Defaults" clears the marker, so a
-#      reset gives the Pre-AP default again
-# The cap still needs Longitudinal Tuning on (Profiles.read) and a tracked lead. Never raises.
-PREAP_ADAPTIVE_LEAD_ON: dict[str, str] = {"AdaptiveAccelLead": "1"}
-PREAP_ADAPTIVE_LEAD_MARKER_NAME = "PreApAdaptiveLeadOnApplied1"
-PREAP_ADAPTIVE_LEAD_PLATFORMS = frozenset({"TESLA_PREAP_MODELS"})
+# The registry default is "1" (fresh installs and "Reset BogPilot Settings to Defaults"). A device updated from an earlier build
+# may hold "0" (the old default, or a value saved on the Longitudinal Tuning page), so it gets "1" written once:
+#   1. only on a legacy Tesla (CarModel, else CarParamsPersistent); no car known yet = nothing written and no marker (later start)
+#   2. written whatever the stored value is, and even when the Longitudinal Tuning page was used (the adoption ACK is ignored)
+#   3. once per device (marker AdaptiveLeadForcedOn2). The value is written with block=True before the marker, so a lost marker
+#      only repeats the same write
+#   4. after that the driver's choice stays: a change of the toggle in Settings (configure(), comma 3X and comma 4) writes the
+#      marker too, so a choice made before the first forcing start is kept as well. The marker is never cleared by a reset and is
+#      not in any settings backup scope, so a restored backup keeps the value it holds
+#   5. "Reset to stock" (AP1StockReset1) suppresses it (bogpilot_startup). The cap still needs Longitudinal Tuning on and a lead.
+# Never raises.
+ADAPTIVE_LEAD_FORCED_ON: dict[str, str] = {"AdaptiveAccelLead": "1"}
+ADAPTIVE_LEAD_MARKER_NAME = "AdaptiveLeadForcedOn2"
 
 
-def preap_adaptive_lead_marker_path(bogpilot_dir: Path | None = None) -> Path:
-  return Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR) / PREAP_ADAPTIVE_LEAD_MARKER_NAME
+def adaptive_lead_marker_path(bogpilot_dir: Path | None = None) -> Path:
+  return Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR) / ADAPTIVE_LEAD_MARKER_NAME
 
 
-def apply_preap_adaptive_lead_on_once(params=None, bogpilot_dir: Path | None = None, default_table: dict | None = None,
-                                      refresh: bool = True) -> list[str]:
-  """Write PREAP_ADAPTIVE_LEAD_ON once per Pre-AP Model S (rules above). Returns the keys written."""
+def mark_adaptive_lead_choice(bogpilot_dir: Path | None = None) -> bool:
+  """The driver set Adaptive Accel Near Lead: record the one-time force as done. True when the marker exists. Never raises."""
+  try:
+    marker = adaptive_lead_marker_path(bogpilot_dir)
+    if not marker.exists():
+      marker.parent.mkdir(parents=True, exist_ok=True)
+      _write_marker_durable(marker, "1\n")
+    return True
+  except Exception:
+    return False
+
+
+def apply_legacy_tesla_adaptive_lead_on_once(params=None, bogpilot_dir: Path | None = None, refresh: bool = True) -> list[str]:
+  """Write ADAPTIVE_LEAD_FORCED_ON once per legacy Tesla (rules above). Returns the keys written. Never raises."""
   try:
     if params is None:
       params = StoreParams()
     elif not hasattr(params, "invalidate"):
       params = StoreParams(_shared_store(params))
     directory = Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR)
-    marker = preap_adaptive_lead_marker_path(directory)
-    if marker.exists() or _legacy_slc_fingerprint(params) not in PREAP_ADAPTIVE_LEAD_PLATFORMS:
+    marker = adaptive_lead_marker_path(directory)
+    if marker.exists() or not is_legacy_tesla_platform(params):
       return []
-    table = default_table if default_table is not None else _default_table()
     written: list[str] = []
-    if not _adopted_by_owner(params, directory, _ACK_PROFILES):
-      for key, value in PREAP_ADAPTIVE_LEAD_ON.items():
-        if key not in table:
-          continue
-        current = params.get(key)
-        still_default = _unset(current) or values_equal(current, table[key])
-        if still_default and not values_equal(current, value):
-          params.put(key, value, block=True)      # persisted before the once-only marker below
-          written.append(key)
+    for key, value in ADAPTIVE_LEAD_FORCED_ON.items():
+      if not values_equal(params.get(key), value):
+        params.put(key, value, block=True)      # persisted before the once-only marker below
+        written.append(key)
     directory.mkdir(parents=True, exist_ok=True)
     _write_marker_durable(marker, "1\n")
     if written and refresh:

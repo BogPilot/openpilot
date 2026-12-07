@@ -111,6 +111,12 @@ class State(Enum):
 
 STATE_WAIT = 1.0  # seconds to wait after each state handler returns
 
+# With no readable SIM, retry every STATE_WAIT for this long, then back off (doubling) up to NO_SIM_MAX_WAIT.
+# Retries never stop. Any of these resets to the normal rate: a SIM identity read, the AT port going away or being
+# re-created, or IsOnroad changing.
+NO_SIM_BACKOFF_AFTER = 300.0
+NO_SIM_MAX_WAIT = 60.0
+
 
 class PPPSession:
   """Owns pppd lifecycle, fail tracking, and PPP routing."""
@@ -120,8 +126,24 @@ class PPPSession:
     self._proc: subprocess.Popen | None = None
     self._fails = 0
     self._peer = ""
+    # True once kill() + cleanup_routes() have run and nothing since may have started pppd or installed routes/DNS
+    self._clean = False
+
+  @property
+  def is_clean(self) -> bool:
+    return self._clean
+
+  def mark_dirty(self):
+    self._clean = False
+
+  def clean(self):
+    """Kill pppd and remove our routes/DNS, then remember there is nothing left to clean up."""
+    self.kill()
+    self.cleanup_routes()
+    self._clean = True
 
   def start(self):
+    self._clean = False
     self._proc = subprocess.Popen(PPPD_CMD, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     self._peer = ""
     logging.info(f"PPP dialing CID {DIAL_CID}")
@@ -168,6 +190,7 @@ class PPPSession:
       logging.warning(f"refusing route install with non-IPv4 ip={ip!r} peer={peer!r}")
       self.kill()
       return False
+    self._clean = False
     self.cleanup_routes()
     cmds = [
       ["sudo", "ip", "route", "add", "default", "via", peer, "dev", "ppp0", "metric", "1000"],
@@ -189,6 +212,7 @@ class PPPSession:
     """Register DNS servers with systemd-resolved; kill the session on failure to force a retry."""
     if not dns_servers:
       return False
+    self._clean = False
     for cmd in (["sudo", "resolvectl", "dns", "ppp0", *dns_servers],
                 ["sudo", "resolvectl", "default-route", "ppp0", "yes"]):
       r = subprocess.run(cmd, capture_output=True, text=True)
@@ -215,6 +239,10 @@ class Modem:
     self._sim_change = False
     self._apn = ""  # blank = network-provided via PCO
     self._roaming_allowed = True
+    self._no_sim_since: float | None = None  # monotonic time of the first failed identity read in this streak
+    self._backoff_steps = 0
+    self._port_seen: tuple | None = None
+    self._onroad_seen = ""
     self.running = True
     self.S = INITIAL_STATE.copy()
 
@@ -317,12 +345,61 @@ class Modem:
     for c in cmds:
       self._at(c)
 
+  @staticmethod
+  def _port_signature() -> tuple | None:
+    """Identifies the AT port node; changes when the modem re-enumerates. None if the port is missing."""
+    try:
+      st = os.stat(AT_PORT)
+    except OSError:
+      return None
+    return (st.st_rdev, st.st_ino)
+
+  def _no_sim_reset(self):
+    self._no_sim_since = None
+    self._backoff_steps = 0
+
+  def _no_sim_seen(self):
+    """Called after each identity read that came back without a SIM identity."""
+    now = time.monotonic()
+    if self._no_sim_since is None:
+      self._no_sim_since = now
+      self._port_seen = self._port_signature()
+      self._onroad_seen = self._read_param("IsOnroad")
+    if now - self._no_sim_since >= NO_SIM_BACKOFF_AFTER:
+      self._backoff_steps = min(self._backoff_steps + 1, 16)
+      logging.info(f"no SIM for {int(now - self._no_sim_since)}s, next retry in {self._retry_wait():.0f}s")
+
+  def _retry_wait(self) -> float:
+    if self._backoff_steps == 0:
+      return STATE_WAIT
+    return min(NO_SIM_MAX_WAIT, STATE_WAIT * 2 ** self._backoff_steps)
+
+  def _backoff_reset_needed(self) -> bool:
+    return self._port_signature() != self._port_seen or self._read_param("IsOnroad") != self._onroad_seen
+
+  def _wait(self):
+    """Sleep between state handlers: STATE_WAIT normally, longer while backing off with no SIM."""
+    total = self._retry_wait()
+    if total <= STATE_WAIT:
+      time.sleep(total)
+      return
+    # sleep in STATE_WAIT slices so a modem or onroad change ends the backoff, and shutdown stays prompt
+    deadline = time.monotonic() + total
+    while self.running and time.monotonic() < deadline:
+      time.sleep(min(STATE_WAIT, max(0.0, deadline - time.monotonic())))
+      if self._backoff_reset_needed():
+        logging.info("modem or onroad state changed, back to normal retry rate")
+        self._no_sim_reset()
+        return
+
   def _do_initializing(self):
     if not os.path.exists(AT_PORT):
+      self._no_sim_reset()
       return State.INITIALIZING
     logging.info("port found, initializing")
-    self._ppp.kill()
-    self._ppp.cleanup_routes()
+    # a retry with nothing started since the last cleanup has nothing to clean: skip the 5 sudo calls
+    if not self._ppp.is_clean:
+      self._ppp.clean()
 
     if not self._init_at_channel():
       logging.warning("AT echo still on, retrying")
@@ -331,8 +408,10 @@ class Modem:
     identity = self._read_identity()
     if not identity["iccid"] or not identity["imei"]:
       logging.warning(f"identity read incomplete: {identity}, retrying")
+      self._no_sim_seen()
       return State.INITIALIZING
 
+    self._no_sim_reset()
     self._configure_modem(identity["modem_version"])
 
     self.S.update(identity)
@@ -455,6 +534,7 @@ class Modem:
     self._ppp.kill()
     self._ppp.cleanup_routes()
     self._ppp.reset_data_port()
+    self._ppp.mark_dirty()  # INITIALIZING cleans once more after a reconnect, as before
     self._sim_change = False
     return State.INITIALIZING
 
@@ -601,7 +681,7 @@ class Modem:
       except Exception:
         logging.exception(f"error in {state.value}")
         state = State.DISCONNECTING
-      time.sleep(STATE_WAIT)
+      self._wait()
 
   def stop(self):
     self.running = False

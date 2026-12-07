@@ -339,6 +339,7 @@ PERF_RATIO_SPLIT = 1.012          # rear / front rpm per m/s: S non-P dual 1.001
 K_MIN_SPEED = 8.0                 # m/s: learn rpm per m/s only above this (speed and rpm resolution, little slip)
 K_TAU_S = 10.0                    # EMA time constant
 K_MIN_SAMPLES = 300               # samples before a value counts as measured (3 s at speed at 100 Hz)
+K_MIN_SAMPLES_DT = 0.01           # the sample period K_MIN_SAMPLES is counted at (DT_CTRL)
 K_OUTLIER = 0.08                  # a sample more than 8 % off the running value is ignored (wheel slip, a bad frame)
 SINGLE_AFTER_S = 5.0              # no front frame for this long while moving -> single motor
 MOVING_SPEED = 3.0
@@ -361,8 +362,11 @@ class DriveDetector:
     self.perf = PERF_UNKNOWN
     self.no_front_s = 0.0
     prof = profile_for(fingerprint, AUTO, seed or Detected(self.chassis))
-    self._rear = _Ema(prof.rear_rpm_per_ms)
-    self._front = _Ema(prof.front_rpm_per_ms or LEGACY_FRONT_RPM_PER_MPH.get(self.chassis or S, 114.9) / MS_PER_MPH)
+    # K_MIN_SAMPLES is 3 s of samples at 100 Hz; a caller that feeds this at a lower rate (larger dt) needs the same 3 s.
+    min_samples = max(1, int(round(K_MIN_SAMPLES * K_MIN_SAMPLES_DT / dt))) if dt > 0 else K_MIN_SAMPLES
+    self._rear = _Ema(prof.rear_rpm_per_ms, min_samples)
+    self._front = _Ema(prof.front_rpm_per_ms or LEGACY_FRONT_RPM_PER_MPH.get(self.chassis or S, 114.9) / MS_PER_MPH,
+                       min_samples)
 
   def update(self, v, rear_rpm, front_rpm=None, front_seen: bool = False, four_wheel_drive=None) -> None:
     v = _finite(v)
@@ -400,13 +404,14 @@ class DriveDetector:
 
 
 class _Ema:
-  def __init__(self, seed):
+  def __init__(self, seed, min_samples: int = K_MIN_SAMPLES):
     self.value = float(clamp_rpm_per_ms(seed) or LEGACY_RPM_PER_MS[S])
     self.count = 0
+    self.min_samples = min_samples
 
   @property
   def measured(self) -> bool:
-    return self.count >= K_MIN_SAMPLES
+    return self.count >= self.min_samples
 
   def add(self, rpm, v, dt) -> None:
     if rpm is None or v <= 0.0:
@@ -414,9 +419,9 @@ class _Ema:
     k = rpm / v
     if not RPM_PER_MS_MIN <= k <= RPM_PER_MS_MAX:
       return
-    if self.count >= K_MIN_SAMPLES and abs(k - self.value) > K_OUTLIER * self.value:
+    if self.count >= self.min_samples and abs(k - self.value) > K_OUTLIER * self.value:
       return
-    alpha = 1.0 / (self.count + 1) if self.count < K_MIN_SAMPLES else min(1.0, dt / K_TAU_S)
+    alpha = 1.0 / (self.count + 1) if self.count < self.min_samples else min(1.0, dt / K_TAU_S)
     self.value += alpha * (k - self.value)
     self.count += 1
 

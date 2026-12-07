@@ -103,6 +103,13 @@ _add("DisengageVolume", "Disengage Volume", "Volume of the sound played when ope
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
 _add("RefuseVolume", "Refuse Volume", "Volume of the sound played when openpilot refuses an engage request." + _VOL_COMMON,
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
+_add("RegenLimitVolume", "Regen Limit Volume",
+     "Volume of the Pre-AP \"Brake if needed\" alert, shown when openpilot wants to slow down harder than regen alone can. Auto "
+     "plays it like the other prompts, at the Prompt Volume level. A percent sets this alert only, and Muted silences it.",
+     when="Mute it if the on-screen alert and the red border are enough for you.",
+     note="Pre-AP Model S with openpilot longitudinal only. Muting it never mutes any other alert, and the alert still shows on "
+          "screen. Every other prompt and warning keeps its own row and floor.",
+     default="Auto (same as Prompt Volume)", range="Muted, 1 to 100 percent, or Auto")
 _add("PromptVolume", "Prompt Volume",
      "Volume of prompt alerts: the low-level sounds for things like a lane departure warning, steering assist unavailable, or a "
      "car detected in the blind spot when a lane change is blocked. The Green Light and Lead Departed alerts use it too."
@@ -509,7 +516,7 @@ _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      when="If the car surges toward a slower car ahead, or you feel gas then regen then gas in traffic.",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
-     default="Off on the AP1 Model S and AP1 Model X, On on the Pre-AP Model S", default_param="AdaptiveAccelLead")
+     default="On on the AP1 Model S, AP1 Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")
 _add("CurveSpeedController", "Curve Speed Control",
      "Slows the car before a curve so it is already at a comfortable cornering speed when the turn starts. It reads curves "
      "from the camera and, with Map Curve Speed on, from the downloaded maps, and uses the lower of your learned cornering "

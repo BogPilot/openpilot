@@ -60,6 +60,13 @@ def configure(store, key, value):
         write(store.put_bool, ROW_ACKS[key], True)
       write(store.put_bool, ack, True)
       store.invalidate()
+      if key == "AdaptiveAccelLead":
+        # The driver chose a value: the one-time forced On (bogpilot_ap1_profile) must never override it later.
+        try:
+          from openpilot.common.bogpilot_ap1_profile import mark_adaptive_lead_choice
+          mark_adaptive_lead_choice()
+        except Exception:
+          pass
       return
   raise ValueError(key)
 
@@ -85,7 +92,7 @@ class Profiles:
   acceleration: int = 0
   deceleration: int = 0
   human: bool = False
-  adaptive_lead: bool = False   # AdaptiveAccelLead: lead-aware accel cap (lead_accel_cap.py); registry default off, Pre-AP one-time on
+  adaptive_lead: bool = False   # AdaptiveAccelLead: lead-aware accel cap (lead_accel_cap.py); registry default on
 
   @classmethod
   def read(cls, store, platform=None):

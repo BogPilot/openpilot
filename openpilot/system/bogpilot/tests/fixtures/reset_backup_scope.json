@@ -9,7 +9,6 @@
     "CustomLogUploadStats",
     "SidebarVehicleSlot",
     "SidebarUpperSlot",
-    "SidebarChipSlot",
     "DeveloperHUD",
     "EnableICIntegration",
     "HevcStream",
@@ -43,7 +42,8 @@
     "TeslaRadarBehindNosecone",
     "TeslaRadarIgnoreHwFail",
     "TeslaHasIBooster",
-    "TeslaPreApAutoSpeed"
+    "TeslaPreApAutoSpeed",
+    "RegenLimitVolume"
   ],
   "setting_keys": [
     "AccelerationPath",

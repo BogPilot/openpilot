@@ -656,3 +656,48 @@ class TestComma4Screens(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestAdaptiveAccelLeadOnBothDevices(NoWindow):
+  """Adaptive Accel Near Lead: the same row, in the same place, with the same label, default (On) and help on the comma 3X page
+  and as a comma 4 card, on the AP1 Model S, the AP1 Model X and the Pre-AP Model S."""
+  NATIVE = True
+  TITLE = "Adaptive Accel Near Lead"
+
+  @staticmethod
+  def _legacy_cp(car):
+    from opendbc.car.tesla_ap1.interface import CarInterface
+    from opendbc.car.tesla_ap1.values import CAR
+    return CarInterface.get_non_essential_params(getattr(CAR, car))
+
+  def test_same_row_label_place_default_and_help(self):
+    from openpilot.selfdrive.ui.bogpilot import row_model as rm
+    from openpilot.selfdrive.ui.bogpilot import tuning_level as tl
+    from openpilot.selfdrive.ui.bogpilot.toggle_help import HELP, help_plain
+    from openpilot.selfdrive.ui.layouts.settings.bogpilot import menu_sections
+    from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import cards_for
+    from openpilot.selfdrive.ui.ui_state import ui_state
+    tl.invalidate()
+    self.assertTrue(tl.set_level(tl.DEVELOPER))
+    self.addCleanup(setattr, ui_state, "CP", None)
+    seen = {}
+    for car in ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"):
+      ui_state.CP = self._legacy_cp(car)
+      found = [(page.key, path, row) for section in menu_sections() for pill in section.pills for page in pill.pages
+               for path, row in walk_page(page) if row.title() == self.TITLE]
+      self.assertEqual(len(found), 1, (car, [(k, p) for k, p, _ in found]))
+      page_key, path, row = found[0]
+      cards = cards_for(row, lambda *_: None, lambda *_: None)
+      self.assertTrue(cards, f"no comma 4 card on {car}")
+      labels = rm.card_labels(row)
+      seen[car] = (page_key, path, row.kind, labels, row.help_key, row.state())
+    first = next(iter(seen.values()))
+    for car, got in seen.items():
+      self.assertEqual(got, first, f"{car} differs from the other legacy Teslas")
+    page_key, path, kind, labels, help_key, state = first
+    self.assertEqual(page_key, "gas_brake")
+    self.assertEqual(labels, [(rm.INDENT_MARK + self.TITLE, "")])   # indented under Longitudinal Tuning, like the 3X row
+    self.assertEqual(kind, rm.TOGGLE)
+    self.assertTrue(state, "On by default on a device that never saved it")
+    self.assertEqual(help_key, "AdaptiveAccelLead")   # one help entry: the 3X help dialog and the comma 4 help card both read it
+    self.assertIn("On on the AP1 Model S, AP1 Model X and Pre-AP Model S", help_plain(HELP[help_key]))

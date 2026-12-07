@@ -139,13 +139,36 @@ class RadarInterface(RadarInterfaceBase):
             and self.frames_without_radar >= PREAP_MISSING_RADAR_FRAMES
             and self._preap_parser_seen_valid)
 
+  def _radar_bus_has_frames(self, can_strings) -> bool:
+    """True if this step's CAN packets hold a radar message the parser reads (its bus and one of its addresses).
+    Same input forms as CANParser.update. Other traffic on the radar bus (bus 1 carries chassis frames every step) does not count."""
+    if not can_strings:
+      return False
+    if not isinstance(can_strings[0], list | tuple):
+      can_strings = [can_strings]
+    bus = self.rcp.bus
+    addrs = self.rcp.addresses
+    for entry in can_strings:
+      for address, _, src in entry[1]:
+        if src == bus and address in addrs:
+          return True
+    return False
+
   def update(self, can_strings):
 
     if self.rcp is None:
       return super().update(None)
 
-    vls = self.rcp.update(can_strings)
-    self.updated_messages.update(vls)
+    if self._radar_bus_has_frames(can_strings):
+      vls = self.rcp.update(can_strings)
+      self.updated_messages.update(vls)
+    else:
+      # No radar message this step (they come in about 1 step in 3 at 100 Hz): skip the parser. CANParser.update would
+      # parse nothing, only clear every vl_all list (777 signals) and move its clock (_last_update_nanos, and last_nonempty_nanos
+      # for the other bus 1 traffic). vl and the message timestamps stay as they are. The clock is read only by can_valid /
+      # bus_timeout, which run only on trigger steps, right after an update that sets both to that step's time, so canError,
+      # radarFault and the point timeouts come out the same and at the same step. Nothing reads this parser's vl_all.
+      vls = set()
     gate_now = None
     if self.preap_gate is not None:
       gate_now = self._preap_gate_step(can_strings, vls)

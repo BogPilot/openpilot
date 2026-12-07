@@ -276,7 +276,7 @@ class UIState:
 
 
 
-from openpilot.common.bogpilot_store import store as bp_device_store
+from openpilot.selfdrive.ui.bogpilot.device_store import bp_device_store
 from openpilot.selfdrive.ui.bogpilot.phase3_device_controls_runtime import (
   screen_timeout as bp_screen_timeout,
   screen_brightness as bp_screen_brightness,

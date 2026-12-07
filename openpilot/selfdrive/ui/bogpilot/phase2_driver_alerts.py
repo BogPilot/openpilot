@@ -363,6 +363,19 @@ def add_to_alert_manager(am, frame, requests, metric=False, event_api=None):
   am.add_many(frame, [make_alert(name, arg, metric, event_api) for name, arg in requests])
 
 
+_MODULES = {}
+
+
+def _module(name):
+  """Import once and keep the module (attributes are still looked up per call). These helpers are imported lazily so this
+  file stays importable without them, but not again on every selfdrived frame."""
+  m = _MODULES.get(name)
+  if m is None:
+    import importlib
+    m = _MODULES[name] = importlib.import_module(name)
+  return m
+
+
 def _optional_failure():
   # Best-effort LOCAL diagnostic only; optional alerts must never become a fault.
   try:
@@ -387,18 +400,6 @@ def _read_text(store, key):
     return str(value)
   except Exception:
     return None
-
-
-_MODULES: dict = {}
-
-
-def _module(name):
-  """Import once and keep the module (attributes are still looked up per call)."""
-  m = _MODULES.get(name)
-  if m is None:
-    import importlib
-    m = _MODULES[name] = importlib.import_module(name)
-  return m
 
 
 ERROR_LOG_POLL_S = 1.0   # how often the crash-log marker file is looked for
@@ -437,8 +438,7 @@ class DriverAlertRuntime:
     if now - self._lane_settings_t > 2.:
       self._lane_settings_t = now
       try:
-        from openpilot.selfdrive.controls.lib.phase3_lanechange import read_settings
-        self._lane_settings = read_settings(self.store, self.CP)
+        self._lane_settings = _module("openpilot.selfdrive.controls.lib.phase3_lanechange").read_settings(self.store, self.CP)
       except Exception:
         self._lane_settings = None
     return self._lane_settings
@@ -451,8 +451,8 @@ class DriverAlertRuntime:
     blocking is decided by the caller, which keeps the stock/loud blind-spot path in charge.
     """
     try:
-      from openpilot.selfdrive.controls.lib.phase3_lanechange import adjacent_lane_width
-      from openpilot.cereal import log
+      adjacent_lane_width = _module("openpilot.selfdrive.controls.lib.phase3_lanechange").adjacent_lane_width
+      log = _module("openpilot.cereal").log
       settings = self._settings(time_now(now))
       if settings is None or settings.minimum_width <= 0:
         return False, 0.
@@ -480,13 +480,11 @@ class DriverAlertRuntime:
     if now - self._follow_toggles_t > 1.:
       self._follow_toggles_t = now
       try:
-        from openpilot.selfdrive.controls.lib.phase3_following import FollowingToggles
-        self._follow_toggles = FollowingToggles.read(self.store, self.CP)
+        self._follow_toggles = _module("openpilot.selfdrive.controls.lib.phase3_following").FollowingToggles.read(self.store, self.CP)
       except Exception:
         self._follow_toggles = None     # default follow times: the stalk seconds as published
     try:
-      from openpilot.selfdrive.controls.lib.phase3_following import live_stalk_seconds
-      return float(live_stalk_seconds(follow_s, self._follow_toggles))
+      return float(_module("openpilot.selfdrive.controls.lib.phase3_following").live_stalk_seconds(follow_s, self._follow_toggles))
     except Exception:
       return float(follow_s)
 
@@ -528,7 +526,8 @@ class DriverAlertRuntime:
         except Exception:
           self._error_log = False
       error_log = self._error_log
-    top, bottom = self.startup_texts()
+    # The saved texts are only read for the one frame that shows the startup message (DriverInput's defaults otherwise).
+    top, bottom = self.startup_texts() if startup else (STARTUP_MESSAGE_TOP, STARTUP_MESSAGE_BOTTOM)
     s = DriverInput(
       now=now, can_valid=bool(cs.canValid), warning_ok=bool(warning_ok),
       follow_s=follow, live_follow_s=self._live_follow(follow, now),

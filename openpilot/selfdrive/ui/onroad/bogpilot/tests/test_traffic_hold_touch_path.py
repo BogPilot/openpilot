@@ -1,6 +1,6 @@
 """Personality-button hold end to end: raylib touch state -> MouseState -> Widget mouse dispatch ->
-AugmentedRoadView press/release -> HudComposer -> OnroadDistanceButtonPressed (real Params) -> card's
-TrafficModeHold -> carState.bogpilot -> bogpilotCarState -> the HUD's reader and button.
+AugmentedRoadView press/release -> HudComposer -> bogpilotUIEvent message (real capnp messages over a loopback
+bus) -> card's DistanceButtonReader -> TrafficModeHold -> carState.bogpilot -> bogpilotCarState -> the HUD's reader and button.
 
 Only the finger and the clock are simulated: raylib's edge flags are rebuilt the way PollInputEvents builds them
 (one poll sees a press or a release edge, the next does not), MouseState runs its real change filter at ~140 Hz,
@@ -18,14 +18,16 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.common.traffic_mode_hold import TrafficModeHold
 from openpilot.selfdrive.car.bogpilot_card import bogpilot_car_state
+from openpilot.selfdrive.car.ui_events import BUTTON_LEASE_S, DistanceButtonReader
 from openpilot.selfdrive.ui.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.onroad.bogpilot import hud_compose as HC
+from openpilot.selfdrive.ui.onroad.bogpilot.button_events import DistanceButtonEvents
 from openpilot.selfdrive.ui.onroad.bogpilot.tests.test_border_dm_button import Base, SM, TestDmAndButton, composer
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import MouseState, gui_app
 from openpilot.system.ui.widgets import Widget
 
-PRESSED = "OnroadDistanceButtonPressed"
+PRESSED = "OnroadDistanceButtonPressed"     # the old Params channel: must never be written any more
 TICK = 0.001
 UI_PERIOD, CARD_PERIOD, MOUSE_PERIOD = 0.050, 0.010, 1 / 140
 
@@ -68,6 +70,40 @@ class StubSM:
     return self.msg
 
 
+class LoopbackBus:
+  """PubMaster / SubMaster stand-in: keeps every bogpilotUIEvent the UI sent, hands card the latest one once."""
+
+  def __init__(self):
+    self.sent = []          # (time, level)
+    self.msg = None
+    self._fresh = False
+    self.clock = lambda: 0.0
+
+  def send(self, name, msg):
+    assert name == "bogpilotUIEvent"
+    self.msg = msg.as_reader() if hasattr(msg, "as_reader") else msg
+    self.sent.append((self.clock(), bool(msg.bogpilotUIEvent.distanceButtonPressed)))
+    self._fresh = True
+
+  @property
+  def pressed(self):
+    return self.sent[-1][1] if self.sent else False
+
+  def card_sm(self):
+    sm = CardSM(self.msg, self._fresh)
+    self._fresh = False
+    return sm
+
+
+class CardSM:
+  def __init__(self, msg, fresh):
+    self.msg = msg
+    self.updated = {"bogpilotUIEvent": fresh}
+
+  def __getitem__(self, _name):
+    return self.msg.bogpilotUIEvent
+
+
 class Rig:
   def __init__(self, test, traffic=False):
     self.t = 0.0
@@ -81,10 +117,14 @@ class Rig:
     self.mouse = MouseState()
     self.params = Params()
     self.params.put_bool(PRESSED, False, True)
+    self.bus = LoopbackBus()
+    self.reader = DistanceButtonReader()
     self.params.put("LongitudinalPersonality", 1, True)
     ui_state.sm = SM(personality=1)
     self.composer = composer()
     self.composer.clock = lambda: self.t
+    self.bus.clock = lambda: self.t
+    self.composer._button_events = DistanceButtonEvents(pm=self.bus, clock=lambda: self.t)
     self.frame = TestDmAndButton().frame(traffic=traffic)
     self.composer._keepouts(self.frame, True)
     self.composer.frame = self.frame
@@ -122,10 +162,11 @@ class Rig:
         self.next_ui += UI_PERIOD
         gui_app._mouse_events = self.mouse.get_events()
         Widget._process_mouse_events(self.view)
+        self.composer.tick_button(self.t)      # HudComposer.render does this once per UI frame
       if self.t >= self.next_card:
         self.next_card += CARD_PERIOD
-        # card.state_update: the same two lines
-        self.traffic = self.hold.update_button(self.params.get_bool(PRESSED), self.t)
+        # card.state_update: the same lines, on the loopback bus
+        self.traffic = self.hold.update_button(self.reader.update(self.bus.card_sm(), self.t), self.t)
         self.frame.traffic_mode = self.traffic
       self.t += TICK
 
@@ -154,7 +195,7 @@ class TestTrafficHoldTouchPath(Base):
     r.touch(0.2)
     self.assertEqual(int(r.personality()), 0)          # standard -> aggressive, like the stalk
     self.assertFalse(r.traffic)
-    self.assertFalse(r.params.get_bool(PRESSED))
+    self.assertFalse(r.bus.pressed)
     self.assertEqual(r.sidebar_clicks, 0)
 
   def test_hold_just_under_one_second_is_a_tap(self):
@@ -170,7 +211,7 @@ class TestTrafficHoldTouchPath(Base):
         r.touch(seconds)
         self.assertTrue(r.traffic, seconds)
         self.assertEqual(int(r.personality()), 1)      # no step
-        self.assertFalse(r.params.get_bool(PRESSED))
+        self.assertFalse(r.bus.pressed)
         self.assertEqual(r.sidebar_clicks, 0)
 
   def test_hold_toggles_while_openpilot_is_disengaged(self):
@@ -207,7 +248,7 @@ class TestTrafficHoldTouchPath(Base):
     r.touch(1.5, pos=(1000.0, 500.0))
     self.assertFalse(r.traffic)
     self.assertEqual(r.sidebar_clicks, 1)
-    self.assertFalse(r.params.get_bool(PRESSED))
+    self.assertFalse(r.bus.pressed)
 
   def test_tap_in_traffic_mode_is_consumed_and_does_not_step(self):
     r = self.rig(traffic=True)
@@ -246,17 +287,43 @@ class TestTrafficHoldTouchPath(Base):
     sm.msg = bogpilot_car_state(cs)
     self.assertIs(HC.TrafficModeReader(sm).read(now, 50.0), False)
 
-  def test_card_feeds_the_hold_from_the_ui_param_with_no_engagement_gate(self):
-    src = (Path(__file__).resolve().parents[5] / "selfdrive/car/card.py").read_text()
-    # The button state comes from the UI param: the 10 Hz params read on Pre-AP and AP1, a direct read on other cars.
-    self.assertRegex(src, r'trafficModeEnabled = self\.traffic_mode_hold\.update_button\(\s*distance_pressed, time\.monotonic\(\)\)')
-    self.assertIn('self.onroad_distance_button = self.params.get_bool("OnroadDistanceButtonPressed")', src)
-    self.assertIn('distance_pressed = self.params.get_bool("OnroadDistanceButtonPressed")', src)
+  def test_press_and_release_are_messages_and_params_is_never_written(self):
+    r = self.rig()
+    r.touch(0.1)
+    self.assertEqual([lvl for _, lvl in r.bus.sent], [True, False])
+    self.assertFalse(r.params.get_bool(PRESSED))     # the Params flag (a flash write per press) is not used any more
+
+  def test_long_hold_repeats_the_level_so_card_never_lets_it_lapse(self):
+    r = self.rig()
+    r.touch(2.0)
+    levels = [lvl for _, lvl in r.bus.sent]
+    self.assertEqual(levels[0], True)
+    self.assertEqual(levels[-1], False)
+    held = [t for t, lvl in r.bus.sent if lvl]
+    self.assertGreaterEqual(len(held), 9)            # one per 0.2 s for ~2 s
+    gaps = [b - a for a, b in zip(held, held[1:])]
+    self.assertLess(max(gaps), BUTTON_LEASE_S)
+    self.assertFalse(r.params.get_bool(PRESSED))
+
+  def test_ui_that_stops_sending_cannot_leave_the_hold_running(self):
+    r = self.rig()
+    r.composer.tick_button = lambda now: None        # the UI process stalls or dies right after the press
+    r.touch(3.0)
+    self.assertFalse(r.traffic)                      # card's lease ran out at 0.6 s, long before the 1 s hold
+    self.assertEqual([lvl for _, lvl in r.bus.sent][:1], [True])
+
+  def test_card_feeds_the_hold_from_the_ui_message_with_no_engagement_gate(self):
+    root = Path(__file__).resolve().parents[5] / "selfdrive"
+    src = (root / "car/card.py").read_text()
+    self.assertRegex(src, r"trafficModeEnabled = self\.traffic_mode_hold\.update_button\(\s*self\.distance_button\.update\(self\.sm, now\), now\)")
+    self.assertNotIn("OnroadDistanceButtonPressed", src)
     self.assertFalse(re.search(r"update_button\([^)]*long_active", src))
-    ui = (Path(__file__).resolve().parents[5] / "selfdrive/ui/onroad/bogpilot/hud_compose.py").read_text()
-    self.assertIn('Params().put_bool("OnroadDistanceButtonPressed"', ui)
+    self.assertIn("'bogpilotUIEvent'", src)
+    ui = (root / "ui/onroad/bogpilot/hud_compose.py").read_text()
+    self.assertNotIn("OnroadDistanceButtonPressed", ui)
+    self.assertNotIn("Params().put_bool", ui[ui.index("def _write_button_pressed"):ui.index("def handle_button_press")])
     for name in ("handle_button_press", "handle_button_release"):
-      self.assertIn(name, (Path(__file__).resolve().parents[5] / "selfdrive/ui/onroad/augmented_road_view.py").read_text())
+      self.assertIn(name, (root / "ui/onroad/augmented_road_view.py").read_text())
 
 
 if __name__ == "__main__":

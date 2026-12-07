@@ -44,7 +44,7 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   "AP1TapFromZeroMs": ("PERSISTENT", "FLOAT", "6.7056", 1, "6.7056"),
   "AccelerationPath": ("PERSISTENT", "BOOL", "1", 2, "0"),
   "AccelerationProfile": ("PERSISTENT", "INT", "2", 0, "0"),
-  "AdaptiveAccelLead": ("PERSISTENT", "BOOL", "0", 2, "0"),
+  "AdaptiveAccelLead": ("PERSISTENT", "BOOL", "1", 2, "0"),
   "AdjacentLeadsUI": ("PERSISTENT", "BOOL", "1", 0, "0"),
   "AdjacentPath": ("PERSISTENT", "BOOL", "0", 3, "0"),
   "AdjacentPathMetrics": ("PERSISTENT", "BOOL", "0", 3, "0"),

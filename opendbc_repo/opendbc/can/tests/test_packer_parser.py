@@ -284,6 +284,46 @@ class TestCanParserPacker(unittest.TestCase):
       if len(user_brake_vals):
         assert vl_all[-1] == parser.vl["VSA_STATUS"]["USER_BRAKE"]
 
+  def test_vl_all_cleared_without_new_frames(self):
+    dbc_file = "honda_civic_touring_2016_can_generated"
+    msgs = [("VSA_STATUS", 50), ("POWERTRAIN_DATA", 100)]
+    packer = CANPacker(dbc_file)
+    parser = CANParser(dbc_file, msgs, 0)
+
+    def brake(bus=0):
+      return packer.make_can_msg("VSA_STATUS", bus, {"USER_BRAKE": 1.5})
+
+    def gas():
+      return packer.make_can_msg("POWERTRAIN_DATA", 0, {"PEDAL_GAS": 10})
+
+    # both messages arrive, then only one, then none, then a frame on another bus
+    for frames, n_brake, n_gas in [
+      (lambda: [brake(), gas()], 1, 1),
+      (lambda: [brake(), brake()], 2, 0),
+      (list, 0, 0),
+      (lambda: [gas()], 0, 1),
+      (lambda: [brake(bus=1)], 0, 0),
+    ]:
+      parser.update([0, frames()])
+      assert len(parser.vl_all["VSA_STATUS"]["USER_BRAKE"]) == n_brake
+      assert len(parser.vl_all["POWERTRAIN_DATA"]["PEDAL_GAS"]) == n_gas
+      # instantaneous values hold their last parsed value
+      self.assertAlmostEqual(parser.vl["VSA_STATUS"]["USER_BRAKE"], 1.5)
+      self.assertAlmostEqual(parser.vl["POWERTRAIN_DATA"]["PEDAL_GAS"], 10)
+
+    # multiple packets in one call: values from every packet are kept, then cleared
+    parser.update([[0, [brake()]], [1, [brake(), gas()]], [2, []]])
+    assert len(parser.vl_all["VSA_STATUS"]["USER_BRAKE"]) == 2
+    assert len(parser.vl_all["POWERTRAIN_DATA"]["PEDAL_GAS"]) == 1
+    parser.update([3, []])
+    assert len(parser.vl_all["VSA_STATUS"]["USER_BRAKE"]) == 0
+    assert len(parser.vl_all["POWERTRAIN_DATA"]["PEDAL_GAS"]) == 0
+
+    # changing the returned set doesn't change what gets cleared
+    parser.update([4, [brake()]]).clear()
+    parser.update([5, []])
+    assert len(parser.vl_all["VSA_STATUS"]["USER_BRAKE"]) == 0
+
   def test_timestamp_nanos(self):
     """Test message timestamp dict"""
     dbc_file = "honda_civic_touring_2016_can_generated"

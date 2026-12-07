@@ -87,6 +87,7 @@ def paint(state, rect, raise_px=C4.ARC_RAISE_PX):
   import pyray as rl
   from openpilot.selfdrive.ui.mici.onroad.torque_bar import arc_bar_pts
   from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
+  from openpilot.selfdrive.ui.onroad.bogpilot.style import fill_ribbon   # solid halo/track: same pixels, no shader flush
 
   g = geometry(state, rect, raise_px)
   cx, cy, at = g["cx"], g["cy"], g["at"]
@@ -99,10 +100,10 @@ def paint(state, rect, raise_px=C4.ARC_RAISE_PX):
   a0, a1 = g["bg"]
   for w in HALO_W:
     da = math.degrees(w / 2 / g["mid_r"])
-    draw_polygon(rect, arc_bar_pts(g["mid_r"], g["thickness"] + w, a0 - da, a1 + da, cap_radius=CAP_R + w / 2) + off,
-                 color=rl.Color(0, 0, 0, int(14 * alpha)))
+    fill_ribbon(arc_bar_pts(g["mid_r"], g["thickness"] + w, a0 - da, a1 + da, cap_radius=CAP_R + w / 2) + off,
+                rl.Color(0, 0, 0, int(14 * alpha)))
   bg = arc_bar_pts(g["mid_r"], g["thickness"], a0, a1, cap_radius=CAP_R) + off
-  draw_polygon(rect, bg, color=col(ARC.WHITE, bg_alpha(state)))
+  fill_ribbon(bg, col(ARC.WHITE, bg_alpha(state)))
   if at > 0.005:
     f0, f1 = g["fill"]
     fill = arc_bar_pts(g["mid_r"], g["thickness"], f0, f1, cap_radius=CAP_R) + off

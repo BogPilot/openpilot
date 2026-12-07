@@ -1,9 +1,12 @@
 # Adaptive Accel Near Lead (AP1 and Pre-AP)
 
-Toggle `AdaptiveAccelLead`, Gas / Brake > Longitudinal Tuning, legacy Teslas only (AP1 Model S / X, Pre-AP Model S).
-OFF by default on the AP1 Model S / X. ON by default on the Pre-AP Model S, as in NAP: written once while the value is unset or
-still the registry default and the Longitudinal Tuning page was never used (bogpilot_ap1_profile.py, apply_preap_adaptive_lead_on_once).
-A value saved on that page, On or Off, is never changed.
+Toggle `AdaptiveAccelLead`, Gas / Brake > Longitudinal Tuning, legacy Teslas only (AP1 Model S / X, Pre-AP Model S). ON by default
+on all three, on the comma 3X and the comma 4 (same row, same place). The registry default is "1" (fresh installs and "Reset BogPilot
+Settings to Defaults"); "Reset to stock" writes "0". Devices updated from an earlier build get it On once
+(bogpilot_ap1_profile.py, apply_legacy_tesla_adaptive_lead_on_once, marker AdaptiveLeadForcedOn2), even if it was saved Off
+or the Longitudinal Tuning page was used. After that the driver's own choice stays: changing the toggle in Settings writes the
+marker too (so the force never overrides a choice), the marker is never cleared by a reset and it is not part of any settings
+backup, so a restored backup keeps the value it holds.
 Offroad-only like the rest of Gas / Brake (page lock unchanged). Needs Longitudinal Tuning on.
 
 Credit: NAP / sunnypilot Tesla Pre-AP "Adaptive Accel Limits" (MIT). The follow-limit table and the 1.2x..1.5x blend are NAP's values.

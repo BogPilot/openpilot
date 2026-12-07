@@ -18,6 +18,7 @@ import inspect
 import json
 import os
 import time
+import weakref
 from pathlib import Path
 
 from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
@@ -92,6 +93,34 @@ def registry_default(key: str) -> str:
 def registry_level(key: str) -> int | None:
   row = BOGPILOT_PARAMS.get(key)
   return None if row is None else row[3]
+
+
+_change_listeners: list[weakref.WeakMethod] = []
+
+
+def add_change_listener(method) -> None:
+  """Register a bound method called as method(key) right after this process writes or removes a setting through the
+  store (key None: any key may have changed). Held weakly, so a dropped store unregisters itself. Writers call it;
+  nothing polls."""
+  _change_listeners.append(weakref.WeakMethod(method))
+
+
+def notify_changed(key: str | None = None) -> None:
+  """Tell this process's cached readers that `key` (None: any key) was just written here."""
+  if not _change_listeners:
+    return
+  for ref in tuple(_change_listeners):
+    fn = ref()
+    if fn is None:
+      try:
+        _change_listeners.remove(ref)
+      except ValueError:
+        pass
+      continue
+    try:
+      fn(key)
+    except Exception:
+      pass
 
 
 class ParamStore:
@@ -209,7 +238,13 @@ class ParamStore:
   def put(self, key: str, value, *, block: bool = False) -> bool:
     """Write a value. Returns True when the native Params write or the file fallback took it, False when both
     failed (callers that ignore the result behave as before). Without block=True the native write is queued:
-    read it back only after a blocking write."""
+    read it back only after a blocking write. This process's cached readers are told (notify_changed)."""
+    try:
+      return self._put(key, value, block=block)
+    finally:
+      notify_changed(key)
+
+  def _put(self, key: str, value, *, block: bool = False) -> bool:
     if isinstance(value, bool):
       text = "1" if value else "0"
     elif isinstance(value, float):
@@ -253,6 +288,7 @@ class ParamStore:
       except Exception:
         pass
     remove_file(key)
+    notify_changed(key)
 
   # ---- 367e1fe toggle semantics (tuning-level gated) ----
   def tuning_level(self) -> int:
@@ -316,6 +352,7 @@ def write_blocking(store, key: str, value) -> bool:
       invalidate(key)
     except TypeError:
       invalidate()
+  notify_changed(key)   # the write has landed: other cached stores in this process (the UI's screen settings) re-read
   return result is not False
 
 

@@ -18,7 +18,8 @@ and a hardcoded 0.3 s lag) and the second Smooth Curve Braking envelope that ran
    (v^2 - v_curve^2) / (2 * (d - v * (CURVE_LEAD_S + action_delay))). The strongest one is the request, so braking
    starts as soon as a curve is known, at the gentlest steady pull that makes it. It is capped so the car lands on the
    lowest curve speed ahead (landing cap: the speed shed during action_delay plus the release ramp must fit in the gap)
-   and never asks for more than CurveMaxDecel.
+   and never asks for more than CurveMaxDecel (AP1), or on Pre-AP the Pedal Regen Limit (pedal_curve_floor): the
+   request is not shaped to a guess of what regen delivers, it is whatever the curve needs up to the pedal's own limit.
 3. One shaping (the Smooth Curve Braking behaviour, now the only one): braking starts as soon as the request passes
    START_DECEL (no debounce), ramps in at CurveOnsetJerk; while the car is still above the lowest curve speed ahead the
    held request may only ease at HOLD_LEAK (no brake / ease / brake); it releases at CurveReleaseJerk.
@@ -42,6 +43,7 @@ from opendbc.car.tesla_ap1 import tesla_tuning as _tt   # Settings > Vehicle > T
 
 TESLA_CSC_MAX_LAT_ACCEL = _tt.get("CurveMaxLatAccel", 2.0)   # m/s^2, cap on the learned cornering limit
 A_MIN = _tt.get("CurveMaxDecel", -1.2)                        # m/s^2, stays in the regen range (no friction thunk)
+A_MIN_SHIPPED = -1.2                                          # m/s^2, the shipped CurveMaxDecel (the setting only goes gentler)
 ONSET_JERK = _tt.get("CurveOnsetJerk", 1.5)                   # m/s^3
 RELEASE_JERK = _tt.get("CurveReleaseJerk", 1.2)               # m/s^3
 CURVE_LEAD_S = 0.5             # s, reach the curve speed this long (plus the actuator delay) before the point
@@ -49,6 +51,7 @@ START_DECEL = 0.15             # m/s^2, braking starts once the request is stron
 HOLD_LEAK = 0.3                # m/s^3, how fast held braking may ease while the car is still above the curve speed
 MIN_NODE_SPEED = 5.0           # m/s, skip nodes the model plans to drive slower than this
 MIN_CURVATURE = 1e-4           # 1/m, straighter than this never limits speed
+MAX_FLOOR = 3.5                # m/s^2, never a deeper floor than the planner's own ACCEL_MIN
 MIN_DISTANCE = 5.0             # m, floor on the braking distance
 DEFAULT_ACTION_DELAY = 0.35    # s, AP1 longitudinalActuatorDelay (Pre-AP 0.4 comes from CarParams)
 MAX_ACTION_DELAY = 1.0         # s, same bound as the Actuator Delay row
@@ -228,6 +231,18 @@ def landing_decel(speed_gap: float, action_delay: float = DEFAULT_ACTION_DELAY, 
   return release_jerk * (math.sqrt(action_delay ** 2 + 2.0 * g / release_jerk) - action_delay)
 
 
+def pedal_curve_floor(pedal_regen_max: float | None) -> float | None:
+  """Pre-AP curve braking floor (m/s^2, <= 0): the pedal's own limit (the Pedal Regen Limit setting, the clip the pedal
+  path already applies to every accel request), so full regen is allowed whenever the curve needs it. Not a regen
+  estimate. A CurveMaxDecel set gentler than shipped is still the driver's choice and stays the floor. None (AP1, no
+  pedal limit known) = the CurveMaxDecel floor, unchanged."""
+  if pedal_regen_max is None or not math.isfinite(pedal_regen_max) or pedal_regen_max >= 0.0:
+    return None
+  if A_MIN > A_MIN_SHIPPED:
+    return None
+  return min(float(pedal_regen_max), A_MIN)
+
+
 class CurveSpeedPlanner:
   """The curve candidate (a_curve <= 0) and the cruise accel ceiling, from the fused envelope."""
 
@@ -239,6 +254,7 @@ class CurveSpeedPlanner:
     self.a_curve = 0.0                 # shaped request (<= 0), the planner candidate
     self.env = 0.0                     # held envelope before the onset / release ramps (<= 0)
     self.raw = 0.0                     # strongest kinematic request this tick (<= 0)
+    self.floor = A_MIN                 # strongest request allowed this tick (<= 0): CurveMaxDecel, or the pedal's limit on Pre-AP
     self.v_limit = math.inf            # lowest curve speed ahead (m/s)
     self.landing_cap = 0.0             # m/s^2 (>= 0)
     self.cruise_ceiling = math.inf     # m/s^2, cap on positive cruise accel
@@ -251,9 +267,10 @@ class CurveSpeedPlanner:
     return self.a_curve < 0.0
 
   def update(self, v_ego, dt, a_lat, action_delay=DEFAULT_ACTION_DELAY, vision=None, map_speed=0.0, map_speed_raw=0.0,
-             a_ego=0.0, active=True) -> float:
+             a_ego=0.0, active=True, floor=None) -> float:
     """vision: (distance array, curve speed array) from vision_curve_points; map_speed: mapd curve speed rescaled to
-    a_lat (0 = none), map_speed_raw: mapd's own value (for its trigger distance). Returns a_curve."""
+    a_lat (0 = none), map_speed_raw: mapd's own value (for its trigger distance). floor: the strongest request allowed
+    (pedal_curve_floor on Pre-AP; None = CurveMaxDecel, as on AP1). Returns a_curve."""
     dt = float(np.clip(_finite(dt, DT_MAX), DT_MIN, DT_MAX))
     delay = float(np.clip(_finite(action_delay, DEFAULT_ACTION_DELAY), 0.0, MAX_ACTION_DELAY))
     v_ego = _finite(v_ego, math.nan)
@@ -287,14 +304,18 @@ class CurveSpeedPlanner:
     self.landing_cap = landing_decel(gap, delay)
     self.limiting = self.landing_cap > 0.0
 
-    e = max(self.raw, A_MIN, -self.landing_cap)
+    fl = A_MIN
+    if floor is not None and math.isfinite(floor) and floor < A_MIN:
+      fl = max(float(floor), -MAX_FLOOR)
+    self.floor = fl
+    e = max(self.raw, fl, -self.landing_cap)
     if e > -START_DECEL:
       e = 0.0
     if self.limiting:
       env = min(e, self.env + HOLD_LEAK * dt)      # hold: ease only slowly while the car is above the curve speed
     else:
       env = e if e < self.env else min(0.0, self.env + RELEASE_JERK * dt)
-    self.env = max(env, -self.landing_cap, A_MIN)
+    self.env = max(env, -self.landing_cap, fl)
 
     if self.env < self.a_curve:
       self.a_curve = max(self.env, self.a_curve - ONSET_JERK * dt)

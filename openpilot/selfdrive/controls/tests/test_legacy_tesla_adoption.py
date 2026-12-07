@@ -57,7 +57,7 @@ STORED_097 = dict(LongitudinalTune=1, AccelerationProfile=2, DecelerationProfile
 def test_legacy_tesla_platforms_adopt_without_an_ack(platform):
   s = Store(**STORED_097)
   assert profiles_default_on(platform) and profiles_adopted(s, platform)
-  assert Profiles.read(s, platform) == Profiles(2, 2, True)
+  assert Profiles.read(s, platform) == Profiles(2, 2, True, True)   # Adaptive Accel Near Lead: registry default on
   assert s.writes == []                       # reading never writes
 
 
@@ -68,7 +68,7 @@ def test_every_other_car_keeps_the_explicit_ack_rule(platform):
   assert Profiles.read(s, platform) is None
   assert Profiles.read(s) is None
   configure(s, "AccelerationProfile", 2)     # the explicit UI action still adopts
-  assert s.values[PROFILE_ACK] is True and Profiles.read(s, platform) == Profiles(2, 2, True)
+  assert s.values[PROFILE_ACK] is True and Profiles.read(s, platform) == Profiles(2, 2, True, True)
 
 
 def test_longitudinal_tune_off_is_respected_on_the_legacy_platforms():
@@ -79,14 +79,14 @@ def test_longitudinal_tune_off_is_respected_on_the_legacy_platforms():
 
 def test_stored_custom_values_are_used_not_overwritten():
   s = Store(LongitudinalTune=1, AccelerationProfile=1, DecelerationProfile=1, HumanAcceleration=0)
-  assert Profiles.read(s, "TESLA_PREAP_MODELS") == Profiles(1, 1, False)
+  assert Profiles.read(s, "TESLA_PREAP_MODELS") == Profiles(1, 1, False, True)
   assert s.writes == []
 
 
 def test_unwritten_keys_read_the_0_9_7_registry_defaults():
-  # nothing stored: registry defaults are Sport / Eco / Human on (0.9.7 frogpilot_variables.py), tune on
+  # nothing stored: registry defaults are Sport / Eco / Human on (0.9.7 frogpilot_variables.py), tune on, Adaptive Accel Near Lead on
   assert [BOGPILOT_PARAMS[k][2] for k in ("LongitudinalTune", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration")] == ["1", "2", "1", "1"]
-  assert Profiles.read(Store(), "TESLA_AP1_MODELS") == Profiles(2, 1, True)
+  assert Profiles.read(Store(), "TESLA_AP1_MODELS") == Profiles(2, 1, True, True)
 
 
 def test_planner_passes_the_platform_to_the_profile_reader():

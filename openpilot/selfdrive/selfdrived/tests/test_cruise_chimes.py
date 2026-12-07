@@ -252,5 +252,173 @@ class TestFreshInstallAudible(unittest.TestCase):
     self.assertGreater(gains["EngageVolume"], 0.0)
 
 
+class TestDuplicateHumanChimes(unittest.TestCase):
+  """One engage or disengage sound per human act, on AP1 and Pre-AP; openpilot's own disengage sounds are never muted.
+
+  The window and the "human" sets are in cruise_chimes.py (DUPLICATE_WINDOW_S, HUMAN_STOCK_EVENTS, long_only_is_human).
+  """
+
+  def setUp(self):
+    from unittest.mock import patch
+    self._p = patch("openpilot.selfdrive.selfdrived.cruise_chimes._read_enabled", return_value=True)
+    self._p.start()
+    from openpilot.selfdrive.selfdrived import events as ev
+    import openpilot.selfdrive.selfdrived.cruise_chimes as cc
+    self.ev, self.cc = ev, cc
+    self.rt = CruiseChimeRuntime()
+    self.cp = SimpleNamespace(brand=BRAND)
+    self.frame = 1000
+
+  def tearDown(self):
+    self._p.stop()
+
+  def _stock(self, name, et, frame, cp=None):
+    """The alerts selfdrived builds for one event of one type on this frame, after the duplicate filter."""
+    events = self.ev.Events()
+    events.add(getattr(self.ev.EventName, name))
+    alerts = events.create_alerts([self.ev.ET.PERMANENT, et], [cp or self.cp, SimpleNamespace(), None, False, 0, None])
+    return self.cc.filter_duplicate_stock_chimes(self.rt, alerts, cp or self.cp, frame)
+
+  def _sounds(self, alerts):
+    return [a.audible_alert for a in alerts if a.audible_alert != self.ev.AudibleAlert.none]
+
+  def _long_only(self, lat_only, frame, speed_blocked=False, brand=BRAND, event=None):
+    """Run dispatch_long_only_chime for one frame (event: a stock event raised on that frame). Returns the alerts it added."""
+    added = []
+    am = SimpleNamespace(add_many=lambda f, a: added.extend(a))
+    events = self.ev.Events()
+    if event:
+      events.add(getattr(self.ev.EventName, event))
+    cs = SimpleNamespace(cruiseState=SimpleNamespace(enabled=True),
+                         bogpilot=SimpleNamespace(preapLatOnly=lat_only, preapSpeedBlocked=speed_blocked))
+    self.cc.dispatch_long_only_chime(self.rt, am, events, SimpleNamespace(brand=brand), cs, frame)
+    return added
+
+  # ---- Pre-AP ----
+  def test_preap_double_pull_gives_one_engage_sound(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    # first pull: the stock enable sounds, lat_only rises on the same frame and the long-only chime stays out of it
+    self.assertEqual(self._sounds(self._stock("buttonEnable", ET.ENABLE, self.frame)), [A.engage])
+    self.assertEqual(self._long_only(True, self.frame, event="buttonEnable"), [])
+    # second pull 0.8 s later: long returns, this used to add a second engage sound
+    self.assertEqual(self._long_only(False, self.frame + 80), [])
+
+  def test_preap_brake_then_session_end_gives_one_disengage_sound(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self._long_only(False, self.frame - 1)
+    added = self._long_only(True, self.frame)                            # brake press: long drops, the one sound
+    self.assertEqual([a.audible_alert for a in added], [A.disengage])
+    for name in ("pedalPressed", "buttonCancel", "pcmDisable"):          # 1.9 s later the session ends by a human act
+      self.rt.note("disengage", self.frame)
+      self.assertEqual(self._sounds(self._stock(name, ET.USER_DISABLE, self.frame + 190)), [], name)
+
+  def test_preap_alone_still_chimes(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    # a single stalk cancel, a lone long drop, a lone long return (re-pull or tip): the one sound plays
+    self.assertEqual(self._sounds(self._stock("buttonCancel", ET.USER_DISABLE, self.frame)), [A.disengage])
+    self.rt.reset()
+    self.assertEqual([a.audible_alert for a in self._long_only(True, self.frame)], [A.disengage])
+    self.assertEqual([a.audible_alert for a in self._long_only(False, self.frame + 500)], [A.engage])
+
+  def test_preap_different_kind_is_not_a_duplicate(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self._stock("buttonEnable", ET.ENABLE, self.frame)
+    added = self._long_only(True, self.frame + 50)                       # engage, then a disengage half a second later: both sound
+    self.assertEqual([a.audible_alert for a in added], [A.disengage])
+
+  def test_preap_sound_returns_after_the_window(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self._stock("buttonEnable", ET.ENABLE, self.frame)
+    self._long_only(True, self.frame, event="buttonEnable")   # first pull: lat_only rises with the stock enable, skipped
+    later = self.frame + self.cc.DUPLICATE_WINDOW_FRAMES
+    self.assertEqual([a.audible_alert for a in self._long_only(False, later)], [A.engage])
+
+  def test_preap_openpilot_dropped_long_keeps_its_sound(self):
+    A = self.ev.AudibleAlert
+    self._long_only(False, self.frame - 1)
+    self.assertEqual([a.audible_alert for a in self._long_only(True, self.frame)], [A.disengage])   # brake: first sound
+    self._long_only(False, self.frame + 20)                                                         # (long back)
+    # speed control refused or dropped by openpilot (blocked pedal frame): same kind within the window, still sounds
+    self.rt.note("disengage", self.frame + 20)   # a disengage sound has just played
+    self.assertEqual([a.audible_alert for a in self._long_only(True, self.frame + 40, speed_blocked=True)], [A.disengage])
+
+  def test_preap_openpilot_initiated_stock_disengages_keep_their_sound(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    for name in ("steerDisengage", "parkBrake", "wrongCarMode", "wrongCruiseMode"):
+      self.rt.reset()
+      self.rt.note("disengage", self.frame)
+      self.assertEqual(self._sounds(self._stock(name, ET.USER_DISABLE, self.frame + 60)), [A.disengage], name)
+
+  def test_faults_never_touched(self):
+    ET = self.ev.ET
+    self.rt.note("disengage", self.frame)
+    for name, et in (("canError", ET.IMMEDIATE_DISABLE), ("steerUnavailable", ET.IMMEDIATE_DISABLE),
+                     ("steerTempUnavailable", ET.SOFT_DISABLE)):
+      events = self.ev.Events()
+      events.add(getattr(self.ev.EventName, name))
+      alerts = events.create_alerts([ET.PERMANENT, et], [self.cp, SimpleNamespace(), None, False, 0, None])
+      self.assertTrue(alerts, name)
+      out = self.cc.filter_duplicate_stock_chimes(self.rt, alerts, self.cp, self.frame + 10)
+      self.assertEqual([a.audible_alert for a in out], [a.audible_alert for a in alerts], name)
+      self.assertIs(out[0], alerts[0], name)
+
+  # ---- AP1 (Model S and X): no long-only edges, the stock alerts only ----
+  def test_ap1_two_human_disengage_alerts_give_one_sound(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self.assertEqual(self._sounds(self._stock("pedalPressed", ET.USER_DISABLE, self.frame)), [A.disengage])
+    self.assertEqual(self._sounds(self._stock("buttonCancel", ET.USER_DISABLE, self.frame + 15)), [])
+    self.assertEqual(self._sounds(self._stock("pcmDisable", ET.USER_DISABLE, self.frame + 250)), [])
+
+  def test_ap1_two_human_engage_alerts_give_one_sound(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self.assertEqual(self._sounds(self._stock("buttonEnable", ET.ENABLE, self.frame)), [A.engage])
+    self.assertEqual(self._sounds(self._stock("pcmEnable", ET.ENABLE, self.frame + 30)), [])
+
+  def test_ap1_human_disengage_after_openpilot_disengage_is_quiet_but_first_sound_kept(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self.assertEqual(self._sounds(self._stock("wrongCarMode", ET.USER_DISABLE, self.frame)), [A.disengage])
+    self.assertEqual(self._sounds(self._stock("wrongCruiseMode", ET.USER_DISABLE, self.frame + 10)), [A.disengage])
+
+  def test_ap1_engage_then_cancel_both_sound(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    self.assertEqual(self._sounds(self._stock("buttonEnable", ET.ENABLE, self.frame)), [A.engage])
+    self.assertEqual(self._sounds(self._stock("buttonCancel", ET.USER_DISABLE, self.frame + 100)), [A.disengage])
+
+  # ---- switches ----
+  def test_toggle_off_is_silent_and_records_nothing(self):
+    from unittest.mock import patch
+    ET = self.ev.ET
+    with patch("openpilot.selfdrive.selfdrived.cruise_chimes._read_enabled", return_value=False):
+      self.assertEqual(self._sounds(self._stock("buttonCancel", ET.USER_DISABLE, self.frame)), [])
+    self.assertIsNone(self.rt.last_kind)
+
+  def test_other_brands_untouched(self):
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    cp = SimpleNamespace(brand="toyota")
+    self.assertEqual(self._sounds(self._stock("buttonCancel", ET.USER_DISABLE, self.frame, cp)), [A.disengage])
+    self.assertEqual(self._sounds(self._stock("pedalPressed", ET.USER_DISABLE, self.frame + 1, cp)), [A.disengage])
+
+  def test_constant_off_restores_both_sounds(self):
+    from unittest.mock import patch
+    ET, A = self.ev.ET, self.ev.AudibleAlert
+    with patch("openpilot.selfdrive.selfdrived.cruise_chimes.MUTE_DUPLICATE_HUMAN_CHIMES", False):
+      self.assertEqual(self._sounds(self._stock("pedalPressed", ET.USER_DISABLE, self.frame)), [A.disengage])
+      self.assertEqual(self._sounds(self._stock("buttonCancel", ET.USER_DISABLE, self.frame + 5)), [A.disengage])
+
+  def test_muted_alert_keeps_type_and_event_type(self):
+    ET = self.ev.ET
+    self._stock("pedalPressed", ET.USER_DISABLE, self.frame)
+    out = self._stock("buttonCancel", ET.USER_DISABLE, self.frame + 5)
+    self.assertEqual(out[0].alert_type, "buttonCancel/userDisable")
+    self.assertEqual(out[0].event_type, ET.USER_DISABLE)
+
+  def test_long_only_is_human(self):
+    from openpilot.selfdrive.selfdrived.cruise_chimes import long_only_is_human
+    self.assertTrue(long_only_is_human("engage", SimpleNamespace(preapSpeedBlocked=True)))
+    self.assertTrue(long_only_is_human("disengage", SimpleNamespace(preapSpeedBlocked=False)))
+    self.assertFalse(long_only_is_human("disengage", SimpleNamespace(preapSpeedBlocked=True)))
+    self.assertTrue(long_only_is_human("disengage", None))
+
+
 if __name__ == "__main__":
   unittest.main()

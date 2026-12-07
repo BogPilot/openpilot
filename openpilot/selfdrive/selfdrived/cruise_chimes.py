@@ -25,12 +25,29 @@ Those play the same wav on edges that already raise pcmEnable or buttonEnable,
 which would double the chime. Extra chimes are only for Pre-AP longitudinal
 drop/return while openpilot stays engaged (preapLatOnly), which stock leaves
 silent (gasPressedOverride has no sound).
+
+Duplicate sounds from human input: the driver hears ONE engage or disengage sound per human act.
+A double pull, or a brake press that drops long and then ends the session a moment later, used to sound twice (the stock
+alert plus this module's long-only chime). A second sound of the SAME kind within DUPLICATE_WINDOW_S is muted when a human
+caused it (stalk pull or tip, brake or accelerator press, stalk cancel). A sound openpilot starts itself (speed control
+dropped by a blocked pedal frame, a fault, immediateDisable, softDisable, pedal or radar loss, wrong car mode) is never
+muted. The first sound always plays. The existing "Cruise engage/disengage chimes" toggle still silences everything.
 """
 from __future__ import annotations
+
+from openpilot.common.realtime import DT_CTRL
 
 PARAM_KEY = "CruiseEngageDisengageChimes"
 BRAND = "tesla_ap1"
 DEFAULT_ON = True
+
+# Open choice (duplicate sounds): True = mute the second same-kind sound when a human caused it. False = the old behaviour (both play).
+MUTE_DUPLICATE_HUMAN_CHIMES = True
+DUPLICATE_WINDOW_S = 3.0                      # observed doubles: 0.7 to 0.9 s apart (engage), 1.9 s apart (brake, then session end)
+DUPLICATE_WINDOW_FRAMES = int(DUPLICATE_WINDOW_S / DT_CTRL)
+# Stock events whose engage/disengage sound is a human act. Everything else that sounds a disengage (steerDisengage: also an EPAS
+# refusal, parkBrake, wrongCarMode, wrongCruiseMode, every fault event) keeps its sound.
+HUMAN_STOCK_EVENTS = frozenset({"pcmEnable", "buttonEnable", "pcmDisable", "buttonCancel", "pedalPressed"})
 
 _store = None
 
@@ -106,9 +123,22 @@ class CruiseChimeRuntime:
   def __init__(self, reader=None):
     self.prev_lat_only = False
     self.reader = reader
+    self.last_kind: str | None = None     # the last engage/disengage sound that played, and the selfdrived frame it played on
+    self.last_frame: int | None = None
 
   def reset(self):
     self.prev_lat_only = False
+    self.last_kind = None
+    self.last_frame = None
+
+  def is_duplicate(self, kind: str, frame: int) -> bool:
+    """True when the same kind of sound already played within the duplicate window."""
+    return (MUTE_DUPLICATE_HUMAN_CHIMES and self.last_kind == kind and self.last_frame is not None
+            and 0 <= frame - self.last_frame < DUPLICATE_WINDOW_FRAMES)
+
+  def note(self, kind: str, frame: int) -> None:
+    self.last_kind = kind
+    self.last_frame = frame
 
   def update(self, CP, CS, stock_chime: bool = False) -> str | None:
     bogpilot = getattr(CS, "bogpilot", None)
@@ -120,17 +150,74 @@ class CruiseChimeRuntime:
     return kind
 
 
+_EVENTS = None
+
+
+def _events():
+  """selfdrived.events, imported on first use and then kept (this runs on every selfdrived frame)."""
+  global _EVENTS
+  if _EVENTS is None:
+    from openpilot.selfdrive.selfdrived import events
+    _EVENTS = events
+  return _EVENTS
+
+
+def long_only_is_human(kind: str, bogpilot) -> bool:
+  """Who caused a long-only edge. Long returning is always a stalk pull or tip. Long dropping is a brake press or a re-pull unless
+  the car side reports it was refused or dropped by the system (preapSpeedBlocked: blocked pedal frame, no stock cruise, pedal not
+  ready), which is openpilot's own and keeps its sound."""
+  return kind == "engage" or not bool(getattr(bogpilot, "preapSpeedBlocked", False))
+
+
+def filter_duplicate_stock_chimes(runtime, alerts, CP, frame, event_api=None):
+  """Mute the sound of a stock human-input engage/disengage alert that repeats the previous sound of the same kind.
+
+  Records every stock engage/disengage sound that does play, so dispatch_long_only_chime can skip its own duplicate. The alert
+  keeps its type and event type, only the sound goes. Returns the alert list to add."""
+  if runtime is None or not alerts or getattr(CP, "brand", None) != BRAND:
+    return alerts
+  try:
+    api = event_api or _events()
+    out = []
+    for alert in alerts:
+      kind = None
+      if getattr(alert, "event_type", None) in (api.ET.ENABLE, api.ET.USER_DISABLE):
+        if alert.audible_alert == api.AudibleAlert.engage:
+          kind = "engage"
+        elif alert.audible_alert == api.AudibleAlert.disengage:
+          kind = "disengage"
+      if kind is None:
+        out.append(alert)
+        continue
+      human = str(getattr(alert, "alert_type", "")).split("/")[0] in HUMAN_STOCK_EVENTS
+      if human and runtime.is_duplicate(kind, frame):
+        quiet = api.EngagementAlert(api.AudibleAlert.none)
+        quiet.alert_type = alert.alert_type
+        quiet.event_type = alert.event_type
+        out.append(quiet)
+      else:
+        runtime.note(kind, frame)
+        out.append(alert)
+    return out
+  except Exception:
+    runtime.reset()
+    return alerts
+
+
 def dispatch_long_only_chime(runtime, am, events, CP, CS, frame, event_api=None):
-  """Add a one-shot chime when Pre-AP long drops or returns and stock is silent."""
+  """Add a one-shot chime when Pre-AP long drops or returns and stock is silent (and it is not a human-input duplicate)."""
   if runtime is None:
     return
   try:
-    from openpilot.selfdrive.selfdrived.events import ET
+    ET = _events().ET
     stock_chime = events.contains(ET.ENABLE) or events.contains(ET.USER_DISABLE)
     kind = runtime.update(CP, CS, stock_chime=stock_chime)
     if kind is None:
       return
+    if runtime.is_duplicate(kind, frame) and long_only_is_human(kind, getattr(CS, "bogpilot", None)):
+      return
     am.add_many(frame, [make_long_only_alert(kind, event_api=event_api)])
+    runtime.note(kind, frame)
   except Exception:
     runtime.reset()
 

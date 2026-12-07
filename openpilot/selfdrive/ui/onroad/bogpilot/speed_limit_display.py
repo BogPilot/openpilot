@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import math
 import time
 
-LIMIT_STALE_S = 0.5          # bogpilotCarState publishes at 100 Hz
+LIMIT_STALE_S = 0.5          # bogpilotCarState publishes at 20 Hz (10 periods)
 MIN_LIMIT_MS = 1.0           # speed_limit_controller.update_limits: limits below 1 m/s are "no limit"
 MAX_LIMIT_MS = 100.0         # sanity bound (360 km/h); anything above is treated as invalid, not displayed
 NO_LIMIT = "–"

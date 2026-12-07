@@ -177,6 +177,7 @@ def test_native_can_parser_and_actual_carstate_consumer(tmp_path):
   cs.stalk_controls = StalkControls(Store(tmp_path/'stalk.json'), clock=lambda: now)
   cs.stalk_controls_allowed = True
   cs.out.cruiseState.enabled = True
+  cs.out.canValid = True  # set by the car interface after each update; the stalk hold reads the previous step's value
   pulses = []
   for i in range(240):
     now = 10 + i*.01
@@ -193,7 +194,8 @@ def test_native_can_parser_and_actual_carstate_consumer(tmp_path):
   assert pulses[20+123]
   # Twist toggle reaches the real published planner input, without changing buttons.
   cs.stalk_controls.store.write('twist_follow', False)
-  now += .2
+  from opendbc.car.tesla_ap1.phase3_stalk_controls import SETTINGS_REFRESH_S
+  now += SETTINGS_REFRESH_S + .01  # settings are re-read once a second
   ret = cs.update({Bus.chassis: chassis, Bus.cam: cam})
   assert ret.bogpilot.ap1StalkFollowS == 0
   # Physical cancel is still generated on the first FWD edge, independently of holds.

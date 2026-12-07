@@ -28,7 +28,7 @@ from opendbc.car.tesla_ap1.hso import ap1_driver_input
 from opendbc.car.tesla_ap1.steer_rate import SteerRateFallback
 from opendbc.car.tesla_ap1 import trims
 from opendbc.car.tesla_ap1.pedal_signals import pedal_position
-from opendbc.car.tesla_ap1.speed_limit import dashboard_speed_limit_ms, frame_fresh
+from opendbc.car.tesla_ap1.speed_limit import dashboard_speed_limit_ms, frame_fresh, fresh_until_nanos, last_frame_nanos, parser_now_nanos
 from opendbc.car.tesla_ap1.values import BUTTONS, CANBUS, DBC, DOORS, GEAR_MAP
 from opendbc.car.tesla_ap1.preap.calib import is_pedal_calibrated, pedal_can_bus
 # Panda gas threshold in GAS_SENSOR.INTERCEPTOR_GAS units: raw 650 (tesla_preap.h:135) with the DBC scale (tesla_ap1_can.dbc:938).
@@ -50,6 +50,7 @@ from opendbc.car.carlog import carlog
 OPTIONAL = float('nan')   # 0.9.7 frequency 0 (never marks the message missing)
 PREAP_EPAS_NOT_ACTIVE = ("EAC_INHIBITED", "EAC_AVAILABLE", "SNA")   # carState.bogpilot.preapEpasNotActive (DBC VAL_ 880 names)
 ButtonType = structs.CarState.ButtonEvent.Type
+ESP_B_PERIOD_S = 2 * DT_CTRL   # 0x155 ESP_B (the vehicle speed the detector divides the rpm by) arrives at 50 Hz on the logs
 
 
 class PreApCarState(CarStateBase):
@@ -61,7 +62,8 @@ class PreApCarState(CarStateBase):
       seed = trims.read_detected()
     except Exception:
       seed = None
-    self.drive_detect = trims.DriveDetector(CP.carFingerprint, DT_CTRL, front_possible=False, seed=seed)
+    # Fed once per new 0x155 ESP_B frame (50 Hz), so the sample period is two control steps.
+    self.drive_detect = trims.DriveDetector(CP.carFingerprint, ESP_B_PERIOD_S, front_possible=False, seed=seed)
     self.steer_rate_source = 0
     self.can_define = CANDefine(DBC[CP.carFingerprint][Bus.chassis])
     self.button_states = {button.event_type: False for button in BUTTONS}
@@ -143,6 +145,13 @@ class PreApCarState(CarStateBase):
       self.stalk_retrofit.latch()
     # Fresh posted limit for the SetSpeedLimit engage set (m/s, 0 = unknown). Read by the card on the enable edge.
     self.engage_limit_ms = 0.0
+    # The posted and engage limits are worked out only when a frame they read arrives or a freshness window runs out
+    # (_speed_limit_due); otherwise the last result is published again.
+    self._sl_parser = None       # the parser the cached result belongs to
+    self._sl_dash = 0.0
+    self._sl_stamps = None       # parser times of the last 0x3C8 and 0x2F8 frames it was worked out from
+    self._sl_now = 0             # parser time of the step it was worked out on
+    self._sl_due = float("inf")  # parser time from which the result can change without a frame
 
   # openpilot raises buttonEnable only from the pull decision (up/down tips must not engage: the panda arms on a pull).
   def update_button_enable(self, buttonEvents):
@@ -461,17 +470,9 @@ class PreApCarState(CarStateBase):
     ret.stockAeb = False
 
     # Posted limit: GTW UI map / mpp only (no Mobileye fused limit on Pre-AP).
-    ui_map = cp.vl.get("UI_driverAssistMapData", {}).get("UI_mapSpeedLimit")
-    gps = cp.vl.get("UI_gpsVehicleSpeed", {})
-    fp_ret.dashboardSpeedLimit = dashboard_speed_limit_ms(None, ui_map, gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
-    # Engage set (SetSpeedLimit): fresh frames only, and the units frame (UI_mapSpeedLimitUnits, 0x2F8) must be
-    # fresh too, so a limit in unknown units never latches. Stale or unknown = 0 = normal engage set.
-    if frame_fresh(cp, "UI_gpsVehicleSpeed"):
-      self.engage_limit_ms = dashboard_speed_limit_ms(
-        None, ui_map if frame_fresh(cp, "UI_driverAssistMapData") else None,
-        gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
-    else:
-      self.engage_limit_ms = 0.0
+    if self._speed_limit_due(cp):
+      self._update_speed_limit(cp)
+    fp_ret.dashboardSpeedLimit = self._sl_dash
 
     self.msg_stw_actn_req = copy.copy(cp.vl["STW_ACTN_RQ"])
 
@@ -513,8 +514,10 @@ class PreApCarState(CarStateBase):
     di_torque1 = cp.vl["DI_torque1"]
     fp_ret.ap1MotorTorqueNm = float(di_torque1["DI_torqueMotor"])
     fp_ret.ap1MotorRpm = float(di_torque1["DI_motorRPM"])
-    # Trim detection (display / comfort only): single motor, no 0x186 front motor; the rear rpm per m/s is learned live.
-    self.drive_detect.update(ret.vEgoRaw, fp_ret.ap1MotorRpm)
+    # Trim detection (display / comfort only): single motor, no 0x186 front motor; the rear rpm per m/s is learned live. The
+    # speed it divides by comes in at 50 Hz and 0x108 at 100 Hz, so it takes a sample only on the steps a new 0x155 arrives.
+    if cp.vl_all["ESP_B"]["ESP_vehicleSpeed"]:
+      self.drive_detect.update(ret.vEgoRaw, fp_ret.ap1MotorRpm)
     fp_ret.ap1FrontMotorTorqueNm = float("nan")
     fp_ret.ap1FrontMotorRpm = float("nan")
     fp_ret.ap1DriveLayout = int(self.drive_detect.layout)
@@ -532,6 +535,39 @@ class PreApCarState(CarStateBase):
     # The panda requires the 0x552 stream (steering stops with it), so openpilot says "Pedal Not Responding" (ap1_events.py).
     fp_ret.preapPedalNotResponding = bool(self.pedal_long and self.pedal_timeout)
     return ret
+
+  def _speed_limit_due(self, cp) -> bool:
+    """True when the posted / engage limit has to be worked out again: a 0x3C8 UI_driverAssistMapData (about 2 Hz) or 0x2F8
+    UI_gpsVehicleSpeed (1 Hz) frame arrived since the last time, or a freshness window ran out (or the parser time went back)."""
+    if self._sl_parser is not cp:
+      return True
+    now = parser_now_nanos(cp)
+    if now < self._sl_now or now >= self._sl_due:
+      return True
+    # The last good frame time of each message changes on every arrival, even when the parser was updated more than once
+    # since this was last read.
+    return self._speed_limit_stamps(cp) != self._sl_stamps
+
+  @staticmethod
+  def _speed_limit_stamps(cp):
+    return last_frame_nanos(cp, "UI_driverAssistMapData"), last_frame_nanos(cp, "UI_gpsVehicleSpeed")
+
+  def _update_speed_limit(self, cp) -> None:
+    ui_map = cp.vl.get("UI_driverAssistMapData", {}).get("UI_mapSpeedLimit")
+    gps = cp.vl.get("UI_gpsVehicleSpeed", {})
+    self._sl_dash = dashboard_speed_limit_ms(None, ui_map, gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
+    # Engage set (SetSpeedLimit): fresh frames only, and the units frame (UI_mapSpeedLimitUnits, 0x2F8) must be
+    # fresh too, so a limit in unknown units never latches. Stale or unknown = 0 = normal engage set.
+    if frame_fresh(cp, "UI_gpsVehicleSpeed"):
+      self.engage_limit_ms = dashboard_speed_limit_ms(
+        None, ui_map if frame_fresh(cp, "UI_driverAssistMapData") else None,
+        gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
+    else:
+      self.engage_limit_ms = 0.0
+    self._sl_due = min(fresh_until_nanos(cp, "UI_driverAssistMapData"), fresh_until_nanos(cp, "UI_gpsVehicleSpeed"))
+    self._sl_parser = cp
+    self._sl_stamps = self._speed_limit_stamps(cp)
+    self._sl_now = parser_now_nanos(cp)
 
   @staticmethod
   def get_can_parsers(CP):

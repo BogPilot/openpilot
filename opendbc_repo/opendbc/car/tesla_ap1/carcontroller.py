@@ -34,6 +34,7 @@ from opendbc.car.tesla_ap1.values import DBC, CANBUS, CAR, TeslaAp1SafetyFlags, 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 AudibleAlert = structs.CarControl.HUDControl.AudibleAlert
 GearShifter = structs.CarState.GearShifter
+IC_TOGGLE_POLL_FRAMES = 100  # EnableICIntegration re-read: once a second at the 100 Hz control rate
 
 
 class CarController(CarControllerBase):
@@ -61,6 +62,16 @@ class CarController(CarControllerBase):
     # lines in cluster units. Default on; /data/params_bogpilot/ICLanes = 0/false/off
     # restores the shipped mapping. None after any failure (shipped mapping again).
     self.ic_lanes = IcLanes(CP.carFingerprint) if is_ap1_family(CP.carFingerprint) else None
+    # EnableICIntegration lives in a file: read it on the first step and then once a second (IC_TOGGLE_POLL_FRAMES),
+    # not on every 100 Hz step. Turning the cluster off from Settings takes effect within a second.
+    self.ic_on = False
+    self.ic_poll_left = 0
+    # Model-derived cluster inputs (planned path, ICLanes fit, lead distance). modelV2 arrives at 20 Hz while this runs at
+    # 100 Hz, so they are worked out once per new modelV2 message and reused until the next one. The frames carry the same
+    # values as before; only the repeated numpy work between model updates is gone.
+    self.ic_model = None
+    self.ic_model_path = None
+    self.ic_model_lead = None
     # AP1 engage soft-start: hold measured ANGLE for ~300 ms after enable.
     self.ap1_prev_enabled = False
     self.ap1_engage_frame = None
@@ -354,34 +365,64 @@ class CarController(CarControllerBase):
                      ride_height.drive_level_for(model_x=ride_height.very_low_tx_supported(
                        self.CP.carFingerprint == CAR.TESLA_AP1_MODELX, param))))
 
-  def _model_path_for_cluster(self, enabled, ic_on):
-    """modelV2 path only while the toggle is on and engaged.
+  def _ic_integration_on(self):
+    """EnableICIntegration, read at most once a second (the first call reads it)."""
+    if self.ic_poll_left <= 0:
+      self.ic_on = enable_ic_integration(self.CP.carFingerprint)
+      self.ic_poll_left = IC_TOGGLE_POLL_FRAMES
+    self.ic_poll_left -= 1
+    return self.ic_on
 
-    Stale/absent modelV2 returns None so build_das_lanes falls back to
-    actuator curvature + 50 m. Substitution itself is not stopped.
+  def _cluster_model(self, enabled, ic_on):
+    """The latest modelV2 for the cluster this step, or None (off, not engaged, no provider, stale).
+
+    One provider call per step for the path, the ICLanes fit and the lead. A provider that raises is dropped for the drive,
+    as before: the path and the lanes then use the actuator-curvature fallback.
     """
     if not ic_on or not enabled or self.model_v2_provider is None:
       return None
     try:
       model = self.model_v2_provider()
-      return None if model is None else path_from_model_v2(model)
     except Exception:
-      # A bad model message: fallback, and stop asking.
       self.model_v2_provider = None
       return None
+    if model is not self.ic_model:
+      # New modelV2 message (or it went stale): recompute the model-derived values once.
+      self.ic_model = model
+      self.ic_model_path = None
+      self.ic_model_lead = None
+      if model is not None:
+        try:
+          self.ic_model_path = path_from_model_v2(model)
+        except Exception:
+          # A bad model message: fallback, and stop asking.
+          self.model_v2_provider = None
+          self.ic_model = None
+          return None
+        try:
+          self.ic_model_lead = lead_distance_from_model_v2(model)
+        except Exception:
+          self.ic_model_lead = None
+    return model
 
-  def _lead_dist_for_cluster(self, enabled, ic_on):
+  def _model_path_for_cluster(self, enabled, ic_on, model=None):
+    """modelV2 path only while the toggle is on and engaged.
+
+    Stale/absent modelV2 returns None so build_das_lanes falls back to
+    actuator curvature + 50 m. Substitution itself is not stopped.
+    """
+    if not ic_on or not enabled or model is None:
+      return None
+    return self.ic_model_path
+
+  def _lead_dist_for_cluster(self, enabled, ic_on, model=None):
     """modelV2 lead distance for the engaged lane reach, None when off / not engaged / no lead. A failure only drops the
     lead term (the lane still reaches the stock range and the floor); it never turns the cluster frames off."""
-    if not ic_on or not enabled or self.model_v2_provider is None:
+    if not ic_on or not enabled or model is None:
       return None
-    try:
-      model = self.model_v2_provider()
-      return None if model is None else lead_distance_from_model_v2(model)
-    except Exception:
-      return None
+    return self.ic_model_lead
 
-  def _ic_lanes_poly(self, enabled, ic_on, curvature):
+  def _ic_lanes_poly(self, enabled, ic_on, curvature, model=None):
     """Lane polynomial while engaged and ICLanes is on, else None.
 
     modelV2 comes from the same provider as the shipped path. A failure turns
@@ -393,7 +434,6 @@ class CarController(CarControllerBase):
       self.ic_lanes.poll()
       if not (ic_on and enabled and self.ic_lanes.on):
         return None
-      model = self.model_v2_provider() if self.model_v2_provider is not None else None
       return self.ic_lanes.poly(model, curvature)[0]
     except Exception:
       carlog.exception("tesla ap1 ic lanes disabled")
@@ -405,10 +445,11 @@ class CarController(CarControllerBase):
     rest of the drive (stock frames then flow through the panda). It must not
     stop the steering and longitudinal frames already built."""
     try:
-      ic_on = enable_ic_integration(self.CP.carFingerprint)
+      ic_on = self._ic_integration_on()
       enabled = bool(CC.enabled)
-      model_path = self._model_path_for_cluster(enabled, ic_on)
-      lane_poly = self._ic_lanes_poly(enabled, ic_on, float(CC.actuators.curvature))
+      model = self._cluster_model(enabled, ic_on)
+      model_path = self._model_path_for_cluster(enabled, ic_on, model)
+      lane_poly = self._ic_lanes_poly(enabled, ic_on, float(CC.actuators.curvature), model)
       hud = CC.hudControl
       h = HudInputs(
         enabled=enabled,
@@ -424,7 +465,7 @@ class CarController(CarControllerBase):
         ic_integration=ic_on,
         model_path=model_path,
         lane_poly=lane_poly,
-        lead_dist_m=self._lead_dist_for_cluster(enabled, ic_on),
+        lead_dist_m=self._lead_dist_for_cluster(enabled, ic_on, model),
         # hudControl.setSpeed is the OP cruise target (m/s); may already include
         # the AP1 SLC raise via controlsd's cluster_display_kph lift. Packed
         # with DBC factor 0.4 so IC dig matches (not 2× from legacy 0.2).

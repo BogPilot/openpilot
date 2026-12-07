@@ -7,6 +7,7 @@ import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
+from opendbc.car.tesla_ap1.phase3_stalk_controls import PendingExperimental
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -25,7 +26,8 @@ from openpilot.selfdrive.selfdrived.preap_regen import PreapRegenWatch
 from openpilot.selfdrive.selfdrived.preap_brake import PreapHeldBrake, brake_disengages, panda_controls_dropped_on_purpose
 from openpilot.selfdrive.ui.bogpilot.phase2_alerts import create_optional_alert_runtime, dispatch_optional_alerts
 from openpilot.selfdrive.ui.bogpilot.phase2_driver_alerts import create_driver_alert_runtime, dispatch_driver_alerts
-from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime
+from openpilot.selfdrive.selfdrived.alert_rate import RatedDriverAlerts, RatedOptionalAlerts
+from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime, filter_duplicate_stock_chimes
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 from openpilot.selfdrive.selfdrived.audio_amp_alert import AudioAmpAlert
@@ -76,6 +78,12 @@ def ignored_processes(CP):
   return NON_ESSENTIAL_PROCESSES | AP1_OPTIONAL_PROCESSES if CP.brand == "tesla_ap1" else NON_ESSENTIAL_PROCESSES
 
 
+def _lazy_ap1_personality_step(sync, CS, current, now):
+  # Only for an instance built without __init__ (tests); __init__ binds the real function once.
+  from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step
+  return ap1_personality_step(sync, CS, current, now)
+
+
 class SelfdriveD:
   # BogPilot optional driver alerts: absent means stock behaviour (also for partially built instances).
   bogpilot_driver_alerts = None
@@ -83,6 +91,10 @@ class SelfdriveD:
   bogpilot_startup_pending = False
   bogpilot_not_running = False
   bogpilot_no_lane = None
+  # 20 Hz limiters for the two informational dispatchers (alert_rate.py); absent means evaluate on every frame.
+  bogpilot_optional_rate = None
+  bogpilot_driver_rate = None
+  ap1_personality_step = staticmethod(_lazy_ap1_personality_step)
 
   def __init__(self, CP=None):
     self.params = Params()
@@ -154,6 +166,8 @@ class SelfdriveD:
     self.AM = AlertManager()
     self.bogpilot_alerts = create_optional_alert_runtime()
     self.bogpilot_driver_alerts = create_driver_alert_runtime(self.CP)
+    self.bogpilot_optional_rate = RatedOptionalAlerts()
+    self.bogpilot_driver_rate = RatedDriverAlerts()
     self.bogpilot_blindspot_blocked = False
     self.bogpilot_startup_pending = False
     self.bogpilot_not_running = False
@@ -179,14 +193,14 @@ class SelfdriveD:
     self.not_running_prev = None
     self.experimental_mode = False
     # AP1 stalk hold: published at once on the hold's frame, kept against params_thread re-reads until the saved value matches.
-    from opendbc.car.tesla_ap1.phase3_stalk_controls import PendingExperimental
     self.experimental_pending = PendingExperimental()
     self.personality = self.params.get("LongitudinalPersonality", return_default=True)
     # AP1 stalk twist -> personality: used here at once, written to Params once after the ring rests (phase3_following).
     self.ap1_personality = None
     try:
-      from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_sync_for
+      from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step, ap1_personality_sync_for
       self.ap1_personality = ap1_personality_sync_for(self.CP, self.params)
+      self.ap1_personality_step = ap1_personality_step
     except Exception:
       cloudlog.exception("selfdrived: AP1 stalk personality unavailable")
     self.recalibrating_seen = False
@@ -567,7 +581,9 @@ class SelfdriveD:
         self.events.add(EventName.personalityChanged)
 
     # AP1 long pull/push: keep the confirmed-mode gate, but say why a hold did nothing.
-    if self.CP.brand == "tesla_ap1":
+    if self.CP.brand == "tesla_ap1" and (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle):
+      # The hold bits are the first gate of experimental_hold_unconfirmed; checking them here skips the import and the
+      # deviceState lookups on the 100 Hz frames where no hold completed.
       from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_unconfirmed
       started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
       if experimental_hold_unconfirmed(self.params, self.CP, CS, started):
@@ -635,17 +651,29 @@ class SelfdriveD:
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                 self.state_machine.soft_disable_timer, pers])
+    alerts = filter_duplicate_stock_chimes(getattr(self, "cruise_chimes", None), alerts, self.CP, self.sm.frame)
     self.AM.add_many(self.sm.frame, alerts)
     if self.bogpilot_alerts is not None:
-      if not dispatch_optional_alerts(self.bogpilot_alerts, self.AM, self.sm.frame, CS, self.sm, time.monotonic()):
+      # Rate limited to modelV2 frames and every 5th frame (alert_rate.py); the unrated call is the fallback.
+      if self.bogpilot_optional_rate is not None:
+        keep = self.bogpilot_optional_rate.dispatch(self.bogpilot_alerts, self.AM, self.sm.frame, CS, self.sm, time.monotonic)
+      else:
+        keep = dispatch_optional_alerts(self.bogpilot_alerts, self.AM, self.sm.frame, CS, self.sm, time.monotonic())
+      if not keep:
         self.bogpilot_alerts = None
     if self.bogpilot_driver_alerts is not None:
       startup = self.bogpilot_startup_pending
       self.bogpilot_startup_pending = False
-      if not dispatch_driver_alerts(self.bogpilot_driver_alerts, self.AM, self.sm.frame, CS, time.monotonic(),
-                                    ET.WARNING in self.state_machine.current_alert_types, self.is_metric,
-                                    self.bogpilot_blindspot_blocked, not_running=self.bogpilot_not_running,
-                                    startup=startup, no_lane=self.bogpilot_no_lane):
+      warning_ok = ET.WARNING in self.state_machine.current_alert_types
+      if self.bogpilot_driver_rate is not None:
+        keep = self.bogpilot_driver_rate.dispatch(self.bogpilot_driver_alerts, self.AM, self.sm.frame, CS, time.monotonic,
+                                                  warning_ok, self.is_metric, self.bogpilot_blindspot_blocked,
+                                                  self.bogpilot_not_running, startup, self.bogpilot_no_lane)
+      else:
+        keep = dispatch_driver_alerts(self.bogpilot_driver_alerts, self.AM, self.sm.frame, CS, time.monotonic(),
+                                      warning_ok, self.is_metric, self.bogpilot_blindspot_blocked,
+                                      not_running=self.bogpilot_not_running, startup=startup, no_lane=self.bogpilot_no_lane)
+      if not keep:
         self.bogpilot_driver_alerts = None
     dispatch_long_only_chime(getattr(self, "cruise_chimes", None), self.AM, self.events, self.CP, CS, self.sm.frame)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
@@ -689,6 +717,8 @@ class SelfdriveD:
     """
     if self.CP.brand != "tesla_ap1" or CS is self.CS_prev:
       return
+    if not (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle):
+      return    # first gate of experimental_hold_flips, ahead of the import and the deviceState lookups
     from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_flips
     started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
     if experimental_hold_flips(self.params, self.CP, CS, started):
@@ -702,8 +732,7 @@ class SelfdriveD:
       cloudlog.exception("selfdrived: AP1 stalk experimental failed")
     if self.ap1_personality is not None:
       try:
-        from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step
-        self.personality = ap1_personality_step(self.ap1_personality, CS, self.personality, time.monotonic())
+        self.personality = self.ap1_personality_step(self.ap1_personality, CS, self.personality, time.monotonic())
       except Exception:
         cloudlog.exception("selfdrived: AP1 stalk personality failed")
     self.update_events(CS)

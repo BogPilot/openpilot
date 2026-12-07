@@ -10,8 +10,10 @@ import math
 import time
 
 from pathlib import Path
+from numpy import clip, interp
 from opendbc.car.tesla_ap1.preap.accel_limits import cap_preap_accel_request, get_preap_accel_limits
 from opendbc.car.tesla_ap1.preap.engagement import Mode
+from opendbc.car.tesla_ap1.preap.gas_seed import PreAPGasSeed
 from opendbc.car.tesla_ap1.preap.pedal_authority import (
   ENGAGE_GRACE_FRAMES,
   ENGAGE_GRACE_PEDAL_RAMP_RATE_UP,
@@ -26,7 +28,7 @@ from opendbc.car.tesla_ap1.preap.pedal_controller import (
   di_to_pedal,
   get_zero_torque,
 )
-from opendbc.car.tesla_ap1.preap.vdas_constants import PEDAL_RAMP_RATE_UP
+from opendbc.car.tesla_ap1.preap.vdas_constants import PEDAL_BP, PEDAL_MAX_VALUES, PEDAL_RAMP_RATE_UP
 from opendbc.car.tesla_ap1.preap.virtual_das import VirtualDAS
 
 _log = logging.getLogger("preap.long")
@@ -47,6 +49,9 @@ class PreAPLongController:
     self.prev_requested_long = False
     self.preap_long_engage_frame = -1000000
     self.engage_a_max = 0.0
+    # Gas seed for the pedal engage (gas_seed.py): the last press, and the commanded-accel seed of the last ACQUIRE.
+    self.gas_seed = PreAPGasSeed(dt=0.01)
+    self.engage_seed_accel = 0.0
     self.preap_long_handoff_slew_active = False
     self.vdas = VirtualDAS(dt=0.02)
     self.pedal_authority = PedalAuthority()
@@ -145,6 +150,11 @@ class PreAPLongController:
         or getattr(CS.out, "gasPressed", False)):
       self.regen_decel_monitor.reset()
 
+    # Remember the driver's last gas press for the pedal ACQUIRE frame (gas_seed.py). Existing CarState reads only.
+    self.gas_seed.observe(bool(getattr(CS.out, "gasPressed", False)), float(CS.out.vEgo), float(getattr(CS.out, "aEgo", 0.0)),
+                          float(getattr(CS, "pedal_interceptor_value", 0.0) or 0.0),
+                          float(getattr(getattr(CS, "pedal", None), "torque_level", math.nan)))
+
     requested_long_rising = (not self.prev_requested_long) and requested_long
     if requested_long_rising:
       zero_torque_di = get_zero_torque().get(CS.out.vEgo)
@@ -200,16 +210,32 @@ class PreAPLongController:
         CS.pedal_fail_cause = 0
         self.preap_long_engage_frame = frame
         self.preap_long_handoff_slew_active = True
+        _, self.engage_a_max = get_preap_accel_limits(CS.out.vEgo, self._personality())
+        # Gas seed (gas_seed.py). The pedal reading on this frame is always the released foot, and the learned zero torque
+        # is 0 DI until pedal long has run, so after a gas press the pedal used to start near 0 DI and the car regenerated
+        # until the learner caught up. The press measured the zero-torque pedal: seed the learner with it (never lowers a
+        # learned value), and a fresh press also continues the driver's accel (never above this frame's request).
+        # No accel continuation at or above openpilot's set speed (hudControl.setSpeed, already in CC); the zero-torque seed stays.
+        set_speed = float(getattr(getattr(CC, "hudControl", None), "setSpeed", 0.0) or 0.0)
+        self.engage_seed_accel, zero_torque_seed = self.gas_seed.engage_seed(float(actuators.accel), CS.out.vEgo, self.engage_a_max,
+                                                                             set_speed=set_speed)
+        if zero_torque_seed is not None:
+          get_zero_torque().seed(zero_torque_seed)
         zero_torque_di = get_zero_torque().get(CS.out.vEgo)
         interceptor = float(getattr(CS, "pedal_interceptor_value", 0.0) or 0.0)
         self.prev_pedal_di = max(interceptor, zero_torque_di)
+        if self.engage_seed_accel > 0.0:
+          # Start the pedal where VirtualDAS.update() puts it on grace frame 0 (base effort clipped to [0, cap], cap = seed).
+          steady_grade = self.vdas.grade_estimator._steady_grade_compensation()
+          effort0 = float(clip(self.engage_seed_accel + steady_grade, 0.0, self.engage_seed_accel))
+          seed_di = min(self.vdas._feedforward(effort0, CS.out.vEgo), float(interp(CS.out.vEgo, PEDAL_BP, PEDAL_MAX_VALUES)))
+          self.prev_pedal_di = max(self.prev_pedal_di, seed_di)
         self.vdas.reset(
           measured_accel=CS.out.aEgo,
-          commanded_accel=0.0,
+          commanded_accel=self.engage_seed_accel,
           pedal_di_init=self.prev_pedal_di,
           preserve_grade=True,
         )
-        _, self.engage_a_max = get_preap_accel_limits(CS.out.vEgo, self._personality())
 
       orientation = list(getattr(CC, "orientationNED", None) or [])
       if pedal_long_allowed and pedal_action not in (
@@ -254,7 +280,9 @@ class PreAPLongController:
             # Cap at grace_progress * engage_a_max so the ceiling is the
             # personality accel envelope scaled by grace progress (NAP preap/carcontroller.py:105-111).
             grace_progress = engage_elapsed_frames / ENGAGE_GRACE_FRAMES
-            accel_cap = grace_progress * self.engage_a_max
+            # Gas seed: the cap starts at the seeded accel instead of 0, so the seed is not clipped away on the first frames
+            # (the AP1 lesson, long_smooth.py AP1_GAS_HANDOFF_MAX notes). Without a seed it is 0 and this is the old ramp.
+            accel_cap = max(grace_progress * self.engage_a_max, self.engage_seed_accel)
             accel_request = max(0.0, min(accel_request, accel_cap))
             accel_effort_limits = (0.0, accel_cap)
             pedal_ramp_rate_up = ENGAGE_GRACE_PEDAL_RAMP_RATE_UP

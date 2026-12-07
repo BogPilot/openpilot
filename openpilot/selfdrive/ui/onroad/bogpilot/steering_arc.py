@@ -280,6 +280,7 @@ def paint(state: ArcState, rect) -> None:
   import pyray as rl
   from openpilot.selfdrive.ui.mici.onroad.torque_bar import arc_bar_pts
   from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
+  from openpilot.selfdrive.ui.onroad.bogpilot.style import fill_ribbon   # solid halo/track: same pixels, no shader flush
 
   g = geometry(state, rect)
   s, at, cx, cy = g["s"], g["at"], g["cx"], g["cy"]
@@ -296,15 +297,15 @@ def paint(state: ArcState, rect) -> None:
   for w in (28, 20, 12, 4):
     ws = w * s
     da = math.degrees(ws / 2 / g["mid_r"])
-    draw_polygon(rect, arc_bar_pts(g["mid_r"], g["thickness"] + ws, a0 - da, a1 + da, cap_radius=cap + ws / 2) + off,
-                 color=rl.Color(0, 0, 0, int(14 * alpha)))
+    fill_ribbon(arc_bar_pts(g["mid_r"], g["thickness"] + ws, a0 - da, a1 + da, cap_radius=cap + ws / 2) + off,
+                rl.Color(0, 0, 0, int(14 * alpha)))
   bg_alpha = interp(at, 0.5, 1.0, 0.25, 0.5) * alpha
   if not state.engaged_colors and not state.human:
     bg_alpha = 0.15 * alpha
   if state.human and state.alpha < 0.9:
     bg_alpha = 0.15 + 0.1 * max(0.0, at - 0.5) * 2.0
   bg = arc_bar_pts(g["mid_r"], g["thickness"], a0, a1, cap_radius=cap) + off
-  draw_polygon(rect, bg, color=col(WHITE, bg_alpha))
+  fill_ribbon(bg, col(WHITE, bg_alpha))
 
   if at > 0.005:
     f0, f1 = g["fill"]
