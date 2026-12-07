@@ -5,38 +5,120 @@
   <img src="docs/media/bogpilot_logo_dark.png" alt="BogPilot" width="200">
 </picture>
 
-# BogPilot for legacy Tesla Model S and Model X
+# BogPilot Jetlink test branch
 
-openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
+`bogpilot-tesla-jetlink`: BogPilot for legacy Tesla Model S and Model X, with the large driving model running on a computer plugged into the comma.
 
 </div>
 
 BogPilot is a community fork of FrogPilot, which is a fork of openpilot. It is not a comma product. You are always
 responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
-> [!IMPORTANT]
-> **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
-> It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
-> Install URL: `installer.bogpilot.app/bogpilot-tesla`
->
-> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
-> Pre-Autopilot Model S are untested on the comma 4.
->
-> Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
->
-> **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
-> For a comma 3 and an AP1 Model S, use the `bogpilot-tesla-0.9.7` branch (AGNOS 10.1):
-> `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
+> [!CAUTION]
+> **This is an experimental alpha test branch.** Jetlink is off by default. Jetlink itself has been tested by its
+> authors on the comma 4 only. The BogPilot additions on this branch (the Jetlink Model page, the comma download, the
+> early warp and the no-GPS icon) are new and are being tested now. For everyday driving use `bogpilot-tesla`.
+> Report problems in GitHub Issues.
 
-> [!WARNING]
-> **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
-> If you try either, expect problems and report them in GitHub Issues.
-> The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
-> the supported device for every car in the table below.
+## What Jetlink is
 
-[![BogPilot on a legacy Model S (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster.png)](https://github.com/user-attachments/assets/bd31ac4c-b7e6-4b28-ac7b-2f897dcfb026)
+openpilot normally drives on the small driving model that runs on the comma itself. With Jetlink, a computer plugged
+into the comma's USB-C port runs openpilot's larger driving model on every camera frame and sends the plan back to the
+comma. The computer can be a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an iPhone or Android phone
+running the Jetlink app. The computer side and its setup guides are in the Jetlink project
+([github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink)).
 
-*BogPilot on a legacy Model S (replay, signs and plates blurred). Click the picture for the video.*
+How it behaves on the road:
+- The big model takes over only while openpilot is not engaged. The comma tells you when it is ready, and a short
+  moment where you cannot engage follows the switch.
+- If the link drops or lags while engaged, the comma says **TAKE CONTROL**, stays engaged and carries on with the small
+  model.
+- The comma must be powered by the car (the harness or its own power port), never by the computer. While Jetlink is on
+  it holds the USB port, so ADB over USB is not available.
+- With the Jetlink switch off, no Jetlink process runs and the car drives exactly as on the other BogPilot branches.
+
+## Supported hardware and test order
+
+1. **comma 4 first.** This is where Jetlink has been tested, and it is the first device to test this branch on.
+2. **comma 3X next.** It shares the comma 4's kernel and is expected to work, but it is untested. When you test on a
+   comma 3X, use a shielded USB-C cable with ferrite cores on it.
+
+Both devices need AGNOS 19.9. The cars are the same as on `bogpilot-tesla` (see [Supported cars](#supported-cars) below);
+on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
+
+## Install
+
+**If your comma already runs BogPilot (easiest):**
+1. Park with the car off and the comma on Wi-Fi.
+2. Settings > Software > Target Branch > SELECT > `bogpilot-tesla-jetlink`.
+3. Tap Check, wait for the download, then Install. The comma restarts.
+4. Settings > Software should now show branch `bogpilot-tesla-jetlink`.
+
+**On a new or reset comma:** the installer link for this branch is not set up yet. Install
+`installer.bogpilot.app/bogpilot-tesla-fix` first, then switch with Target Branch as above. On a new comma 4, keep it on
+Wi-Fi and powered through the AGNOS 19.9 update on the first start (see [docs/comma4_install.md](docs/comma4_install.md)).
+
+**Turning Jetlink on:** with the car off and the computer plugged into the comma's USB-C port, turn on Settings >
+Developer > **Jetlink**. The switch only changes with the car off.
+
+## The Jetlink Model page and the status line
+
+- **Status line (comma 3X and comma 4):** under the Jetlink switch in Developer settings, a read-only line reads
+  `Big model: <name>, <state>`. It shows only while the switch is on.
+- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is on. The comma 4
+  has the same page.
+  - **Now:** the same text as the status line.
+  - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
+    computer, or else Jetlink's own default. A change is confirmed first, can only be made with the car off, and is
+    used from the next time the computer loads a model.
+  - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
+    never checks on its own.
+  - **Comma download** and **Download on cellular:** see below.
+
+## Model download on the comma
+
+When the computer is offline and does not have the picked model, the comma can download it on its own connection and
+hand it to the computer over USB.
+- **Car off only.** A download is refused while the car is on, and stops at once when the car turns on.
+- **Wi-Fi unless you allow cellular.** On a metered connection (cellular or a phone hotspot) it waits until you turn on
+  **Download on cellular** (off by default). Models are about 0.8 to 1.8 GB.
+- **Keeps 6 GB free.** A download that would leave less than 6 GB free is refused or stopped.
+- **Cancel and resume.** CANCEL stops the download and holds it, and the button changes to RESUME. RESUME carries on
+  from where it stopped instead of starting over. A held download stays held after a restart until you tap RESUME.
+- The download state shows on the Comma download row, the status line and the Now row.
+
+## Early warp
+
+Settings > Developer > **Jetlink early warp** is **on by default on this test branch**. It starts preparing each camera
+frame for the big model before the frame is complete, which shortens the delay on the link. It does something only
+while Jetlink is on and the big model is driving, and then it costs some CPU and GPU time on the comma. With Jetlink off
+it costs nothing. Turn it off to compare.
+
+## No-GPS icon
+
+While driving, a crossed-out GPS icon shows after 5 s with no usable GPS fix, next to the screen recorder button on the
+comma 3X and in the lower right of the road view on the comma 4. The red slash blinks. It goes away once a fix has held
+for 2 s, and it never shows offroad. It matters because Curve Speed Control's map corner speeds need GPS: while the icon
+shows, those corner speeds may be missing or out of date, so take corners with extra care. Display only. On a fresh
+install, the comma follows the GPS receiver setting saved on its first boot, so the icon still clears once GPS locks.
+
+## Safety
+
+The big model plans within the same limits as every other driving model. It never takes the car above your set speed or
+above a tapped (latched) speed. Only your foot on the gas can take the car above them, and when you let off the car
+settles back to the set speed. A test on this branch runs a big-model plan that asks for far more than the set speed
+through the real longitudinal planner and checks that the car never passes it. Jetlink's setup on the comma never touches
+the panda or its safety code.
+
+## Network use with Jetlink on
+
+When the link is set up, the comma fetches Jetlink's model list and the big model's files. The computer side downloads
+models too. Nothing is sent about the car, the driver or your drives. With the switch off, none of this happens.
+
+---
+
+The rest of this page is the general BogPilot information. Everything outside Jetlink and the no-GPS icon matches the
+`bogpilot-tesla` branch.
 
 ## Supported cars
 
@@ -60,7 +142,9 @@ depend on these numbers.
 
 ### Optional hardware
 - **Comma Pedal (Pre-AP):** needed for openpilot speed control on a Pre-AP car. It must be calibrated while parked
-  (Vehicle Settings). A wired but uncalibrated pedal gives steering only.
+  (Vehicle Settings). A wired but uncalibrated pedal gives steering only. openpilot cancels the car's own cruise only
+  when it is really on, so engaging never sends an extra stalk message that could give a single wipe with the wipers in
+  Auto.
 - **Bosch radar retrofit (Pre-AP):** radar gateway in the panda, donor type and donor VIN settings, Flip Radar, Radar
   Offset, Test Radar and Calibrate Radar. Off by default. Drive tested on Pre-AP cars with the retrofit; final
   confirmation is pending.
@@ -68,36 +152,10 @@ depend on these numbers.
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
 
-## What's new
+## BogPilot features in this build
 
-This list covers the work since the last update of this branch, newest first. Full notes are in `RELEASES.md`, and
-every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
-
-### Latest build
-- **Map curve speed holds through short map data gaps.** When mapd briefly stops reporting a curve (for example when it
-  switches to the next road segment), the curve point is kept for up to 3 s instead of being released at once, so the car
-  no longer speeds up into a curve and then brakes late.
-- **Software update button greyed out while onroad**, on the comma 3X and the comma 4. The updater only runs offroad, so
-  the button now reads "available when offroad" instead of doing nothing.
-- **Steer ratio starting value 14.0 for the AP1 and Pre-AP Model S** (was 15.0), where paramsd settled on real Model S
-  drives. The AP1 Model X stays at 16.8.
-- **Fewer storage writes:**
-  - Learned values and counters now save on the same 10 to 60 s cadence as stock openpilot: curve speed learning every
-    60 s and only when it learned something, Tesla trim refinements at most every 60 s, drive stats every 60 s, speed
-    limit memory at most every 10 s.
-  - The Pre-AP pedal status row reads the car's own message; the pedal heartbeat files are gone.
-  - The stalk Experimental Mode toggle saves without blocking the car process.
-  - Curve speed data is capped at 5,000 entries; the least recently seen entry is dropped first.
-  - Auto Height settings save like a stock toggle (synced to storage), off the UI thread.
-  - Map downloads started while driving are limited to 5 Mbit/s, run at the lowest normal priority and stay on cores
-    0 to 2, away from the driving processes. Automatic map updates wait until the car is off.
-- **Settings writes are never lost.** A setting saved in the background while another save was queued could be dropped;
-  it is now always written.
-- **Logging resync.** loggerd now resyncs with the video encoder when it rotates to a new segment ahead of it.
-- **Pre-AP with the Comma Pedal: no stray wiper sweep.** openpilot cancels the car's own cruise only when it is really on,
-  so engaging no longer sends an extra stalk message that could trigger a single wipe with the wipers in Auto.
-- **AP1 stalk follow distance:** turning the follow distance ring while engaged no longer raises a Communication Issue
-  alert. The personality on screen follows the ring at once and is saved once, 0.3 s after the ring stops.
+This branch is built on `bogpilot-tesla`. Its full notes, newest first, are in `RELEASES.md`, and every change from the
+references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### AP1 Model X
 - openpilot longitudinal is on by default on a detected AP1 Model X, with engage from a stop, the Model S comfort
@@ -114,12 +172,16 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### All supported cars
 - **Curve Speed Control:** one planner slows for camera and map curves on AP1 and Pre-AP, starting earlier and easing out.
-  mapd v2 and Map Curve Speed are on by default.
+  mapd v2 and Map Curve Speed are on by default. When mapd briefly stops reporting a curve (for example when it switches
+  to the next road segment), the curve is kept for up to 3 s, so the car no longer speeds up into a curve and then brakes
+  late.
 - **Auto Height (AP1 air suspension, off by default):** asks for your Park height when you shift into Park and your Drive
   height when you shift from Park into Drive. The panda allows it only while stopped, never while moving or engaged.
 - **Drive Summary** after each drive on the comma 3X home screen: percent of the drive with openpilot steering, distance,
   drive time and percent in Experimental Mode.
-- **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps.
+- **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps. A download started while
+  driving is limited to 5 Mbit/s, runs at the lowest priority and stays away from the driving processes. Automatic map
+  updates wait until the car is off.
 - **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
@@ -128,18 +190,31 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   braking only.
 - AP1 Model S and Model X openpilot longitudinal uses a 0.35 s actuator delay; Pre-AP stays at 0.4 s.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
-  resets, downloads and pedal calibration still need Park or the car off.
-- A tap up or down on the cruise stalk always sets your current speed, light or deep, on AP1 Model S and Model X with
-  openpilot Longitudinal and on Pre-AP with the pedal. The tapped speed holds through speed limit changes until a stalk
-  pull hands the speed back to the Speed Limit Controller. While stopped, the first detent changes the set speed by 1
-  and the deep detent steps to the next 5.
+  resets, downloads and pedal calibration still need Park or the car off. A setting saved in the background while
+  another save is waiting is always written, never dropped.
+- **Software updates** run only with the car off. While the car is on, the update button on the comma 3X and the
+  comma 4 is greyed out and reads "available when offroad".
+- On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, the first tap up or down on the
+  cruise stalk sets your current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
+  through speed limit changes until a stalk pull hands the speed back to the Speed Limit Controller. A tapped speed is
+  a ceiling: openpilot does not go above it, only your accelerator can.
+- **Stalk follow distance ring** (AP1 Model S, and Model X with openpilot longitudinal): turning it while engaged no
+  longer raises a Communication Issue alert. The driving personality on screen follows the ring at once and is saved
+  once, 0.3 s after the ring stops.
 - AP1 steering recovers from temporary power steering faults (code 4 at any speed above about 0.7 mph, and a latched
   code 7) without a power cycle.
 - New panda firmware (updates itself on the first start after updating): steering commands are limited to a safe
   cornering force on AP1 and Pre-AP and to ±360° of wheel angle, plus the Auto Height ride height rules above. Pre-AP
   steering requests stay within 20° of where the wheel is.
+- **Storage and logs:** learned values and counters save on the same 10 to 60 s cadence as stock openpilot (curve
+  speed learning, Tesla trim refinements, drive stats and speed limit memory). Curve speed data is capped at 5,000
+  entries, dropping the least recently seen first. The Pre-AP pedal status row reads the car's own message instead of
+  writing heartbeat files, the stalk Experimental Mode switch and Auto Height settings save without holding up the car
+  or the screen, and driving logs stay lined up with the video when a new segment starts.
 
-## Install
+## Other BogPilot branches
+
+To leave this test branch, use Target Branch, or a fresh install with these installer links.
 
 Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -148,7 +223,7 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
 
    Testing branches: `installer.bogpilot.app/bogpilot-tesla-fix` (alpha, new fixes land here first) and
    `installer.bogpilot.app/bogpilot-tesla-preap-alpha` (Pre-AP alpha).
-2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
+2. After install, check that Settings > Software shows the branch you picked.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install
@@ -164,8 +239,19 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
   - Those volume settings are used only when **Alert Volume Controller** is on. If the controller is off, every alert follows the automatic volume, which follows how loud the cabin is, and a saved Muted on Engage Volume or Disengage Volume is not applied.
   - If the controller is on and one of those volume rows is Muted, that sound stays silent even when Cruise Engage and Disengage Chimes is on.
 
+- **Lead and adjacent lead speed boxes** (comma 3X and comma 4, with openpilot longitudinal): the driving screen draws
+  a box on the car ahead with its speed. With Adjacent Lead Speed Boxes on (BogPilot > Appearance, default On), it
+  also draws boxes with the speeds of cars the radar sees in the lanes beside you; those need a car with radar, such
+  as the AP1 Model S and Model X. Hide Lead Marker (off by default) hides the boxes. Display only.
 - **Pedal gauge** (Pedals on Screen, default On): three bars for brake, regen and acceleration while openpilot
-  longitudinal is active. Display only.
+  longitudinal is active. The regen bar fills in a straight line up to the car's peak regen (42 kW on a single motor
+  Model S; front plus rear motor on dual motor cars), and flashes light blue when openpilot asks for more regen than
+  the motor can give. Display only.
+- **Human-Like Acceleration** (BogPilot > Driving Controls > Gas / Brake > Longitudinal Tuning, default On on the AP1
+  Model S, AP1 Model X and Pre-AP Model S with openpilot longitudinal): eases the throttle at low set speeds and as
+  you near the set speed. Turn it off if you want acceleration closer to the stock profile. Braking is not affected.
+- **Adaptive Accel Near Lead** (Gas / Brake > Longitudinal Tuning, default On on AP1 and Pre-AP): eases acceleration
+  close behind a slower car. Braking and following distance are unchanged.
 - **Override Sensitivity** (default 2): how hard you push the wheel to take over steering, 2.5 Nm at level 1 down to
   1.5 Nm at level 5. The power steering hands on flag always counts as a takeover; panda steering limits do not change.
 - **Stalk hold for Experimental Mode** (default 1.23 s): with openpilot longitudinal, a long stalk pull while engaged,
@@ -174,6 +260,8 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
 - **Driver Camera in Reverse** (default On on a fresh install).
 - **Experimental Mode on a fresh install:** the warning counts as accepted and driving starts in Chill. Updating changes
   nothing. Experimental Mode is still alpha.
+- **Driving in Experimental Mode:** it often drives slower than you would on open roads, but it handles most stop
+  signs and red lights well and keeps to safer speeds in neighborhoods.
 - **Longitudinal profiles from 0.9.7** on AP1 and Pre-AP: applied once at start up without overwriting anything you
   changed. Turning Longitudinal Tuning off returns to the stock limits.
 - **Camera View** (default Auto), **Confidence ball** (default On), **Sidebar** temperature, Power and GPU
@@ -195,6 +283,7 @@ Read this before you drive.
 ## Privacy
 
 BogPilot does not register with comma servers and does not upload driving data to comma by default.
+With Jetlink on, see [Network use with Jetlink on](#network-use-with-jetlink-on) above.
 
 ## Credits
 
@@ -207,7 +296,9 @@ BogPilot does not register with comma servers and does not upload driving data t
   in form, and the reference for the AP1 cluster, pedal calibration and radar behavior.
 - BogPilot 0.9.7 (`bogpilot-tesla-0.9.7`): Pre-AP CAN definitions and the first Pre-AP port.
 - mapd map data by pfeiferj (MIT).
-- Jetlink (MIT, see `jetlink/LICENSE`): the comma side that runs the large driving model on an attached computer, vendored unmodified in `jetlink/` (see `docs/jetlink.md`).
+- Jetlink by Zeph Leggett (MIT, [github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink), see `jetlink/LICENSE`):
+  the comma side that runs the large driving model on an attached computer, vendored unmodified in `jetlink/` (see
+  `jetlink/UPSTREAM.md` and `docs/jetlink.md`).
 - Beta tester **IRIT-able** (GitHub, fork `github.com/IRIT-able/bogpilot-openpilot`) contributed Pre-AP fixes.
   On Nov 5 2026 they fixed the Comma Pedal sensor bit layout (GAS_SENSOR state and counter nibbles), engaging only on a stalk pull, and re-arming on a new pull. BogPilot took those fixes in; the sensor layout and the panda re-arm on a new pull are still in this code, while the engagement logic has since been rewritten.
   On Nov 17 2026 they contributed five more Pre-AP fixes, which BogPilot merged with only small wording changes: the first pull engages without "Press Set to Engage", the Steering only banner times out, the radar status shows which fault bits are set, the Donor VIN entry row, and a fix for a stall on the first engage.
