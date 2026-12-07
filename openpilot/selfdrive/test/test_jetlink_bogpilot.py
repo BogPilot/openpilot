@@ -304,6 +304,100 @@ def test_warp_switch_defaults_on():
   assert jetlink_ui.warp_on(FakeParams(JetlinkEarlyWarp=False)) is False
 
 
+# ---------------------------------------------------------------- the Developer panel's mode picker
+
+def mode_row(value=None, offroad=True):
+  p = FakeParams() if value is None else FakeParams(JetlinkLink=value)
+  state = {"off": offroad}
+  return p, state, jetlink_ui.ModeRow(p, lambda: state["off"])
+
+
+def test_mode_labels_are_the_modes_jetlink_knows():
+  from jetlink.openpilot.interface import MODES
+  modes = (jetlink_ui.MODE_OFF, jetlink_ui.MODE_USB, jetlink_ui.MODE_IPHONE, jetlink_ui.MODE_WIFI)
+  assert modes == tuple(MODES.index(m) for m in ("off", "usb", "ios", "wifi"))
+  assert [jetlink_ui.mode_label(i) for i in range(4)] == ["Off", "USB computer or Android", "iPhone", "Wi-Fi"]
+  assert jetlink_ui.mode_label(7) == "Mode 7"   # a value this build does not know is shown as itself, never as another mode
+
+
+def test_mode_reads_unset_and_unreadable_as_off():
+  assert jetlink_ui.mode_of(FakeParams()) == 0 and jetlink_ui.is_on(FakeParams()) is False
+  assert jetlink_ui.mode_of(FakeParams(JetlinkLink="x")) == 0 and jetlink_ui.is_on(FakeParams(JetlinkLink="x")) is False
+  assert jetlink_ui.mode_of(object()) == 0
+  for v in (1, 2, 3, 7):
+    assert jetlink_ui.is_on(FakeParams(JetlinkLink=v)) is True
+
+
+def test_step_walks_off_usb_iphone_and_stops_at_the_ends():
+  p, _, row = mode_row()
+  assert row.label == "Off" and row.on is False
+  assert row.step(-1) is False and p.get("JetlinkLink") is None   # the end does not write
+  assert row.step(1) and p["JetlinkLink"] == 1 and row.label == "USB computer or Android" and row.on
+  assert row.step(1) and p["JetlinkLink"] == 2 and row.label == "iPhone"
+  assert row.step(1) is False and p["JetlinkLink"] == 2            # no wrap, and never onto Wi-Fi
+  assert row.step(-1) and p["JetlinkLink"] == 1
+  assert row.step(-1) and p["JetlinkLink"] == 0 and row.on is False
+
+
+def test_wifi_shows_as_wifi_and_can_be_stepped_off():
+  p, _, row = mode_row(3)
+  assert row.label == "Wi-Fi" and row.on and row.mode == 3
+  assert row.step(1) is False and p["JetlinkLink"] == 3            # nothing above it, nothing written
+  assert row.step(-1) and p["JetlinkLink"] == 2 and row.label == "iPhone"
+  p, _, row = mode_row(3)
+  assert row.cycle() and p["JetlinkLink"] == 0                      # a tap on the comma 4 card leaves it for Off
+
+
+def test_an_unknown_value_shows_itself_and_steps_down_to_iphone():
+  p, _, row = mode_row(7)
+  assert row.label == "Mode 7" and row.on
+  assert row.step(1) is False and p["JetlinkLink"] == 7
+  assert row.step(-1) and p["JetlinkLink"] == 2
+
+
+def test_cycle_goes_round_off_usb_iphone():
+  p, _, row = mode_row()
+  seen = []
+  for _ in range(4):
+    assert row.cycle()
+    seen.append(p["JetlinkLink"])
+  assert seen == [1, 2, 0, 1]
+
+
+def test_the_row_writes_only_with_the_car_off():
+  p, state, row = mode_row(1, offroad=False)
+  assert row.step(1) is False and row.cycle() is False and row.set(0) is False and p["JetlinkLink"] == 1
+  state["off"] = True
+  assert row.step(1) and p["JetlinkLink"] == 2
+
+
+def test_a_doubt_about_the_car_is_no_write():
+  def boom():
+    raise RuntimeError
+  p = FakeParams(JetlinkLink=1)
+  row = jetlink_ui.ModeRow(p, boom)
+  assert row.step(1) is False and row.cycle() is False and p["JetlinkLink"] == 1
+
+
+def test_the_row_cannot_be_told_to_write_wifi_or_junk():
+  p, _, row = mode_row(1)
+  assert row.set(3) is False and row.set(9) is False and row.set(-1) is False and p["JetlinkLink"] == 1
+
+
+def test_the_row_rereads_before_a_step():
+  p, _, row = mode_row(1)
+  p["JetlinkLink"] = 2   # changed over SSH while the panel was open
+  assert row.step(-1) and p["JetlinkLink"] == 1
+  p["JetlinkLink"] = 0
+  assert row.refresh() == 0 and row.on is False
+
+
+def test_the_help_names_every_mode_and_the_android_phone():
+  for word in ("USB computer or Android", "iPhone", "Jetson", "Android phone", "ADB"):
+    assert word in jetlink_ui.HELP
+  assert jetlink_ui.description(FakeParams()) == jetlink_ui.HELP
+
+
 # ---------------------------------------------------------------- Jetlink Model page
 
 def snap(pick=picker.DEFAULT_ID, offroad=True):

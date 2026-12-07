@@ -149,16 +149,18 @@ def test_jetlink_row_helpers(params_root):
   class P:
     def __init__(self): self.v = {}
     def get(self, k): return self.v.get(k, 0)
-    def put(self, k, v): self.v[k] = v
+    def put(self, k, v, block=False): self.v[k] = v
 
   p = P()
-  assert jetlink_ui.is_on(p) is False and jetlink_ui.phase(p) == "off" and jetlink_ui.status_line(p) == ""
+  assert jetlink_ui.is_on(p) is False and jetlink_ui.status_line(p) == ""
   assert jetlink_ui.description(p) == jetlink_ui.HELP
-  jetlink_ui.set_on(p, True)
-  assert p.v["JetlinkLink"] == 1 and jetlink_ui.is_on(p) is True
-  p.v["JetlinkLink"] = 2   # iPhone cable mode, set over SSH, reads as on
+  row = jetlink_ui.ModeRow(p, lambda: True)
+  assert row.step(1) is True and p.v["JetlinkLink"] == 1 and jetlink_ui.is_on(p) is True and row.on is True
+  p.v["JetlinkLink"] = 2   # iPhone cable mode, reads as on
   assert jetlink_ui.is_on(p) is True
-  jetlink_ui.set_on(p, False)
+  p.v["JetlinkLink"] = 3   # Wi-Fi test mode, set over SSH, reads as on
+  assert jetlink_ui.is_on(p) is True
+  row.set(jetlink_ui.MODE_OFF)
   assert p.v["JetlinkLink"] == 0 and jetlink_ui.is_on(p) is False
 
 

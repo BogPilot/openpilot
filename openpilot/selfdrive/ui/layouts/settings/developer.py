@@ -4,7 +4,8 @@ from openpilot.selfdrive.ui import jetlink_ui
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import text_item, toggle_item
-from openpilot.selfdrive.ui.bogpilot.nesting import nest
+from openpilot.selfdrive.ui.bogpilot.gated_actions import MINUS, PLUS, gated_value_step_item
+from openpilot.selfdrive.ui.bogpilot.nesting import indent_under
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.lib.application import gui_app
@@ -28,6 +29,10 @@ DESCRIPTIONS = {
     "Changing this setting will restart openpilot if the car is powered on."
   ),
 }
+
+
+JETLINK_STEP_WIDTH = 150
+JETLINK_VALUE_WIDTH = 560   # the longest label, "USB computer or Android"
 
 
 class DeveloperLayout(Widget):
@@ -54,15 +59,23 @@ class DeveloperLayout(Widget):
     )
     self._ssh_keys = ssh_key_item(lambda: tr("SSH Keys"), description=lambda: tr(DESCRIPTIONS["ssh_key"]))
 
-    # Jetlink (comma 3X and comma 4): the same row, words and offroad-only rule in both panels (selfdrive/ui/jetlink_ui.py)
-    self._jetlink_toggle = toggle_item(
+    # Jetlink (comma 3X and comma 4): the same row, words and offroad-only rule in both panels (selfdrive/ui/jetlink_ui.py).
+    # A mode picker, [-] [Off | USB computer or Android | iPhone] [+], written only with the car off (the row re-checks at the write).
+    self._jetlink = jetlink_ui.ModeRow(self._params, ui_state.is_offroad)
+    self._jetlink_mode = gated_value_step_item(
       lambda: tr(jetlink_ui.TITLE),
-      description=lambda: jetlink_ui.description(self._params),
-      initial_state=jetlink_ui.is_on(self._params),
-      callback=self._on_jetlink,
+      lambda: jetlink_ui.description(self._params),
+      lambda: tr(self._jetlink.label),
+      on_minus=lambda: self._on_jetlink(-1),
+      on_plus=lambda: self._on_jetlink(1),
+      minus=MINUS,
+      plus=PLUS,
+      selected_index=1,
+      selected_source=lambda: 1,   # the highlight stays on the value
+      button_widths=[JETLINK_STEP_WIDTH, JETLINK_VALUE_WIDTH, JETLINK_STEP_WIDTH],
       enabled=ui_state.is_offroad,
     )
-    # Read-only "Big model: <name>, <state>" under it, shown only while the switch is on (nest reads the switch, not a param)
+    # Read-only "Big model: <name>, <state>" under it, shown only while the mode is not Off (read from the row, not from a param each frame)
     self._jetlink_model = text_item(lambda: tr(jetlink_ui.MODEL_TITLE), lambda: jetlink_ui.model_value())
     # Early warp (on by default on this test branch): JetlinkEarlyWarp, read when Jetlink next joins; car off only
     self._jetlink_warp = toggle_item(
@@ -72,7 +85,9 @@ class DeveloperLayout(Widget):
       callback=lambda on: self._params.put_bool(jetlink_ui.WARP_KEY, bool(on)),
       enabled=ui_state.is_offroad,
     )
-    nest(self._jetlink_toggle, self._jetlink_model, self._jetlink_warp)
+    indent_under(self._jetlink_mode, self._jetlink_model, self._jetlink_warp)
+    self._jetlink_model.set_visible(lambda: self._jetlink.on)
+    self._jetlink_warp.set_visible(lambda: self._jetlink.on)
 
     self._joystick_toggle = toggle_item(
       lambda: tr("Joystick Debug Mode"),
@@ -116,7 +131,7 @@ class DeveloperLayout(Widget):
       self._adb_toggle,
       self._ssh_toggle,
       self._ssh_keys,
-      self._jetlink_toggle,
+      self._jetlink_mode,
       self._jetlink_model,
       self._jetlink_warp,
       self._joystick_toggle,
@@ -164,7 +179,7 @@ class DeveloperLayout(Widget):
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
-    self._jetlink_toggle.action_item.set_state(jetlink_ui.is_on(self._params))
+    self._jetlink.refresh()
     self._jetlink_warp.action_item.set_state(jetlink_ui.warp_on(self._params))
     for key, item in (
       ("AdbEnabled", self._adb_toggle),
@@ -182,8 +197,8 @@ class DeveloperLayout(Widget):
     gui_app.set_show_touches(state)
     gui_app.set_show_fps(state)
 
-  def _on_jetlink(self, state: bool):
-    jetlink_ui.set_on(self._params, state)
+  def _on_jetlink(self, delta: int):
+    self._jetlink.step(delta)
 
   def _on_enable_adb(self, state: bool):
     self._params.put_bool("AdbEnabled", state, block=True)

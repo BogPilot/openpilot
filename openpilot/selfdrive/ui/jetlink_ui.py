@@ -1,8 +1,11 @@
 """Jetlink's row in the Developer panel, shared by the comma 3X and the comma 4 panels so both show the same rule and words.
 
-The row switches the JetlinkLink setting between off (0) and a computer on the USB-C port (1). The iPhone cable mode (2) and the
-Wi-Fi test mode (3) are set over SSH and read as on here. Nothing is polled while the link is off: the status text asks Jetlink
-only while the link is on and the row is being drawn, at most once a second.
+The row is a mode picker over the JetlinkLink setting: Off (0), USB computer or Android (1, a Jetson, an Apple silicon Mac, a Linux PC
+or an Android phone on the USB-C port) and iPhone (2, which puts a small network link on the cable, the only kind an iPhone app can
+use). The Wi-Fi test mode (3) is set over SSH and shows as Wi-Fi; stepping off it is fine, but the row never steps onto it. Any
+nonzero value counts as on everywhere else (the status line, the Big model rows, the JETLINK MODEL page). The row changes only with
+the car off. Nothing is polled for the row itself: the mode is read when the panel opens and after each change. While the link is
+on, the status text asks Jetlink only while the link is on and the row is being drawn, at most once a second.
 
 The read-only "Big model" row under it (both panels) shows the big model Jetlink will run and its state, from the same
 once-a-second status read (one hooks().status() call shared by the status text and the row, never more often).
@@ -13,10 +16,14 @@ import time
 from openpilot import jetlink_adapter
 
 TITLE = "Jetlink"
-HELP = ("Runs openpilot's large driving model on a computer plugged into the USB-C port: a Jetson, an Apple silicon Mac, a Linux PC with an "
-        "NVIDIA GPU, or a phone. Experimental. If the link drops or lags while engaged, the device says TAKE CONTROL and keeps driving on "
-        "the small model. Power the device from the car, never from the computer. Set up and turn on with the car off. The USB port is "
-        "used by Jetlink while this is on, so ADB over USB is unavailable.")
+HELP = ("Runs openpilot's large driving model on a computer or phone plugged into the USB-C port. Pick USB computer or Android for a "
+        "Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU or an Android phone, and iPhone for an iPhone or iPad. Experimental. "
+        "If the link drops or lags while engaged, the device says TAKE CONTROL and keeps driving on the small model. Power the device "
+        "from the car, never from the computer. Set up and change this with the car off. The USB port is used by Jetlink in the USB "
+        "computer or Android and iPhone modes, so ADB over USB is unavailable.")
+MODE_OFF, MODE_USB, MODE_IPHONE, MODE_WIFI = 0, 1, 2, 3
+MODE_LABELS = {MODE_OFF: "Off", MODE_USB: "USB computer or Android", MODE_IPHONE: "iPhone", MODE_WIFI: "Wi-Fi"}
+PICKABLE = (MODE_OFF, MODE_USB, MODE_IPHONE)   # what a tap can set; Wi-Fi is set over SSH
 STATUS_TTL_S = 1.0
 MODEL_TITLE = "Big model"
 NO_MODEL = "none"
@@ -36,11 +43,77 @@ def short_name(name) -> str:
   return _DATE.sub("", name) or name
 
 
-def is_on(params) -> bool:
+def mode_of(params) -> int:
+  """The JetlinkLink setting as an int: unset or unreadable is 0 (off)."""
   try:
-    return int(params.get("JetlinkLink") or 0) != 0
+    return int(params.get("JetlinkLink") or 0)
   except Exception:
-    return False
+    return MODE_OFF
+
+
+def mode_label(mode: int) -> str:
+  """The row's words for a mode. A value this build does not know is shown as it is, never as another mode."""
+  return MODE_LABELS.get(mode, f"Mode {mode}")
+
+
+def is_on(params) -> bool:
+  return mode_of(params) != MODE_OFF
+
+
+def next_mode(mode: int, delta: int) -> int:
+  """One step along Off, USB computer or Android, iPhone. A step off Wi-Fi (or any unknown value) goes to iPhone going down, and nowhere
+  going up; the ends do not wrap."""
+  if mode in PICKABLE:
+    return PICKABLE[max(0, min(len(PICKABLE) - 1, PICKABLE.index(mode) + delta))]
+  return PICKABLE[-1] if delta < 0 else mode
+
+
+def cycle_mode(mode: int) -> int:
+  """One tap on the comma 4's single button: Off, USB computer or Android, iPhone, then Off again. From Wi-Fi or any other value, Off."""
+  return PICKABLE[(PICKABLE.index(mode) + 1) % len(PICKABLE)] if mode in PICKABLE else MODE_OFF
+
+
+class ModeRow:
+  """The row's state for one panel: the mode as last read, and the only writer of JetlinkLink. `offroad` is checked again at every
+  write, so a tap that arrives after the car turned on does nothing (a doubt about it counts as on the road)."""
+
+  def __init__(self, params, offroad):
+    self._params = params
+    self._offroad = offroad
+    self.mode = mode_of(params)
+
+  @property
+  def on(self) -> bool:
+    return self.mode != MODE_OFF
+
+  @property
+  def label(self) -> str:
+    return mode_label(self.mode)
+
+  def refresh(self) -> int:
+    self.mode = mode_of(self._params)
+    return self.mode
+
+  def set(self, mode: int) -> bool:
+    """Write `mode` if the car is off and it is a mode a tap may set. Returns whether it wrote."""
+    try:
+      allowed = bool(self._offroad())
+    except Exception:
+      allowed = False
+    if not allowed or mode not in PICKABLE:
+      return False
+    self._params.put("JetlinkLink", mode, block=True)
+    self.mode = mode
+    return True
+
+  def step(self, delta: int) -> bool:
+    self.refresh()
+    target = next_mode(self.mode, delta)
+    return target != self.mode and self.set(target)
+
+  def cycle(self) -> bool:
+    self.refresh()
+    return self.set(cycle_mode(self.mode))
 
 
 def warp_on(params) -> bool:
@@ -49,18 +122,6 @@ def warp_on(params) -> bool:
     return params.get(WARP_KEY) is not False
   except Exception:
     return True
-
-
-def set_on(params, on: bool) -> None:
-  params.put("JetlinkLink", 1 if on else 0)
-
-
-def phase(params) -> str:
-  """One short word for the comma 4 row: off, or what Jetlink says it is doing."""
-  if not is_on(params):
-    return "off"
-  line = status_line(params)
-  return line.split(":", 1)[0] if line else "on"
 
 
 def status_line(params) -> str:

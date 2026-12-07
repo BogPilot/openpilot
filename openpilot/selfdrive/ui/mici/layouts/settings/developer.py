@@ -1,4 +1,7 @@
 from collections.abc import Callable
+
+import pyray as rl
+
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
@@ -8,6 +11,37 @@ from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callba
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui import jetlink_ui
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
+
+
+class JetlinkModeButton(BigButton):
+  """The Jetlink row on the comma 4: one card whose value is the mode (off, USB computer or Android, iPhone, or Wi-Fi when it was set
+  over SSH). A tap goes to the next mode and Off after iPhone, like the other multi-choice cards; the pills at the right light the
+  mode (none for Wi-Fi). The mode is written only with the car off (jetlink_ui.ModeRow re-checks at the write)."""
+
+  def __init__(self, row: jetlink_ui.ModeRow):
+    super().__init__("jetlink", row.label.lower())
+    self._row = row
+
+  def _load_images(self):
+    super()._load_images()
+    self._txt_enabled_pill = gui_app.texture("icons_mici/buttons/toggle_pill_enabled.png", 84, 66)
+    self._txt_disabled_pill = gui_app.texture("icons_mici/buttons/toggle_pill_disabled.png", 84, 66)
+
+  def refresh(self) -> None:
+    self._row.refresh()
+    self.set_value(self._row.label.lower())
+
+  def _handle_mouse_release(self, mouse_pos):
+    super()._handle_mouse_release(mouse_pos)
+    self._row.cycle()
+    self.set_value(self._row.label.lower())
+
+  def _draw_content(self, btn_y: float):
+    super()._draw_content(btn_y)
+    x = self._rect.x + self._rect.width - self._txt_enabled_pill.width
+    for i, mode in enumerate(jetlink_ui.PICKABLE):
+      pill = self._txt_enabled_pill if self._row.mode == mode else self._txt_disabled_pill
+      rl.draw_texture_ex(pill, (x, btn_y + 35 * i), 0, 1.0, rl.WHITE)
 
 
 class AlphaLongConfirmPage(NavScroller):
@@ -72,17 +106,16 @@ class DeveloperLayoutMici(NavScroller):
     self._adb_toggle = BigCircleParamControl(gui_app.texture("icons_mici/adb_short.png", 82, 82), "AdbEnabled", icon_offset=(0, 12))
     self._ssh_toggle = BigCircleParamControl(gui_app.texture("icons_mici/ssh_short.png", 82, 82), "SshEnabled", icon_offset=(0, 12))
     # Jetlink (comma 3X and comma 4): the same row, rule and offroad-only gate in both panels (selfdrive/ui/jetlink_ui.py)
-    self._jetlink_toggle = BigToggle("jetlink", value=jetlink_ui.phase(ui_state.params),
-                                     initial_state=jetlink_ui.is_on(ui_state.params),
-                                     toggle_callback=self._on_jetlink)
-    # Read-only "big model" card under it (the 3X row's words, jetlink_ui.model_value), shown only while the switch is on.
+    self._jetlink = jetlink_ui.ModeRow(ui_state.params, ui_state.is_offroad)
+    self._jetlink_mode = JetlinkModeButton(self._jetlink)
+    # Read-only "big model" card under it (the 3X row's words, jetlink_ui.model_value), shown only while the mode is not off.
     # Its text is set from the shared once-a-second status read, only while it shows.
     self._jetlink_model = GreyBigButton(jetlink_ui.MODEL_TITLE.lower(), "")
-    self._jetlink_model.set_visible(lambda: self._jetlink_toggle._checked)
-    # Early warp switch (JetlinkEarlyWarp, on by default on this test branch), shown only while Jetlink is on; car off only
+    self._jetlink_model.set_visible(lambda: self._jetlink.on)
+    # Early warp switch (JetlinkEarlyWarp, on by default on this test branch), shown only while the mode is not off; car off only
     self._jetlink_warp = BigToggle(jetlink_ui.WARP_TITLE.lower(), initial_state=jetlink_ui.warp_on(ui_state.params),
                                    toggle_callback=lambda on: ui_state.params.put_bool(jetlink_ui.WARP_KEY, bool(on)))
-    self._jetlink_warp.set_visible(lambda: self._jetlink_toggle._checked)
+    self._jetlink_warp.set_visible(lambda: self._jetlink.on)
     self._joystick_toggle = BigToggle("joystick debug mode",
                                       initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode)
@@ -103,7 +136,7 @@ class DeveloperLayoutMici(NavScroller):
       self._adb_toggle,
       self._ssh_toggle,
       self._ssh_keys_btn,
-      self._jetlink_toggle,
+      self._jetlink_mode,
       self._jetlink_model,
       self._jetlink_warp,
       self._joystick_toggle,
@@ -123,7 +156,7 @@ class DeveloperLayoutMici(NavScroller):
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
       ("ShowDebugInfo", self._debug_mode_toggle),
     )
-    onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle, self._jetlink_toggle, self._jetlink_warp)
+    onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle, self._jetlink_mode, self._jetlink_warp)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
     engaged_blocked_toggles = (self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle)
 
@@ -177,15 +210,10 @@ class DeveloperLayoutMici(NavScroller):
       self._alpha_long_toggle.set_visible(False)
 
     # Refresh toggles from params to mirror external changes
-    self._jetlink_toggle.set_checked(jetlink_ui.is_on(ui_state.params))
-    self._jetlink_toggle.set_value(jetlink_ui.phase(ui_state.params))
+    self._jetlink_mode.refresh()
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
     self._jetlink_warp.set_checked(jetlink_ui.warp_on(ui_state.params))   # unset counts as on (the key's default), as on the 3X
-
-  def _on_jetlink(self, state: bool):
-    jetlink_ui.set_on(ui_state.params, state)
-    self._jetlink_toggle.set_value(jetlink_ui.phase(ui_state.params))
 
   def _on_joystick_debug_mode(self, state: bool):
     ui_state.params.put_bool("JoystickDebugMode", state, block=True)
