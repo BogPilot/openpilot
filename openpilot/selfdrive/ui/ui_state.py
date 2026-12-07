@@ -7,6 +7,7 @@ from openpilot.cereal import messaging, log
 from openpilot.cereal.services import SERVICE_LIST
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
@@ -46,6 +47,9 @@ class UIState:
 
   def _initialize(self):
     self.params = Params()
+    # BogPilot: gpsLocationExternal (u-blox) or gpsLocation (qcomgpsd), the same choice selfdrived and timed make.
+    # UbloxAvailable is a persistent param, so it already holds this device's receiver when the UI starts.
+    self.gps_service: str = get_gps_location_service(self.params)
     _ui_services = [
         "modelV2",
         "controlsState",
@@ -63,7 +67,7 @@ class UIState:
         "managerState",
         "selfdriveState",
         "longitudinalPlan",
-        "gpsLocationExternal",
+        self.gps_service,       # BogPilot: the receiver that publishes (common/gps.py), one socket as before
         "carOutput",
         "carControl",
         "vehicleParameters",
