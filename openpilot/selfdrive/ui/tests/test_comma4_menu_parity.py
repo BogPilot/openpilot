@@ -638,10 +638,14 @@ class TestComma4Screens(unittest.TestCase):
   def test_stock_items_bogpilot_hides_on_the_3x_are_gone_on_comma4(self):
     mici = UI / "mici"
     settings = (mici / "layouts/settings/settings.py").read_text()
-    for gone in ("firehose", "FirehoseLayout", "prime", "pairing"):
+    for gone in ("firehose", "FirehoseLayout"):
       self.assertNotIn(gone, settings.lower() if gone.islower() else settings)
     self.assertFalse((mici / "layouts/settings/firehose.py").exists())
-    self.assertFalse((mici / "layouts/settings/device/prime.py").exists())
+    # comma connect pairing is back on both devices (3X Device page / comma 4 device page, same Pair flow)
+    self.assertTrue((mici / "layouts/settings/device/prime.py").exists())
+    self.assertIn("show_pairing", settings)
+    self.assertIn("PairBigButton", (mici / "layouts/settings/device/device_layout.py").read_text())
+    self.assertIn("PairingDialog", (UI / "layouts/settings/device.py").read_text())
     toggles = (mici / "layouts/settings/toggles.py").read_text()
     self.assertIn('"record cabin camera locally"', toggles)
     self.assertIn('"record mic audio locally"', toggles)
