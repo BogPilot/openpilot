@@ -112,3 +112,13 @@ def test_context_uses_own_gps_only_when_wanted(tmp_path):
 def test_time_validated():
   import datetime
   assert C.time_validated(datetime.datetime(2026, 1, 1)) and not C.time_validated(datetime.datetime(2000, 1, 1))
+
+
+def test_own_gps_takes_qcom_fix_without_accuracy():
+  # QCOM_0: Mapbox filler position from a comma 3X fix (horizontalAccuracy 0.0, source qcomdiag)
+  q = fix(acc=0.0)
+  q.source = "qcomdiag"
+  assert C.OwnGps(sm_factory=lambda: SM(q)).update() == {"latitude": 0.5, "longitude": -0.5, "bearing": 90.0}
+  u = fix(acc=0.0)
+  u.source = "ublox"
+  assert C.OwnGps(sm_factory=lambda: SM(u)).update() is None

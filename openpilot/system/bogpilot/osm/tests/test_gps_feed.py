@@ -60,3 +60,16 @@ def test_stale_removes_position(tmp_path):
   f.tick(10.0 + STALE_S + 0.1)
   assert mem.get("LastGPSPosition") is None
   f.tick(100.0)          # idempotent
+
+
+def test_qcom_fix_without_accuracy_is_published(tmp_path):
+  # comma 3X: qcomgpsd leaves horizontalAccuracy at 0.0 (QCOM_0); the fix flag and position decide
+  assert validate_fix(0.5, -0.5, True, 0.0, 15.0, 90.0, "qcomdiag") == (0.5, -0.5, 90.0)
+  assert validate_fix(0.5, -0.5, False, 0.0, 15.0, 90.0, "qcomdiag") is None
+  assert validate_fix(0.5, -0.5, True, 0.0, 15.0, 90.0, "ublox") is None
+  assert validate_fix(0.5, -0.5, True, 0.0, 15.0, 90.0) is None
+  mem, f = feed(tmp_path)
+  assert f.update(10.0, 0.6, -0.7, True, 0.0, 12.0, 100.0, "qcomdiag")
+  assert json.loads(mem.get_text("LastGPSPosition")) == {"latitude": 0.6, "longitude": -0.7, "bearing": 100.0}
+  f.tick(10.0 + STALE_S + 0.1)                 # still dropped when the fixes stop
+  assert mem.get("LastGPSPosition") is None
