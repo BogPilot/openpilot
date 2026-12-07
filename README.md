@@ -207,6 +207,7 @@ BogPilot does not register with comma servers and does not upload driving data t
   in form, and the reference for the AP1 cluster, pedal calibration and radar behavior.
 - BogPilot 0.9.7 (`bogpilot-tesla-0.9.7`): Pre-AP CAN definitions and the first Pre-AP port.
 - mapd map data by pfeiferj (MIT).
+- Jetlink by Zeph Leggett (MIT): the comma side that runs the large driving model on an attached computer, vendored unmodified in `jetlink/` with its license (see `docs/jetlink.md`).
 - Beta tester **IRIT-able** (GitHub, fork `github.com/IRIT-able/bogpilot-openpilot`) contributed Pre-AP fixes.
   On Nov 5 2026 they fixed the Comma Pedal sensor bit layout (GAS_SENSOR state and counter nibbles), engaging only on a stalk pull, and re-arming on a new pull. BogPilot took those fixes in; the sensor layout and the panda re-arm on a new pull are still in this code, while the engagement logic has since been rewritten.
   On Nov 17 2026 they contributed five more Pre-AP fixes, which BogPilot merged with only small wording changes: the first pull engages without "Press Set to Engage", the Steering only banner times out, the radar status shows which fault bits are set, the Donor VIN entry row, and a fix for a stall on the first engage.
