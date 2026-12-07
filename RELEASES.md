@@ -1,5 +1,6 @@
 What's new
 =======================
+* comma 3X and comma 4: comma connect is back as in stock openpilot 0.11.2. The device registers with comma on its first boot (internet needed). Pair it from Device settings; qlogs and qcamera upload, and raw logs and video only when you ask for them in comma connect
 * Tesla Pre-AP with the Comma Pedal: the pedal now counts as not responding when its sensor readings stay frozen for more than 1 s, and the panda checks the checksum and counter of every pedal frame. A pedal frame that fails the check no longer counts as a gas press, and openpilot sends no gas while the pedal is invalid
 * Tesla Pre-AP with the Comma Pedal: an engage right after you let go of the accelerator no longer regens for a second or two first. The pedal starts from the level your press measured, and if your press ended within 2 s it carries on your acceleration (never more than the plan or the engage limit asks, and not at or above the set speed)
 * Tesla Pre-AP with the Comma Pedal: after the 0.5 s engage ramp, acceleration stays under the same driving personality limit as the ramp (0.3 to 1.1 m/s² by speed) instead of the generic 2.0 m/s². Braking is unchanged
