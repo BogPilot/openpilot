@@ -30,12 +30,12 @@ running the Jetlink app. The computer side and its setup guides are in the Jetli
 
 How it behaves on the road:
 - The big model takes over only while openpilot is not engaged. The comma tells you when it is ready, and a short
-  moment where you cannot engage follows the switch.
+  moment where you cannot engage follows turning Jetlink on.
 - If the link drops or lags while engaged, the comma says **TAKE CONTROL**, stays engaged and carries on with the small
   model.
 - The comma must be powered by the car (the harness or its own power port), never by the computer. While Jetlink is on
   it holds the USB port, so ADB over USB is not available.
-- With the Jetlink switch off, no Jetlink process runs and the car drives exactly as on the other BogPilot branches.
+- With Jetlink set to Off, no Jetlink process runs and the car drives exactly as on the other BogPilot branches.
 
 ## Supported hardware and test order
 
@@ -58,14 +58,25 @@ on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
 `installer.bogpilot.app/bogpilot-tesla-fix` first, then switch with Target Branch as above. On a new comma 4, keep it on
 Wi-Fi and powered through the AGNOS 19.9 update on the first start (see [docs/comma4_install.md](docs/comma4_install.md)).
 
-**Turning Jetlink on:** with the car off and the computer plugged into the comma's USB-C port, turn on Settings >
-Developer > **Jetlink**. The switch only changes with the car off.
+**Turning Jetlink on:** with the car off and the computer or phone plugged into the comma's USB-C port, open Settings >
+Developer > **Jetlink** and pick the mode that matches what is plugged in. On the comma 3X, step with - and +; on the
+comma 4, tap the card to go to the next mode.
+- **Off:** the default.
+- **USB computer or Android:** a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an Android phone.
+- **iPhone:** an iPhone or iPad. An iPhone app cannot use a raw USB link, so in this mode the comma puts a small
+  network link on the cable for the phone to reach. **iPhone users: pick iPhone.** The USB mode never links with an
+  iPhone.
+- **Wi-Fi:** an iPhone over its Personal Hotspot, for testing. It is set over SSH, so the picker never sets it. If it
+  was set that way, the row shows Wi-Fi, and stepping off it is fine.
+
+The mode only changes with the car off. Anything other than Off counts as on for the status line and the JETLINK
+MODEL page below.
 
 ## The Jetlink Model page and the status line
 
-- **Status line (comma 3X and comma 4):** under the Jetlink switch in Developer settings, a read-only line reads
-  `Big model: <name>, <state>`. It shows only while the switch is on.
-- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is on. The comma 4
+- **Status line (comma 3X and comma 4):** under the Jetlink row in Developer settings, a read-only line reads
+  `Big model: <name>, <state>`. It shows only while Jetlink is not Off.
+- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is not Off. The comma 4
   has the same page.
   - **Now:** the same text as the status line.
   - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
@@ -113,7 +124,7 @@ the panda or its safety code.
 ## Network use with Jetlink on
 
 When the link is set up, the comma fetches Jetlink's model list and the big model's files. The computer side downloads
-models too. Nothing is sent about the car, the driver or your drives. With the switch off, none of this happens.
+models too. Nothing is sent about the car, the driver or your drives. With Jetlink set to Off, none of this happens.
 
 ---
 

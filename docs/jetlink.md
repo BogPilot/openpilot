@@ -8,11 +8,19 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 
 ## For the driver
 
-- Developer settings has a Jetlink switch, on the comma 3X and the comma 4. It only changes with the car off. Off is the default.
+- Developer settings has a Jetlink mode picker, on the comma 3X and the comma 4: Off, USB computer or Android, or iPhone. On the
+  comma 3X it steps with - and +; on the comma 4 a tap goes to the next mode. It only changes with the car off. Off is the default.
+- Pick the mode that matches what is plugged in. USB computer or Android is Jetlink's USB setting, for a Jetson, an Apple silicon
+  Mac, a Linux PC with an NVIDIA GPU or an Android phone. iPhone is Jetlink's iOS setting, for an iPhone or iPad: an iPhone app
+  cannot use a raw USB link, so the comma builds its gadget with a small network link (and DHCP) on the cable, which the phone
+  reaches. With USB picked, an iPhone never links.
+- Jetlink's Wi-Fi mode (an iPhone over its Personal Hotspot) is for testing and is set over SSH. The row shows it as Wi-Fi and
+  stepping off it is fine, but the picker never sets it. Every mode except Off counts as on for the status text, the Big model row
+  and the JETLINK MODEL page.
 - With it on, the comma presents itself to the computer over USB, and the computer runs the big model on each camera frame.
 - The big model joins only while openpilot is not engaged. The comma says when it is ready, and a short no-engage moment follows the
-  switch. If the link drops or lags while engaged, the comma says TAKE CONTROL and keeps driving on the small model, still engaged.
-- The comma must be powered by the car (the harness or its own power port), never by the computer. While the switch is on, Jetlink
+  mode is chosen. If the link drops or lags while engaged, the comma says TAKE CONTROL and keeps driving on the small model, still engaged.
+- The comma must be powered by the car (the harness or its own power port), never by the computer. While the mode is USB computer or Android or iPhone, Jetlink
   holds the USB port, so ADB over USB is not available.
 - Jetlink has only been tested by its authors on the comma 4. The comma 3X shares the kernel and is expected to work but is untested.
 
@@ -31,9 +39,9 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
   `Offroad_JetlinkUnavailable` when a link that was turned on cannot run.
 - `launch_chffrplus.sh`: with the setting on, one `jetlink-root.sh boot` call cuts the comma's draw from the USB-C port before the daemon starts.
 - Driving-model selector: with Jetlink on, an alternate small driving model is not used (stock small model), as for a chestnut.
-- Read-only "Big model: <name>, <state>" line under the Jetlink switch on both the comma 3X and the comma 4, shown only while the
-  switch is on. It reuses the status text's once-a-second Jetlink status read (one read a second shared by both).
-- BogPilot > Driving Controls > JETLINK MODEL (shown only while `JetlinkLink` is on; the comma 4 mirrors it): the big model pick
+- Read-only "Big model: <name>, <state>" line under the Jetlink row on both the comma 3X and the comma 4, shown only while the
+  mode is not Off. It reuses the status text's once-a-second Jetlink status read (one read a second shared by both).
+- BogPilot > Driving Controls > JETLINK MODEL (shown only while `JetlinkLink` is not 0; the comma 4 mirrors it): the big model pick
   with - and + over the comma's copy of Jetlink's model index, Default first. A pick is confirmed, written only with the car off,
   and shared with Jetlink through `JetlinkBigModel` (`Keys.big_model`); Default removes it so the computer's pick, else Jetlink's
   default, runs. "Refresh model list" fetches the index only when tapped. Nothing on the page polls.
@@ -50,17 +58,17 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 - A test runs a big-model plan that asks for far more than the set speed through the real longitudinal planner: the car never
   passes the set speed.
 
-## With the switch off (the default)
+## With Jetlink off (the default)
 
 No Jetlink process runs, the adapter is never bound, and the hooks answer as if the link were off. The only cost is one small file
 read a second in manager, selfdrived and hardwared, and a few attribute reads per modeld frame.
 
-## What Jetlink does as root (only with the switch on)
+## What Jetlink does as root (only with Jetlink on)
 
 `jetlink/comma/jetlink-root.sh`, run with `sudo -n`, sets up the USB gadget, the port's power role and draw, receive-side CPU
 steering for the cable, and a few dirty-memory sysctls. It never touches panda or the safety code. See its header.
 
-## Network use (only with the switch on)
+## Network use (only with Jetlink on)
 
 The comma fetches the model index (raw.githubusercontent.com) and the large model's ONNX (comma's Hugging Face and GitLab LFS
 storage) when the link is provisioned. The computer side downloads models too. Nothing is sent about the car, the driver or drives.
