@@ -19,8 +19,9 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 ## What BogPilot changed
 
 - `openpilot/jetlink_adapter.py`: the adapter module, written to Jetlink's API 3. It imports only the standard library at top level.
-- `JetlinkLink`, `JetlinkProgress`, `JetlinkSpec`, `JetlinkChargePhone` and `Offroad_JetlinkUnavailable` params (the prebuilt params
-  library was rebuilt for them).
+- `JetlinkLink`, `JetlinkProgress`, `JetlinkSpec`, `JetlinkChargePhone`, `JetlinkBigModel`, `JetlinkDownload`,
+  `JetlinkDownloadCellular`, `JetlinkDownloadPaused`, `JetlinkEarlyWarp` and `Offroad_JetlinkUnavailable` params (the prebuilt
+  params library was rebuilt for them).
 - manager runs the gadget daemon `jetlinkd` only while `JetlinkLink` is on, and starts it again if it dies. selfdrived never
   counts it as a missing process, so a dead daemon cannot block engaging.
 - modeld: a computer on the USB-C port does not count as a chestnut while the link is on; Jetlink prepares and attaches the joining
@@ -30,8 +31,24 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
   `Offroad_JetlinkUnavailable` when a link that was turned on cannot run.
 - `launch_chffrplus.sh`: with the setting on, one `jetlink-root.sh boot` call cuts the comma's draw from the USB-C port before the daemon starts.
 - Driving-model selector: with Jetlink on, an alternate small driving model is not used (stock small model), as for a chestnut.
-- Not wired: the optional early warp (extra camera clients) and sharing the driving-model pick with Jetlink (`JetlinkBigModel`).
-  Jetlink runs the model picked on the attached computer, else its default.
+- Read-only "Big model: <name>, <state>" line under the Jetlink switch on both the comma 3X and the comma 4, shown only while the
+  switch is on. It reuses the status text's once-a-second Jetlink status read (one read a second shared by both).
+- BogPilot > Driving Controls > JETLINK MODEL (shown only while `JetlinkLink` is on; the comma 4 mirrors it): the big model pick
+  with - and + over the comma's copy of Jetlink's model index, Default first. A pick is confirmed, written only with the car off,
+  and shared with Jetlink through `JetlinkBigModel` (`Keys.big_model`); Default removes it so the computer's pick, else Jetlink's
+  default, runs. "Refresh model list" fetches the index only when tapped. Nothing on the page polls.
+- Comma-side download (Jetlink's fallback when the computer has no copy and cannot fetch it): `openpilot/jetlink_download.py`
+  wraps Jetlink's download in the provisioning run only. Car off only (refused while on, stopped at once when the car turns on);
+  Wi-Fi preferred (held on a metered connection unless `JetlinkDownloadCellular`); refused or stopped unless 6 GB stays free after
+  the rest of the download; resumable from the `.part`; `JetlinkDownloadPaused` (Cancel / Resume on the page) stops it and holds
+  it. The state is in `JetlinkDownload` and shows in the status text, the Big model line and the page.
+- Early warp (`camera_clients`, about 20 lines in the adapter): on by default on this test branch, off with Developer > Jetlink
+  early warp (`JetlinkEarlyWarp`). Jetlink asks for the cameras only when it joins (link on) and warps ahead only while the big
+  model drives, so with the link off it costs nothing. While the big model drives it costs a thread in modeld that waits on the
+  camera buffer, two extra camera clients, cache invalidation of the camera memory and a short GPU table relearn (about
+  4 frames of about 5 ms) after a calibration change. `JETLINK_AHEAD=0` in modeld's environment turns it off too.
+- A test runs a big-model plan that asks for far more than the set speed through the real longitudinal planner: the car never
+  passes the set speed.
 
 ## With the switch off (the default)
 
