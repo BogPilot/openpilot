@@ -178,7 +178,7 @@ class TestTuningLevel(MenuCase):
     patcher = mock.patch.object(tesla_tuning_menu, "current_car", lambda: "TESLA_AP1_MODELS")
     patcher.start()
     self.addCleanup(patcher.stop)
-    # JETLINK MODEL follows the Jetlink switch; with it on, the full set is every pill.
+    # JETLINK MODEL follows the Jetlink mode; with it not Off, the full set is every pill.
     from openpilot import jetlink_adapter
     link = mock.patch.object(jetlink_adapter, "link_on_cached", lambda: True)
     link.start()

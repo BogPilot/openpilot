@@ -754,11 +754,11 @@ def override_sensitivity_help_key(car_fingerprint=None):
 
 _add("jetlink_model.now", "Now",
      "The big model Jetlink runs on the attached computer, and what it is doing: the same line as under the Jetlink "
-     "switch in Developer settings.")
+     "row in Developer settings.")
 _add("jetlink_model.pick", "Big model",
      "Steps through the models in Jetlink's list with - and +, Default first. Default runs the model picked on the computer, "
      "else Jetlink's own default. A change is confirmed first and is used from the next time the computer loads a model.",
-     when="Only with the car off. The page is shown only while the Jetlink switch in Developer settings is on.",
+     when="Only with the car off. The page is shown only while Jetlink in Developer settings is not Off.",
      note="The big model plans within the same limits as every other model: it never drives above the set speed.",
      default="Default")
 _add("jetlink_model.refresh", "Model list",

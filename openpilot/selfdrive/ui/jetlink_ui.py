@@ -184,7 +184,7 @@ def download_held() -> str:
 
 
 def model_value(st=None) -> str:
-  """'<name>, <state>' for the read-only Big model row. Callers draw it only while the Jetlink switch shows on, so with the
+  """'<name>, <state>' for the read-only Big model row. Callers draw it only while the Jetlink row is not Off, so with the
   link off nothing is asked. The name is the big model that drives (or will): the pick once built, else the one standing in
   for it, else the pick, else Jetlink's default. A held or running comma-side download shows as the state."""
   st = snapshot() if st is None else st
