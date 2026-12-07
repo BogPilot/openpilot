@@ -93,7 +93,7 @@ def feed_step(sm, feed: GpsFeed, now: float) -> None:
     try:
       if sm.updated[svc] and sm.valid[svc]:
         g = sm[svc]
-        feed.update(now, g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg)
+        feed.update(now, g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg, getattr(g, "source", None))
     except Exception:
       pass
   feed.tick(now)
