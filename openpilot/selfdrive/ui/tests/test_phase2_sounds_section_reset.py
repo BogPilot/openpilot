@@ -148,5 +148,6 @@ def test_reset_row_follows_the_controller_tuning_level(layout, monkeypatch, leve
   layout.refresh(force=True)
   shown = level >= 2
   assert layout.controller.is_visible is shown
-  assert all(row.is_visible is shown for row in layout.volumes.values())
+  # Regen Limit Volume also needs a Pre-AP car (test_regen_limit_volume.py); every other row follows the level only
+  assert all(row.is_visible is shown for key, row in layout.volumes.items() if key != "RegenLimitVolume")
   assert layout.reset.is_visible is shown                 # never an orphan reset row at L0/L1
