@@ -16,6 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from openpilot.system.bogpilot import car_gps_check
 from openpilot.system.bogpilot.osm import installer, regions
 from openpilot.system.bogpilot.osm.downloads import DownloadController
 from openpilot.system.bogpilot.osm.gps_feed import GpsFeed
@@ -85,15 +86,32 @@ def backoff(n: int) -> float:
 
 
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")    # qcomgpsd (C3X) / ubloxd
+CAR_GPS_SERVICE = "bogpilotCarGps"    # legacy Model S / X: the car's own GPS from card, about 1 Hz (car_gps_check.py)
+
+
+def msg_time(sm, svc):
+  """logMonoTime of the service's last message in seconds, or None (then the fix is not cross-checked)."""
+  try:
+    t = sm.logMonoTime[svc]
+  except Exception:
+    return None
+  return t * 1e-9 if t else None
 
 
 def feed_step(sm, feed: GpsFeed, now: float) -> None:
-  """One gps -> LastGPSPosition step. sm is a SubMaster-like (updated/valid/[]); whichever receiver publishes is used."""
+  """One gps -> LastGPSPosition step. sm is a SubMaster-like (updated/valid/[]); whichever receiver publishes is used.
+  The car's GPS, when there is one, is read first, so the comma fix is checked against the newest car frame."""
+  try:
+    if sm.updated.get(CAR_GPS_SERVICE) and sm.valid.get(CAR_GPS_SERVICE):
+      feed.car(now, sm[CAR_GPS_SERVICE])
+  except Exception:
+    pass
   for svc in GPS_SERVICES:
     try:
       if sm.updated[svc] and sm.valid[svc]:
         g = sm[svc]
-        feed.update(now, g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg, getattr(g, "source", None))
+        feed.update(now, g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg, getattr(g, "source", None),
+                    msg_time(sm, svc))
     except Exception:
       pass
   feed.tick(now)
@@ -131,7 +149,7 @@ def run(storage: OsmStorage | None = None, mem: MemParams | None = None, popen=s
   manifest = installer.load_engine_manifest(v2)
   next_engine = 0.0
   fetch = fetch or installer.urllib_fetch
-  feed = GpsFeed(mem)
+  feed = GpsFeed(mem, car_gps_check.CarGpsCheck())
   proc, launches, installs, ticks, next_start, next_install, next_schedule = None, 0, 0, 0, 0.0, 0.0, 0.0
   restarts, next_resume, downloading, next_beat = 0, 0.0, None, 0.0
   dl = DownloadController(mem, storage)
@@ -269,7 +287,7 @@ def main():  # pragma: no cover - process entry
 
   from openpilot.system.bogpilot.osm import mapd_v2
   from openpilot.system.bogpilot.osm.resume import FetchProcess
-  sm = messaging.SubMaster(list(GPS_SERVICES), poll=GPS_SERVICES[0])
+  sm = messaging.SubMaster(list(GPS_SERVICES) + [CAR_GPS_SERVICE], poll=GPS_SERVICES[0])
   while True:
     # The manager never restarts a process that died (process.py start() returns while proc is set), so one exception here
     # used to leave Map Data on "Waiting for the map downloader..." until a reboot. Log it and run again instead.
