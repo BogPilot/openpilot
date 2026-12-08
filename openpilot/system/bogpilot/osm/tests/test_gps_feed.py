@@ -82,8 +82,10 @@ def _car(t, lat=0.6, lon=-0.7, acc=1.6, heading=0.0, speed=0.0):
   return SimpleNamespace(frameNanos=int(t * 1e9), latitude=lat, longitude=lon, accuracy=acc, heading=heading, speed=speed)
 
 
-def test_car_gps_cross_check_replaces_a_jumping_comma_fix(tmp_path):
+def test_car_gps_cross_check_replaces_a_jumping_comma_fix(tmp_path, monkeypatch):
+  from openpilot.system.bogpilot import car_gps_blend
   from openpilot.system.bogpilot.car_gps_check import CarGpsCheck
+  monkeypatch.setattr(car_gps_blend, "BLEND_CAR_GPS", False)      # exact positions: cross-check only
   mem = MemParams(tmp_path / "d")
   f = GpsFeed(mem, CarGpsCheck())
   assert not f.car(0.0, _car(100.0))                                 # no heading yet: nothing published

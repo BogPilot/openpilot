@@ -396,8 +396,10 @@ def test_feed_step_takes_qcom_fix_without_accuracy(tmp_path):
   assert mem.get("LastGPSPosition") is None     # u-blox 0.0 is still a bad fix: fail-closed, as before
 
 
-def test_feed_step_cross_checks_against_the_car_gps(tmp_path):
+def test_feed_step_cross_checks_against_the_car_gps(tmp_path, monkeypatch):
+  from openpilot.system.bogpilot import car_gps_blend
   from openpilot.system.bogpilot.car_gps_check import CarGpsCheck
+  monkeypatch.setattr(car_gps_blend, "BLEND_CAR_GPS", False)      # exact positions: cross-check only
   mem = MemParams(tmp_path / "d")
   feed = GpsFeed(mem, CarGpsCheck())
   car = SimpleNamespace(frameNanos=100 * 10**9, latitude=0.5, longitude=-0.5, accuracy=1.6, heading=90.0, speed=0.0)
