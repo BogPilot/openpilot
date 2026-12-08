@@ -3,15 +3,19 @@
 The row is a mode picker over the JetlinkLink setting: Off (0), USB computer or Android (1, a Jetson, an Apple silicon Mac, a Linux PC
 or an Android phone on the USB-C port) and iPhone (2, which puts a small network link on the cable, the only kind an iPhone app can
 use). The Wi-Fi test mode (3) is set over SSH and shows as Wi-Fi; stepping off it is fine, but the row never steps onto it. Any
-nonzero value counts as on everywhere else (the status line, the Big model rows, the JETLINK MODEL page). The row changes only with
-the car off. Nothing is polled for the row itself: the mode is read when the panel opens and after each change. While the link is
-on, the status text asks Jetlink only while the link is on and the row is being drawn, at most once a second.
+nonzero value counts as on everywhere else (the status line, the Big model rows, the JETLINK MODEL page). With the car on a change is
+saved at once and takes effect after the car restarts (modeld decides once per start whether the big model joins, and Jetlink holds a
+switch between the USB and iPhone cable until the car is off), and turning the link on or off is refused while openpilot is engaged,
+so a link that is carrying the big model never drops under the driver. Nothing is polled for the row itself: the mode is read when the
+panel opens and after each change. While the link is on, the status text asks Jetlink only while the link is on and the row is being
+drawn, at most once a second.
 
 The read-only "Big model" row under it (both panels) shows the big model Jetlink will run and its state, from the same
 once-a-second status read (one hooks().status() call shared by the status text and the row, never more often).
 """
 import re
 import time
+from typing import NamedTuple
 
 from openpilot import jetlink_adapter
 
@@ -19,9 +23,11 @@ TITLE = "Jetlink"
 HELP = ("Runs openpilot's large driving model on a computer or phone plugged into the USB-C port. Pick USB computer or Android for a "
         "Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU or an Android phone, and iPhone for an iPhone or iPad. Experimental. "
         "If the link drops or lags while engaged, the device says TAKE CONTROL and keeps driving on the small model. Power the device "
-        "from the car, never from the computer. Set up and change this with the car off. The USB port is used by Jetlink in the USB "
-        "computer or Android and iPhone modes, so ADB over USB is unavailable.")
+        "from the car, never from the computer. Set it up with the car off. A change made while the car is on is saved at once and "
+        "takes effect after the car restarts. The USB port is used by Jetlink in the USB computer or Android and iPhone modes, so "
+        "ADB over USB is unavailable.")
 MODE_OFF, MODE_USB, MODE_IPHONE, MODE_WIFI = 0, 1, 2, 3
+HOLDS_PORT = (MODE_USB, MODE_IPHONE)   # the modes that take the comma's USB-C port; Off and Wi-Fi leave it alone (jetlink settings.holds_port)
 MODE_LABELS = {MODE_OFF: "Off", MODE_USB: "USB computer or Android", MODE_IPHONE: "iPhone", MODE_WIFI: "Wi-Fi"}
 PICKABLE = (MODE_OFF, MODE_USB, MODE_IPHONE)   # what a tap can set; Wi-Fi is set over SSH
 STATUS_TTL_S = 1.0
@@ -31,7 +37,7 @@ WARP_KEY = "JetlinkEarlyWarp"
 WARP_TITLE = "Jetlink early warp"
 WARP_HELP = ("Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
              "link. Only while Jetlink is on and the big model drives; it costs a little CPU and GPU time on the device. On by "
-             "default on this test branch. A change applies the next time Jetlink connects; set it with the car off.")
+             "default on this test branch. A change applies the next time the car starts, also when it is made while the car is on.")
 
 _status = (-1e9, None, None)
 _DATE = re.compile(r"\s*\([A-Z][a-z]+ \d{1,2}, \d{4}\)\s*$")
@@ -73,14 +79,38 @@ def cycle_mode(mode: int) -> int:
   return PICKABLE[(PICKABLE.index(mode) + 1) % len(PICKABLE)] if mode in PICKABLE else MODE_OFF
 
 
-class ModeRow:
-  """The row's state for one panel: the mode as last read, and the only writer of JetlinkLink. `offroad` is checked again at every
-  write, so a tap that arrives after the car turned on does nothing (a doubt about it counts as on the road)."""
+ENGAGED_REFUSAL = "Disengage first"
+ONROAD_SHORT = "After restart"
+ONROAD_DETAIL = ("The car is on. A change here is saved at once and takes effect after the car restarts: the big model joins the "
+                 "driving model when the car starts, and a switch between USB computer or Android and iPhone is made when the car is "
+                 "turned off. Turning Jetlink off stops the link at once and the small model keeps driving; the big model is back "
+                 "after the next start.")
+ENGAGED_DETAIL = ("Turning Jetlink on or off is refused while openpilot is engaged, so a link that carries the big model never drops "
+                  "under you. Disengage first. Switching between USB computer or Android and iPhone is allowed: it waits until the "
+                  "car is turned off.")
 
-  def __init__(self, params, offroad):
+
+class Note(NamedTuple):
+  short: str    # right-hand text of the note row
+  detail: str   # the explanation under it
+
+
+class ModeRow:
+  """The row's state for one panel: the mode as last read, and the only writer of JetlinkLink.
+
+  `offroad` is the edit gate (the panels pass onroad_policy.editor for the JetlinkLink row: always open, with the car on too). It is
+  checked again at every write, so a tap that arrives when the gate has closed does nothing (a doubt counts as closed).
+  `engaged` says whether openpilot is engaged (a doubt counts as engaged): a write that turns the link on or off, that is changes
+  whether the USB-C port is held, is refused then, with `refused` saying why. `on_change(old, new)` runs after a write (the reboot
+  prompt while the car is on)."""
+
+  def __init__(self, params, offroad, engaged=None, on_change=None):
     self._params = params
     self._offroad = offroad
+    self._engaged = engaged
+    self._on_change = on_change
     self.mode = mode_of(params)
+    self.refused = ""   # why the last tap changed nothing, '' after a tap that did or one that had nowhere to go
 
   @property
   def on(self) -> bool:
@@ -92,18 +122,37 @@ class ModeRow:
 
   def refresh(self) -> int:
     self.mode = mode_of(self._params)
+    self.refused = ""
     return self.mode
 
+  def is_engaged(self) -> bool:
+    if self._engaged is None:
+      return False
+    try:
+      return bool(self._engaged())
+    except Exception:
+      return True
+
   def set(self, mode: int) -> bool:
-    """Write `mode` if the car is off and it is a mode a tap may set. Returns whether it wrote."""
+    """Write `mode` if the edit gate is open and it is a mode a tap may set. Returns whether it wrote."""
+    self.refused = ""
     try:
       allowed = bool(self._offroad())
     except Exception:
       allowed = False
     if not allowed or mode not in PICKABLE:
       return False
+    old = self.mode
+    if (old in HOLDS_PORT) != (mode in HOLDS_PORT) and self.is_engaged():
+      self.refused = ENGAGED_REFUSAL
+      return False
     self._params.put("JetlinkLink", mode, block=True)
     self.mode = mode
+    if self._on_change is not None:
+      try:
+        self._on_change(old, mode)
+      except Exception:
+        pass
     return True
 
   def step(self, delta: int) -> bool:
@@ -211,6 +260,15 @@ def _held():
 def model_line(st=None) -> str:
   """The whole line, 'Big model: <name>, <state>'."""
   return f"{MODEL_TITLE}: {model_value(st)}"
+
+
+def onroad_note(started: bool, row: ModeRow | None = None) -> Note | None:
+  """The note under the Jetlink row while the car is on, None with the car off. A refused tap adds why (row.refused)."""
+  if not started:
+    return None
+  if row is not None and row.refused:
+    return Note(row.refused, f"{ENGAGED_DETAIL}\n\n{ONROAD_DETAIL}")
+  return Note(ONROAD_SHORT, ONROAD_DETAIL)
 
 
 def description(params) -> str:

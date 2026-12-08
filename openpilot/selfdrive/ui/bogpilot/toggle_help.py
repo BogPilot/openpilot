@@ -758,14 +758,15 @@ _add("jetlink_model.now", "Now",
 _add("jetlink_model.pick", "Big model",
      "Steps through the models in Jetlink's list with - and +, Default first. Default runs the model picked on the computer, "
      "else Jetlink's own default. A change is confirmed first and is used from the next time the computer loads a model.",
-     when="Only with the car off. The page is shown only while Jetlink in Developer settings is not Off.",
+     when="Any time, also with the car on: the pick is saved at once and used after the car restarts. The page is shown only "
+          "while Jetlink in Developer settings is not Off.",
      note="The big model plans within the same limits as every other model: it never drives above the set speed.",
      default="Default")
 _add("jetlink_model.refresh", "Model list",
      "Fetches Jetlink's model list from the internet. It is fetched only when you tap Refresh; the page never checks on its own.")
 _add("jetlink_model.download", "Comma download",
      "When the computer is offline and does not have the picked model, the device downloads it on its own connection and "
-     "hands it to the computer over USB. Only with the car off, on Wi-Fi unless Download on cellular is on, and only while at "
+     "hands it to the computer over USB. Only with the car off (never while the car is on), on Wi-Fi unless Download on cellular is on, and only while at "
      "least 6 GB stays free. It carries on where it stopped. Cancel stops it and holds it until Resume.")
 _add("jetlink_model.cancel", "Download",
      "Cancel stops a comma download and holds it; Resume lets it carry on from where it stopped.",
@@ -776,6 +777,7 @@ _add("JetlinkDownloadCellular", "Download on cellular",
 _add("JetlinkEarlyWarp", "Jetlink early warp",
      "Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
      "link. Only while Jetlink is on and the big model drives.",
+     when="Any time, also with the car on: a change is used the next time the car starts.",
      note="Costs some CPU and GPU time on the device while the big model drives. Nothing while Jetlink is off.",
      default="On (test branch)")
 
@@ -794,7 +796,7 @@ _add("driving_model.default", "Default (stock) model",
 _add("driving_model.entry", "Installed model",
      "A model installed on this device. Its file hashes, ONNX hash and compatibility with 0.11.2 are checked before it can "
      "be selected. \"Not usable\" means a check failed and it cannot be selected.",
-     note="A switch can only be made when the car is off, and it takes effect from the next drive. The page will not change "
+     note="A switch can also be made with the car on, and it takes effect from the next drive. The page will not change "
           "the model while driving. It is checked again at start, and the stock model is used if it fails. If the driving "
           "software restarts during a drive, it keeps the model that drive started with.")
 
@@ -807,7 +809,8 @@ _add("driving_model.inline", "Driving Model",
 _add("driving_model.download", "Downloadable model",
      "A model we publish on BogPilot's GitHub releases. Download fetches only from there, checks every file against its "
      "pinned hash, and installs it only if it passes the 0.11.2 compatibility check. It is not selected until you pick it.",
-     note="Downloads only run while the car is off. Only models whose license allows redistribution are offered.")
+     note="Downloads only run with the car off or in Park, and stop if the car leaves Park. Only models whose license allows "
+          "redistribution are offered.")
 
 # ---------------------------------------------------------------- Visuals
 _add("ConfidenceBall", "Confidence Ball",

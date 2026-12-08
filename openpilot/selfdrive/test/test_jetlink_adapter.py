@@ -78,6 +78,37 @@ def test_link_off_runs_and_binds_nothing(params_root, guarded):
   assert getattr(hooks, "_bound", None) is None, "a link-off drive must not bind the Jetlink adapter"
 
 
+def test_turning_jetlink_on_while_driving_is_seen_live_but_modeld_joins_at_its_next_start(params_root):
+  """What the menu can and cannot do with the car on. The setting is read as a file, at most once a second, by the manager (for the
+  gadget daemon) and the other loops, so it is seen live. modeld asks prepare() once, when it starts: a modeld that started with the
+  link off gets False and attach() then keeps its own model for the whole drive, so the big model joins from the next start."""
+  set_link(params_root, 0)
+  hooks = jetlink_adapter.hooks()
+  assert hooks.prepare(False) is False                     # modeld starts with the link off
+  set_link(params_root, 1)                                 # the driver turns Jetlink on from the menu
+  assert jetlink_adapter.link_on_cached() is True          # the manager and the loops see it at once
+  sentinel = object()
+  assert hooks.attach(sentinel, None, 1928, 1208) is sentinel   # this modeld never joins
+  assert getattr(hooks, "_bound", None) is None
+
+
+def test_turning_jetlink_off_while_driving_is_seen_live(params_root):
+  set_link(params_root, 1)
+  assert jetlink_adapter.link_on_cached() is True
+  set_link(params_root, 0)
+  assert jetlink_adapter.link_on_cached() is False
+  hooks = jetlink_adapter.hooks()
+  assert hooks.runtime() is None and hooks.should_run(True, None, None) is False and hooks.reason() is None
+
+
+def test_modeld_decides_the_join_once_before_the_frame_loop():
+  """The seam the menu note is written from: prepare() and attach() are called once, before config_realtime_process and the loop, and
+  nothing in the loop asks again (handed_over only reads the model)."""
+  src = (OP / "selfdrive/modeld/modeld.py").read_text()
+  assert src.count("HOOKS.prepare(") == 1 and src.count("HOOKS.attach(") == 1
+  assert src.index("HOOKS.prepare(") < src.index("config_realtime_process(7, 54)") < src.index("HOOKS.handed_over(")
+
+
 def test_link_off_swap_events_say_nothing(params_root, guarded):
   set_link(params_root, 0)
   swaps = jetlink_adapter.hooks().swap_events(0.01)

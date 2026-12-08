@@ -47,7 +47,7 @@ EXPECTED = {
   "steering_tuning": op.REBOOT, "lane_changes": op.REBOOT, "driving_model": op.REBOOT,
   "car_selection": op.REBOOT, "vehicle_controls": op.REBOOT, "stalk_controls": op.REBOOT,
   "gas_brake": op.ONROAD, "tesla_tuning": op.LOCKED,
-  "jetlink_model": op.LOCKED,   # Jetlink big model pick, list refresh and comma download: car off only
+  "jetlink_model": op.REBOOT,   # Jetlink big model pick: saved while driving, used after the car restarts
 }
 
 
@@ -411,6 +411,7 @@ LOCK_SITES = {
   "bogpilot/phase3_steering_tuning.py": 'onroad_policy.editor("steering_tuning")',
   "layouts/settings/bogpilot.py": 'onroad_policy.editor("lane_changes")',
   "bogpilot/bogpilot_model_selector.py": 'onroad_policy.editor("driving_model")',
+  "bogpilot/jetlink_model_picker.py": "onroad_policy.editor(PAGE_KEY)",
   "bogpilot/phase3_device_controls.py": 'onroad_policy.row_class(key, "system_device")',
   "bogpilot/phase3_system_utilities_ui.py": 'onroad_policy.row_class(row, "system_utilities")',
   "layouts/settings/phase3_system_settings_data_ui.py": 'onroad_policy.row_class(row, "system_data")',
@@ -429,6 +430,44 @@ def test_lock_site_uses_policy(path, needle):
   for bad in ("ui_state.CP, ui_state.is_offroad", "offroad=ui_state.is_offroad)", "ModelSelectorController(ui_state.is_offroad)",
               "enabled=ui_state.is_offroad", "ParamStore(), ui_state.is_offroad)"):
     assert bad not in src, (path, bad)
+
+
+def test_driving_model_downloads_follow_the_download_rule():
+  """Downloads (network and disk) run with the car off or in Park, the 0.9.7 rule the Software download follows, and stop when the car
+  leaves Park (the installer asks the gate again before every file)."""
+  from openpilot.selfdrive.ui.bogpilot.bogpilot_model_selector import parked_gate
+  gate = parked_gate()
+  try:
+    op.set_state(op.DriveState(started=lambda: False))
+    assert gate() is True
+    op.set_state(op.DriveState(started=lambda: True, parked=lambda: True))
+    assert gate() is True
+    op.set_state(op.DriveState(started=lambda: True, parked=lambda: False))
+    assert gate() is False
+
+    def boom():
+      raise RuntimeError
+    op.set_state(op.DriveState(started=boom))
+    assert gate() is False           # a state that cannot be read counts as driving: no download
+    op.set_state(op.DriveState(started=lambda: True, parked=boom))
+    assert gate() is False
+  finally:
+    op.set_state(None)
+  src = (UI / "bogpilot/bogpilot_model_selector.py").read_text()
+  assert "download_gate=parked_gate()" in src
+
+
+def test_jetlink_developer_rows_go_through_the_policy_on_both_panels():
+  assert op.row_class("JetlinkLink") == op.REBOOT and op.row_class("JetlinkEarlyWarp") == op.REBOOT
+  for path in ("layouts/settings/developer.py", "mici/layouts/settings/developer.py"):
+    src = (UI / path).read_text()
+    assert 'onroad_policy.editor("", "JetlinkLink")' in src, path
+    assert 'onroad_policy.row_changed("JetlinkLink", "jetlink_developer")' in src, path
+    assert 'onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer")' in src, path
+    assert "engaged=lambda: onroad_policy.state().engaged()" in src, path
+    # the Jetlink rows no longer take the raw offroad check; ADB and the maneuver rows keep theirs
+    block = src[src.index("ModeRow("):src.index("self._joystick_toggle")]
+    assert "is_offroad" not in block, path
 
 
 def test_stock_offroad_only_actions_untouched():

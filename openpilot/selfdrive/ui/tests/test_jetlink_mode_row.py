@@ -49,9 +49,20 @@ class TestJetlinkModeRow(unittest.TestCase):
     self.params = Params()
     self.ui_state = ui_state
     self.offroad = True
+    self.engaged = False
+    self.prompts = []
     p = mock.patch.object(ui_state, "is_offroad", lambda: self.offroad)
     p.start()
     self.addCleanup(p.stop)
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    self.policy = onroad_policy
+    onroad_policy.set_state(onroad_policy.DriveState(started=lambda: not self.offroad, parked=lambda: False,
+                                                     engaged=lambda: self.engaged))
+    onroad_policy.set_prompt_ui(self.prompts.append)
+    onroad_policy.new_visit()
+    self.addCleanup(onroad_policy.set_state, None)
+    self.addCleanup(onroad_policy.set_prompt_ui, None)
+    self.addCleanup(onroad_policy.new_visit)
 
   def link(self) -> int:
     return int(self.params.get("JetlinkLink") or 0)
@@ -95,14 +106,72 @@ class TestJetlinkModeRow(unittest.TestCase):
     self.tap3x(panel, 0)
     self.assertEqual(self.link(), 2)
 
-  def test_3x_row_is_locked_and_refuses_with_the_car_on(self):
+  def test_3x_row_works_with_the_car_on_and_prompts_once(self):
     self.put(1)
     self.offroad = False
     panel = self.panel3x()
-    self.assertFalse(panel._jetlink_mode.action_item.enabled)
+    self.assertTrue(panel._jetlink_mode.action_item.enabled)
+    self.tap3x(panel, 2)                      # USB computer or Android to iPhone: saved at once
+    self.assertEqual(self.link(), 2)
+    self.assertEqual(self.prompts, ["jetlink_developer"])
+    self.tap3x(panel, 0)                      # back to USB: saved, no second prompt in the same visit
+    self.assertEqual(self.link(), 1)
+    self.assertEqual(self.prompts, ["jetlink_developer"])
+    panel.show_event()                        # a new visit prompts again
     self.tap3x(panel, 2)
+    self.assertEqual(self.prompts, ["jetlink_developer", "jetlink_developer"])
+
+  def test_3x_no_prompt_with_the_car_off(self):
+    self.put(0)
+    panel = self.panel3x()
+    self.tap3x(panel, 2)
+    self.assertEqual((self.link(), self.prompts), (1, []))
+
+  def test_3x_engaged_cannot_turn_the_link_on_or_off_and_says_why(self):
+    self.put(0)
+    self.offroad = False
+    self.engaged = True
+    panel = self.panel3x()
+    self.tap3x(panel, 2)
+    self.assertEqual(self.link(), 0)
+    self.assertEqual(self.prompts, [])
+    note = panel._jetlink_note
+    self.assertTrue(note.is_visible)
+    self.assertEqual(note.action_item.text, "Disengage first")
+    self.engaged = False
+    panel._update_toggles()                   # the panel reopens: the refusal is forgotten
+    self.assertEqual(note.action_item.text, "After restart")
+    self.tap3x(panel, 2)
+    self.assertEqual(self.link(), 1)
+
+  def test_3x_engaged_can_still_switch_between_usb_and_iphone(self):
+    self.put(1)
+    self.offroad = False
+    self.engaged = True
+    panel = self.panel3x()
+    self.tap3x(panel, 2)
+    self.assertEqual(self.link(), 2)
+    self.tap3x(panel, 0)                      # iPhone to USB is allowed, USB to Off is not
+    self.assertEqual(self.link(), 1)
     self.tap3x(panel, 0)
     self.assertEqual(self.link(), 1)
+
+  def test_3x_note_is_only_there_with_the_car_on(self):
+    self.put(1)
+    panel = self.panel3x()
+    self.assertFalse(panel._jetlink_note.is_visible)
+    self.offroad = False
+    self.assertTrue(panel._jetlink_note.is_visible)
+    self.assertEqual(panel._jetlink_note.action_item.text, "After restart")
+
+  def test_3x_early_warp_is_open_with_the_car_on_and_prompts(self):
+    self.put(1)
+    self.offroad = False
+    panel = self.panel3x()
+    self.assertTrue(panel._jetlink_warp.action_item.enabled)
+    panel._on_jetlink_warp(False)             # what the toggle calls
+    self.assertFalse(self.params.get_bool("JetlinkEarlyWarp"))
+    self.assertEqual(self.prompts, ["jetlink_developer"])
 
   def test_3x_rows_under_it_follow_any_mode_but_off(self):
     panel = self.panel3x()
@@ -140,14 +209,35 @@ class TestJetlinkModeRow(unittest.TestCase):
     card._handle_mouse_release(MousePos(10, 10))
     self.assertEqual(self.link(), 0)
 
-  def test_4_card_refuses_with_the_car_on_and_is_locked(self):
+  def test_4_card_works_with_the_car_on_and_prompts_once(self):
     self.put(1)
     self.offroad = False
     panel = self.panel4()
     card = panel._jetlink_mode
+    self.assertTrue(card.enabled)
     card._handle_mouse_release(MousePos(10, 10))
-    self.assertEqual(self.link(), 1)
-    self.assertFalse(card.enabled)
+    self.assertEqual((self.link(), card.value), (2, "iphone"))
+    self.assertEqual(self.prompts, ["jetlink_developer"])
+    self.assertTrue(panel._jetlink_note.is_visible)
+    self.assertTrue(panel._jetlink_warp.enabled)
+
+  def test_4_engaged_card_refuses_off_and_says_why(self):
+    self.put(2)
+    self.offroad = False
+    self.engaged = True
+    panel = self.panel4()
+    card = panel._jetlink_mode
+    card._handle_mouse_release(MousePos(10, 10))      # iPhone to Off
+    self.assertEqual((self.link(), card.value, self.prompts), (2, "iphone", []))
+    panel._update_state()
+    self.assertIn("disengage", panel._jetlink_note._sub_label.text)
+
+  def test_4_note_is_only_there_with_the_car_on(self):
+    self.put(1)
+    panel = self.panel4()
+    self.assertFalse(panel._jetlink_note.is_visible)
+    self.offroad = False
+    self.assertTrue(panel._jetlink_note.is_visible)
 
   def test_4_rows_under_it_follow_any_mode_but_off(self):
     panel = self.panel4()
@@ -159,7 +249,8 @@ class TestJetlinkModeRow(unittest.TestCase):
 
   def test_every_label_draws_with_the_font_atlas(self):
     from openpilot.selfdrive.ui import jetlink_ui
-    for text in (*jetlink_ui.MODE_LABELS.values(), jetlink_ui.HELP, jetlink_ui.TITLE):
+    for text in (*jetlink_ui.MODE_LABELS.values(), jetlink_ui.HELP, jetlink_ui.TITLE, jetlink_ui.ONROAD_SHORT,
+                 jetlink_ui.ONROAD_DETAIL, jetlink_ui.ENGAGED_DETAIL, jetlink_ui.ENGAGED_REFUSAL, "Jetlink change"):
       self.assertFalse(set(text) - ATLAS, text)
 
   def test_the_panels_no_longer_use_a_switch_for_jetlink(self):

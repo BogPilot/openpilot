@@ -364,7 +364,7 @@ def test_cycle_goes_round_off_usb_iphone():
   assert seen == [1, 2, 0, 1]
 
 
-def test_the_row_writes_only_with_the_car_off():
+def test_the_row_writes_only_while_its_gate_is_open():
   p, state, row = mode_row(1, offroad=False)
   assert row.step(1) is False and row.cycle() is False and row.set(0) is False and p["JetlinkLink"] == 1
   state["off"] = True
@@ -377,6 +377,61 @@ def test_a_doubt_about_the_car_is_no_write():
   p = FakeParams(JetlinkLink=1)
   row = jetlink_ui.ModeRow(p, boom)
   assert row.step(1) is False and row.cycle() is False and p["JetlinkLink"] == 1
+
+
+def test_turning_the_link_on_or_off_is_refused_while_engaged():
+  p = FakeParams(JetlinkLink=0)
+  engaged = [True]
+  row = jetlink_ui.ModeRow(p, lambda: True, engaged=lambda: engaged[0])
+  assert row.step(1) is False and p["JetlinkLink"] == 0 and row.refused == jetlink_ui.ENGAGED_REFUSAL
+  p["JetlinkLink"] = 1
+  assert row.step(-1) is False and p["JetlinkLink"] == 1 and row.refused == jetlink_ui.ENGAGED_REFUSAL
+  assert row.cycle() and p["JetlinkLink"] == 2 and row.refused == ""     # USB computer or Android to iPhone: held by Jetlink until the car is off
+  assert row.cycle() is False and p["JetlinkLink"] == 2                  # iPhone to Off would drop the link
+  p["JetlinkLink"] = 3
+  assert row.step(1) is False                                            # nothing above Wi-Fi
+  assert row.set(1) is False and row.refused == jetlink_ui.ENGAGED_REFUSAL   # Wi-Fi does not hold the port, USB does
+  engaged[0] = False
+  assert row.set(1) and p["JetlinkLink"] == 1 and row.refused == ""
+  assert row.step(-1) and p["JetlinkLink"] == 0                          # not engaged: Off is fine
+
+
+def test_a_doubt_about_engagement_counts_as_engaged():
+  def boom():
+    raise RuntimeError
+  p = FakeParams(JetlinkLink=1)
+  row = jetlink_ui.ModeRow(p, lambda: True, engaged=boom)
+  assert row.step(-1) is False and p["JetlinkLink"] == 1
+  assert row.step(1) and p["JetlinkLink"] == 2
+
+
+def test_on_change_runs_after_a_write_only():
+  seen = []
+  p = FakeParams(JetlinkLink=1)
+  row = jetlink_ui.ModeRow(p, lambda: True, engaged=lambda: False, on_change=lambda old, new: seen.append((old, new)))
+  assert row.step(1) and seen == [(1, 2)]
+  assert row.step(1) is False and seen == [(1, 2)]
+  boom = jetlink_ui.ModeRow(p, lambda: True, on_change=lambda old, new: 1 / 0)
+  assert boom.step(-1) and p["JetlinkLink"] == 1      # a failing prompt never undoes the write
+
+
+def test_the_note_under_the_row_is_only_there_with_the_car_on():
+  assert jetlink_ui.onroad_note(False) is None
+  note = jetlink_ui.onroad_note(True)
+  assert note.short == jetlink_ui.ONROAD_SHORT and "restarts" in note.detail
+  p = FakeParams(JetlinkLink=0)
+  row = jetlink_ui.ModeRow(p, lambda: True, engaged=lambda: True)
+  row.step(1)
+  refused = jetlink_ui.onroad_note(True, row)
+  assert refused.short == jetlink_ui.ENGAGED_REFUSAL and "engaged" in refused.detail and jetlink_ui.ONROAD_DETAIL in refused.detail
+  row.refresh()
+  assert jetlink_ui.onroad_note(True, row).short == jetlink_ui.ONROAD_SHORT
+
+
+def test_the_new_words_draw_with_the_font_atlas_and_have_no_tags():
+  for text in (jetlink_ui.ENGAGED_REFUSAL, jetlink_ui.ONROAD_SHORT, jetlink_ui.ONROAD_DETAIL, jetlink_ui.ENGAGED_DETAIL, jetlink_ui.HELP,
+               jetlink_ui.WARP_HELP, picker.PICK_DESC):
+    assert text.isascii() and "<" not in text and ">" not in text, text
 
 
 def test_the_row_cannot_be_told_to_write_wifi_or_junk():
@@ -429,6 +484,35 @@ def test_select_writes_only_offroad(tmp_path):
   assert p[picker.PARAM] == {"displayName": "A", "ref": "a", "sha256": "1" * 64}
   assert c.select(picker.Entry("", "Default"))
   assert picker.PARAM not in p
+
+
+def test_select_with_the_car_on_is_saved_and_asks_for_the_restart_prompt(tmp_path):
+  """The page's gate is onroad_policy.editor(jetlink_model): open with the car on, and a saved pick shows the reboot prompt once."""
+  from openpilot.selfdrive.ui.bogpilot import onroad_policy as op
+  shown = []
+  op.set_state(op.DriveState(started=lambda: True, parked=lambda: False, engaged=lambda: True))   # driving and engaged
+  op.set_prompt_ui(shown.append)
+  op.new_visit()
+  try:
+    p = FakeParams()
+    c = picker.PickerController(p, op.editor(picker.PAGE_KEY), index_path=tmp_path / "index.json",
+                                on_change=lambda: op.changed(picker.PAGE_KEY))
+    assert c.select(picker.Entry("a", "A", "1" * 64))
+    assert p[picker.PARAM]["ref"] == "a" and shown == [picker.PAGE_KEY]
+    assert c.select(picker.Entry("b", "B", "2" * 64)) and shown == [picker.PAGE_KEY]   # once per visit
+    op.set_state(op.DriveState(started=lambda: False))
+    op.new_visit()
+    assert c.select(picker.Entry("", "Default")) and shown == [picker.PAGE_KEY]        # car off: no prompt
+  finally:
+    op.set_state(None)
+    op.set_prompt_ui(None)
+    op.new_visit()
+
+
+def test_a_failed_select_does_not_prompt(tmp_path):
+  called = []
+  c = picker.PickerController(FakeParams(), lambda: False, index_path=tmp_path / "index.json", on_change=lambda: called.append(1))
+  assert c.select(picker.Entry("a", "A")) is False and called == []
 
 
 def test_offroad_doubt_is_no_write(tmp_path):
@@ -490,4 +574,4 @@ def test_the_page_is_in_the_menu_and_hidden_with_the_link_off(monkeypatch):
   assert pill.visible() is False
   monkeypatch.setattr(jetlink_adapter, "link_on_cached", lambda: True)
   assert pill.visible() is True
-  assert onroad_policy.PAGE_CLASS[picker.PAGE_KEY] == onroad_policy.LOCKED
+  assert onroad_policy.PAGE_CLASS[picker.PAGE_KEY] == onroad_policy.REBOOT

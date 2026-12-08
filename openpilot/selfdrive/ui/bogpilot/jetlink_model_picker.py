@@ -2,8 +2,9 @@
 
 Shown only while the Jetlink setting (JetlinkLink) is on. The list is the comma's copy of Jetlink's model index (index.json in
 Jetlink's model folder), read when the page opens and after an action, never polled. "Refresh model list" fetches the index
-only when tapped. A pick is written to JetlinkBigModel, only with the car off and after a confirm; Default removes the param
-so Jetlink runs the computer's pick, else its own default. The comma-side download (the fallback when the computer is offline,
+only when tapped. A pick is written to JetlinkBigModel after a confirm, with the car on too (onroad_policy REBOOT class: the
+reboot prompt once per visit); the running big model never changes during a drive, so a pick is used from the next time the
+computer loads a model, which is the next car start. Default removes the param so Jetlink runs the computer's pick, else its own default. The comma-side download (the fallback when the computer is offline,
 see openpilot/jetlink_download.py) is shown here with Cancel / Resume and the cellular switch.
 
 The controller is pure Python (no raylib). The layout factory imports raylib only when the page is built; the comma 4 mirrors
@@ -28,8 +29,8 @@ VALUE_WIDTH = 600   # the - / + value button: model names are long
 
 NOW_TITLE = "Now"
 PICK_TITLE = "Big model"
-PICK_DESC = ("Step through Jetlink's models with - and +. A change is confirmed first, can only be made while the car is off, "
-             "and is used from the next time the computer loads a model.")
+PICK_DESC = ("Step through Jetlink's models with - and +. A change is confirmed first and is used from the next time the "
+             "computer loads a model: with the car on, that is after the car restarts.")
 REFRESH_TITLE = "Model list"
 REFRESH_LABEL = "REFRESH"
 DOWNLOAD_TITLE = "Comma download"
@@ -112,11 +113,13 @@ def download_state(dl: dict | None) -> str:
 
 
 class PickerController:
-  """Reads the index and the pick, writes the pick. `offroad()` is the write gate (False on any doubt)."""
+  """Reads the index and the pick, writes the pick. `offroad()` is the write gate (False on any doubt); the page passes
+  onroad_policy.editor("jetlink_model"), which is open with the car on too. `on_change` runs after a pick was written."""
 
-  def __init__(self, params, offroad, index_path=None, catalog=None):
+  def __init__(self, params, offroad, index_path=None, catalog=None, on_change=None):
     self.params = params
     self.offroad = offroad
+    self.on_change = on_change
     self._index_path = index_path
     self._catalog = catalog
     self.busy = False
@@ -155,7 +158,7 @@ class PickerController:
       return False
 
   def select(self, entry: Entry) -> bool:
-    """Write the pick (Default removes it). Refused with the car on."""
+    """Write the pick (Default removes it). Refused when the write gate is closed."""
     if not self._offroad():
       return False
     if entry.id == DEFAULT_ID:
@@ -165,6 +168,11 @@ class PickerController:
       if entry.oid:
         value["sha256"] = entry.oid
       self.params.put(PARAM, value)
+    if self.on_change is not None:
+      try:
+        self.on_change()
+      except Exception:
+        pass
     return True
 
   def refresh_list(self) -> bool:
@@ -225,7 +233,7 @@ def pill_visible() -> bool:
 def create_jetlink_model_layout(controller=None):
   from openpilot.common.params import Params
   from openpilot.selfdrive.ui import jetlink_ui
-  from openpilot.selfdrive.ui.bogpilot.bogpilot_model_selector import offroad_gate
+  from openpilot.selfdrive.ui.bogpilot import onroad_policy
   from openpilot.selfdrive.ui.bogpilot.gated_actions import MINUS, PLUS, gated_value_step_item
   from openpilot.selfdrive.ui.bogpilot.nesting import indent_under
   from openpilot.selfdrive.ui.bogpilot.toggle_help import attach_help
@@ -239,7 +247,7 @@ def create_jetlink_model_layout(controller=None):
 
   params = Params()
   if controller is None:
-    controller = PickerController(params, offroad_gate())
+    controller = PickerController(params, onroad_policy.editor(PAGE_KEY), on_change=lambda: onroad_policy.changed(PAGE_KEY))
 
   class JetlinkModelLayout(Widget):
     def __init__(self):
@@ -288,7 +296,7 @@ def create_jetlink_model_layout(controller=None):
         self._reread()
 
       prompt = (f"Use {target.name} on the computer? It is used from the next time the computer loads a model; "
-                "if it is not there yet it is downloaded first, with the car off.")
+                "if it is not there yet it is downloaded first, with the car off. With the car on it is used after the car restarts.")
       gui_app.push_widget(ConfirmDialog(tr(prompt), tr("Confirm"), callback=on_result))
 
     def _refresh(self):

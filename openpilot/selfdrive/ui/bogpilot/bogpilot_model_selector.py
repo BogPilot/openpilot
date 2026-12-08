@@ -101,8 +101,8 @@ class ModelSelectorController:
   drive start (selection.select + the per-drive latch in resolve), and `started` says whether to tell the user.
   `on_change` runs after a successful choice (the reboot prompt).
 
-  `download_gate` is stricter: a download (network + disk writes) runs only while the car is off. The page passes
-  offroad_gate(); tests pass their own."""
+  `download_gate` is stricter: a download (network + disk writes) runs only with the car off or in Park (0.9.7 rule, the one
+  the Software update download follows), and stops if the car leaves Park. The page passes parked_gate(); tests pass their own."""
 
   def __init__(self, is_offroad, store=None, root=None, cache=None, started=None, on_change=None, catalog=None,
                transport=None, download_gate=None):
@@ -271,6 +271,20 @@ class ModelSelectorController:
     return Snapshot(tuple(rows), status, only_default, notice, offroad, choices, pick, tuple(downloads), can_download)
 
 
+def parked_gate():
+  """True with the car off or in Park (onroad_policy.downloads_allowed). Any error reading the state counts as driving (no download)."""
+  from openpilot.selfdrive.ui.bogpilot import onroad_policy
+
+  def gate():
+    try:
+      s = onroad_policy.state()
+      started = s.started()
+      return onroad_policy.downloads_allowed(started, s.parked() if started else True) is True
+    except Exception:
+      return False
+  return gate
+
+
 def offroad_gate():
   """True only while the car is off. Any error reading the state counts as on (no write)."""
   from openpilot.selfdrive.ui.bogpilot import onroad_policy
@@ -299,7 +313,7 @@ def create_driving_model_layout(controller=None):
   if controller is None:
     from openpilot.selfdrive.ui.bogpilot import onroad_policy
     controller = ModelSelectorController(onroad_policy.editor("driving_model"), started=onroad_policy.is_started,
-                                         on_change=lambda: onroad_policy.changed("driving_model"), download_gate=offroad_gate())
+                                         on_change=lambda: onroad_policy.changed("driving_model"), download_gate=parked_gate())
 
   class DrivingModelLayout(Widget):
     def __init__(self):

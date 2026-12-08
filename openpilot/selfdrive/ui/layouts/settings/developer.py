@@ -6,6 +6,7 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.list_view import text_item, toggle_item
 from openpilot.selfdrive.ui.bogpilot.gated_actions import MINUS, PLUS, gated_value_step_item
 from openpilot.selfdrive.ui.bogpilot.nesting import indent_under
+from openpilot.selfdrive.ui.bogpilot import menu_locks, onroad_policy
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.lib.application import gui_app
@@ -59,9 +60,13 @@ class DeveloperLayout(Widget):
     )
     self._ssh_keys = ssh_key_item(lambda: tr("SSH Keys"), description=lambda: tr(DESCRIPTIONS["ssh_key"]))
 
-    # Jetlink (comma 3X and comma 4): the same row, words and offroad-only rule in both panels (selfdrive/ui/jetlink_ui.py).
-    # A mode picker, [-] [Off | USB computer or Android | iPhone] [+], written only with the car off (the row re-checks at the write).
-    self._jetlink = jetlink_ui.ModeRow(self._params, ui_state.is_offroad)
+    # Jetlink (comma 3X and comma 4): the same row, words and onroad rule in both panels (selfdrive/ui/jetlink_ui.py).
+    # A mode picker, [-] [Off | USB computer or Android | iPhone] [+]. It can be changed with the car on too (onroad_policy REBOOT
+    # class: saved at once, the reboot prompt once per visit, takes effect after the car restarts); turning the link on or off is
+    # refused while engaged (the row re-checks at the write).
+    self._jetlink = jetlink_ui.ModeRow(self._params, onroad_policy.editor("", "JetlinkLink"),
+                                       engaged=lambda: onroad_policy.state().engaged(),
+                                       on_change=lambda old, new: onroad_policy.row_changed("JetlinkLink", "jetlink_developer"))
     self._jetlink_mode = gated_value_step_item(
       lambda: tr(jetlink_ui.TITLE),
       lambda: jetlink_ui.description(self._params),
@@ -73,8 +78,11 @@ class DeveloperLayout(Widget):
       selected_index=1,
       selected_source=lambda: 1,   # the highlight stays on the value
       button_widths=[JETLINK_STEP_WIDTH, JETLINK_VALUE_WIDTH, JETLINK_STEP_WIDTH],
-      enabled=ui_state.is_offroad,
+      enabled=onroad_policy.editor("", "JetlinkLink"),
     )
+    # The note under it while the car is on: a change takes effect after the car restarts (or why a tap was refused)
+    self._jetlink_note = menu_locks.note_row(lambda: jetlink_ui.onroad_note(onroad_policy.is_started(), self._jetlink),
+                                             "Jetlink change")
     # Read-only "Big model: <name>, <state>" under it, shown only while the mode is not Off (read from the row, not from a param each frame)
     self._jetlink_model = text_item(lambda: tr(jetlink_ui.MODEL_TITLE), lambda: jetlink_ui.model_value())
     # Early warp (on by default on this test branch): JetlinkEarlyWarp, read when Jetlink next joins; car off only
@@ -82,10 +90,10 @@ class DeveloperLayout(Widget):
       lambda: tr(jetlink_ui.WARP_TITLE),
       description=lambda: tr(jetlink_ui.WARP_HELP),
       initial_state=jetlink_ui.warp_on(self._params),
-      callback=lambda on: self._params.put_bool(jetlink_ui.WARP_KEY, bool(on)),
-      enabled=ui_state.is_offroad,
+      callback=self._on_jetlink_warp,
+      enabled=onroad_policy.editor("", "JetlinkEarlyWarp"),
     )
-    indent_under(self._jetlink_mode, self._jetlink_model, self._jetlink_warp)
+    indent_under(self._jetlink_mode, self._jetlink_note, self._jetlink_model, self._jetlink_warp)
     self._jetlink_model.set_visible(lambda: self._jetlink.on)
     self._jetlink_warp.set_visible(lambda: self._jetlink.on)
 
@@ -132,6 +140,7 @@ class DeveloperLayout(Widget):
       self._ssh_toggle,
       self._ssh_keys,
       self._jetlink_mode,
+      self._jetlink_note,
       self._jetlink_model,
       self._jetlink_warp,
       self._joystick_toggle,
@@ -149,6 +158,7 @@ class DeveloperLayout(Widget):
 
   def show_event(self):
     super().show_event()
+    onroad_policy.new_visit()   # the reboot prompt for a Jetlink change shows once per visit while the car is on
     self._scroller.show_event()
     self._update_toggles()
 
@@ -199,6 +209,10 @@ class DeveloperLayout(Widget):
 
   def _on_jetlink(self, delta: int):
     self._jetlink.step(delta)
+
+  def _on_jetlink_warp(self, on: bool):
+    self._params.put_bool(jetlink_ui.WARP_KEY, bool(on))
+    onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer")
 
   def _on_enable_adb(self, state: bool):
     self._params.put_bool("AdbEnabled", state, block=True)
