@@ -94,7 +94,7 @@ def sim_previous_limit(change_every_s, park_at_end=True):
   G = car.CarState.GearShifter
   clock, store = Clock(), FakeStore()
   ctl = sc.Ap1SpeedControl(CP_AP1, store=store, toggles_fn=lambda: toggles(), clock=clock, adopted=True, auto_speed=True)
-  tmp = tempfile.mkdtemp(prefix="t2512_mem_")
+  tmp = tempfile.mkdtemp(prefix="ram_params_mem_")
   if hasattr(ctl, "_mem"):      # the production wiring creates this itself; tests inject a store, so attach one here
     from pathlib import Path
     from openpilot.common.bogpilot_ram_params import RamParams as MemParams
