@@ -17,6 +17,7 @@ from opendbc.car.tesla_ap1.preap_radar_filters import StuckTrackFilter
 from opendbc.car.tesla_ap1.lead_side_check import SIDE_CHECK_MIN_SPEED_MS, side_check_active, track_within_side_limit
 from opendbc.car.tesla_ap1.values import AP1_RADARTRACKS_MIN_FREQ_HZ, is_ap1_family, is_preap
 from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
+from openpilot.selfdrive.controls.lib.radar_priority import RadarPriority, lead_dict, radar_priority_enabled, vision_corroborated
 
 try:  # optional Human Lane Changes consumer; import failure = stock radar behaviour
   from openpilot.selfdrive.controls.lib.phase3_lanechange import LaneChangeSettingsReader, human_lane_change_track, valid_vision_lead
@@ -232,11 +233,13 @@ class RadarD:
   # Pre-AP filters are off unless __init__ turns them on (also for a RadarD built without __init__).
   stuck_filter = None
   low_speed_override = True
+  radar_priority = None
 
   def __init__(self, delay: float = 0.0, ap1_lead_filter: bool = False, stopping_runtime=None, lane_change_settings=None,
                lead_threshold: float = .5, preap: bool = False, vision_only_gate: bool = False, side_check: bool = False,
-               radar_only_lead: bool = False):
+               radar_only_lead: bool = False, radar_priority: bool = False):
     self.lead_threshold = lead_threshold
+    self.radar_priority = RadarPriority(DT_MDL, enabled=True) if radar_priority else None  # AP1 family with op long (radar_priority.py)
     self.side_check = side_check  # AP1LeadSideCheck: AP1 Model S / X with op long, user opt-in (default off); else False (stock)
     # Opt-in (default off): radar-only lead for a close, closing, moving in-lane car the camera has not confirmed
     self.radar_only = RadarOnlyLeadGate(DT_MDL, enabled=radar_only_lead)
@@ -293,6 +296,13 @@ class RadarD:
         self.tracks[ids] = Track(ids, v_lead, self.kalman_params)
       self.tracks[ids].update(rpt[0], rpt[1], rpt[2], v_lead)
 
+    if self.radar_priority is not None:
+      try:
+        self.radar_priority.update(self.v_ego, self.tracks)
+      except Exception:
+        cloudlog.exception("radard: radar priority unavailable; stock")
+        self.radar_priority = None
+
     # *** publish radarState ***
     self.radar_state_valid = sm.all_checks()
     self.radar_state = log.RadarState.new_message()
@@ -338,14 +348,17 @@ class RadarD:
       if self.radar_only.enabled:
         try:
           md = sm['modelV2']
-          vis = [float(l.x[0]) - RADAR_TO_CAMERA for l in leads_v3[:2] if len(l.x) and l.prob > self.lead_threshold]
+          # capnp lists take an integer index only: a slice raises TypeError (pycapnp 2.1.0), so index the two leads.
+          vis = [float(leads_v3[i].x[0]) - RADAR_TO_CAMERA for i in range(2) if len(leads_v3[i].x) and leads_v3[i].prob > self.lead_threshold]
           lead_one = self.radar_state.leadOne
           cur = float(lead_one.dRel) if lead_one.present else None
           tr = self.radar_only.update(self.v_ego, self.tracks, list(md.position.x), list(md.position.y), vis, cur)
           if tr is not None:
             self.radar_state.leadOne = tr.get_RadarState(0.0)
         except Exception:
+          # Log once, then stay on stock lead selection for the rest of the drive (no per-tick error at 20 Hz).
           cloudlog.exception("radard: radar-only lead unavailable; stock")
+          self.radar_only.enabled = False
       if self.ap1_lead_filters is not None:
         for i, field in enumerate(("leadOne", "leadTwo")):
           lead = getattr(self.radar_state, field).to_dict()
@@ -356,6 +369,23 @@ class RadarD:
                           float(model_lead.v[0]) if len(model_lead.v) else 0.0, self.lead_threshold))
           filtered["present"] = filtered.pop("status", False)
           setattr(self.radar_state, field, filtered)
+      if self.radar_priority is not None:
+        # After the glitch filter on purpose: a steady track (0.6 s and more) is not a one-frame glitch, and the filter state
+        # stays exactly the stock one. Only replaces leadOne, only by a nearer lead that asks for at least as much braking.
+        try:
+          lead_one = self.radar_state.leadOne
+          tr = self.radar_priority.select(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
+                                          bool(lead_one.radar), int(lead_one.radarTrackId))
+          if tr is not None:
+            self.radar_state.leadOne = lead_dict(tr, bool(lead_one.present), float(lead_one.aLeadK))
+          elif (not lead_one.present and self.vision_only_gate and self.ready and self.lead_prob_filters[0].x > self.lead_threshold and
+                vision_corroborated(leads_v3[0], self.radar_priority.steady_d) and
+                vision_only_lead_blocked(self.v_ego, leads_v3[0], self.lead_prob_filters[0].x)):
+            # the far / low prob camera gate must not drop the only lead while a steady in-lane radar track corroborates it
+            self.radar_state.leadOne = get_RadarState_from_vision(leads_v3[0], self.v_ego, model_v_ego, self.lead_prob_filters[0].x)
+        except Exception:
+          cloudlog.exception("radard: radar priority unavailable; stock")
+          self.radar_priority = None
 
 
     # Only final selected leads are offset, once per newly allocated radarState.
@@ -444,10 +474,15 @@ def main() -> None:
   except Exception:
     cloudlog.exception("radard: radar-only lead setting unreadable; off")
     radar_only_lead = False
+  try:
+    radar_priority = radar_priority_enabled(CP.carFingerprint, op_long)
+  except Exception:
+    cloudlog.exception("radard: radar priority setting unreadable; off")
+    radar_priority = False
   RD = RadarD(CP.radarDelay, ap1_lead_filter=ap1_lead_filter_platform(CP.carFingerprint, op_long), stopping_runtime=stopping,
               lane_change_settings=lane_settings, lead_threshold=lead_threshold, preap=is_preap(CP.carFingerprint),
               vision_only_gate=vision_only_gate_platform(CP.carFingerprint, op_long),
-              side_check=side_check, radar_only_lead=radar_only_lead)
+              side_check=side_check, radar_only_lead=radar_only_lead, radar_priority=radar_priority)
   BP = BogPilotRadar(CP)
 
   config_realtime_process(7, Priority.CTRL_LOW)  # core 5 is the UI (first drive: UI 83% + plannerd + radard saturated it, radarState <16 Hz); not core 6 = camerad (SCHED_OTHER on an isolated core): modeld (FIFO 54) preempts us here, we never preempt camerad
