@@ -2,7 +2,7 @@
 
 Measured on the bench drives (docs/tesla/DIVERGENCES.md): both give a new position once a second. Once moved forward by
 its lag (car_gps_check), the car's fix is about as accurate as the comma's in normal driving, has far smaller worst
-cases, never jumped and stands still when parked; the comma jumped up to 94 m. Neither reports a useful accuracy (the
+cases and stands still when parked; the comma jumped up to 94 m. (A repeated car frame is handled in car_gps_check.) Neither reports a useful accuracy (the
 comma reports none; the car says 1.4-1.8 m nearly always, two to five times better than its measured error, and the
 number does not follow the error). So both are used with fixed weights measured from the drives.
 
@@ -101,6 +101,8 @@ class GpsBlend:
 
   def car(self, t):
     """A new car frame arrived at time t (check.update_car already ran). Returns the blended (lat, lon) or None."""
+    if self.check.repeat:                                    # the previous position again: nothing new to add
+      return self._out() if self.active and self.check.fresh(t) else None
     p = self.check.car_position(t)
     if p is None:
       self.reset()

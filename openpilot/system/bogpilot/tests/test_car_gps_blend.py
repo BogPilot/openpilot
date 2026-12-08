@@ -105,3 +105,18 @@ def test_pure_module():
   mods |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
   assert mods <= {"__future__", "math", "openpilot.system.bogpilot"}
   assert math.isfinite(CB.ACCEL_SIGMA) and CB.RESET_M == C.MAX_DISAGREE_M
+
+
+def test_blend_skips_a_repeated_car_frame():
+  chk = C.CarGpsCheck()
+  bl = CB.GpsBlend(chk)
+  step = math.degrees(10.0 / C.EARTH_RADIUS_M)
+  chk.update_car(int(1e9), 45.0, 0.0, 1.6, 0.0, 10.0)
+  a = bl.car(1.0)
+  chk.update_car(int(2e9), 45.0 + step, 0.0, 1.6, 0.0, 10.0)
+  b = bl.car(2.0)
+  p_before = list(bl.p)
+  chk.update_car(int(3e9), 45.0 + step, 0.0, 1.6, 0.0, 10.0)   # repeat
+  assert chk.repeat
+  c = bl.car(3.0)
+  assert a is not None and b is not None and c == b and bl.p == p_before

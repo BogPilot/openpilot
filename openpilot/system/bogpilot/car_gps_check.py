@@ -7,10 +7,16 @@ jumps tens of metres still says it is good, and a jump can put the map lookup on
 
 The map position feed asks this module about every comma fix:
 - No fresh, believable car fix (no frame for CAR_GPS_STALE_S, no or poor accuracy, no fresh speed and heading frame,
-  or the position stands still while the car moves): NO_CHECK, and the feed does exactly what it did before.
+  or the position stands still for more than one frame while the car moves): NO_CHECK, and the feed does exactly what
+  it did before.
+- A single repeated frame while moving (the car GPS updates once a second out of step with the frame, so now and then a
+  frame carries the previous position again and the next one catches up; 1.6% of frames on random drives): the
+  position is kept with the time of the frame it first came in, so it is moved forward by the whole time since.
 - Otherwise the car fix is moved forward to the comma fix's time. It arrives 0.3-1.2 s behind the comma (a per-drive
   constant), so it is moved along its own heading by its own speed times (comma time - car frame time + lag); lag is the
   running median of the measured along-track gap over the last LAG_WINDOW pairs (LAG_PRIOR_S until LAG_MIN_PAIRS).
+  Pre-AP sends the same two frames on the same bus at the same rate; its lag is not measured yet (one short drive), so
+  it starts from the AP1 value and learns its own the same way.
 - DISAGREE when the comma fix is more than MAX_DISAGREE_M from it once the along-track part has been given the lag
   uncertainty (speed x LAG_SLACK_*). The feed then drops the comma fix and, when allowed, uses car_position() instead.
 
@@ -26,7 +32,7 @@ EARTH_RADIUS_M = 6371008.8
 CAR_GPS_STALE_S = 2.0          # the frame comes every 1.0 s; no gap over 1.5 s was seen in any analysed drive
 MAX_CAR_ACCURACY_M = 25.0      # 0x3D8 accuracy is 7 bits x 0.2 m and tops out at 25.4 m: at the top it is not a number
 MAX_DISAGREE_M = 20.0          # healthy comma vs moved car fix: p99 well under this; comma jumps were 20-94 m
-LAG_PRIOR_S = 0.6              # pooled median of the measured car-behind-comma lag
+LAG_PRIOR_S = 0.6              # pooled median of the measured car-behind-comma lag (AP1; Pre-AP starts from it too)
 LAG_MAX_S = 1.5                # largest lag considered (measured 0.28-1.18 s)
 LAG_SLACK_UNSETTLED_S = LAG_MAX_S - LAG_PRIOR_S   # before the lag is measured, any lag in 0..LAG_MAX_S is accepted
 LAG_SLACK_SETTLED_S = 0.25     # measured lag: drive thirds agreed to about 0.1 s
@@ -36,7 +42,8 @@ LAG_MIN_SPEED_MS = 5.0         # slower than this the along-track gap is mostly 
 LAG_MAX_CROSS_M = 8.0          # pairs further apart sideways are not used to measure the lag
 LAG_SAMPLE_MARGIN_S = 0.3      # a pair whose along-track gap means a lag outside -0.3..1.8 s is not used either
 MIN_HEADING_SPEED_MS = 3.0     # GPS heading is noise below this (gps_feed.MIN_BEARING_SPEED_MS)
-FROZEN_M = 0.3                 # the car fix moved less than this between frames while the car moves: not live
+FROZEN_M = 0.3                 # the car fix moved less than this between frames while the car moves: a repeat
+MAX_REPEATS = 1                # one repeated frame is the car GPS being out of step with the frame; more is not live
 
 # Substitution (a maintainer choice, docs/tesla/DIVERGENCES.md): True = when the comma fix is rejected, or the comma has no usable fix,
 # the map lookups use the car's position (moved forward by the measured lag) instead of having no position at all.
@@ -92,6 +99,8 @@ class CarGpsCheck:
   def __init__(self):
     self.fix: CarFix | None = None
     self.frozen = False
+    self.repeat = False            # the last frame repeated the previous position (kept with the previous time)
+    self.repeats = 0
     self.frame_nanos = 0
     self.lags: deque = deque(maxlen=LAG_WINDOW)
     self.rejected = 0
@@ -108,8 +117,10 @@ class CarGpsCheck:
       return False
     self.frame_nanos = frame_nanos
     t = frame_nanos * 1e-9
+    self.repeat = False
     if not car_fix_usable(lat, lon, acc):
       self.fix = None
+      self.repeats = 0
       return True
     heading, speed = _finite(heading), _finite(speed)
     if heading is not None and not 0.0 <= heading <= 360.0:
@@ -119,8 +130,20 @@ class CarGpsCheck:
     fix = CarFix(t, float(lat), float(lon), float(acc), heading, speed)
     prev = self.fix
     if fix.moving and prev is not None and 0.0 < t - prev.t <= CAR_GPS_STALE_S:
-      self.frozen = math.hypot(*offset_m(prev.lat, prev.lon, fix.lat, fix.lon)) < FROZEN_M
+      if math.hypot(*offset_m(prev.lat, prev.lon, fix.lat, fix.lon)) < FROZEN_M:
+        self.repeats += 1
+        if self.repeats <= MAX_REPEATS:
+          # the previous position again: it still belongs to the previous frame's time (the next frame catches up)
+          self.fix = CarFix(prev.t, prev.lat, prev.lon, fix.acc, fix.heading, fix.speed)
+          self.repeat = True
+          self.frozen = False
+          return True
+        self.frozen = True
+      else:
+        self.repeats = 0
+        self.frozen = False
     elif not fix.moving:
+      self.repeats = 0
       self.frozen = False
     self.fix = fix
     return True
