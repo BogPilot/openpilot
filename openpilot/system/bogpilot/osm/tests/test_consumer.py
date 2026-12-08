@@ -122,3 +122,25 @@ def test_own_gps_takes_qcom_fix_without_accuracy():
   u = fix(acc=0.0)
   u.source = "ublox"
   assert C.OwnGps(sm_factory=lambda: SM(u)).update() is None
+
+
+def test_own_gps_uses_the_same_car_gps_cross_check():
+  from openpilot.system.bogpilot.osm.supervisor import CAR_GPS_SERVICE
+  car = NS(frameNanos=100 * 10**9, latitude=0.5, longitude=-0.5, accuracy=1.6, heading=90.0, speed=0.0)
+
+  class CarSM(SM):
+    def __init__(self, msg):
+      super().__init__(msg)
+      self.updated[CAR_GPS_SERVICE] = True
+      self.valid[CAR_GPS_SERVICE] = True
+      self.logMonoTime = {"gpsLocation": int(100.2 * 10**9), CAR_GPS_SERVICE: 100 * 10**9}
+
+    def __getitem__(self, k):
+      return car if k == CAR_GPS_SERVICE else self.msg
+
+  sm = CarSM(fix(lat=0.50001))
+  g = C.OwnGps(sm_factory=lambda: sm)
+  assert g.update()["latitude"] == 0.50001                         # agrees: the comma fix
+  sm.msg = fix(lat=0.5005)                                          # about 55 m off: the car's position instead
+  sm.logMonoTime["gpsLocation"] = int(100.4 * 10**9)
+  assert g.update() == {"latitude": 0.5, "longitude": -0.5, "bearing": 90.0}
