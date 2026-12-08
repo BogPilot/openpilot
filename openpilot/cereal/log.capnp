@@ -2669,7 +2669,7 @@ struct Event {
     bogpilotPlan @115 :Custom.BogPilotPlan;
     bogpilotRadarState @116 :Custom.BogPilotRadarState;
     bogpilotUIEvent @136 :Custom.BogPilotUIEvent;
-    customReserved11 @137 :Custom.CustomReserved11;
+    bogpilotCarGps @137 :Custom.BogPilotCarGps;
     customReserved12 @138 :Custom.CustomReserved12;
     customReserved13 @139 :Custom.CustomReserved13;
     customReserved14 @140 :Custom.CustomReserved14;
