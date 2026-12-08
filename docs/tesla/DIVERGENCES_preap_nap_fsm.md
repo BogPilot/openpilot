@@ -46,7 +46,9 @@ the brake behavior and the no-pedal cancel; BogPilot 0.9.7 na-preap 568fea947 fo
   single-pull" section of NAP docs-nap/engagement.md:49-57 @ e99f4dc75, and leaves the timing out. NAP's doc itself describes a
   first and a second pull inside a window; the window (strict `< 400 ms`) is unchanged and stays in the table above.
 - Steering-only path colour in both model renderers (`preap_steer_only`). Speed on/off chimes on the preapLatOnly edges; Q5
-  `PREAP_SPEED_CHIMES_FOLLOW_TOGGLE` (`cruise_chimes.py:69`).
+  `PREAP_SPEED_CHIMES_FOLLOW_TOGGLE` (`cruise_chimes.py:86`). A second sound of the same kind within 3 s that a human caused (double pull,
+  brake press then the session ending, stalk cancel) is muted; openpilot's own drops and faults keep their sound
+  (`MUTE_DUPLICATE_HUMAN_CHIMES`, `cruise_chimes.py:45`).
 
 ## Pending decisions (constants)
 Q2 `PREAP_NOPEDAL_CANCEL_ON_PULL` (:51), Q3 `PREAP_NOPEDAL_CANCEL_ON_HANDS_ON` (:54), Q4 `PREAP_NOPEDAL_FOLLOW_DRIVER_CC` (:57),
