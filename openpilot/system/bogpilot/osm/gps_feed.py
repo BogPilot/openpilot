@@ -99,7 +99,8 @@ class PositionSource:
       return None
     if not self.check.update_car(msg.frameNanos, msg.latitude, msg.longitude, msg.accuracy, msg.heading, msg.speed):
       return None
-    t = self.check.fix.t if self.check.fix is not None else None
+    t = self.check.frame_nanos * 1e-9 if self.check.fix is not None else None    # this frame's time (a repeat keeps
+    # the previous frame's time in check.fix.t)
     p = self.blend.car(t) if (self.blend is not None and t is not None) else None
     if t is None or (self.last_comma_t is not None and t - self.last_comma_t <= COMMA_MISSING_S):
       return None

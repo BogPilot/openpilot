@@ -90,9 +90,11 @@ def test_bad_positions_are_not_used():
 def test_frozen_car_fix_while_moving_is_not_used():
   chk = C.CarGpsCheck()
   feed_car(chk, 100.0, heading=0.0, speed=15.0)
-  feed_car(chk, 101.0, heading=0.0, speed=15.0)                    # same position, 15 m/s: not live
-  assert chk.frozen and chk.check(101.1, *at(0.0, 90.0)) == C.NO_CHECK
-  feed_car(chk, 102.0, north=15.0, heading=0.0, speed=15.0)
+  feed_car(chk, 101.0, heading=0.0, speed=15.0)                    # same position once: a repeat, still used
+  assert chk.repeat and not chk.frozen
+  feed_car(chk, 102.0, heading=0.0, speed=15.0)                    # twice, 15 m/s: not live
+  assert chk.frozen and chk.check(102.1, *at(0.0, 90.0)) == C.NO_CHECK
+  feed_car(chk, 103.0, north=45.0, heading=0.0, speed=15.0)
   assert not chk.frozen
 
 
@@ -212,3 +214,43 @@ def test_only_the_map_position_reads_the_car_gps():
 def test_car_gps_is_not_logged():
   from openpilot.cereal.services import SERVICE_LIST
   assert SERVICE_LIST["bogpilotCarGps"].should_log is False
+
+
+# ---- repeated car frame (rollout) ----
+
+def _mv(chk, n, lat, lon, heading=0.0, speed=10.0, acc=1.6):
+  return chk.update_car(n, lat, lon, acc, heading, speed)
+
+
+def test_single_repeat_keeps_the_previous_time():
+  chk = C.CarGpsCheck()
+  lat0, lon0 = 45.0, 0.0
+  step = math.degrees(10.0 / C.EARTH_RADIUS_M)            # 10 m north per second at 10 m/s
+  _mv(chk, int(1e9), lat0, lon0)
+  _mv(chk, int(2e9), lat0 + step, lon0)
+  assert _mv(chk, int(3e9), lat0 + step, lon0)               # the previous position again
+  assert chk.repeat and not chk.frozen and chk.fresh(3.0)
+  assert chk.fix.t == 2.0                                    # still the time it first came in
+  p = chk.car_position(3.0)
+  east, north = C.offset_m(lat0 + step, lon0, p[0], p[1])
+  assert abs(north - 10.0 * (1.0 + chk.lag())) < 0.05        # moved by the whole time since that frame
+
+
+def test_two_repeats_are_not_live_and_catch_up_clears():
+  chk = C.CarGpsCheck()
+  lat0, lon0 = 45.0, 0.0
+  step = math.degrees(10.0 / C.EARTH_RADIUS_M)
+  _mv(chk, int(1e9), lat0, lon0)
+  _mv(chk, int(2e9), lat0, lon0)
+  assert chk.repeat and chk.fresh(2.0)
+  _mv(chk, int(3e9), lat0, lon0)
+  assert not chk.repeat and chk.frozen and not chk.fresh(3.0)
+  _mv(chk, int(4e9), lat0 + 3 * step, lon0)                  # catches up
+  assert not chk.frozen and not chk.repeat and chk.fresh(4.0) and chk.fix.t == 4.0
+
+
+def test_repeat_while_parked_is_not_a_repeat():
+  chk = C.CarGpsCheck()
+  for k in range(1, 5):
+    _mv(chk, int(k * 1e9), 45.0, 0.0, heading=None, speed=0.0)
+  assert not chk.repeat and not chk.frozen and chk.fresh(4.0) and chk.fix.t == 4.0
