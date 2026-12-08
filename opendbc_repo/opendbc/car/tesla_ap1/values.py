@@ -120,7 +120,8 @@ BUTTONS = [
 
 
 class CarControllerParams:
-  ANGLE_RATE_LIMIT_UP = AngleRateLimit(speed_bp=[0., 5., 15.], angle_v=[10., 1.6, .3])
+  # Turn-in (away from centre), deg per 50 Hz frame. Still capped inside the limiter by the panda table and the lateral-jerk step.
+  ANGLE_RATE_LIMIT_UP = AngleRateLimit(speed_bp=[0., 5., 10., 15., 20.], angle_v=[10., 3.0, 1.9, 0.9, 0.6])
   ANGLE_RATE_LIMIT_DOWN = AngleRateLimit(speed_bp=[0., 5., 15.], angle_v=[10., 7.0, 0.8])
   JERK_LIMIT_MAX = 8
   JERK_LIMIT_MIN = -8

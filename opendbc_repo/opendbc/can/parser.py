@@ -137,6 +137,8 @@ class CANParser:
     self.can_invalid_cnt: int = CAN_INVALID_CNT
     self.last_nonempty_nanos: int = 0
     self._last_update_nanos: int = 0
+    # addresses whose vl_all lists may hold values from the last update() call
+    self._vl_all_filled: set[int] = set()
 
   def _add_message(self, name_or_addr: str | int, freq: int | None = None) -> None:
     if isinstance(name_or_addr, numbers.Number):
@@ -202,11 +204,14 @@ class CANParser:
     if strings and not isinstance(strings[0], list | tuple):
       strings = [strings]
 
-    for addr in self.addresses:
+    # vl_all lists are only filled by a successful parse, so only messages updated
+    # in the last call can have values to clear
+    for addr in self._vl_all_filled:
       for k in self.vl_all[addr]:
         self.vl_all[addr][k].clear()
 
     updated_addrs: set[int] = set()
+    self._vl_all_filled = updated_addrs  # kept in sync while parsing
     for entry in strings:
       t = entry[0]
       frames = entry[1]
@@ -235,7 +240,8 @@ class CANParser:
 
       self._last_update_nanos = t
 
-    return updated_addrs
+    # return a copy so callers can't change which lists get cleared next call
+    return set(updated_addrs)
 
 
 class CANDefine:
