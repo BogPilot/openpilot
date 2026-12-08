@@ -2665,7 +2665,7 @@ struct Event {
     bogpilotOnroadEvents @114 :List(Custom.BogPilotCarEvent);
     bogpilotPlan @115 :Custom.BogPilotPlan;
     bogpilotRadarState @116 :Custom.BogPilotRadarState;
-    customReserved10 @136 :Custom.CustomReserved10;
+    bogpilotUIEvent @136 :Custom.BogPilotUIEvent;
     customReserved11 @137 :Custom.CustomReserved11;
     customReserved12 @138 :Custom.CustomReserved12;
     customReserved13 @139 :Custom.CustomReserved13;

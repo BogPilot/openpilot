@@ -94,13 +94,14 @@ _services: dict[str, tuple] = {
   "livestreamCabinEncodeData": (False, 20., None, QueueSize.MEDIUM),
   "bogpilotCarControl": (True, 100., 10),
   "bogpilotCarParams": (True, 0.02, 1),
-  "bogpilotCarState": (True, 100., 10),
+  "bogpilotCarState": (True, 20., 2),  # card sends it every 5th step; qlog keeps 10 Hz
   "bogpilotControlsState": (True, 100., 10),
   "bogpilotDeviceState": (True, 2., 1),
   "bogpilotModelV2": (True, 20., 40),
   "bogpilotNavigation": (True, 1., 10),
   "bogpilotOnroadEvents": (True, 1., 1),
   "bogpilotPlan": (True, 20., 5),
+  "bogpilotUIEvent": (True, 0., 1),
   "bogpilotRadarState": (True, 20., 5),
   "customReservedRawData0": (True, 0.),
   # mapd v2 (only runs when "Use mapd v2" is on): mapdOut logged at 1 Hz (decimation 20), the rest not logged.
