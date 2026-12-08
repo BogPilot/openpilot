@@ -219,6 +219,9 @@ class ExperimentalHold:
     return False
 
 
+SETTINGS_REFRESH_S = 1.0  # StalkControls.json re-read period
+
+
 class StalkControls:
   def __init__(self, store=None, clock=time.monotonic):
     self.store = store if store is not None else Store()
@@ -230,9 +233,9 @@ class StalkControls:
 
   def update(self, spd, engaged, sample_ns, valid, allowed, cp, now=None):
     now = self.clock() if now is None else now
-    # Refresh in one place, max 10 reads/s. UI only writes offroad. A mode toggle
-    # is additionally gated in card on current experimental eligibility.
-    if self.read_at is None or now < self.read_at or now - self.read_at >= 0.1:
+    # Refresh in one place, max 1 read/s (a file read; this runs in card's 100 Hz loop). UI only writes offroad.
+    # A mode toggle is additionally gated in card on current experimental eligibility.
+    if self.read_at is None or now < self.read_at or now - self.read_at >= SETTINGS_REFRESH_S:
       self.settings = self.store.read()
       self.read_at = now
     s = self.settings
