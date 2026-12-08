@@ -9,7 +9,9 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 ## For the driver
 
 - Developer settings has a Jetlink mode picker, on the comma 3X and the comma 4: Off, USB computer or Android, or iPhone. On the
-  comma 3X it steps with - and +; on the comma 4 a tap goes to the next mode. It only changes with the car off. Off is the default.
+  comma 3X it steps with - and +; on the comma 4 a tap goes to the next mode. With the car on a change is saved at once and takes effect after the car restarts: modeld asks Jetlink once, when it starts, whether the
+  big model joins, and Jetlink holds a switch between the USB and iPhone cable until the car is off. Turning the link on or off is refused
+  while openpilot is engaged. A note under the row says so. Off is the default.
 - Pick the mode that matches what is plugged in. USB computer or Android is Jetlink's USB setting, for a Jetson, an Apple silicon
   Mac, a Linux PC with an NVIDIA GPU or an Android phone. iPhone is Jetlink's iOS setting, for an iPhone or iPad: an iPhone app
   cannot use a raw USB link, so the comma builds its gadget with a small network link (and DHCP) on the cable, which the phone
@@ -42,7 +44,7 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 - Read-only "Big model: <name>, <state>" line under the Jetlink row on both the comma 3X and the comma 4, shown only while the
   mode is not Off. It reuses the status text's once-a-second Jetlink status read (one read a second shared by both).
 - BogPilot > Driving Controls > JETLINK MODEL (shown only while `JetlinkLink` is not 0; the comma 4 mirrors it): the big model pick
-  with - and + over the comma's copy of Jetlink's model index, Default first. A pick is confirmed, written only with the car off,
+  with - and + over the comma's copy of Jetlink's model index, Default first. A pick is confirmed and written (with the car on too: it is used after the car restarts, with the reboot prompt once per visit),
   and shared with Jetlink through `JetlinkBigModel` (`Keys.big_model`); Default removes it so the computer's pick, else Jetlink's
   default, runs. "Refresh model list" fetches the index only when tapped. Nothing on the page polls.
 - Comma-side download (Jetlink's fallback when the computer has no copy and cannot fetch it): `openpilot/jetlink_download.py`

@@ -69,7 +69,8 @@ comma 4, tap the card to go to the next mode.
 - **Wi-Fi:** an iPhone over its Personal Hotspot, for testing. It is set over SSH, so the picker never sets it. If it
   was set that way, the row shows Wi-Fi, and stepping off it is fine.
 
-The mode only changes with the car off. Anything other than Off counts as on for the status line and the JETLINK
+A change made with the car on is saved at once and takes effect after the car restarts; turning Jetlink on or off is refused while
+openpilot is engaged. Anything other than Off counts as on for the status line and the JETLINK
 MODEL page below.
 
 ## The Jetlink Model page and the status line
@@ -80,7 +81,7 @@ MODEL page below.
   has the same page.
   - **Now:** the same text as the status line.
   - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
-    computer, or else Jetlink's own default. A change is confirmed first, can only be made with the car off, and is
+    computer, or else Jetlink's own default. A change is confirmed first, can be made with the car on too (it is used after the car restarts), and is
     used from the next time the computer loads a model.
   - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
     never checks on its own.
