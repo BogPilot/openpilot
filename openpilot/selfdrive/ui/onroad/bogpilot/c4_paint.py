@@ -230,6 +230,12 @@ def paint_no_gps_indicator(slash_on: bool, ox: float = 0.0, oy: float = 0.0):
   return {"no-GPS icon": _o(C4.nogps_rect(), ox, oy)}
 
 
+def paint_jetlink_icon(state: str, ox: float = 0.0, oy: float = 0.0):
+  """comma 4 Jetlink icon: the wide-layout painter at C4.JETLINK_D. Returns its rect."""
+  R.paint_jetlink_icon(ox + C4.JETLINK_CX, oy + C4.JETLINK_CY, state, C4.JETLINK_D, C4.JETLINK_GLYPH_FRAC)
+  return {"jetlink icon": _o(C4.jetlink_rect(), ox, oy)}
+
+
 def paint_lead_box(box, color):
   """Thin rounded ring with a soft shadow and thick corner legs (the wide layout's lock box, drawn at comma 4 size)."""
   x0, y0, x1, y1 = box

@@ -32,6 +32,7 @@ from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.traffic_mode_hold import ONROAD_TRAFFIC_HOLD
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
+from openpilot.selfdrive.ui.onroad.bogpilot import jetlink_icon as JL
 from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
 from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_hud import cluster_layout
 from openpilot.selfdrive.ui.onroad.bogpilot.file_toggles import toggles
@@ -190,6 +191,8 @@ class HudFrame:
   base_keepouts: list = field(default_factory=list)
   stock_dm_rect: object = None
   dm_shift: float = 0.0          # px the stock DM moved toward the centre to free its corner for the button
+  jetlink_state: str = "hidden"  # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / ACTIVE)
+  jetlink_rect: object = None    # its screen rect, beside the DM icon; None while hidden
 
 
 def load_peer_layers(loader=importlib.import_module, mici=False):
@@ -366,11 +369,24 @@ class HudComposer:
       dm = rl.Rectangle(dm.x + (-shift if f.rhd else shift), dm.y, DM_BTN, DM_BTN)
       band = rl.Rectangle(pill.x, pill.y - PILL_LABEL_SPACE, pill.width, pill.height + PILL_LABEL_SPACE)
     extra = [band] if band is not None else []
+    # Jetlink status icon: on the DM's row, just toward the centre of it (mirrored for RHD); its rect is kept clear like the DM's
+    jet = None
+    f.jetlink_state, f.jetlink_rect = JL.HIDDEN, None
+    if f.wide:
+      try:
+        jstate = JL.read_state(self.state)
+        if jstate != JL.HIDDEN:
+          jet = rl.Rectangle(*JL.rect_beside_dm(dm.x, dm.y, dm.width, dm.height, f.rhd, s))
+          f.jetlink_state, f.jetlink_rect = jstate, jet
+      except Exception:
+        jet = None
+        f.jetlink_state, f.jetlink_rect = JL.HIDDEN, None   # the icon is display-only: never let it take the HUD down
+    jets = [jet] if jet is not None else []
     f.base_keepouts, f.stock_dm_rect, f.personality_rect = base, dm, pill
-    f.keepouts = base + [dm] + extra
-    f.lead_keepouts = no_alert + [dm] + extra
-    f.dm_keepouts = base + extra
-    f.label_keepouts = base + [dm]
+    f.keepouts = base + [dm] + extra + jets
+    f.lead_keepouts = no_alert + [dm] + extra + jets
+    f.dm_keepouts = base + extra + jets
+    f.label_keepouts = base + [dm] + jets
     f.dm_personality_visible = pill is not None
 
   def _alert_rect(self, f):
@@ -435,6 +451,32 @@ class HudComposer:
     self._dm_drawn = True
     self.dm.render(self.dm_rect(rect, f) if f is not None else rect)   # stock DriverStateRenderer.render()
     self.order.append("stock_dm")
+    self._draw_jetlink(rect, f)
+
+  def _draw_jetlink(self, rect, f):
+    """Jetlink status icon beside the DM icon. A redesign frame brings its own rect (it moves with the personality shift);
+    with RedesignUI off (f None) the DM is at its stock corner and the icon sits beside that. Display only: a failure
+    drops the icon until the next drive and never touches anything else."""
+    if "jetlink_icon" in self.disabled:
+      return
+    try:
+      if f is not None:
+        state, r = f.jetlink_state, f.jetlink_rect
+      else:
+        state, r = JL.read_state(self.state), None
+        if state != JL.HIDDEN and rect.width >= WIDE_MIN_W:
+          rhd = bool(getattr(self.dm, "is_rhd", False))
+          off = UI_BORDER + DM_BTN // 2
+          px = rect.x + (rect.width - off if rhd else off)
+          py = rect.y + rect.height - off
+          r = rl.Rectangle(*JL.rect_beside_dm(px - DM_BTN / 2, py - DM_BTN / 2, DM_BTN, DM_BTN, rhd, design_scale(rect)))
+      if r is None or state == JL.HIDDEN:
+        return
+      R.paint_jetlink_icon(r.x + r.width / 2, r.y + r.height / 2, state, r.width, JL.GLYPH_FRAC_3X)
+      self.order.append("jetlink_icon")
+    except Exception:
+      cloudlog.exception("hud_compose: Jetlink icon failed; hidden until the next drive")
+      self.disabled.add("jetlink_icon")
 
   def tick_button(self, now) -> None:
     """Once per UI frame: a held press is sent again so card's lease does not run out."""
@@ -534,6 +576,7 @@ class HudComposer:
     self._dm_drawn = True
     self.dm.render(rect)
     self.order = ["model", "hud", "alert", "stock_dm"]
+    self._draw_jetlink(rect, None)
 
   @staticmethod
   def dm_rect(rect, f):

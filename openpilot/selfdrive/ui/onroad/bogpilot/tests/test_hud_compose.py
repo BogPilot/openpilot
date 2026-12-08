@@ -58,7 +58,8 @@ def env(state, toggle_vals, log):
   ns = adapter_namespace("hud_compose", {
     "rl": SimpleNamespace(Rectangle=Rect), "log": SimpleNamespace(SelfdriveState=SimpleNamespace(AlertSize=SimpleNamespace(full=FULL))),
     "messaging": None, "SERVICE_LIST": {}, "cloudlog": log, "AlertRenderer": AlertRenderer,
-    "R": SimpleNamespace(personality_rect=personality_rect, lkas_fault_border_color=lambda ms: ("lkas", ms)),
+    "R": SimpleNamespace(personality_rect=personality_rect, lkas_fault_border_color=lambda ms: ("lkas", ms),
+                         paint_jetlink_icon=lambda *a, **k: None), "JL": load("jetlink_icon"),
     "cluster_layout": lambda: L.layout_from_toggles(lambda k: toggle_vals.get(k, False)),
     "toggles": SimpleNamespace(get=lambda k: toggle_vals[k]), "PILL_LABEL_SPACE": 40, "CLUSTER_GAP": 6, "ui_state": state, "TRAFFIC_RED": None, "UIStatus": SimpleNamespace(ENGAGED=1),
     "dataclass": dataclass, "field": field, "importlib": importlib, "time": time, "__name__": "hud_compose_synthetic",

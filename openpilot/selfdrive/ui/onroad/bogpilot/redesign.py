@@ -669,6 +669,29 @@ def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_
     line(cx - q, cy - q, cx + q, cy + q, w, red)
 
 
+# ---------------- Jetlink status icon ----------------
+_JET_TEXTURES: dict = {}
+JET_ASSETS = {"enabled": "icons/bogpilot/icon_jetlink_enabled.png", "active": "icons/bogpilot/icon_jetlink_active.png"}
+
+
+def paint_jetlink_icon(cx: float, cy: float, state: str, d: float = REC_DIAMETER, glyph_frac: float = 0.60) -> None:
+  """The jet in a round button (record / no-GPS look: dark fill, 3 px white-60 ring at 124 px). state is jetlink_icon.ENABLED
+  (dark jet, white outline) or jetlink_icon.ACTIVE (mint jet, ACTUAL_GREEN); anything else paints nothing."""
+  asset = JET_ASSETS.get(state)
+  if asset is None:
+    return
+  k = d / REC_DIAMETER
+  fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
+  stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
+  g = int(round(d * glyph_frac))
+  key = (asset, g)
+  tex = _JET_TEXTURES.get(key)
+  if tex is None:
+    from openpilot.system.ui.lib.application import gui_app
+    tex = _JET_TEXTURES[key] = gui_app.texture(asset, g, g)
+  rl.draw_texture_ex(tex, rl.Vector2(cx - tex.width / 2, cy - tex.height / 2), 0.0, 1.0, rl.WHITE)
+
+
 # ---------------- alert banner ----------------
 def alert_banner_rect(widget_w: float, widget_h: float, mid: bool) -> rl.Rectangle:
   if widget_w >= 1800:

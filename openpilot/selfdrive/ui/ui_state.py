@@ -104,6 +104,7 @@ class UIState:
     self.chestnut_active: bool | None = None
     self.chestnut_loading: bool = False
     self.chestnut_alert: bool = False
+    self.jetlink_on: bool = False   # the Jetlink setting (any mode but Off), read with the other params; drives the status icon
     self.usb_connected: bool = False
     self.usb_connected_ts: float | None = None
     self.usb_disconnected_ts: float | None = None
@@ -292,6 +293,10 @@ class UIState:
     self.always_on_dm = self.params.get_bool("AlwaysOnDM")
     self.experimental_mode = self.params.get_bool("ExperimentalMode")
     self.experimental_mode_confirmed = self.params.get_bool("ExperimentalModeConfirmed")
+    try:
+      self.jetlink_on = int(self.params.get("JetlinkLink") or 0) != 0   # same read as jetlink_ui.mode_of, no extra thread or timer
+    except Exception:
+      self.jetlink_on = False
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
     self.chestnut_alert = any(self.params.get(k) is not None for k, a in OFFROAD_ALERTS.items() if k.startswith("Offroad_Chestnut") and a["severity"] >= 0)
