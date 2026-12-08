@@ -99,7 +99,7 @@ _TUNING_NOTES = {
   "AP1StandbyAccelMin": "Model S only. The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
-  "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range.",
+  "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range. Pre-AP pedal cars may use the Pedal Regen Limit unless this is gentler.",
   "PreApPedalAccelMax": "Pre-AP only. Cannot go below 1.1 m/s^2, the top of the Pre-AP accel profiles.",
   "PreApPedalRegenMax": "Pre-AP only. Cannot be weaker than -1.0 m/s^2, so the pedal always has real regen braking.",
 }

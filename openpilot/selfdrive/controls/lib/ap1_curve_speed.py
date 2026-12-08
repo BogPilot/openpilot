@@ -5,7 +5,7 @@ into LongitudinalPlanner, keeps BogPilot's CSC learning (bogpilot_csc.py) and fi
 cluster's CSC MAX slot and the IC set digit read.
 
 Authority (can only slow the car down, only for curves):
-  * the curve request a_curve (<= 0, CurveMaxDecel floor, jerk limited) is one more min() candidate in CurveArbiter;
+  * the curve request a_curve (<= 0, CurveMaxDecel floor, on Pre-AP the Pedal Regen Limit, jerk limited) is one more min() candidate in CurveArbiter;
     the lead MPC, cruise and Experimental (e2e) candidates are untouched, so lead following is never weakened
   * the cruise speed is not lowered for curves; cap_cruise_accel() only limits POSITIVE cruise accel to the planner's
     cruise_ceiling while a curve is ahead, so cruise never accelerates against the curve braking
@@ -41,10 +41,15 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
 from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, ONSET_JERK, RELEASE_JERK,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
-                                                                  vision_curve_points)
+                                                                  pedal_curve_floor, vision_curve_points)
 from openpilot.selfdrive.controls.lib.bogpilot_csc import (CRUISING_SPEED, MINIMUM_LATERAL_ACCELERATION, CurveSpeedController,
                                                            CurveDetector, RoadCurvatureFilter, TrackingLead)
 from openpilot.selfdrive.controls.lib.csc_platform import csc_gate, csc_supported, is_preap
+
+try:
+  from opendbc.car.tesla_ap1.preap.vdas_constants import REGEN_MAX as PREAP_PEDAL_REGEN_MAX   # Pedal Regen Limit setting (m/s^2, <= 0)
+except ImportError:  # opendbc without the Pre-AP port
+  PREAP_PEDAL_REGEN_MAX = None
 
 AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
@@ -299,8 +304,12 @@ class Ap1CurveSpeed:
       delay = delay if math.isfinite(delay) else self.default_delay
       map_speed, map_raw = self._map_point(True, lat)
       self.map_cap = map_speed
+      # Pre-AP brakes by regen alone and the pedal path already clips every request at the Pedal Regen Limit: the curve may
+      # ask for what it needs up to that limit, and the no-regen-left alert (preap_regen.py) hands over when regen falls
+      # short. AP1 (friction brakes blend in) keeps the CurveMaxDecel floor.
+      floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
       self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vision_curve_points(x, v, yaw, yaw_t, lat),
-                                         map_speed=map_speed, map_speed_raw=map_raw, a_ego=a_ego, active=True)
+                                         map_speed=map_speed, map_speed_raw=map_raw, a_ego=a_ego, active=True, floor=floor)
       self.cruise_ceiling = self.planner.cruise_ceiling
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
