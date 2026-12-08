@@ -1181,20 +1181,41 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Credits: NAP, Tinkla/BogGyver.
 
 ## card: no Pre-AP param file IO in the 100 Hz step
-- Platforms: Pre-AP only. AP1 and an unknown car are unchanged.
+- Platforms: Pre-AP only for the param snapshot. The personality-button message (below) applies to every car.
 - Reference behavior: stock card does no file IO per step; NAP and BogPilot 0.9.7 Pre-AP code read and write param files
   from the control step. 92aa9ee1f reads `OnroadDistanceButtonPressed` on every 100 Hz card step and has no step-overrun
   counter. 07e8bd68f moved that Params read to the 10 Hz params thread; its log-only step-overrun counter was later removed (it timed
   the wait for pandad's CAN packet, not card's work, and nothing read it).
 - Our behavior: Pre-AP param reads in card's step come from an in-memory snapshot that a background thread refreshes every
   0.1 s, and writes are flushed by that thread (`opendbc_repo/opendbc/car/tesla_ap1/preap/params.py` StepCache; values are
-  never logged). On Pre-AP only, `OnroadDistanceButtonPressed` is read in card's params thread (10 Hz), so a Traffic Mode
-  long-press can register up to about 0.1 s later. AP1 and unknown cars keep the 92aa9ee1f path:
-  the button is read every 100 Hz step.
+  never logged). The on-screen personality button no longer goes through Params on any car: the UI sends a `bogpilotUIEvent`
+  message (press, release, and every 0.2 s while held) and card reads it from its own SubMaster
+  (`openpilot/selfdrive/car/ui_events.py`), so there is no file read for it at any rate and no flash write per tap. card
+  treats the button as released after 0.6 s without a message, so a UI that dies mid-press cannot leave the Traffic Mode
+  hold running. The `OnroadDistanceButtonPressed` key is still declared but is not written or read.
 - Why: file IO in the 100 Hz loop can stall a step on Pre-AP. AP1 keeps the last good build's behaviour.
 - Safety-relevant: no (button timing; does not change control).
 - Tests: `test_preap_params_step_cache.py`,
   `openpilot/selfdrive/car/tests/test_preap_distance_button_read.py`.
+- Credits: BogPilot.
+
+## selfdrived: informational alerts at 20 Hz
+- Platforms: all BogPilot cars (the dispatchers are ours; stock selfdrived is untouched apart from the two call sites).
+- Reference behavior: stock selfdrived has no optional or driver-feedback alerts. 92aa9ee1f evaluated both BogPilot
+  dispatchers (Green Light and Lead Departed; forced stop, follow distance, Traffic Mode, speed limit changed, loud blind spot,
+  turning, no lane, crash text, custom startup) on every 100 Hz frame.
+- Our behavior: `selfdrive/selfdrived/alert_rate.py` evaluates them on every 5th frame (20 Hz); the optional pair also on every
+  modelV2 frame, which is the only input they used. Between evaluations the level alerts of the last evaluation are added
+  again each frame, so AlertManager sees the same gapless run. A change of engaged state, blind-spot block, a stopped core
+  process, no-lane geometry, the unit setting or the startup message, and a gas or accel press during a forced stop, are
+  handled on the same frame. A few per-frame imports and one Params read were also hoisted or gated (AP1 stalk hold checks run
+  only when a hold bit is set). Stock events, the state machine, steer saturated, FCW, driver monitoring, commIssue and the
+  stock alert add/process path are unchanged and keep their timing.
+- Cost: our alerts appear up to 40 ms later; the 1 s follow-distance banner can also end up to 80 ms later (replay of 57 logs: largest
+  shift 70 ms, selfdriveState enabled/state never differs).
+- Why: selfdrived shares core 4 with card and controlsd; these dispatchers were about a quarter of its step.
+- Safety-relevant: no (informational alerts only).
+- Tests: `openpilot/selfdrive/selfdrived/tests/test_alert_rate.py`.
 - Credits: BogPilot.
 
 ## Pre-AP regen-limit alert (alert only)
@@ -1311,7 +1332,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Platforms: file-backed keys under `/data/params_bogpilot` (`opendbc_repo/opendbc/car/tesla_ap1/preap/params.py`).
   The AP1/unknown card path does not use this helper: `start_step_cache()` runs only for
   `TESLA_PREAP_MODELS`, and the 92aa9ee1f 100 Hz `OnroadDistanceButtonPressed` read
-  goes through openpilot Params, not these files.
+  (now replaced by the `bogpilotUIEvent` message) went through openpilot Params, not these files.
 - Reference behavior: 07e8bd68f added the 10 Hz StepCache so the Pre-AP 100 Hz step does no
   `/data` file IO. `_write_text_file` still called `Path.write_text`, which truncates the file
   before writing, so a concurrent reader can see empty text and fall back to the default.
@@ -1437,3 +1458,19 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Tests: `opendbc_repo/opendbc/safety/tests/test_defaults.py` (`test_all_output_is_not_in_the_mode_table`),
   `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_0x560_path.py`, `panda/tests/usbprotocol/test_comms.py` (now ELM327 frames).
   `openpilot/selfdrive/pandad/tests/test_pandad_loopback.py` is skipped. Upstream HITL tests that set allOutput are not run by BogPilot.
+## Pre-AP Comma Pedal: frozen sensor readings make the pedal unavailable
+- Platforms: Pre-AP Model S with the Comma Pedal (pedal longitudinal). AP1 and Pre-AP without the pedal are unchanged.
+- Reference behavior: NAP and earlier builds of this tree mark the pedal unavailable only when the GAS_SENSOR (0x552) counter has not moved for 500 ms (`PEDAL_TIMEOUT_MS`). A pedal whose counter keeps running while it repeats the same readings looks healthy.
+- Our behavior: `PedalFeedback` (`opendbc_repo/opendbc/car/tesla_ap1/preap/pedal_feedback.py`) also watches both sensor channels (INTERCEPTOR_GAS, INTERCEPTOR_GAS2) of every frame (`carstate.py` passes all frames of the update). When both channels stay bit-identical for longer than `PEDAL_FROZEN_MS` = 1000 ms while the counter is still moving, the pedal is frozen: `timeout` is set and `available` is cleared, exactly as for a stopped counter, so `PedalAuthority` never enables the pedal and `preapPedalNotResponding` is raised. The pedal stays "detected" (no PedalDetected param flapping), and it is available again on the first frame whose readings differ. Edges are logged with carlog.
+- Why: the pedal reports the raw ADC of both channels; a live sensor jitters by several raw steps every frame. In every Pre-AP drive log on hand (two pedals, 50 Hz and 100 Hz) the pair never repeated for more than 2 consecutive frames (about 20 ms); the 1 s window is about 50 times that. The gas command and the car speed do not move these readings (the pedal reports the driver's foot, and writes max(command, foot) to the DI), so only the time window is used.
+- Not enforced: a cross-check of the two channels (INTERCEPTOR_GAS2 reads half scale). It is measured in the logs only for now.
+- Safety-relevant: yes, it can only take the pedal away (no new enable path). No panda, CAN or command change.
+- Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_pedal_frozen.py`. Test rigs that send GAS_SENSOR now move the second channel by one raw step per frame, like a real sensor.
+
+## Pre-AP panda safety: Comma Pedal GAS_SENSOR counter and checksum checked
+- Platforms: Pre-AP Model S with the Comma Pedal (safety flag `TESLA_FLAG_PREAP_PEDAL`). AP1 and Pre-AP without the pedal are unchanged.
+- Reference behavior: the Pre-AP safety mode read gas_pressed from GAS_SENSOR (0x552) with the rx check's `ignore_checksum` and `ignore_counter` set, so a corrupt or repeating frame could still set or clear gas_pressed, and nothing in the panda tied an enabled GAS_COMMAND (0x551) to a healthy pedal. Older upstream openpilot checked both for its gas interceptor.
+- Our behavior: `opendbc_repo/opendbc/safety/modes/tesla_preap.h` checks every 0x552 frame on the latched pedal bus: the length and the pedal checksum ((0x52 + 0x05 + sum of bytes 0-4) & 0xFF in byte 5) must match, and the 4-bit counter (byte 4 low nibble) must advance by one, with the same tolerance as the generic counter check (+1 per wrong step, -1 per right one, invalid at `MAX_WRONG_COUNTERS`). A frame with a bad checksum never drives gas_pressed and does not move the counter state; the pedal stays invalid until a frame with a good checksum arrives. While the pedal is invalid every enabled GAS_COMMAND is blocked. Disabled (zero-gas) commands, steering and controls_allowed are untouched, and the rx check entries keep their rate check. The state resets on safety init.
+- Why: the Pedal is the only gas source in Pre-AP pedal longitudinal; the panda should not let gas through on a pedal whose frames it cannot trust. In every Pre-AP drive log on hand all 0x552 frames had a valid checksum, and the counter skipped at most one step at a time (5 single skips, all during the pedal's startup fault), so the counter state never passed 1 of 5.
+- Safety-relevant: yes, it can only block an enabled pedal command (no new allow path).
+- Tests: `opendbc_repo/opendbc/safety/tests/test_tesla_preap_pedal_integrity.py`; `test_tesla_preap.py` now sends a valid counter and checksum on GAS_SENSOR.
