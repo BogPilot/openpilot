@@ -1,5 +1,6 @@
 What's new
 =======================
+* Tesla Pre-AP with the Comma Pedal, Curve Speed Control: curve braking may now ask for full regen (down to your Pedal Regen Limit, -1.5 m/s² by default) when the curve needs it, instead of stopping at the 1.2 m/s² Curve Max Decel. If the curve needs more than regen can give, the Regen Limit alert asks you to brake, as for any other braking. A Curve Max Decel you set gentler is still honored. It never adds braking beyond the curve's own need or raises your set speed. AP1 is unchanged
 * Stopped behind a car with openpilot longitudinal: the brake is no longer let go and re-applied while the car ahead's speed reading jitters. Launching from a stop now waits until the car ahead has been moving off for 0.75 s, so the car starts about 0.75 s later than before
 * Tesla AP1 (Model S and Model X) with openpilot longitudinal: a car ahead in your lane, moving at 4 m/s (9 mph) or more, that the radar has followed steadily for 0.6 s and that you are closing on is now used as the lead when the camera misses it or has its distance wrong. It can only add braking, limited to 1.5 m/s² until the camera confirms it
 * Tesla AP1 (Model S and Model X): while such a radar-only lead closes on you faster than 5 m/s inside 100 m, the cruise part of the plan can no longer ask for acceleration. It never adds braking itself
