@@ -8,7 +8,9 @@ failure is swallowed (the same as 0.9.7, which printed the error and set limit 0
 
 Differences from 0.9.7 (all are fail-closed hardening, none changes the order or the result for a valid response):
   * the limit is only accepted when finite and 1 <= v <= MAX_LIMIT_MS (the "no limit" value 0 otherwise);
-  * request count is persisted through the BogPilot store (MapBoxRequests JSON, same key/shape as 0.9.7);
+  * request count is persisted through the BogPilot store (MapBoxRequests JSON, same key/shape as 0.9.7), but saved like
+    paramsd's learned values: at most every 60 s while driving, plus flush() (Park, key removed). A request used to save it
+    each time, which is one flash write every few seconds with a key. The live count is always the one in memory;
   * everything external (session, ping, executor, clock, store) is injectable so it is testable offline.
 """
 from __future__ import annotations
@@ -16,7 +18,11 @@ from __future__ import annotations
 import calendar
 import json
 import math
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
+
+from openpilot.common.bogpilot_checkpoint import LEARNED_INTERVAL_S, Checkpoint
 
 KPH_TO_MS = 1 / 3.6
 DT_MDL = 0.05
@@ -64,8 +70,10 @@ def is_url_pingable(url, requests_module=None):
 
 
 class MapboxFiller:
-  def __init__(self, store=None, session=None, ping=None, executor=None):
+  def __init__(self, store=None, session=None, ping=None, executor=None, clock=time.monotonic):
     self.store = store
+    self._save_lock = threading.Lock()   # requests count on the worker thread, flush() comes from the planner thread
+    self._save_ckpt = Checkpoint("MapBoxRequests", LEARNED_INTERVAL_S, clock=clock)
     self.calling_mapbox = False
     self.mapbox_limit = 0.0
     self.segment_distance = 0.0
@@ -104,6 +112,8 @@ class MapboxFiller:
     """Key from MapboxSecretKey. Empty/None = no key (the filler is then a no-op)."""
     token = (token or "").strip() if isinstance(token, str) else None
     self.mapbox_token = token or None
+    if not self.mapbox_token:
+      self.flush()          # the key was removed or the filler switched off: nothing more will count
 
   @property
   def budget_ok(self) -> bool:
@@ -115,11 +125,30 @@ class MapboxFiller:
     self.segment_distance = 0.0
 
   def _persist(self):
-    if self.store is not None:
-      try:
-        self.store.put("MapBoxRequests", json.dumps(self.mapbox_requests))
-      except Exception:
-        pass
+    """A request was counted: mark it, and save only when the 60 s checkpoint is due."""
+    if self.store is None:
+      return
+    with self._save_lock:
+      self._save_ckpt.mark()
+      if self._save_ckpt.due():
+        self._save_locked()
+
+  def flush(self) -> bool:
+    """Save an unsaved count now (Park, key removed). True when it wrote."""
+    if self.store is None:
+      return False
+    with self._save_lock:
+      if not self._save_ckpt.dirty:
+        return False
+      return self._save_locked()
+
+  def _save_locked(self) -> bool:
+    try:
+      self.store.put("MapBoxRequests", json.dumps(self.mapbox_requests))
+    except Exception:
+      return False          # stays dirty: the next request or flush tries again
+    self._save_ckpt.saved()
+    return True
 
   @staticmethod
   def _valid_limit(v) -> float:
