@@ -124,8 +124,10 @@ def test_own_gps_takes_qcom_fix_without_accuracy():
   assert C.OwnGps(sm_factory=lambda: SM(u)).update() is None
 
 
-def test_own_gps_uses_the_same_car_gps_cross_check():
+def test_own_gps_uses_the_same_car_gps_cross_check(monkeypatch):
+  from openpilot.system.bogpilot import car_gps_blend
   from openpilot.system.bogpilot.osm.supervisor import CAR_GPS_SERVICE
+  monkeypatch.setattr(car_gps_blend, "BLEND_CAR_GPS", False)      # exact positions: cross-check only
   car = NS(frameNanos=100 * 10**9, latitude=0.5, longitude=-0.5, accuracy=1.6, heading=90.0, speed=0.0)
 
   class CarSM(SM):

@@ -8,6 +8,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from openpilot.system.bogpilot import car_gps_blend as CB
 from openpilot.system.bogpilot import car_gps_check as C
 from openpilot.system.bogpilot.osm import gps_feed as F
 
@@ -143,7 +144,8 @@ def comma(src, t, east=0.0, north=0.0, has_fix=True, speed=12.0, bearing=0.0):
   return src.comma(lat, lon, has_fix, 0.0, speed, bearing, "qcomdiag", t)
 
 
-def test_source_uses_the_comma_when_both_agree():
+def test_source_uses_the_comma_when_both_agree(monkeypatch):
+  monkeypatch.setattr(CB, "BLEND_CAR_GPS", False)        # cross-check only (with the blend: test_car_gps_blend.py)
   src = F.PositionSource(C.CarGpsCheck())
   src.car(car_msg(100.0))
   p = comma(src, 100.2, east=5.0)
@@ -151,6 +153,7 @@ def test_source_uses_the_comma_when_both_agree():
 
 
 def test_source_replaces_a_disagreeing_comma_fix_with_the_car_position(monkeypatch):
+  monkeypatch.setattr(CB, "BLEND_CAR_GPS", False)
   src = F.PositionSource(C.CarGpsCheck())
   src.car(car_msg(100.0))
   comma(src, 100.1)                                                  # trusted heading from the comma
@@ -198,7 +201,7 @@ def test_only_the_map_position_reads_the_car_gps():
     if "car_gps_check" in s or "bogpilotCarGps" in s or "CAR_GPS_SERVICE" in s:
       readers.add(p.relative_to(ROOT).as_posix())
   assert readers == {
-    "openpilot/system/bogpilot/car_gps_check.py",
+    "openpilot/system/bogpilot/car_gps_check.py", "openpilot/system/bogpilot/car_gps_blend.py",
     "openpilot/system/bogpilot/osm/gps_feed.py", "openpilot/system/bogpilot/osm/supervisor.py",
     "openpilot/system/bogpilot/osm/consumer.py",
     "openpilot/selfdrive/car/card.py", "openpilot/selfdrive/car/bogpilot_card.py",      # the sender

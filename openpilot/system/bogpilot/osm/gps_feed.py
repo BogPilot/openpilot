@@ -7,13 +7,15 @@ system/bogpilot/gps_fix.position_usable, the same test the no-GPS icon uses (a c
 
 Car GPS cross-check (legacy Model S / X, bogpilotCarGps; system/bogpilot/car_gps_check.py): a comma fix that disagrees
 with the car's own fresh GPS is not used. In its place, and while the comma has no usable fix, the car's position is
-used (car_gps_check.SUBSTITUTE_CAR_GPS). With no fresh car GPS (other cars, no frame for 2 s) everything is as before.
+used (car_gps_check.SUBSTITUTE_CAR_GPS). While the car GPS is fresh the two are blended (car_gps_blend.BLEND_CAR_GPS).
+With no fresh car GPS (other cars, no frame for 2 s) everything is as before.
 """
 from __future__ import annotations
 
 import json
 import math
 
+from openpilot.system.bogpilot import car_gps_blend as cgb
 from openpilot.system.bogpilot import car_gps_check as cgc
 from openpilot.system.bogpilot.gps_fix import MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
 from openpilot.system.bogpilot.osm.memparams import MemParams
@@ -53,6 +55,7 @@ class PositionSource:
     self.last_bearing = None
     self.last_comma_t = None
     self.from_car = False          # the last position came from the car's GPS
+    self.blend = cgb.GpsBlend(check) if (check is not None and cgc.SUBSTITUTE_CAR_GPS and cgb.BLEND_CAR_GPS) else None
 
   def _out(self, lat, lon, bearing, from_car):
     if bearing is not None:
@@ -72,11 +75,22 @@ class PositionSource:
     v = validate_fix(lat, lon, has_fix, h_acc, speed, bearing_deg, source)
     if v is None:
       return self._car(fix_t) if fix_t is not None else None
-    if self.check is not None and fix_t is not None and self.check.check(fix_t, v[0], v[1]) == cgc.DISAGREE:
+    verdict = self.check.check(fix_t, v[0], v[1]) if (self.check is not None and fix_t is not None) else None
+    if self.blend is not None and verdict is not None:
+      p = self.blend.comma(fix_t, v[0], v[1], _finite(h_acc), verdict, _finite(speed), v[2])
+      if verdict == cgc.DISAGREE:
+        return self._car(fix_t) if p is None else self._out(p[0], p[1], self._car_bearing(fix_t), True)
+      self.last_comma_t = fix_t
+      return None if p is None else self._out(p[0], p[1], v[2], False)
+    if verdict == cgc.DISAGREE:
       return self._car(fix_t)      # comma fix off the car's position: not used for the map
     if fix_t is not None:
       self.last_comma_t = fix_t
     return self._out(v[0], v[1], v[2], False)
+
+  def _car_bearing(self, t):
+    p = self.check.car_position(t)
+    return None if p is None else p[2]
 
   def car(self, msg):
     """One bogpilotCarGps message. A position only on a new frame while the comma has had no usable fix for
@@ -86,8 +100,11 @@ class PositionSource:
     if not self.check.update_car(msg.frameNanos, msg.latitude, msg.longitude, msg.accuracy, msg.heading, msg.speed):
       return None
     t = self.check.fix.t if self.check.fix is not None else None
+    p = self.blend.car(t) if (self.blend is not None and t is not None) else None
     if t is None or (self.last_comma_t is not None and t - self.last_comma_t <= COMMA_MISSING_S):
       return None
+    if p is not None:
+      return self._out(p[0], p[1], self._car_bearing(t), True)
     return self._car(t)
 
 
