@@ -3335,7 +3335,7 @@ struct Event {
     ONROAD_EVENTS,
     TOUCH,
     BOGPILOT_U_I_EVENT,
-    CUSTOM_RESERVED11,
+    BOGPILOT_CAR_GPS,
     CUSTOM_RESERVED12,
     CUSTOM_RESERVED13,
     CUSTOM_RESERVED14,
@@ -23340,9 +23340,9 @@ public:
   inline bool hasBogpilotUIEvent() const;
   inline  ::cereal::BogPilotUIEvent::Reader getBogpilotUIEvent() const;
 
-  inline bool isCustomReserved11() const;
-  inline bool hasCustomReserved11() const;
-  inline  ::cereal::CustomReserved11::Reader getCustomReserved11() const;
+  inline bool isBogpilotCarGps() const;
+  inline bool hasBogpilotCarGps() const;
+  inline  ::cereal::BogPilotCarGps::Reader getBogpilotCarGps() const;
 
   inline bool isCustomReserved12() const;
   inline bool hasCustomReserved12() const;
@@ -24523,13 +24523,13 @@ public:
   inline void adoptBogpilotUIEvent(::capnp::Orphan< ::cereal::BogPilotUIEvent>&& value);
   inline ::capnp::Orphan< ::cereal::BogPilotUIEvent> disownBogpilotUIEvent();
 
-  inline bool isCustomReserved11();
-  inline bool hasCustomReserved11();
-  inline  ::cereal::CustomReserved11::Builder getCustomReserved11();
-  inline void setCustomReserved11( ::cereal::CustomReserved11::Reader value);
-  inline  ::cereal::CustomReserved11::Builder initCustomReserved11();
-  inline void adoptCustomReserved11(::capnp::Orphan< ::cereal::CustomReserved11>&& value);
-  inline ::capnp::Orphan< ::cereal::CustomReserved11> disownCustomReserved11();
+  inline bool isBogpilotCarGps();
+  inline bool hasBogpilotCarGps();
+  inline  ::cereal::BogPilotCarGps::Builder getBogpilotCarGps();
+  inline void setBogpilotCarGps( ::cereal::BogPilotCarGps::Reader value);
+  inline  ::cereal::BogPilotCarGps::Builder initBogpilotCarGps();
+  inline void adoptBogpilotCarGps(::capnp::Orphan< ::cereal::BogPilotCarGps>&& value);
+  inline ::capnp::Orphan< ::cereal::BogPilotCarGps> disownBogpilotCarGps();
 
   inline bool isCustomReserved12();
   inline bool hasCustomReserved12();
@@ -59110,57 +59110,57 @@ inline ::capnp::Orphan< ::cereal::BogPilotUIEvent> Event::Builder::disownBogpilo
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
-inline bool Event::Reader::isCustomReserved11() const {
-  return which() == Event::CUSTOM_RESERVED11;
+inline bool Event::Reader::isBogpilotCarGps() const {
+  return which() == Event::BOGPILOT_CAR_GPS;
 }
-inline bool Event::Builder::isCustomReserved11() {
-  return which() == Event::CUSTOM_RESERVED11;
+inline bool Event::Builder::isBogpilotCarGps() {
+  return which() == Event::BOGPILOT_CAR_GPS;
 }
-inline bool Event::Reader::hasCustomReserved11() const {
-  if (which() != Event::CUSTOM_RESERVED11) return false;
+inline bool Event::Reader::hasBogpilotCarGps() const {
+  if (which() != Event::BOGPILOT_CAR_GPS) return false;
   return !_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline bool Event::Builder::hasCustomReserved11() {
-  if (which() != Event::CUSTOM_RESERVED11) return false;
+inline bool Event::Builder::hasBogpilotCarGps() {
+  if (which() != Event::BOGPILOT_CAR_GPS) return false;
   return !_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline  ::cereal::CustomReserved11::Reader Event::Reader::getCustomReserved11() const {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED11),
+inline  ::cereal::BogPilotCarGps::Reader Event::Reader::getBogpilotCarGps() const {
+  KJ_IREQUIRE((which() == Event::BOGPILOT_CAR_GPS),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved11>::get(_reader.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::BogPilotCarGps>::get(_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline  ::cereal::CustomReserved11::Builder Event::Builder::getCustomReserved11() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED11),
+inline  ::cereal::BogPilotCarGps::Builder Event::Builder::getBogpilotCarGps() {
+  KJ_IREQUIRE((which() == Event::BOGPILOT_CAR_GPS),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved11>::get(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::BogPilotCarGps>::get(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::setCustomReserved11( ::cereal::CustomReserved11::Reader value) {
+inline void Event::Builder::setBogpilotCarGps( ::cereal::BogPilotCarGps::Reader value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED11);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved11>::set(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::BOGPILOT_CAR_GPS);
+  ::capnp::_::PointerHelpers< ::cereal::BogPilotCarGps>::set(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), value);
 }
-inline  ::cereal::CustomReserved11::Builder Event::Builder::initCustomReserved11() {
+inline  ::cereal::BogPilotCarGps::Builder Event::Builder::initBogpilotCarGps() {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED11);
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved11>::init(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::BOGPILOT_CAR_GPS);
+  return ::capnp::_::PointerHelpers< ::cereal::BogPilotCarGps>::init(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::adoptCustomReserved11(
-    ::capnp::Orphan< ::cereal::CustomReserved11>&& value) {
+inline void Event::Builder::adoptBogpilotCarGps(
+    ::capnp::Orphan< ::cereal::BogPilotCarGps>&& value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::CUSTOM_RESERVED11);
-  ::capnp::_::PointerHelpers< ::cereal::CustomReserved11>::adopt(_builder.getPointerField(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::BOGPILOT_CAR_GPS);
+  ::capnp::_::PointerHelpers< ::cereal::BogPilotCarGps>::adopt(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
 }
-inline ::capnp::Orphan< ::cereal::CustomReserved11> Event::Builder::disownCustomReserved11() {
-  KJ_IREQUIRE((which() == Event::CUSTOM_RESERVED11),
+inline ::capnp::Orphan< ::cereal::BogPilotCarGps> Event::Builder::disownBogpilotCarGps() {
+  KJ_IREQUIRE((which() == Event::BOGPILOT_CAR_GPS),
               "Must check which() before get()ing a union member.");
-  return ::capnp::_::PointerHelpers< ::cereal::CustomReserved11>::disown(_builder.getPointerField(
+  return ::capnp::_::PointerHelpers< ::cereal::BogPilotCarGps>::disown(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 

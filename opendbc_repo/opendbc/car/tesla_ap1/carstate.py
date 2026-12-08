@@ -6,6 +6,7 @@ from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car import DT_CTRL
 from opendbc.car.tesla_ap1.blindspot import Ap1Blindspot, frames_from_vl_all
+from opendbc.car.tesla_ap1.car_gps import CarGps
 from opendbc.car.tesla_ap1.brake_level import BRAKE_LEVEL_MAX_AGE_S, DI_BRAKE_STATE_MAX_AGE_S, brake_level, brake_pedal_state
 from opendbc.car.tesla_ap1.cluster import CLUSTER_ADDRS, COUNTER_SIGNALS, MSG_NAMES
 from opendbc.car.tesla_ap1.hso import ap1_driver_input
@@ -100,6 +101,8 @@ class CarState(CarStateBase):
     # AP1 only. Parser time the base map started reading its current value (> 0); 0 = not valid. The guard trusts the
     # base map only after BASE_MAP_VALID_S at one value (speed_limit.py).
     self.base_map_valid_nanos = 0
+    # The car's own GPS (0x3D8 / 0x2F8, car_gps.py) for the map position cross-check. card sends it; nothing here uses it.
+    self.car_gps = CarGps()
     # AP1 only. The dashboard limit published last step, held when the guard ignores a map-only rise.
     self.dash_hold_ms = 0.0
     # AP1 only. The dashboard and engage limits are worked out only when a frame they read arrives, a freshness window or the base
@@ -354,6 +357,7 @@ class CarState(CarStateBase):
         self._update_speed_limit(cp, cp_cam)
       fp_ret.dashboardSpeedLimit = self._sl_dash
       engage_limit_ms = self._sl_engage
+      self.car_gps.update(cp)      # map position only: a dictionary lookup unless a new 0x3D8 frame arrived
     else:
       engage_limit_ms = 0.0
 
@@ -648,6 +652,8 @@ class CarState(CarStateBase):
       # car without them does not trip canValid (same pattern as cluster RX).
       messages.append(("UI_driverAssistMapData", OPTIONAL))
       messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
+      # The car's own GPS position (car_gps.py, map position cross-check only). Frequency 0, same reason.
+      messages.append(("MCU_locationStatus", OPTIONAL))
       # GTW base-map limit (0x238 mux 3) for the dashboard limit guard. Frequency 0, same reason.
       messages.append(("UI_driverAssistRoadSign", OPTIONAL))
       # EPB EAC allow (0x214) for the EPB revoke fault. Frequency 0, same reason.
@@ -659,6 +665,7 @@ class CarState(CarStateBase):
       # Frequency 0 so missing frames do not trip canValid.
       messages.append(("UI_driverAssistMapData", OPTIONAL))
       messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
+      messages.append(("MCU_locationStatus", OPTIONAL))     # car GPS (car_gps.py), map position cross-check only
       messages.append(("UI_driverAssistRoadSign", OPTIONAL))
       messages.append(("EPB_epasControl", OPTIONAL))
       # 0x208 outside air temperature for regen_aware.py (cold regen ceiling). Frequency 0 (no canValid effect).
