@@ -17,6 +17,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
+from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.comma_consent_page import ConsentCardMici
 
 
 class ReviewTermsPage(TermsPage, NavScroller):
@@ -147,6 +148,7 @@ class DeviceLayoutMici(NavScroller):
 
     self._fcc_dialog: MiciFccModal | None = None
     self._pairing_button = PairBigButton()
+    self._comma_uploads_card = ConsentCardMici()   # BogPilot: the comma upload OK, shown while paired
     self._pending_pairing_grow_animation = False
 
     def power_off_callback():
@@ -190,6 +192,7 @@ class DeviceLayoutMici(NavScroller):
     self._scroller.add_widgets([
       DeviceInfoLayoutMici(),
       self._pairing_button,
+      self._comma_uploads_card,
       review_training_guide_btn,
       cabin_cam_btn,
       terms_btn,

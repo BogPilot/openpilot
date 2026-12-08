@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsLayout
 from openpilot.selfdrive.ui.mici.layouts.offroad_alerts import MiciOffroadAlerts
 from openpilot.selfdrive.ui.mici.onroad.augmented_road_view import AugmentedRoadView
 from openpilot.selfdrive.ui.bogpilot.reverse_camera import ReverseCameraController, enabled_from, is_stock_reverse_gear_screen, read_gear
+from openpilot.selfdrive.ui.bogpilot import comma_consent as comma_consent_ui
 from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.mici.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
@@ -69,6 +70,8 @@ class MiciMainLayout(Scroller):
     self._setup_callbacks()
 
     gui_app.add_nav_stack_tick(self._handle_transitions)
+    # BogPilot: ask before anything goes to the paired comma account (offroad, nothing else open)
+    gui_app.add_nav_stack_tick(lambda: comma_consent_ui.prompt_tick(self))
     gui_app.push_widget(self)
 
     # Start onboarding if terms or training not completed, make sure to push after self

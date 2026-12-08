@@ -15,6 +15,7 @@ from openpilot.selfdrive.ui.ui_state import device, ui_state
 from openpilot.selfdrive.ui.layouts.onboarding import OnboardingWindow
 from openpilot.selfdrive.ui.body.layouts.onroad import BodyLayout
 from openpilot.selfdrive.ui.bogpilot.reverse_camera import ReverseCameraController, enabled_from, is_stock_reverse_gear_screen, read_gear
+from openpilot.selfdrive.ui.bogpilot import comma_consent as comma_consent_ui
 
 
 class MainState(IntEnum):
@@ -57,6 +58,8 @@ class MainLayout(Widget):
     self._setup_callbacks()
 
     gui_app.push_widget(self)
+    # BogPilot: ask before anything goes to the paired comma account (offroad, nothing else open)
+    gui_app.add_nav_stack_tick(lambda: comma_consent_ui.prompt_tick(self))
 
     # Start onboarding if terms or training not completed, make sure to push after self
     self._onboarding_window = OnboardingWindow()

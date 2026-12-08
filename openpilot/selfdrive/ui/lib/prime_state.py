@@ -11,6 +11,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 from openpilot.selfdrive.ui.lib.api_helpers import get_token
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+from openpilot.system.manager import comma_consent
 
 
 class PrimeType(IntEnum):
@@ -44,6 +45,7 @@ class PrimeState:
     self._pairing_provider: Provider | None = Provider(pairing_provider) if pairing_provider is not None else None
     self._pairing_email: str | None = self._params.get("PairingEmail")
     self._commacare = False
+    self._account_id: str | None = None  # BogPilot: identity of the paired account, from this run's account lookup only
 
     set_offroad_alert("Offroad_Pairing", self.prime_type <= PrimeType.UNPAIRED)
 
@@ -98,6 +100,7 @@ class PrimeState:
         provider = Provider(user_id.partition("_")[0])
         email = data.get("email")
         self.set_provider(provider, email)
+        self.set_account(comma_consent.account_id(user_id, email))   # BogPilot: upload consent is per account
     except Exception as e:
       cloudlog.error(f"Failed to fetch pairing provider: {e}")
 
@@ -108,6 +111,34 @@ class PrimeState:
         self._params.put("PrimeType", int(prime_type))
         cloudlog.info(f"Prime type updated to {prime_type}")
         set_offroad_alert("Offroad_Pairing", self.prime_type <= PrimeType.UNPAIRED)
+    if prime_type <= PrimeType.UNPAIRED:
+      self.set_account(None)
+
+  def set_account(self, account: str | None) -> None:
+    """BogPilot: the paired account's identity (a one-way hash) for the comma upload consent; None while unpaired."""
+    with self._lock:
+      if self.prime_type <= PrimeType.UNPAIRED:
+        account = None
+      if account == self._account_id:
+        return
+      self._account_id = account
+    comma_consent.note_account(account)
+
+  def get_account_id(self) -> str | None:
+    with self._lock:
+      return self._account_id
+
+  def _account_lookup_wanted(self) -> bool:
+    """BogPilot: ask comma who the device is paired to only when paired, and then only once per run (and once per new
+    pairing) until the driver allows that account; after that as stock, so the shown account stays current. The
+    pairing state check above keeps its stock cadence, so an unpair or a new pairing is still seen."""
+    if not self.is_paired():
+      return False
+    account = self.get_account_id()
+    if account is None:
+      return True
+    from openpilot.selfdrive.ui.bogpilot.comma_consent import controller
+    return controller().allows(account)
 
   def set_provider(self, provider: Provider | None, email: str | None):
     with self._lock:
@@ -150,7 +181,8 @@ class PrimeState:
     while self._running:
       if not ui_state.started and device._awake:
         self._fetch_prime_status()
-        self._fetch_pairing_provider()
+        if self._account_lookup_wanted():
+          self._fetch_pairing_provider()
 
       interval = self.PAIRED_FETCH_INTERVAL if self.is_paired() else self.FETCH_INTERVAL
       for _ in range(int(interval / self.SLEEP_INTERVAL)):

@@ -9,6 +9,7 @@ from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.onboarding import TrainingGuide
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
+from openpilot.selfdrive.ui.bogpilot import comma_consent as comma_consent_ui
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import multilang, tr, tr_noop
 from openpilot.system.ui.widgets import Widget, DialogResult
@@ -57,6 +58,14 @@ class DeviceLayout(Widget):
                                         callback=lambda: gui_app.push_widget(PairingDialog()))
     self._pair_device_btn.set_visible(lambda: not ui_state.prime_state.is_paired())
 
+    # BogPilot: nothing goes to the paired comma account until the driver allows it here or in the prompt
+    consent = comma_consent_ui.controller()
+    self._comma_uploads_btn = button_item(lambda: f"{tr(comma_consent_ui.ROW_TITLE)}: {tr(consent.status_text())}", lambda: tr("CHANGE"),
+                                          lambda: tr(comma_consent_ui.ROW_DESCRIPTION),
+                                          callback=lambda: comma_consent_ui.open_prompt(consent),
+                                          enabled=lambda: consent.account() is not None)
+    self._comma_uploads_btn.set_visible(lambda: ui_state.prime_state.is_paired())
+
     self._reset_calib_btn = button_item(lambda: tr("Reset Calibration"), lambda: tr("RESET"), lambda: tr(DESCRIPTIONS['reset_calibration']),
                                         callback=self._reset_calibration_prompt)
     self._reset_calib_btn.set_description_opened_callback(self._update_calib_description)
@@ -69,6 +78,7 @@ class DeviceLayout(Widget):
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
       # same words as the comma 4 account / status page; read from the pairing state the UI already keeps
       text_item(lambda: tr("comma connect"), self._connect_status),
+      self._comma_uploads_btn,
       self._pair_device_btn,
       button_item(lambda: tr("Cabin Camera"), lambda: tr("PREVIEW"), lambda: tr(DESCRIPTIONS['cabin_camera']),
                   callback=lambda: gui_app.push_widget(CabinCameraDialog()), enabled=ui_state.is_offroad),
