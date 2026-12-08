@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
 import pyray as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (
@@ -287,9 +288,18 @@ def paint_lead_lock(box: rl.Rectangle, dist: str, color: rl.Color, scissor_paren
   corners = [rect_lrtb(l - o, t - o, l + lw, t + lh), rect_lrtb(rr - lw, t - o, rr + o, t + lh),
              rect_lrtb(l - o, b - lh, l + lw, b + o), rect_lrtb(rr - lw, b - lh, rr + o, b + o)]
 
+  # The three thick rings only show inside the four corner rects. The fast path draws exactly the pixels the per-corner
+  # scissors kept (same raylib corner arcs, the straight sides cut at the same whole-pixel scissor edges) under one
+  # scissor, so a box costs two GPU batch flushes instead of 27. Anything it cannot reproduce exactly takes the
+  # per-corner scissor path below.
+  fast = _lock_corner_clips(corners, scissor_parent, centre, cr, (thick + 6.0, thick + 3.0, thick))
+
   def ring(width: float, c: rl.Color, clipped: bool) -> None:
     if not clipped:
       _ring_centre(centre, cr, width, c)
+      return
+    if fast is not None:
+      _ring_centre_clipped(centre, cr, width, c, fast[0])
       return
     for k in corners:
       k = _clip_to(k, scissor_parent)
@@ -302,12 +312,18 @@ def paint_lead_lock(box: rl.Rectangle, dist: str, color: rl.Color, scissor_paren
       p = scissor_parent
       rl.begin_scissor_mode(int(p.x), int(p.y), int(p.width), int(p.height))
 
+  if fast is not None:
+    bx0, by0, bx1, by1 = fast[1]
+    rl.begin_scissor_mode(bx0, by0, bx1 - bx0, by1 - by0)
   for grow in (6.0, 3.0):
     sh = C(0, 0, 0, 40 if grow > 4 else 60)
     ring(thin + grow, sh, False)
     ring(thick + grow, sh, True)
   ring(thin, color, False)
   ring(thick, color, True)
+  if fast is not None:
+    p = scissor_parent
+    rl.begin_scissor_mode(int(p.x), int(p.y), int(p.width), int(p.height))
 
   if dist:
     tw = text_width(dist, 38, W.BOLD)
@@ -315,6 +331,101 @@ def paint_lead_lock(box: rl.Rectangle, dist: str, color: rl.Color, scissor_paren
     pill = rect(px - tw / 2 - 22, py - 30, tw + 44, 60)
     fill_rounded(pill, 30, C(20, 22, 26, 205))
     draw_text_in_rect_centred(dist, pill, 38, C(255, 255, 255), W.BOLD)
+
+
+_F = np.float32
+_ROUND_SEGMENTS = 24          # stroke_rounded's segment count
+_CORNER_ANGLES = (180.0, 270.0, 0.0, 90.0)   # raylib DrawRectangleRoundedLinesEx corner order: TL, TR, BR, BL
+
+
+def _rounded_lines_geometry(centre: rl.Rectangle, radius: float, width: float):
+  """raylib 6.0 DrawRectangleRoundedLinesEx geometry for stroke_rounded(inflate(centre, width / 2), radius + width / 2,
+  width), in float32 like the C code: (corner centres TL TR BR BL, inner radius, outer radius, sides as (x0, y0, x1, y1)).
+  None when stroke_rounded would draw nothing or take raylib's non-rounded branch."""
+  h = width / 2
+  r = inflate(centre, h)
+  rec = rl.Rectangle(r.x + h, r.y + h, r.width - width, r.height - width)   # stroke_rounded's `inner`, same float32 fields
+  if rec.width <= 0 or rec.height <= 0:
+    return None
+  roundness = _F(_roundness_for(rec.width, rec.height, max(0.0, radius - h)))
+  if roundness <= 0:
+    return None
+  if roundness >= 1:
+    roundness = _F(1)
+  x, y, w, ht = _F(rec.x), _F(rec.y), _F(rec.width), _F(rec.height)
+  ri = (ht * roundness) / _F(2) if w > ht else (w * roundness) / _F(2)
+  if ri <= 0:
+    return None
+  th = _F(width)
+  ro = ri + th
+  half = _F(0.5)
+  xl, xr = (x + ri) + half, ((x + w) - ri) - half
+  yt, yb = (y + ri) + half, ((y + ht) - ri) - half
+  centres = ((xl, yt), (xr, yt), (xr, yb), (xl, yb))
+  sides = (
+    (xl, (y - th) + half, xr, y + half),                         # top: P0 P8 P9 P1
+    ((x + w) - half, yt, ((x + w) + th) - half, yb),            # right: P10 P2 P3 P11
+    (xl, (y + ht) - half, xr, ((y + ht) + th) - half),         # bottom: P13 P12 P4 P5
+    ((x - th) + half, yt, x + half, yb),                         # left: P7 P15 P14 P6
+  )
+  return centres, ri, ro, sides
+
+
+def _roundness_for(w: float, h: float, radius: float) -> float:
+  m = min(w, h)
+  if m <= 0:
+    return 0.0
+  return max(0.0, min(1.0, 2.0 * radius / m))
+
+
+def _lock_corner_clips(corners, parent, centre, cr, widths):
+  """Whole-pixel scissor rects of the four corners (exactly what the per-corner path passes to BeginScissorMode) and
+  their bounding box, or None when the fast path would not match it pixel for pixel: no parent clip, a corner cut by
+  the view, or a corner arc reaching a corner rect's inner edges (the box would be implausibly small)."""
+  if parent is None:
+    return None
+  clips = []
+  for k in corners:
+    kk = _clip_to(k, parent)
+    if kk is None or (kk.x, kk.y, kk.width, kk.height) != (k.x, k.y, k.width, k.height):
+      return None
+    x0, y0 = int(k.x), int(k.y)
+    clips.append((x0, y0, x0 + int(math.ceil(k.width)), y0 + int(math.ceil(k.height))))
+  for wd in widths:
+    g = _rounded_lines_geometry(centre, cr + wd / 2, wd)
+    if g is None:
+      return None
+    (tl, tr, br, bl), _ri, ro, _sides = g
+    # each arc must sit inside its own corner rect apart from the outer edges, which the shared box clips the same way
+    if not (tl[0] < clips[0][2] and tl[1] < clips[0][3] and tr[0] > clips[1][0] and tr[1] < clips[1][3]
+            and br[0] > clips[3][0] and br[1] > clips[3][1] and bl[0] < clips[2][2] and bl[1] > clips[2][1]):
+      return None
+  bbox = (min(c[0] for c in clips), min(c[1] for c in clips), max(c[2] for c in clips), max(c[3] for c in clips))
+  if not (clips[0][0] == clips[2][0] == bbox[0] and clips[1][2] == clips[3][2] == bbox[2]
+          and clips[0][1] == clips[1][1] == bbox[1] and clips[2][3] == clips[3][3] == bbox[3]):
+    return None
+  return clips, bbox
+
+
+def _ring_centre_clipped(centre: rl.Rectangle, radius: float, width: float, color: rl.Color, clips) -> None:
+  """_ring_centre(), but only the parts inside the four corner clip rects (TL, TR, BL, BR as built in paint_lead_lock)."""
+  if color.a == 0 or width <= 0:
+    return
+  g = _rounded_lines_geometry(centre, radius + width / 2, width)
+  if g is None:
+    return
+  centres, ri, ro, sides = g
+  # corner rect order in paint_lead_lock is TL, TR, BL, BR; raylib's arc order is TL, TR, BR, BL
+  for arc, clip in ((0, 0), (1, 1), (2, 3), (3, 2)):
+    cx, cy = centres[arc]
+    a0 = _CORNER_ANGLES[arc]
+    rl.draw_ring(rl.Vector2(float(cx), float(cy)), float(ri), float(ro), a0, a0 + 90.0, _ROUND_SEGMENTS, color)
+    X0, Y0, X1, Y1 = clips[clip]
+    for sx0, sy0, sx1, sy1 in sides:
+      px0, py0 = max(float(sx0), X0), max(float(sy0), Y0)
+      px1, py1 = min(float(sx1), X1), min(float(sy1), Y1)
+      if px1 > px0 and py1 > py0:
+        rl.draw_rectangle_rec(rl.Rectangle(px0, py0, _F(px1) - _F(px0), _F(py1) - _F(py0)), color)
 
 
 def _ring_centre(centre: rl.Rectangle, radius: float, width: float, color: rl.Color) -> None:
