@@ -1474,3 +1474,63 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Why: the Pedal is the only gas source in Pre-AP pedal longitudinal; the panda should not let gas through on a pedal whose frames it cannot trust. In every Pre-AP drive log on hand all 0x552 frames had a valid checksum, and the counter skipped at most one step at a time (5 single skips, all during the pedal's startup fault), so the counter state never passed 1 of 5.
 - Safety-relevant: yes, it can only block an enabled pedal command (no new allow path).
 - Tests: `opendbc_repo/opendbc/safety/tests/test_tesla_preap_pedal_integrity.py`; `test_tesla_preap.py` now sends a valid counter and checksum on GAS_SENSOR.
+
+## Map position: comma GPS cross-checked against the car's own GPS (map lookups only)
+- Platforms: AP1 Model S and Model X, Pre-AP Model S (when the car sends 0x3D8). Other cars and devices are unchanged.
+- Reference behavior: stock 0.11.2 has no map position consumer; BogPilot's mapd feed (`osm/gps_feed.py`) and Mapbox filler
+  (`osm/consumer.OwnGps`) used the comma fix as is. The comma 3X modem GPS reports no horizontal accuracy, so a fix that jumps
+  20-94 m (seen in bench drives) still says it is good and can put the lookup on the wrong road.
+- Our behavior: carstate reads 0x3D8 `MCU_locationStatus` (frequency 0) and the 0x2F8 heading / speed it already reads
+  (`opendbc_repo/opendbc/car/tesla_ap1/car_gps.py`), decoded only on a new frame. card sends it as `bogpilotCarGps` (new
+  service on the `CustomReserved11` id, about 1 Hz, **not logged**: it is a position). The mapd feed and the Mapbox filler
+  (`gps_feed.PositionSource`, `system/bogpilot/car_gps_check.py`) move the car fix forward along its heading by its speed times
+  (comma time - frame time + lag), the lag being the running median of the measured along-track gap (0.6 s until 3 pairs, kept
+  in 0-1.5 s), and reject a comma fix more than 20 m from it (plus speed x lag uncertainty along track). A rejected fix, and the
+  time the comma has no usable fix, use the moved car position instead (`SUBSTITUTE_CAR_GPS`). A car fix older than 2 s, with
+  no or saturated accuracy (0 or over 25 m), without a fresh 0x2F8, or standing still while the car moves is not used: the feed
+  behaves as before. Staleness, the 30 m comma limit and the trusted-heading rule are unchanged.
+- Why: on twelve recorded study segments from two comma devices the check rejected 0 of 649 healthy comma fixes
+  (largest healthy gap 11.5 m) and 15 of the 16 fixes more than 25 m off (the one missed comes before the first heading frame of
+  a cut log segment). On the bench jump segment the map position error during the jump fell from 61 m median (94 m max) to
+  3 m median. 20 m sits between the healthy gaps (11.5 m max) and the bench jumps (22.7 m and up).
+- Not used for: steering, longitudinal control directly, the clock (timed), the no-GPS alert, athena, logs. Only the map
+  position feeds read `bogpilotCarGps`; a test enforces it. Speed caps from the map (Map Curve Speed, map speed limits) keep
+  all their limits: they can only lower speed and never go above the set speed or a stalk tap.
+- Not done: qcomgpsd still leaves `horizontalAccuracy` unset. The modem's position report (with its error ellipse) is not in
+  the logs, so a value taken from it could not be checked against real drives.
+- Safety-relevant: no new command path. The native processes that compile the service list were not rebuilt; the new service
+  is Python only and not logged, so they never need it.
+- Tests: `openpilot/system/bogpilot/tests/test_car_gps_check.py`, `opendbc_repo/opendbc/car/tesla_ap1/tests/test_car_gps.py`,
+  `openpilot/selfdrive/car/tests/test_bogpilot_car_gps.py`, additions in `osm/tests/test_gps_feed.py`, `test_supervisor.py`,
+  `test_consumer.py`.
+- Blend (`system/bogpilot/car_gps_blend.py`, `BLEND_CAR_GPS`, on): while the car fix is fresh, the map position is a small
+  Kalman filter over both fixes instead of the comma fix alone, run only when a fix arrives (no timer). Predict: constant
+  velocity from the newest GPS speed and heading, deliberately loose (`ACCEL_SIGMA` 15) because both GPS errors last seconds and
+  the GPS headings lag turns. Comma fix: 3 m (1 sigma per axis; its own accuracy when it reports one); a fix the 20 m check
+  rejects is not used. Car fix: the lag-corrected position, 2.5 m across the road (or its own accuracy when worse) and more
+  along it (speed x lag uncertainty). No fresh car fix: the filter is dropped and the comma fix is used as before; a car fix
+  more than 20 m from the estimate, or a gap over 2.5 s, restarts it. `BLEND_CAR_GPS = False` gives the cross-check only.
+- Why the blend: measured on two whole bench drives (48 min) and the twelve study segments, each source judged against dead
+  reckoning (wheel speed + gyro) pinned to the other source. Both give a new position once a second; the car fix had no gap over 1.02 s, the comma one
+  of 5 s and, on one drive, no fix for the first 2 minutes. Lag-corrected car fix vs comma fix, median / p90 / max: 4.4 / 7.6 / 19 m vs 4.5 / 8.1 / 51 m and 4.3 / 8.2 / 19 m vs
+  4.7 / 9.2 / 23 m on the drives, 2.3-2.8 / 5.8-7.1 / 14-15 m vs 3.4-3.8 / 6.9-7.5 / 91-97 m on the study segments. The comma
+  stepped more than 15 m off its dead-reckoned path 10 times, the car never more than 4 m; parked, the car fix stands still
+  and the comma wanders (up to 40 m). The car's own accuracy number (1.4-1.8 m nearly always) is two to five times better
+  than its measured error and does not follow it, so the weights are fixed numbers. Without lag correction the car fix is
+  worse than the comma (8-12 m median): the car fix arrives 0.9 s after the comma's, about 1.5 s after the wheel speed.
+- Blend replay (same segments, the moments the map gets a position): with a healthy comma, median / p90 / max 2.4 / 5.3 /
+  11.9 m vs 3.2 / 6.1 / 11.3 m for the comma alone against the reference pinned to both sources, 3.2 / 6.0 / 10.1 vs 4.2 /
+  7.5 / 10.0 m against the car-pinned one and 2.8 / 5.8 / 14.2 vs 2.8 / 5.9 / 13.3 m against the comma-pinned one (the
+  comma's own anchor, so the comma cannot lose there). With the comma off by more than 10 m: 5.4 / 9.8 / 20 m vs 9.4 / 22 / 96 m
+  (cross-check alone 8.8 / 12.4 / 23 m). The published track is also smoother (step beyond dead reckoning 0.7 / 1.8 m vs
+  1.0 / 2.7 m). Tests: `openpilot/system/bogpilot/tests/test_car_gps_blend.py`.
+- Roll-out (all public Tesla branches): blend and car position stand-in on by default. One repeated car frame while moving
+  (the car GPS updates once a second out of step with its frame, so a frame now and then carries the previous position and
+  the next catches up; 1.6% of frames on random drives) is kept with the time of the frame it first came in and moved
+  forward by the whole time since (`MAX_REPEATS` 1); two or more in a row are not live. Pre-AP sends the same 0x3D8 /
+  0x2F8 frames on bus 0 at 1 Hz as AP1 (checked on a full Pre-AP log); its lag is not measured, so it starts from the AP1
+  0.6 s and learns its own per drive. comma 3X (qcomgpsd `gpsLocation`, no accuracy) and comma 4 / u-blox
+  (`gpsLocationExternal`, its own accuracy) go through the same feed.
+- More drives: over 314 drive starts the car fix was usable 0.4 s median (1.2 s max) after the device started, the comma's
+  first fix 10 s median (126 s p90, 4% none within 5 min). Over 199 random one-minute segments the lag-corrected car fix
+  and the comma fix were within 0.3-0.9 m of each other in median error (car slightly better, both about 3 m / 7-8 m p90).
