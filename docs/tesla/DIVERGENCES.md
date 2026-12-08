@@ -1181,20 +1181,41 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Credits: NAP, Tinkla/BogGyver.
 
 ## card: no Pre-AP param file IO in the 100 Hz step
-- Platforms: Pre-AP only. AP1 and an unknown car are unchanged.
+- Platforms: Pre-AP only for the param snapshot. The personality-button message (below) applies to every car.
 - Reference behavior: stock card does no file IO per step; NAP and BogPilot 0.9.7 Pre-AP code read and write param files
   from the control step. 92aa9ee1f reads `OnroadDistanceButtonPressed` on every 100 Hz card step and has no step-overrun
   counter. 07e8bd68f moved that Params read to the 10 Hz params thread; its log-only step-overrun counter was later removed (it timed
   the wait for pandad's CAN packet, not card's work, and nothing read it).
 - Our behavior: Pre-AP param reads in card's step come from an in-memory snapshot that a background thread refreshes every
   0.1 s, and writes are flushed by that thread (`opendbc_repo/opendbc/car/tesla_ap1/preap/params.py` StepCache; values are
-  never logged). On Pre-AP only, `OnroadDistanceButtonPressed` is read in card's params thread (10 Hz), so a Traffic Mode
-  long-press can register up to about 0.1 s later. AP1 and unknown cars keep the 92aa9ee1f path:
-  the button is read every 100 Hz step.
+  never logged). The on-screen personality button no longer goes through Params on any car: the UI sends a `bogpilotUIEvent`
+  message (press, release, and every 0.2 s while held) and card reads it from its own SubMaster
+  (`openpilot/selfdrive/car/ui_events.py`), so there is no file read for it at any rate and no flash write per tap. card
+  treats the button as released after 0.6 s without a message, so a UI that dies mid-press cannot leave the Traffic Mode
+  hold running. The `OnroadDistanceButtonPressed` key is still declared but is not written or read.
 - Why: file IO in the 100 Hz loop can stall a step on Pre-AP. AP1 keeps the last good build's behaviour.
 - Safety-relevant: no (button timing; does not change control).
 - Tests: `test_preap_params_step_cache.py`,
   `openpilot/selfdrive/car/tests/test_preap_distance_button_read.py`.
+- Credits: BogPilot.
+
+## selfdrived: informational alerts at 20 Hz
+- Platforms: all BogPilot cars (the dispatchers are ours; stock selfdrived is untouched apart from the two call sites).
+- Reference behavior: stock selfdrived has no optional or driver-feedback alerts. 92aa9ee1f evaluated both BogPilot
+  dispatchers (Green Light and Lead Departed; forced stop, follow distance, Traffic Mode, speed limit changed, loud blind spot,
+  turning, no lane, crash text, custom startup) on every 100 Hz frame.
+- Our behavior: `selfdrive/selfdrived/alert_rate.py` evaluates them on every 5th frame (20 Hz); the optional pair also on every
+  modelV2 frame, which is the only input they used. Between evaluations the level alerts of the last evaluation are added
+  again each frame, so AlertManager sees the same gapless run. A change of engaged state, blind-spot block, a stopped core
+  process, no-lane geometry, the unit setting or the startup message, and a gas or accel press during a forced stop, are
+  handled on the same frame. A few per-frame imports and one Params read were also hoisted or gated (AP1 stalk hold checks run
+  only when a hold bit is set). Stock events, the state machine, steer saturated, FCW, driver monitoring, commIssue and the
+  stock alert add/process path are unchanged and keep their timing.
+- Cost: our alerts appear up to 40 ms later; the 1 s follow-distance banner can also end up to 80 ms later (replay of 57 logs: largest
+  shift 70 ms, selfdriveState enabled/state never differs).
+- Why: selfdrived shares core 4 with card and controlsd; these dispatchers were about a quarter of its step.
+- Safety-relevant: no (informational alerts only).
+- Tests: `openpilot/selfdrive/selfdrived/tests/test_alert_rate.py`.
 - Credits: BogPilot.
 
 ## Pre-AP regen-limit alert (alert only)
@@ -1311,7 +1332,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Platforms: file-backed keys under `/data/params_bogpilot` (`opendbc_repo/opendbc/car/tesla_ap1/preap/params.py`).
   The AP1/unknown card path does not use this helper: `start_step_cache()` runs only for
   `TESLA_PREAP_MODELS`, and the 92aa9ee1f 100 Hz `OnroadDistanceButtonPressed` read
-  goes through openpilot Params, not these files.
+  (now replaced by the `bogpilotUIEvent` message) went through openpilot Params, not these files.
 - Reference behavior: 07e8bd68f added the 10 Hz StepCache so the Pre-AP 100 Hz step does no
   `/data` file IO. `_write_text_file` still called `Path.write_text`, which truncates the file
   before writing, so a concurrent reader can see empty text and fall back to the default.
