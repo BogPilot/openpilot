@@ -28,6 +28,7 @@ from opendbc.car.tesla_ap1.hso import ap1_driver_input
 from opendbc.car.tesla_ap1.steer_rate import SteerRateFallback
 from opendbc.car.tesla_ap1 import trims
 from opendbc.car.tesla_ap1.pedal_signals import pedal_position
+from opendbc.car.tesla_ap1.car_gps import CarGps
 from opendbc.car.tesla_ap1.speed_limit import dashboard_speed_limit_ms, frame_fresh, fresh_until_nanos, last_frame_nanos, parser_now_nanos
 from opendbc.car.tesla_ap1.values import BUTTONS, CANBUS, DBC, DOORS, GEAR_MAP
 from opendbc.car.tesla_ap1.preap.calib import is_pedal_calibrated, pedal_can_bus
@@ -152,6 +153,8 @@ class PreApCarState(CarStateBase):
     self._sl_stamps = None       # parser times of the last 0x3C8 and 0x2F8 frames it was worked out from
     self._sl_now = 0             # parser time of the step it was worked out on
     self._sl_due = float("inf")  # parser time from which the result can change without a frame
+    # The car's own GPS (0x3D8 / 0x2F8, car_gps.py) for the map position cross-check. card sends it; nothing here uses it.
+    self.car_gps = CarGps()
 
   # openpilot raises buttonEnable only from the pull decision (up/down tips must not engage: the panda arms on a pull).
   def update_button_enable(self, buttonEvents):
@@ -473,6 +476,7 @@ class PreApCarState(CarStateBase):
     if self._speed_limit_due(cp):
       self._update_speed_limit(cp)
     fp_ret.dashboardSpeedLimit = self._sl_dash
+    self.car_gps.update(cp)        # map position only: a dictionary lookup unless a new 0x3D8 frame arrived
 
     self.msg_stw_actn_req = copy.copy(cp.vl["STW_ACTN_RQ"])
 
@@ -585,6 +589,7 @@ class PreApCarState(CarStateBase):
       ("SDM1", 10),
       ("UI_driverAssistMapData", OPTIONAL),
       ("UI_gpsVehicleSpeed", OPTIONAL),
+      ("MCU_locationStatus", OPTIONAL),     # car GPS (car_gps.py), map position cross-check only
     ]
     if get_bool(PreApParamKeys.HAS_IBOOSTER):
       # iBooster swap: 0x554 on bus 0, frequency 0 like Tinkla (carstate.py:653-662@501c7de), so canValid never depends on it.

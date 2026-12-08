@@ -7,6 +7,7 @@ shared fields here. isParked is gearShifter == park (bogpilot_card.py:281). AP1-
 """
 from __future__ import annotations
 
+from opendbc.car.tesla_ap1.car_gps import CarGps
 from openpilot.cereal import custom, messaging
 
 # field names shared by custom.BogPilotCarStateMsg and car.CarState.BogPilotCarState
@@ -27,6 +28,18 @@ def bogpilot_car_state(CS):
     setattr(fpcs, name, getattr(bp, name))
   fpcs.isParked = str(CS.gearShifter) == "park" or bool(bp.isParked)
   return fpcs
+
+
+def bogpilot_car_gps_msg(car_state, last_sent: int, valid: bool):
+  """(bogpilotCarGps or None, frame time sent) from carstate's CarGps (opendbc tesla_ap1/car_gps.py): one message per new
+  0x3D8 frame, none on a car without it. Map position cross-check only."""
+  car_gps = getattr(car_state, "car_gps", None)
+  if not isinstance(car_gps, CarGps) or not car_gps.frame_nanos or car_gps.frame_nanos == last_sent:
+    return None, last_sent
+  msg = messaging.new_message("bogpilotCarGps")
+  msg.valid = bool(valid)
+  car_gps.fill(msg.bogpilotCarGps)
+  return msg, car_gps.frame_nanos
 
 
 def bogpilot_car_state_msg(CS):
