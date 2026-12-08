@@ -4,10 +4,15 @@ This branch (`bogpilot-tesla-c3`) is maintained on its own for the comma 3 (devi
 Shared files are edited in place, support for the comma 3X (tizi) and comma 4 (mici) is dropped on this branch, and
 anything that is not a comma 3 must fail closed. The comma 3X and comma 4 branches are not changed by anything here.
 
-Synced with bogpilot-tesla-fix at: `41b7570533cd3d5f7651083e801d66b1daa8601e`
+Synced with bogpilot-tesla-fix at: `25049c50aaede6f0fce12a89d485650562fe40b7`
+
+The commit above is the tip of `bogpilot-tesla` (= `bogpilot-tesla-fix` at `4a68a686a3cc` plus one README commit).
+Ported from `41b7570` to it: all commits except three, which are left out on purpose: `861e4421b6fa` (native
+processes rebuilt for the newer AGNOS), `4a68a686a3cc` (H7 panda firmware and libpanda), `25049c50aaed` (README and
+comma 3X / comma 4 media). See "Upstream commits left out on the comma 3".
 
 References:
-- BogPilot `bogpilot-tesla-fix` at the commit above: the base. Every entry below is a difference from it.
+- BogPilot `bogpilot-tesla` at the commit above: the base. Every entry below is a difference from it.
 - comma `release-tici` at `551d088497144425feb14299c6d725b63f1b942e` (openpilot 0.10.0, the stock comma 3 release,
   MIT licence, Copyright (c) 2018, Comma.ai, Inc.). comma code reused from it is credited in the entry that uses it.
 
@@ -112,6 +117,16 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `openpilot/selfdrive/locationd/models/generated/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `openpilot/system/loggerd/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
+
+- `docs/media/bogpilot_ui_demo_comma3x_regen_bar_github.mp4`: "Upstream commits left out on the comma 3".
+- `docs/media/bogpilot_ui_demo_comma4_regen_bar_github.mp4`: "Upstream commits left out on the comma 3".
+- `docs/media/bogpilot_ui_regen_clip_comma3x_github.mp4`: "Upstream commits left out on the comma 3".
+- `docs/media/bogpilot_ui_replay_poster_c3x_*.png`: "Upstream commits left out on the comma 3".
+- `docs/media/bogpilot_ui_replay_poster_c4_*.png`: "Upstream commits left out on the comma 3".
+- `panda/board/obj/**`: H7 prebuilt kept at the earlier build, "Upstream commits left out on the comma 3".
+- `panda/tests/libpanda/libpanda.so`: "Upstream commits left out on the comma 3".
+- `openpilot/selfdrive/controls/tests/test_params_flash_writes.py`: "Upstream tests: neutral temp dir prefix".
+- `openpilot/selfdrive/controls/tests/test_phase3_speed_control.py`: "Upstream tests: neutral temp dir prefix".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -758,3 +773,34 @@ ION builds. Release-artifact gate: pending.
   start needless DFU reflashes. Unverified on comma 3 hardware.
 - Tests: `test_c3_pandad_usb_access.py` (probe states, logged identity, one bounded chmod on that node only, refusals,
   pandad state machine), `test_c3_agnos_usb_access.py` (image facts, each broken fact reported, refresh round trip).
+
+## Upstream commits left out on the comma 3
+- Platforms: comma 3 only. The comma 3X and comma 4 branches take these commits unchanged.
+- Reference behaviour: `bogpilot-tesla` at the sync commit includes `861e4421b6fa` (bridge, pandad, camerad, encoderd
+  and loggerd rebuilt for the newer AGNOS used by the comma 3X and comma 4), `4a68a686a3cc` (H7 panda and body
+  firmware, `panda/board/obj/version` and `gitversion.h`, and `panda/tests/libpanda/libpanda.so`) and `25049c50aaed`
+  (README rewrite with comma 3X and comma 4 UI videos and posters under `docs/media/`).
+- Our behaviour: none of the three is taken. The five native processes and `libparams_c.so` stay the AGNOS 18.4
+  builds listed in "Rebuilt prebuilts for AGNOS 18.4 userspace", rebuilt from the synced source (pandad is the USB
+  build). The comma 3 runs the F4 image from `panda_tici/`, so the H7 prebuilt in `panda/board/obj/` stays at the
+  earlier build (see "H7 panda identity checks retired on the comma 3"), and the F4 image is rebuilt from the synced
+  safety source. The README keeps its comma 3 section, and the comma 3X / comma 4 media are not shipped. The
+  `libparams_c.so` change in `7771f97` (Adaptive Accel Near Lead default on) is also not taken as a binary: the source
+  is ported, the library is rebuilt for AGNOS 18.4.
+- Why: the newer-AGNOS natives do not run on AGNOS 18.4 userspace and would replace the USB pandad; the H7 firmware
+  is not used by this device; the media show other devices.
+- Safety-relevant: yes for the panda firmware (the F4 image must carry the same safety source as upstream:
+  `opendbc/safety/modes/tesla_preap.h` from 0669544). Release integrity is checked by the F4 prebuilt guard and the
+  firmware evidence gate.
+- Tests: `tools/bogpilot/tests/test_c3_divergence_report.py`, `test_panda_tici_prebuilt_guard.py::test_real_tree`.
+
+## Upstream tests: neutral temp dir prefix
+- Platforms: comma 3 (tests only).
+- Reference behaviour: upstream `34d958e` and `e6bdb78` create their temporary directories in
+  `test_phase3_speed_control.py` and `test_params_flash_writes.py` with a prefix that looks like an internal work-item
+  id.
+- Our behaviour: the prefix is `ram_params_mem_`. Nothing else in the two tests changes (commit `9c6cd2d` on the
+  port branch).
+- Why: the public-code hygiene rules do not allow identifiers that look like ticket numbers in tracked files.
+- Safety-relevant: no.
+- Tests: the two files above.
