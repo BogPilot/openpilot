@@ -258,6 +258,12 @@ def after_defaults(params, *, file_root: Path | None = None, startup: StartupRes
   except Exception as exc:
     result.errors.append(f"legacy-tesla-ce-off: {type(exc).__name__}")
   try:
+    from openpilot.common.bogpilot_ap1_profile import apply_legacy_tesla_adaptive_lead_on_once
+    changed = apply_legacy_tesla_adaptive_lead_on_once(params, bogpilot_dir=directory)
+    result.events.append(f"legacy-tesla-aal:{len(changed)}")
+  except Exception as exc:
+    result.errors.append(f"legacy-tesla-aal: {type(exc).__name__}")
+  try:
     from openpilot.common.bogpilot_ap1_profile import force_ap1x_op_long_on_once
     forced = force_ap1x_op_long_on_once(params, bogpilot_dir=directory)
     result.events.append(f"ap1x-long-on:{int(forced)}")

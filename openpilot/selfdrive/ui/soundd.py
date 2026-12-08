@@ -21,6 +21,7 @@ try:
   from openpilot.selfdrive.ui.bogpilot.alert_volumes import (
     BOGPILOT_VOLUME_DEFAULTS,
     VOLUME_PARAM_KEYS,
+    alert_volume_key,
     resolve_alert_gain,
   )
 except Exception:  # pragma: no cover - keep stock soundd usable without the package
@@ -48,6 +49,9 @@ except Exception:  # pragma: no cover - keep stock soundd usable without the pac
     if key in ("PromptVolume", "PromptDistractedVolume", "WarningSoftVolume", "WarningImmediateVolume"):
       return max(frac, ambient) if ambient == ambient and ambient > 0 else frac
     return frac
+
+  def alert_volume_key(sound_key, alert_type, percents):
+    return sound_key
 
 import os
 from pathlib import Path
@@ -179,6 +183,7 @@ class Soundd:
 
     self.selfdrive_timeout_alert = False
     self.pending_stop = False
+    self._bp_alert_type = ""  # alertType of the alert that started the current sound (kept through a looping tail)
 
     self.spl_filter_weighted = FirstOrderFilter(0, 2.5, FILTER_DT, initialized=False)
     self._bp_ambient_volume = MIN_VOLUME
@@ -269,6 +274,8 @@ class Soundd:
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
       new_alert = sm['selfdriveState'].alertSound.raw
+      if new_alert != AudibleAlert.none:
+        self._bp_alert_type = sm['selfdriveState'].alertType
       self.update_alert(new_alert)
     elif check_selfdrive_timeout_alert(sm):
       self.update_alert(AudibleAlert.warningImmediate)
@@ -318,7 +325,7 @@ class Soundd:
 
         # BogPilot: per-alert volumes (BogPilot defaults — engage/disengage audible)
         if self.current_alert != AudibleAlert.none:
-          key = _VOLUME_ALERT_KEYS.get(self.current_alert)
+          key = alert_volume_key(_VOLUME_ALERT_KEYS.get(self.current_alert), self._bp_alert_type, self._bp_volume_percents)
           if key is None:
             self.current_volume = self._bp_ambient_volume
           else:

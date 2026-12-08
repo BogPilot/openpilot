@@ -251,7 +251,7 @@ def test_alert_volume_floors_unchanged():
   from openpilot.selfdrive.ui.bogpilot import phase2_sounds as ps
   floors = {k: lo for k, _t, lo, _hi in ps.VOLUME_ROWS}
   assert floors == {"DisengageVolume": 0, "EngageVolume": 0, "PromptVolume": 25, "PromptDistractedVolume": 25,
-                    "RefuseVolume": 0, "WarningSoftVolume": 25, "WarningImmediateVolume": 25}
+                    "RefuseVolume": 0, "RegenLimitVolume": 0, "WarningSoftVolume": 25, "WarningImmediateVolume": 25}
   assert ps.WARNING_FLOOR == 25 and set(ps.WARNING_FLOOR_KEYS) == set(av.SAFETY_FLOOR_KEYS)
   assert av.SAFETY_FLOOR_PERCENT == 25 and av.WARNING_IMMEDIATE_MIN_PERCENT == 25
   for key in av.SAFETY_FLOOR_KEYS:
