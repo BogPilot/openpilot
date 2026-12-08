@@ -304,7 +304,7 @@ class LongitudinalPlanner:
       self.mpc.source = {"mpc": self.mpc.source, "e2e": LongitudinalPlanSource.e2e}.get(winner, LongitudinalPlanSource.cruise)
     else:
       output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
-    # A stop in force is released only after 0.75 s of continuous launch request (no brake hunting at a stopped lead).
+    # A stop in force is released only after STOP_HOLD_S (0.45 s) of continuous launch request (no brake hunting at a stopped lead).
     self.output_should_stop = self.stop_hold.update(v_ego, any(should_stop for _, _, should_stop in candidates))
     output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
     output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
