@@ -166,7 +166,7 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
 
 - **comma connect and log upload.** This branch includes comma connect (registration, QR pairing, uploads, the Connect
   link and the live cabin camera view with the car off). Uploads and the Connect link start only once the device is paired
-  to a comma account. It also includes an optional menu to upload sanitized rlogs from the device to BogPilot servers.
+  to a comma account and you allow uploads to that account on the device. It also includes an optional menu to upload sanitized rlogs from the device to BogPilot servers.
   See Privacy below.
 - **Pedal gauge** (Pedals on Screen, default On): three bars for brake, regen and acceleration while openpilot
   longitudinal is active. Display only.
@@ -199,15 +199,19 @@ Read this before you drive.
 ## Privacy
 
 This branch includes comma connect, as in stock openpilot 0.11.2, and an optional way to send logs to BogPilot. Nothing
-goes to comma until the device is paired, and nothing goes to BogPilot unless you turn the log upload on.
+goes to comma until the device is paired and you allow it on the device, and nothing goes to BogPilot unless you turn the
+log upload on.
 
 - **Registration.** The device registers with comma (api.commadotai.com) on its first boot, so that first boot needs
   internet.
 - **Pairing.** Pair the device with a comma account from Pair Device in Device settings on the comma 3X, or pair to
   connect on the device page on the comma 4. The pairing QR code is made on the device, so you can pair before anything
   else is sent. Pairing is optional.
-- **comma connect, only once paired.** Until the device is paired it sends no logs to comma and the comma connect link
-  stays off. Once it is paired (no restart needed) it works as stock openpilot does: the small qlog and qcamera files of
+- **comma connect, only once paired and allowed.** Until the device is paired it sends no logs to comma and the comma
+  connect link stays off. Once it is paired, the device names the comma account it is paired to and asks first (Allow
+  uploads to this account, or Don't upload). A used device can still be paired to the person who had it before, so check the
+  account. Pairing to a different account asks again, and you can change your answer in Device settings. Once you allow
+  it (no restart needed) it works as stock openpilot does: the small qlog and qcamera files of
   each drive and the boot log upload to comma, raw logs and full video are sent only when you ask for them in comma
   connect, and the cabin camera can be streamed live from comma connect while the car is off.
 - **NoLogging.** With NoLogging on, nothing is recorded, so there is nothing to upload.
