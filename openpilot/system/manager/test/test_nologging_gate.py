@@ -69,8 +69,16 @@ def _load(name, rel):
 
 
 @pytest.fixture
-def env(monkeypatch):
+def env(monkeypatch, tmp_path):
+  return make_env(monkeypatch, tmp_path)
+
+
+def make_env(monkeypatch, tmp_path):
+  """process_config / helpers / nologging loaded with the stand-ins (also used by test_comma_consent)."""
   FakeParams.store = {}
+  # the comma upload consent files (system/manager/comma_consent.py) live in a temp dir here
+  monkeypatch.setenv("BOGPILOT_PARAMS_DIR", str(tmp_path / "params_bogpilot"))
+  monkeypatch.setenv("BOGPILOT_COMMA_ACCOUNT_PATH", str(tmp_path / "shm" / "bogpilot_comma_account"))
   stubs = {
     "openpilot.common.params": _module("openpilot.common.params", Params=FakeParams),
     "openpilot.common.hardware": _module("openpilot.common.hardware", PC=False, COMMA_HARDWARE=True),
@@ -103,6 +111,15 @@ def _running(pc, started, cp=CP_CAR):
 
 def _set(**vals):
   FakeParams.store.update({k: str(v) for k, v in vals.items()})
+
+
+def _allow_comma(prime=0):
+  """Paired, the account named by this boot's account lookup, and the driver allowed uploads to it on the device."""
+  from openpilot.system.manager import comma_consent
+  account = comma_consent.account_id("google_synthetic000a", None)
+  _set(PrimeType=prime)
+  comma_consent.note_account(account)
+  comma_consent.save_choice(True, account)
 
 
 def test_default_off_launches_logging_as_before(env):
@@ -147,7 +164,8 @@ def test_no_separate_qcamera_encoder_process(env):
 
 
 def test_nologging_keeps_the_comma_connect_link(env):
-  _set(DeviceManagement=1, NoLogging=1, PrimeType=0)
+  _allow_comma()
+  _set(DeviceManagement=1, NoLogging=1)
   assert "manage_athenad" in _running(env.pc, True) and "manage_athenad" in _running(env.pc, False)
 
 
@@ -163,10 +181,12 @@ def test_nothing_goes_to_comma_until_paired(env, started, prime):
 
 @pytest.mark.parametrize("started", [True, False])
 @pytest.mark.parametrize("prime", [0, 1, 3, 5])
-def test_uploader_and_athenad_start_once_paired_without_a_restart(env, started, prime):
+def test_uploader_and_athenad_start_once_paired_and_allowed_without_a_restart(env, started, prime):
   before = _running(env.pc, started)
   assert "uploader" not in before and "manage_athenad" not in before
   _set(PrimeType=prime)   # what the UI's PrimeState writes when comma reports the device as paired
+  assert not {"uploader", "manage_athenad"} & _running(env.pc, started)   # paired alone is not enough: the driver's OK
+  _allow_comma(prime)
   after = _running(env.pc, started)   # the manager re-evaluates should_run every loop
   assert {"uploader", "manage_athenad"} <= after
   assert after - before == {"uploader", "manage_athenad"}
@@ -174,15 +194,17 @@ def test_uploader_and_athenad_start_once_paired_without_a_restart(env, started, 
 
 @pytest.mark.parametrize("started", [True, False])
 def test_paired_uploader_stops_with_disable_uploads(env, started):
-  _set(PrimeType=0)
+  _allow_comma()
   assert "uploader" in _running(env.pc, started)
   _set(DeviceManagement=1, NoUploads=1)
   assert "uploader" not in _running(env.pc, started)
-  assert "manage_athenad" in _running(env.pc, started)   # Disable Uploads is about uploads, not the Connect link
+  # the Connect link can send files on the account's request, so Disable Uploads holds it too
+  assert "manage_athenad" not in _running(env.pc, started)
 
 
 def test_disable_onroad_uploads_only_stops_the_uploader_while_driving(env):
-  _set(PrimeType=0, DeviceManagement=1, NoUploads=1, DisableOnroadUploads=1)
+  _allow_comma()
+  _set(DeviceManagement=1, NoUploads=1, DisableOnroadUploads=1)
   assert "uploader" not in _running(env.pc, True)
   assert "uploader" in _running(env.pc, False)
 

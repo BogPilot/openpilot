@@ -49,7 +49,7 @@ def test_cloud_processes_are_started_by_the_manager():
   src = (OP / "system/manager/process_config.py").read_text()
   for name in CLOUD_PROCS:
     assert f'"{name}"' in src, name
-  assert 'DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", condition=paired)' in src
+  assert 'DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", condition=comma_link_allowed)' in src
   assert 'PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploads_allowed)' in src
   assert "IsLiveStreaming" in src
   assert '["./camerad"], or_(driverview, livestream),' in src

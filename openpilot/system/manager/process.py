@@ -193,9 +193,17 @@ class DaemonProcess(ManagerProcess):
     self.enabled = enabled
     self.params = None
     self.condition = condition  # BogPilot: optional gate; None keeps stock (always run)
+    self._held = False          # BogPilot: the gate was closed at the last check
+    self._held_stop_done = False
 
   def should_run(self, started, params, CP):
-    return True if self.condition is None else bool(self.condition(started, params, CP))
+    if self.condition is None:
+      return True
+    run = bool(self.condition(started, params, CP))
+    self._held = not run
+    if run:
+      self._held_stop_done = False
+    return run
 
   def start(self) -> None:
     if self.params is None:
@@ -223,7 +231,25 @@ class DaemonProcess(ManagerProcess):
     self.params.put(self.param_name, proc.pid, block=True)
 
   def stop(self, retry=True, block=True, sig=None) -> None:
-    pass
+    # stock: a daemon keeps running across manager restarts. BogPilot: a gated daemon whose gate just closed (for athena:
+    # the driver's comma upload OK, Disable Uploads) is stopped, once per close, so it cannot keep sending.
+    if not self._held or self._held_stop_done:
+      return
+    self._held_stop_done = True
+    if self.params is None:
+      self.params = Params()
+    pid = self.params.get(self.param_name)
+    if pid is None:
+      return
+    try:
+      with open(f'/proc/{pid}/cmdline') as f:
+        if self.module not in f.read():
+          return
+      cloudlog.info(f"stopping daemon {self.name}: its gate is closed")
+      os.killpg(int(pid), signal.SIGTERM)   # started with setpgrp: the group is the daemon and its children
+    except (OSError, ValueError):
+      pass
+    self.params.remove(self.param_name)
 
 
 def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Params, CP: car.CarParams,

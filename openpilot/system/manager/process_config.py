@@ -11,6 +11,7 @@ from openpilot.system.bogpilot.log_upload.common import manager_condition as bog
 from openpilot.system.manager.nologging import no_logging
 from openpilot.system.manager.nouploads import no_uploads
 from openpilot.system.manager.pairing import is_paired
+from openpilot.system.manager.comma_consent import comma_allowed
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
 
@@ -36,11 +37,11 @@ def logging_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
 def allow_logging(started: bool, params: Params, CP: car.CarParams) -> bool:
   return logging_allowed(started, params, CP) and logging(started, params, CP)
 
-# BogPilot: the uploader runs only once the device is paired to a comma account. On top of that, Disable Uploads
-# (NoUploads, under DeviceManagement) stops it; Disable Onroad Only (DisableOnroadUploads) stops it only while driving.
-# Both default OFF, so once paired the uploader runs as in stock.
+# BogPilot: the uploader runs only once the device is paired to a comma account AND the driver allowed uploads to that
+# account on the device (comma_consent). On top of that, Disable Uploads (NoUploads, under DeviceManagement) stops it;
+# Disable Onroad Only (DisableOnroadUploads) stops it only while driving. Either one holds it.
 def uploads_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return paired(started, params, CP) and not no_uploads(params, started)
+  return comma_link_allowed(started, params, CP)
 
 def ublox_available() -> bool:
   return os.path.exists('/dev/ttyHS0') and not os.path.exists('/persist/comma/use-quectel-gps')
@@ -72,10 +73,16 @@ def qcomgps(started: bool, params: Params, CP: car.CarParams) -> bool:
 def always_run(started: bool, params: Params, CP: car.CarParams) -> bool:
   return True
 
-# BogPilot: nothing goes to comma (uploads, the athena link) until the device is paired to a comma account. Pairing itself
-# does not need either (the QR is made on the device), and both start as soon as the UI sees the device is paired.
+# BogPilot: for the manager, a device paired to an account the driver has not allowed on the device counts as unpaired.
+# Pairing itself needs no process here (the QR is made on the device).
 def paired(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return is_paired(params)
+  return is_paired(params) and comma_allowed(params)
+
+# BogPilot: everything that goes to the comma account (the uploader and the athena link, which can also send files on
+# the account's request) waits for the driver's on-device OK for the account the device is paired to now. A used device
+# still paired to its previous user sends nothing. Disable Uploads holds both too.
+def comma_link_allowed(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return comma_allowed(params) and not no_uploads(params, started)
 
 def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started
@@ -84,7 +91,8 @@ def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
 def livestream(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return params.get_bool("IsLiveStreaming")
+  # BogPilot: a live stream is for the comma account too, so it also needs the driver's OK (only read while one is asked for)
+  return params.get_bool("IsLiveStreaming") and comma_link_allowed(started, params, CP)
 
 def or_(*fns):
   return lambda *args: operator.or_(*(fn(*args) for fn in fns))
@@ -93,7 +101,7 @@ def and_(*fns):
   return lambda *args: operator.and_(*(fn(*args) for fn in fns))
 
 procs = [
-  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", condition=paired),
+  DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", condition=comma_link_allowed),
 
   NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], allow_logging),
   NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], and_(only_onroad, logging_allowed)),

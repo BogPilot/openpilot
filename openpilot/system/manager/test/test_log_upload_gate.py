@@ -127,11 +127,17 @@ def test_independent_of_comma_upload_settings(tmp_path, monkeypatch):
   """Neither gate moves the other: comma pairing and the comma upload defaults can change without touching BogPilot
   Log Upload, and an unpaired device can still use it."""
   monkeypatch.setenv("BOGPILOT_PARAMS_DIR", str(tmp_path))
+  monkeypatch.setenv("BOGPILOT_COMMA_ACCOUNT_PATH", str(tmp_path / "comma_account"))
   from openpilot.system.bogpilot.log_upload import common
+  from openpilot.system.manager import comma_consent
   from openpilot.system.manager import process_config as pc
   combos = [_Params(PrimeType="0"), _Params(PrimeType="0", DeviceManagement=True, NoUploads=True),
             _Params(PrimeType="0", DeviceManagement=True, NoUploads=True, DisableOnroadUploads=True),
             _Params(), _Params(PrimeType="-1"), _Params(PrimeType="-1", DeviceManagement=True, NoUploads=True)]
+  assert pc.uploads_allowed(False, combos[0], None) is False  # paired, but the driver has not allowed the account yet
+  account = comma_consent.account_id("google_synthetic000a", None)
+  comma_consent.note_account(account)
+  comma_consent.save_choice(True, account)
   assert pc.uploads_allowed(False, combos[0], None) is True and pc.uploads_allowed(False, combos[1], None) is False
   assert pc.uploads_allowed(False, combos[3], None) is False and pc.uploads_allowed(False, combos[4], None) is False
   for on in (False, True):
