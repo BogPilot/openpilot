@@ -335,6 +335,10 @@ class UtilitiesActions:
         except Exception:
           pass
       raise
+    finally:
+      # raw Params / file writes above: tell this process's cached readers (the UI's screen settings) right away
+      from openpilot.common.bogpilot_store import notify_changed
+      notify_changed(None)
 
     return ("BogPilot settings reset to shipping defaults (fresh-install table). "
             "AP1 + Phase3 adoption markers cleared. No reboot performed.")
