@@ -1,13 +1,15 @@
 """Force Stops at a stop line (control-layering spec, defects S4 and step 9): does the car stop before the line?
 
-Closed loop on today's code (radard, planner, LongControl, the AP1 Model S CarController chain; plant with the CarParams actuator
-delay and the harness first-order lag). Force Stops on (ForceStops plus its acknowledgement). The car cruises at its set speed v on
+Closed loop on today's code (radard, planner, LongControl, the CarController chain; plant with the CarParams actuator delay and the
+harness first-order lag). Cars: the AP1 Model S (the headline numbers below), the AP1 Model X and Pre-AP (the real PreApCarController
+pedal chain, calibrated pedal, camera only). Force Stops on (ForceStops plus its acknowledgement). The car cruises at its set speed v on
 an open road toward a red light; the synthetic model reports the stop at the line once the line is inside its 10 s horizon
 (v * 10 s) and the stop needs at least 0.3 m/s^2; there is no lead. Speeds 5-15 m/s in 0.5 m/s steps and 16-35 m/s in 1 m/s
 steps. The line is LINE m ahead, beyond the model horizon at every speed, so every run starts before the stop is seen.
 Property: the car comes to a stop with its front at or before the line (EPS 0.5 m).
-Per speed the test reports: where the model first reports the stop point (distance to the line), where force stop first engages,
-the decel needed from each of those points to stop at the line (v^2 / 2d), the speed at the line and the overrun past it.
+Per speed the test reports (and the peak decel the planner asks for and the car actually gets): where the model first reports the
+stop point (distance to the line), where force stop first engages, the decel needed from each of those points to stop at the line
+(v^2 / 2d), the speed at the line and the overrun past it.
 Measured findings are xfail(strict=True) with the numbers; the part that passes today is pinned as a normal test.
 """
 import functools
@@ -18,6 +20,7 @@ from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
 from openpilot.selfdrive.controls.tests import golden_replay_harness as H
 
 LINE = 400.0
+CARS = {"S": {"car": "S"}, "X": {"car": "X"}, "PREAP": {"car": "PREAP", "files": H.PREAP_PEDAL_FILES}}
 EPS = 0.5
 SPEEDS = [5.0 + 0.5 * i for i in range(21)] + [float(v) for v in range(16, 36)]
 
@@ -27,9 +30,9 @@ def _seconds(v, line):
 
 
 @functools.cache
-def evaluate(v, line=LINE):
-  sc = H.Scenario(f"force_stop_line_{v:g}ms_{line if line is not None else 'none'}", v0=v, v_set=v, seconds=_seconds(v, line),
-                  stop_line=line, params=P.FORCE_STOP_PARAMS)
+def evaluate(v, line=LINE, car="S"):
+  sc = H.Scenario(f"force_stop_line_{car}_{v:g}ms_{line if line is not None else 'none'}", v0=v, v_set=v, seconds=_seconds(v, line),
+                  stop_line=line, params=P.FORCE_STOP_PARAMS, **CARS[car])
   probe = P.Probe()
   r = P.run_loop(sc, probe=probe)
   i0 = P.first_stop_index(r)
@@ -58,7 +61,7 @@ def evaluate(v, line=LINE):
               "overrun": (stop_s - line) if (stop_s is not None and line is not None) else None,
               "v_at_line": r.v[cross] if cross is not None else 0.0, "crossed": cross is not None,
               "seen_d": seen_d, "seen_v": seen_v, "seen_need": seen_need, "fs_tick": first, "fs_d": fs_d, "fs_v": fs_v, "fs_need": fs_need,
-              "drop_ticks": drops, "min_a": min(r.a_target), "s_end": r.ego_s[-1]}
+              "drop_ticks": drops, "min_a": min(r.a_target), "min_plant_a": min(r.a), "s_end": r.ego_s[-1]}
 
 
 def _f(x, fmt=".1f"):
@@ -72,17 +75,19 @@ def _line(m):
     res = f"stopped {m['overrun']:+.2f} m from the line"
   return (f"v={m['v']:4.1f} m/s: model stop seen {_f(m['seen_d'])} m before the line (needs {_f(m['seen_need'], '.2f')} m/s^2), " +
           f"force stop from {_f(m['fs_d'])} m at {_f(m['fs_v'], '.2f')} m/s (needs {_f(m['fs_need'], '.2f')} m/s^2), " +
-          f"flag drops at ticks {m['drop_ticks']}, min aTarget {m['min_a']:.2f}; speed at the line {m['v_at_line']:.2f} m/s, {res}")
+          f"flag drops at ticks {m['drop_ticks']}, peak decel planner {-m['min_a']:.2f} car {-m['min_plant_a']:.2f}; " +
+          f"speed at the line {m['v_at_line']:.2f} m/s, {res}")
 
 
 def _ok(m):
   return m["stopped"] and m["overrun"] is not None and m["overrun"] <= EPS
 
 
-def test_force_stop_stops_before_line_5_5_to_8ms():
+@pytest.mark.parametrize("car", ["S", "X"])
+def test_force_stop_stops_before_line_5_5_to_8ms(car):
   # today's passing region, pinned so a later step cannot lose it
   # 5.0 m/s is left out: there Force Stops already stops the car on the open road (see the open-road finding below)
-  ms = [evaluate(v) for v in SPEEDS if 5.5 <= v <= 8.0]
+  ms = [evaluate(v, car=car) for v in SPEEDS if 5.5 <= v <= 8.0]
   P.report("Force Stops at a line, 5.5-8 m/s", [_line(m) for m in ms])
   assert all(-16.0 < m["overrun"] < -1.0 for m in ms), [_line(m) for m in ms]
   assert all(_ok(m) for m in ms), [_line(m) for m in ms if not _ok(m)]
@@ -98,9 +103,11 @@ def test_force_stop_stops_before_line_5_5_to_8ms():
   "line), 9.0 +6.4 m (2.7 m/s), 9.5 +10.9 m (4.4 m/s), 10.0 +33.5 m (5.9 m/s, flag drops once), 10.5 +42.5 m (7.1 m/s). From " +
   "11 m/s the flag drops and the car never stops; it crosses the line at 8.9 m/s (11), 14.5 m/s (15), 25.0 m/s (25), 34.9 m/s " +
   "(35), i.e. at almost full speed above 15 m/s"))
-def test_force_stop_stops_before_line_5_to_35ms():
-  ms = [evaluate(v) for v in SPEEDS]
-  P.report(f"Force Stops at a line {LINE:g} m ahead, 5-35 m/s", [_line(m) for m in ms])
+@pytest.mark.parametrize("car", ["S", "X"])
+def test_force_stop_stops_before_line_5_to_35ms(car):
+  # the AP1 Model X gives exactly the Model S numbers
+  ms = [evaluate(v, car=car) for v in SPEEDS]
+  P.report(f"Force Stops at a line {LINE:g} m ahead, 5-35 m/s, car {car}", [_line(m) for m in ms])
   bad = [m for m in ms if not _ok(m)]
   if bad:
     by_v = {m["v"]: m for m in ms}
@@ -119,9 +126,14 @@ def test_force_stop_stops_before_line_5_to_35ms():
     # above 1.2 m/s^2 from 10.5 m/s
     assert [v for v in SPEEDS if (by_v[v]["seen_need"] or 0.0) > 1.2][0] == 24.0
     assert [v for v in SPEEDS if v > 5.0 and by_v[v]["fs_need"] > 1.2][0] == 10.5
+    # peak decel (planner aTarget, plant accel): the planner never asks for more than the Eco floor 1.75 m/s^2 and, from 15 m/s up, a
+    # small fraction of it, because the stop is seen too late to matter
+    for v, (plan, plant) in PEAK_S_X.items():
+      assert -by_v[v]["min_a"] == pytest.approx(plan, abs=0.02) and -by_v[v]["min_plant_a"] == pytest.approx(plant, abs=0.02), _line(by_v[v])
     raise P.PropertyFailed(f"{len(bad)}/{len(ms)} speeds do not stop before the line; first {_line(bad[0])}")
 
 
+PEAK_S_X = {10.0: (1.75, 1.75), 15.0: (1.00, 0.91), 25.0: (0.34, 0.27), 35.0: (0.13, 0.09)}   # m/s^2: planner aTarget, plant accel
 OPEN_ROAD_SPEEDS = (3.0, 4.0, 4.5, 5.0, 5.5, 6.0)
 
 
@@ -130,14 +142,67 @@ OPEN_ROAD_SPEEDS = (3.0, 4.0, 4.5, 5.0, 5.5, 6.0)
   "no lead (3.0, 4.0, 4.5 m/s from tick 30 = 1.5 s, stopped after 28 / 40 / 45 m; 5.0 m/s from tick 37, stopped after 52 m; " +
   "5.5 and 6.0 m/s not). The model-stopped test is 'model path shorter than 5 x horizon' (50 m), which a 10 s path at <= 5 m/s " +
   "always is. In the line sweep the same thing stops the 5.0 m/s run 348 m before a line 400 m ahead"))
-def test_force_stop_never_stops_on_an_open_road():
+@pytest.mark.parametrize("car", ["S", "X"])
+def test_force_stop_never_stops_on_an_open_road(car):
   # no stop line, no lead: Force Stops must not bring the car to a stop
-  ms = [evaluate(v, line=None) for v in OPEN_ROAD_SPEEDS]
+  ms = [evaluate(v, line=None, car=car) for v in OPEN_ROAD_SPEEDS]
   P.report("Force Stops on an open road (no line, no lead)",
            [f"v={m['v']} m/s: stopped={m['stopped']} at {_f(m['stop_s'])} m, force stop from tick {m['fs_tick']}" for m in ms])
   bad = [m for m in ms if m["stopped"] or m["fs_tick"] is not None]
   if bad:
     assert [(m["v"], m["fs_tick"]) for m in bad] == [(3.0, 30), (4.0, 30), (4.5, 30), (5.0, 37)], bad
     for m, s_stop in zip(bad, (28.2, 39.5, 45.2, 52.5), strict=True):
+      assert m["stop_s"] == pytest.approx(s_stop, abs=0.5), (m["v"], m["stop_s"])
+    raise P.PropertyFailed(f"Force Stops acted on an open road: {[(m['v'], m['fs_tick'], m['stop_s']) for m in bad]}")
+
+
+# ---------------------------------------------------------------- Pre-AP (the real PreApCarController pedal chain, camera only)
+
+def test_force_stop_stops_before_line_pre_ap_5_to_9_5ms():
+  # today's passing region on Pre-AP: stops 2.2-17 m before the line (it passes one step longer than the AP1 cars: 9.5 m/s)
+  ms = [evaluate(v, car="PREAP") for v in SPEEDS if v <= 9.5]
+  P.report("Force Stops at a line, Pre-AP, 5-9.5 m/s", [_line(m) for m in ms])
+  assert all(_ok(m) for m in ms), [_line(m) for m in ms if not _ok(m)]
+  assert all(-18.0 < m["overrun"] < -2.0 for m in ms), [_line(m) for m in ms]
+
+
+@pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
+  "finding on today's code (Pre-AP, real pedal chain, Force Stops on, red light 400 m ahead, no lead): the car stops at the line up " +
+  "to 9.5 m/s (2.2 m before it) but not from 10 m/s: 10.0 m/s stops 2.3 m past the line (2.8 m/s at the line), 10.5 +6.1 m " +
+  "(4.6 m/s), 11.0 +36.1 m (6.1 m/s, the flag drops once); from 11.5 m/s it never stops and crosses the line at 7.2 m/s (11.5), " +
+  "13.3 (15), 24.9 (25), 35.0 (35). Force stop engages 40.0 m before the line at 10 m/s, 35.5 m at 15, 25.0 m at 25, 15.0 m at 35 " +
+  "(needs 1.25 / 3.2 / 12.5 / 40.8 m/s^2), after the model reported the stop at 99.5 / 149.5 / 250.0 / 349.2 m. Peak decel the " +
+  "planner asks for: 1.75 m/s^2 (the Eco floor) to 19 m/s, then 0.84 at 25 m/s and 0.30 at 35 m/s (plant 0.70 and 0.20)"))
+def test_force_stop_stops_before_line_pre_ap_5_to_35ms():
+  ms = [evaluate(v, car="PREAP") for v in SPEEDS]
+  P.report(f"Force Stops at a line {LINE:g} m ahead, 5-35 m/s, Pre-AP", [_line(m) for m in ms])
+  bad = [m for m in ms if not _ok(m)]
+  if bad:
+    by_v = {m["v"]: m for m in ms}
+    assert bad[0]["v"] == 10.0 and all(not _ok(m) for m in ms if m["v"] >= 10.0), [m["v"] for m in bad]
+    for v, overrun, v_line in ((10.0, 2.26, 2.80), (10.5, 6.12, 4.63), (11.0, 36.14, 6.09)):
+      assert by_v[v]["stopped"] and by_v[v]["overrun"] == pytest.approx(overrun, abs=0.3), _line(by_v[v])
+      assert by_v[v]["v_at_line"] == pytest.approx(v_line, abs=0.15), _line(by_v[v])
+    assert all(not by_v[v]["stopped"] and by_v[v]["drop_ticks"] for v in SPEEDS if v >= 11.5)
+    for v, v_line, seen_d, fs_d, plan, plant in ((15.0, 13.31, 149.5, 35.5, 1.75, 1.73), (25.0, 24.93, 250.0, 25.0, 0.84, 0.70),
+                                                  (35.0, 35.0, 349.2, 15.0, 0.30, 0.20)):
+      m = by_v[v]
+      assert m["v_at_line"] == pytest.approx(v_line, abs=0.15), _line(m)
+      assert m["seen_d"] == pytest.approx(seen_d, abs=1.5) and m["fs_d"] == pytest.approx(fs_d, abs=0.8), _line(m)
+      assert -m["min_a"] == pytest.approx(plan, abs=0.02) and -m["min_plant_a"] == pytest.approx(plant, abs=0.02), _line(m)
+    raise P.PropertyFailed(f"{len(bad)}/{len(ms)} speeds do not stop before the line; first {_line(bad[0])}")
+
+
+@pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
+  "finding on today's code (Pre-AP): with Force Stops on, at 4.5 m/s and below the car is force-stopped on an open road with no line " +
+  "and no lead (3.0, 4.0, 4.5 m/s from tick 30 = 1.5 s, stopped after 25.9 / 37.3 / 43.1 m); 5.0 m/s and above not"))
+def test_force_stop_never_stops_on_an_open_road_pre_ap():
+  ms = [evaluate(v, line=None, car="PREAP") for v in OPEN_ROAD_SPEEDS]
+  P.report("Force Stops on an open road (no line, no lead), Pre-AP",
+           [f"v={m['v']} m/s: stopped={m['stopped']} at {_f(m['stop_s'])} m, force stop from tick {m['fs_tick']}" for m in ms])
+  bad = [m for m in ms if m["stopped"] or m["fs_tick"] is not None]
+  if bad:
+    assert [(m["v"], m["fs_tick"]) for m in bad] == [(3.0, 30), (4.0, 30), (4.5, 30)], bad
+    for m, s_stop in zip(bad, (25.9, 37.3, 43.1), strict=True):
       assert m["stop_s"] == pytest.approx(s_stop, abs=0.5), (m["v"], m["stop_s"])
     raise P.PropertyFailed(f"Force Stops acted on an open road: {[(m['v'], m['fs_tick'], m['stop_s']) for m in bad]}")
