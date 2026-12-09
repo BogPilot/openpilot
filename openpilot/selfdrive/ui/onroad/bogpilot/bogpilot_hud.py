@@ -218,12 +218,15 @@ def _fresh(sm, name) -> bool:
     return False
 
 
-def update_no_gps(indicator, now=None) -> bool:
-  """No-GPS icon state for this frame from the GPS message the UI already receives (no reads of its own)."""
+def update_no_gps(indicator, now=None, psm=None, since=0.0) -> bool:
+  """No-GPS icon state for this frame from the GPS message the UI already receives, or a good car GPS fix from
+  the bogpilotCarState the HUD already receives (psm = ClusterState._plan_sm(), since = drive start).
+  No reads of its own."""
   now = time.monotonic() if now is None else now
   service = getattr(ui_state, "gps_service", "gpsLocationExternal")
   onroad = bool(ui_state.started)
-  fix = onroad and NOGPS.fix_usable(ui_state.sm, service, ui_state.started_frame, now)
+  fix = onroad and (NOGPS.fix_usable(ui_state.sm, service, ui_state.started_frame, now) or
+                    NOGPS.car_fix_ok(psm, since, now))
   return indicator.update(now, onroad, fix)
 
 
@@ -359,7 +362,7 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
       self.bp_arc_failed = False
     self.bp_rhd = bool(_fresh(sm, "driverMonitoringState") and sm["driverMonitoringState"].isRHD)
     try:
-      self.bp_nogps = update_no_gps(self._bp_nogps, now)
+      self.bp_nogps = update_no_gps(self._bp_nogps, now, self._plan_sm(), self._bp_drive_start)
     except Exception:  # display-only icon must never break the onroad HUD
       cloudlog.exception("no-GPS icon inputs failed")
       self.bp_nogps = False
@@ -566,7 +569,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self.bp_c4 = C4.comma4_device(ui_state.sm)
     if self.bp_c4:
       try:
-        self.bp_c4_nogps = update_no_gps(self._bp_c4_nogps_ind)
+        self.bp_c4_nogps = update_no_gps(self._bp_c4_nogps_ind, None, self._plan_sm(), self._bp_drive_start)
       except Exception:  # display-only icon must never break the onroad HUD
         cloudlog.exception("comma 4 no-GPS icon inputs failed")
         self.bp_c4_nogps = False

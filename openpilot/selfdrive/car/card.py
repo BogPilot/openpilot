@@ -25,7 +25,7 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper, PreapPullPolicy, PREAP_FULL_USE_SET_SPEED_LIMIT
 from openpilot.selfdrive.car.ap1_runtime import apply_ap1_volume_defaults
-from openpilot.selfdrive.car.bogpilot_card import bogpilot_car_gps_msg, bogpilot_car_state_msg
+from openpilot.selfdrive.car.bogpilot_card import CarGpsLive, bogpilot_car_gps_msg, bogpilot_car_state_msg
 
 REPLAY = "REPLAY" in os.environ
 BOGPILOT_CAR_STATE_EVERY = 5  # bogpilotCarState every 5th 100 Hz step = 20 Hz (services.py)
@@ -79,6 +79,7 @@ class Car:
     self.can_rcv_cum_timeout_counter = 0
     self.bp_car_state_left = 0   # steps until the next bogpilotCarState (BOGPILOT_CAR_STATE_EVERY)
     self.car_gps_sent = 0        # frame time of the last bogpilotCarGps sent
+    self.car_gps_live = CarGpsLive()   # bogpilotCarState.carGpsOk (the no-GPS icon counts a good car GPS fix)
 
     self.CC_prev = car.CarControl.new_message()
     self.CS_prev = car.CarState.new_message()
@@ -515,7 +516,10 @@ class Car:
     # button); nothing in controls or safety reads it. carState.bogpilot keeps every field at 100 Hz for the planner/controls.
     if self.bp_car_state_left <= 0:
       self.bp_car_state_left = BOGPILOT_CAR_STATE_EVERY
-      self.pm.send("bogpilotCarState", bogpilot_car_state_msg(CS))
+      # carGpsOk: the car fix's age is judged on the CAN clock (frame times are logMonoTime), like CI.apply below
+      gps_now = getattr(self, "can_log_mono_time", 0) if REPLAY else int(time.monotonic() * 1e9)
+      car_gps_ok = self.car_gps_live.update(getattr(self.CI, "CS", None), gps_now)
+      self.pm.send("bogpilotCarState", bogpilot_car_state_msg(CS, car_gps_ok))
     self.bp_car_state_left -= 1
 
     # bogpilotCarGps: the car's own GPS (legacy Model S / X), one message per new 0x3D8 frame (about 1 Hz), read by the

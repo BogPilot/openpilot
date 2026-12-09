@@ -21,6 +21,8 @@ The map position feed asks this module about every comma fix:
   uncertainty (speed x LAG_SLACK_*). The feed then drops the comma fix and, when allowed, uses car_position() instead.
 
 Map lookups only: nothing here reaches steering, the clock, the no-GPS alert or any speed that is not a map lookup.
+The one display use: card runs fresh() on the same car fix (bogpilot_card.CarGpsLive) and sends the answer as
+bogpilotCarState.carGpsOk, so the onroad no-GPS icon goes away while the map can use the car's position.
 Pure (math only).
 """
 from __future__ import annotations
