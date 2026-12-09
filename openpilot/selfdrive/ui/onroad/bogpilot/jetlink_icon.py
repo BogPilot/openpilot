@@ -1,17 +1,19 @@
 """Jetlink status icon: a jet in a round button, on the comma 3X beside the driver-monitor icon and on the comma 4 above the
 no-GPS spot. Hidden while Jetlink is off. ENABLED (dark jet, white outline) while Jetlink is on and the small model is driving.
-LINK ACTIVE (mint jet) while the big model is the one producing the driving output.
+LINK ACTIVE (mint jet) while the big model is the one producing the driving output. ACTIVE ENGAGED (the mint jet, with a white
+border round the button) while the big model is driving and openpilot is engaged.
 
 Pure logic (no pyray): the painter is redesign.paint_jetlink_icon; the comma 4 spot is c4_layout.jetlink_rect.
 
 Inputs are reads the UI already makes, nothing new is polled:
   - the Jetlink setting: ui_state.jetlink_on, read in the UI's existing params thread with the other settings
+  - openpilot engaged: ui_state.engaged (selfdriveState.enabled from the same SubMaster, as the status border uses)
   - modelV2.big from the UI's own SubMaster. modeld sets it from the model that produced the frame (the large model only while
     Jetlink is joined and running; False while the link is joining, handed back or dropped)
 """
 from __future__ import annotations
 
-HIDDEN, ENABLED, ACTIVE = "hidden", "enabled", "active"
+HIDDEN, ENABLED, ACTIVE, ACTIVE_ENGAGED = "hidden", "enabled", "active", "active_engaged"
 
 GAP_MARGIN = 8
 D_3X = 124            # style.REC_DIAMETER: the same round button size as the record and no-GPS buttons (times the cluster scale)
@@ -27,10 +29,20 @@ def big_model_running(sm, started_frame) -> bool:
     return False
 
 
-def icon_state(jetlink_on, big_running) -> str:
+def icon_state(jetlink_on, big_running, engaged=False) -> str:
   if not jetlink_on:
     return HIDDEN
-  return ACTIVE if big_running else ENABLED
+  if not big_running:
+    return ENABLED
+  return ACTIVE_ENGAGED if engaged is True else ACTIVE
+
+
+def openpilot_engaged(ui_state) -> bool:
+  """ui_state.engaged (started and selfdriveState.enabled). Anything odd reads as not engaged."""
+  try:
+    return getattr(ui_state, "engaged", False) is True
+  except Exception:
+    return False
 
 
 def read_state(ui_state) -> str:
@@ -39,7 +51,7 @@ def read_state(ui_state) -> str:
     on = getattr(ui_state, "jetlink_on", False) is True
     if not on or not getattr(ui_state, "started", False):
       return HIDDEN
-    return icon_state(on, big_model_running(ui_state.sm, ui_state.started_frame))
+    return icon_state(on, big_model_running(ui_state.sm, ui_state.started_frame), openpilot_engaged(ui_state))
   except Exception:
     return HIDDEN
 

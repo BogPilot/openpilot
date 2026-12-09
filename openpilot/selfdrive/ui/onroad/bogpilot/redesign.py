@@ -671,18 +671,25 @@ def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_
 
 # ---------------- Jetlink status icon ----------------
 _JET_TEXTURES: dict = {}
-JET_ASSETS = {"enabled": "icons/bogpilot/icon_jetlink_enabled.png", "active": "icons/bogpilot/icon_jetlink_active.png"}
+JET_ASSETS = {"enabled": "icons/bogpilot/icon_jetlink_enabled.png", "active": "icons/bogpilot/icon_jetlink_active.png",
+              "active_engaged": "icons/bogpilot/icon_jetlink_active.png"}
+JET_ENGAGED_RING_PX = 5   # solid white border round the button while the big model drives with openpilot engaged (at 124 px)
 
 
 def paint_jetlink_icon(cx: float, cy: float, state: str, d: float = REC_DIAMETER, glyph_frac: float = 0.60) -> None:
   """The jet in a round button (record / no-GPS look: dark fill, 3 px white-60 ring at 124 px). state is jetlink_icon.ENABLED
-  (dark jet, white outline) or jetlink_icon.ACTIVE (mint jet, ACTUAL_GREEN); anything else paints nothing."""
+  (dark jet, white outline), jetlink_icon.ACTIVE (mint jet, ACTUAL_GREEN) or jetlink_icon.ACTIVE_ENGAGED (the mint jet with a
+  solid white border round the button); anything else paints nothing."""
   asset = JET_ASSETS.get(state)
   if asset is None:
     return
   k = d / REC_DIAMETER
   fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
-  stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
+  if state == "active_engaged":
+    w = max(2.0, JET_ENGAGED_RING_PX * k)
+    stroke_circle(cx, cy, d / 2 - w / 2, w, C(255, 255, 255, 255))
+  else:
+    stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
   g = int(round(d * glyph_frac))
   key = (asset, g)
   tex = _JET_TEXTURES.get(key)

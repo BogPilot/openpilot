@@ -554,7 +554,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self.bp_c4_rec = False           # record button shown (ScreenRecorder toggle, same rule as the wide layout)
     self._bp_c4_nogps_ind = NOGPS.NoGpsIndicator()
     self.bp_c4_nogps = False         # no-GPS icon shown (same source and rule as the wide layout)
-    self.bp_c4_jetlink = JETLINK.HIDDEN   # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / ACTIVE)
+    self.bp_c4_jetlink = JETLINK.HIDDEN   # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / ACTIVE / ACTIVE_ENGAGED)
     self._bp_c4_leads = None         # c4_leads.Comma4Leads, made on the first comma 4 frame
     self._bp_c4_lead_policy = None   # hud_compose.PolicyToggles (HideLeadMarker, AdjacentLeadsUI)
     self._bp_c4_arc = None           # steering_arc.ArcState for the comma 4 arc, made on the first comma 4 frame

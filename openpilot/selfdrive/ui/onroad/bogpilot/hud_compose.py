@@ -191,7 +191,7 @@ class HudFrame:
   base_keepouts: list = field(default_factory=list)
   stock_dm_rect: object = None
   dm_shift: float = 0.0          # px the stock DM moved toward the centre to free its corner for the button
-  jetlink_state: str = "hidden"  # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / ACTIVE)
+  jetlink_state: str = "hidden"  # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / ACTIVE / ACTIVE_ENGAGED)
   jetlink_rect: object = None    # its screen rect, beside the DM icon; None while hidden
 
 

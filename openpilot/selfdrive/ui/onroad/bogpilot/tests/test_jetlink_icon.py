@@ -1,7 +1,9 @@
 """Jetlink status icon: states, placement beside the comma 3X driver-monitor icon (personality button on and off, LHD and RHD),
-keepouts, the comma 4 spot, and that a painter failure never touches the rest of the frame (synthetic, headless)."""
+keepouts, the comma 4 spot, and that a painter failure never touches the rest of the frame (synthetic, headless).
+The engaged state: the big model driving with openpilot engaged adds a white border round the button."""
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4
 from openpilot.selfdrive.ui.onroad.bogpilot.tests import test_hud_compose as H
@@ -18,8 +20,9 @@ def sm_with(big=None, frame=11, alive=True, valid=True):
   return sm
 
 
-def ui(on=True, started=True, sm=None, started_frame=10):
-  return SimpleNamespace(jetlink_on=on, started=started, started_frame=started_frame, sm=sm if sm is not None else sm_with(False))
+def ui(on=True, started=True, sm=None, started_frame=10, engaged=False):
+  return SimpleNamespace(jetlink_on=on, started=started, started_frame=started_frame, sm=sm if sm is not None else sm_with(False),
+                         engaged=engaged)
 
 
 class TestState(unittest.TestCase):
@@ -45,6 +48,95 @@ class TestState(unittest.TestCase):
     self.assertEqual(JL.read_state(ui(started=False)), JL.HIDDEN)
     self.assertEqual(JL.read_state(ui(on="1")), JL.HIDDEN)       # only a real bool from ui_state counts
     self.assertEqual(JL.read_state(SimpleNamespace()), JL.HIDDEN)
+
+
+class TestEngagedState(unittest.TestCase):
+  def test_big_model_and_engaged_is_active_engaged(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=True)), JL.ACTIVE_ENGAGED)
+    self.assertEqual(JL.icon_state(True, True, True), JL.ACTIVE_ENGAGED)
+
+  def test_big_model_not_engaged_stays_active(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=False)), JL.ACTIVE)
+    self.assertEqual(JL.icon_state(True, True), JL.ACTIVE)
+
+  def test_engaged_on_the_small_model_stays_enabled(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(False), engaged=True)), JL.ENABLED)
+    for kw in ({"alive": False}, {"valid": False}, {"frame": 10}):      # a stale or invalid big flag is the small model
+      self.assertEqual(JL.read_state(ui(sm=sm_with(True, **kw), engaged=True)), JL.ENABLED, kw)
+
+  def test_engaged_with_jetlink_off_or_offroad_is_hidden(self):
+    self.assertEqual(JL.read_state(ui(on=False, sm=sm_with(True), engaged=True)), JL.HIDDEN)
+    self.assertEqual(JL.read_state(ui(started=False, sm=sm_with(True), engaged=True)), JL.HIDDEN)
+    self.assertEqual(JL.icon_state(False, True, True), JL.HIDDEN)
+
+  def test_only_a_real_true_counts_as_engaged(self):
+    for odd in (1, "1", None, object()):
+      self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=odd)), JL.ACTIVE, odd)
+    self.assertEqual(JL.read_state(SimpleNamespace(jetlink_on=True, started=True, started_frame=10, sm=sm_with(True))), JL.ACTIVE)
+
+  def test_an_engaged_read_that_raises_is_not_engaged(self):
+    class Raises(SimpleNamespace):
+      @property
+      def engaged(self):
+        raise KeyError("selfdriveState")
+    st = Raises(jetlink_on=True, started=True, started_frame=10, sm=sm_with(True))
+    self.assertEqual(JL.read_state(st), JL.ACTIVE)
+
+  def test_reads_the_ui_state_engaged_property(self):
+    from openpilot.selfdrive.ui import ui_state as U
+    self.assertIsInstance(U.UIState.__dict__["engaged"], property)    # started and selfdriveState.enabled, no new read
+
+
+class TestPainter(unittest.TestCase):
+  """redesign.paint_jetlink_icon: the engaged state adds a solid white border round the dark disc; the others are unchanged."""
+  def paint(self, state, d=124, frac=0.60):
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+    fills, rings, texs = [], [], []
+    tex = SimpleNamespace(width=int(round(d * frac)), height=int(round(d * frac)))
+    with mock.patch.object(R, "fill_circle", lambda cx, cy, r, c: fills.append((cx, cy, r, (c.r, c.g, c.b, c.a)))), \
+         mock.patch.object(R, "stroke_circle", lambda cx, cy, r, w, c: rings.append((cx, cy, r, w, (c.r, c.g, c.b, c.a)))), \
+         mock.patch.object(R.rl, "draw_texture_ex", lambda t, pos, rot, sc, col: texs.append(t)), \
+         mock.patch.dict(R._JET_TEXTURES, {(a, tex.width): tex for a in set(R.JET_ASSETS.values())}):
+      R.paint_jetlink_icon(500, 900, state, d, frac)
+    return fills, rings, texs
+
+  def test_engaged_has_a_solid_white_border_at_the_edge(self):
+    fills, rings, texs = self.paint("active_engaged")
+    self.assertEqual(fills, [(500, 900, 60, (14, 17, 22, 190))])            # the same black circle
+    self.assertEqual(len(rings), 1)
+    cx, cy, r, w, col = rings[0]
+    self.assertEqual(col, (255, 255, 255, 255))
+    self.assertEqual(w, 5)
+    self.assertEqual(r + w / 2, 62)                                          # its outside edge is the button edge
+    self.assertEqual(len(texs), 1)
+
+  def test_engaged_uses_the_active_mint_jet(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+    self.assertEqual(R.JET_ASSETS["active_engaged"], R.JET_ASSETS["active"])
+
+  def test_other_states_keep_the_faint_ring(self):
+    for st in ("enabled", "active"):
+      fills, rings, texs = self.paint(st)
+      self.assertEqual(rings, [(500, 900, 60, 3, (255, 255, 255, 60))], st)
+      self.assertEqual(fills, [(500, 900, 60, (14, 17, 22, 190))], st)
+
+  def test_comma4_size_border_stays_visible(self):
+    fills, rings, texs = self.paint("active_engaged", d=40, frac=0.66)
+    cx, cy, r, w, col = rings[0]
+    self.assertEqual((w, col[3]), (2.0, 255))                               # 5 px at 124 would be 1.6 px: kept at 2 px
+    self.assertAlmostEqual(r + w / 2, 20)
+
+  def test_hidden_or_unknown_paints_nothing(self):
+    for st in ("hidden", "engaged", None):
+      self.assertEqual(self.paint(st), ([], [], []), st)
+
+  def test_comma4_painter_forwards_the_state(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import c4_paint as C4P
+    got = []
+    with mock.patch.object(C4P.R, "paint_jetlink_icon", lambda *a: got.append(a)):
+      out = C4P.paint_jetlink_icon("active_engaged")
+    self.assertEqual(got, [(448, 148, "active_engaged", 40, 0.66)])
+    self.assertEqual(out, {"jetlink icon": C4.jetlink_rect()})
 
 
 class TestPlacement(unittest.TestCase):
@@ -87,6 +179,7 @@ class Hud(H.Base):
     self.ns["R"].paint_jetlink_icon = lambda cx, cy, state, d, frac: self.painted.append((cx, cy, state, d, frac))
     self.state.started = True
     self.state.jetlink_on = True
+    self.state.engaged = False
     self.state.sm["modelV2"] = SimpleNamespace(big=False)
     self.state.sm.recv_frame["modelV2"] = 11
 
@@ -140,6 +233,26 @@ class TestHud3X(Hud):
     self.state.sm["modelV2"] = SimpleNamespace(big=True)
     self.render()
     self.assertEqual(self.painted[0][2], "active")
+
+  def test_active_engaged_when_big_model_and_engaged(self):
+    self.state.sm["modelV2"] = SimpleNamespace(big=True)
+    self.state.engaged = True
+    c = self.render()
+    self.assertPainted(0, False, True, "active_engaged")              # same spot and size, only the look changes
+    self.assertEqual(c.frame.jetlink_state, "active_engaged")
+    self.assertIn(c.frame.jetlink_rect, c.frame.keepouts)
+
+  def test_engaged_small_model_stays_enabled(self):
+    self.state.engaged = True
+    self.render()
+    self.assertEqual(self.painted[0][2], "enabled")
+
+  def test_redesign_off_engaged_state_too(self):
+    self.toggles["RedesignUI"] = False
+    self.state.sm["modelV2"] = SimpleNamespace(big=True)
+    self.state.engaged = True
+    self.render()
+    self.assertPainted(0, False, False, "active_engaged")
 
   def test_without_personality_button(self):
     self.policy = SimpleNamespace(get=lambda: {"hide_lead_marker": False, "onroad_distance_button": False})
