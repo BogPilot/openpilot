@@ -1,4 +1,4 @@
-"""Golden replay harness for the longitudinal stack: radard, LongitudinalPlanner, LongControl and the AP1 CarController.
+"""Golden replay harness for the longitudinal stack: radard, LongitudinalPlanner, LongControl and the car controller.
 
 In process, no device. A small scripted world (ego point mass with a first-order actuator lag, other cars, a stop line, a
 curve) produces synthetic modelV2, radarTracks, carState, controlsState, selfdriveState and carControl. Recorded per tick:
@@ -6,7 +6,8 @@ curve) produces synthetic modelV2, radarTracks, carState, controlsState, selfdri
   radar   radarState leadOne / leadTwo (20 Hz)
   plan    longitudinalPlan aTarget / shouldStop / longitudinalPlanSource / fcw / allowThrottle / hasLead (20 Hz)
   bp      every bogpilotPlan field and its valid flag (20 Hz)
-  ctrl    LongControl accel and state, CarController accel, the packed DAS_control frame (100 Hz)
+  ctrl    LongControl accel and state, CarController accel, the packed DAS_control frame (AP1) or the Comma Pedal
+          GAS_COMMAND frame and the VirtualDAS / pedal authority state (Pre-AP) (100 Hz)
 
 Golden files: tests/fixtures/golden_replay/<scenario>.json.xz. They change only with an intended behavior change:
   python -m openpilot.selfdrive.controls.tests.golden_replay_harness --update [scenario ...]
@@ -21,12 +22,13 @@ argument or a module global) is a fake clock advanced with the simulation; there
 opens a file under /data or /dev/shm outside the temp dir, logs an exception (a silent fallback path), or still holds a real
 clock after the run.
 
-Synthetic closed loop, not a log replay and not a drive. Stubs: the cluster (display only) frames are not built; the HUD FCW
-alert is taken straight from longitudinalPlan.fcw; radard is built the way radard.main() builds it, with the setting files
-read from the temp dir; radard and the planner get a SubMaster stand-in with synthetic 50 ms logMonoTime / recv_frame; the
-wall clock and date start at a fixed epoch; each scenario builds a fresh planner (and MPC solver). Pre-AP: the PreApCarController is not driven,
-LongControl's accel goes straight to the plant (an ideal pedal), so Pre-AP goldens cover radard, the planner and LongControl
-only. Timing outputs (MPC solve time, processing delay) are not recorded.
+Synthetic closed loop, not a log replay and not a drive. Stubs: the AP1 cluster (display only) frames are not built; the HUD FCW
+alert is taken straight from longitudinalPlan.fcw; radard is built the way radard.main() builds it, with the setting files read
+from the temp dir; radard and the planner get a SubMaster stand-in with synthetic 50 ms logMonoTime / recv_frame; the wall clock
+and date start at a fixed epoch; each scenario builds a fresh planner (and MPC solver). Pre-AP: the real PreApCarController
+(pedal path: PreAPLongController, VirtualDAS, PedalAuthority, the zero-torque learner) runs on a CarState double (PreApCS) and
+its GAS_COMMAND frames are recorded; the plant follows the VirtualDAS jerk-limited accel while the pedal is enabled (else
+LongControl's accel). Timing outputs (MPC solve time, processing delay) are not recorded.
 """
 from __future__ import annotations
 
@@ -161,6 +163,9 @@ def _scenarios():
              car="PREAP", files=PREAP_PEDAL_FILES, preap_pedal_live=False),
     Scenario("preap_stopped_lead_150m_from_25ms", v0=25.0, v_set=25.0, seconds=20.0, cars=(Car(1, 150.0, 0.0),), car="PREAP",
              files=PREAP_PEDAL_FILES),
+    # stop behind a stopped car that pulls away: the pedal goes from full regen to a launch (positive pedal, zero-torque learn)
+    Scenario("preap_stop_and_go", v0=10.0, v_set=10.0, seconds=30.0, cars=(Car(1, 40.0, 0.0, accel=((10.0, 1.5), (18.0, 0.0))),),
+             car="PREAP", files=PREAP_PEDAL_FILES),
     Scenario("preap_radar_lead_brake_minus3", v0=25.0, v_set=25.0, seconds=18.0, cars=(Car(1, 40.0, 25.0, accel=((3.0, -3.0),)),),
              car="PREAP", radar=True, files=PREAP_PEDAL_FILES),
   ]
@@ -282,6 +287,8 @@ def _import_stack():
     "opendbc.car.tesla_ap1.toggles", "opendbc.car.tesla_ap1.ride_height", "opendbc.car.tesla_ap1.trims",
     "opendbc.car.tesla_ap1.cruise_set", "opendbc.car.tesla_ap1.phase3_stalk_controls", "opendbc.car.tesla_ap1.tesla_tuning",
     "opendbc.car.tesla_ap1.preap.params", "opendbc.car.tesla_ap1.preap.calib", "openpilot.selfdrive.controls.lib.csc_platform",
+    "opendbc.car.tesla_ap1.preap.carcontroller", "opendbc.car.tesla_ap1.preap.long_controller",
+    "opendbc.car.tesla_ap1.preap.virtual_das", "opendbc.car.tesla_ap1.preap.pedal_controller",
   ]
   for n in names:
     importlib.import_module(n)
@@ -363,7 +370,7 @@ def hermetic(params=(), files=()):
   from openpilot.system.bogpilot.osm import memparams
   from opendbc.car.tesla_ap1 import (cruise_set, ic_lanes, lead_side_check, phase3_stalk_controls, regen_aware, regen_brake,
                                      ride_height, tesla_tuning, toggles, trims)
-  from opendbc.car.tesla_ap1.preap import params as preap_params
+  from opendbc.car.tesla_ap1.preap import long_controller as preap_long, params as preap_params, pedal_controller, virtual_das
   # long_smooth freezes its TeslaTuning constants when it is imported: they must be the shipped ones (no saved rows found then)
   assert not tesla_tuning._cache, f"TeslaTuning rows were read at import (set BOGPILOT_PARAMS_DIR first): {tesla_tuning._cache}"
   clock = FakeClock()
@@ -387,18 +394,26 @@ def hermetic(params=(), files=()):
       (cruise_set, "CRUISE_SET_SCALE_FIX_PATH", bp / "TeslaCruiseSetScaleFix"),
       (phase3_stalk_controls, "CONFIG_PATH", bp / "StalkControls.json"),
       (preap_params, "PARAMS_DIR", bp), (preap_params, "_params_dir", bp),
+      (preap_long, "PERSONALITY_PATHS", (bp / "LongitudinalPersonality", dirs["params"] / "d" / "LongitudinalPersonality")),
+      (virtual_das, "FF_TABLE_PATH", str(bp / "vdas_ff_table.json")),
+      # the zero-torque learner is a module singleton: a fresh one per run, so a run never sees an earlier run's learning
+      (pedal_controller, "_zero_torque", pedal_controller.PedalZeroTorque()),
     ):
       if hasattr(target, attr):
         es.enter_context(mock.patch.object(target, attr, value))
     # default arguments that captured the real store roots at import
     es.enter_context(mock.patch.object(bogpilot_ram_params.RamParams.__init__, "__defaults__", (dirs["ram"],)))
     es.enter_context(mock.patch.object(memparams.MemParams.__init__, "__defaults__", (dirs["mem"], None)))
+    es.enter_context(mock.patch.object(virtual_das.FeedforwardModel.__init__, "__defaults__", (str(bp / "vdas_ff_table.json"),)))
     for target, attr, value in _clock_patches(clock):
       es.enter_context(mock.patch.object(target, attr, value))
 
     def record_exception(msg, *args, **kwargs):
       errors.append(msg % args if args else str(msg))
     es.enter_context(mock.patch.object(cloudlog, "exception", record_exception))
+    # the pedal path reports its fallbacks (command failed, acquisition failed) on its own logger
+    es.enter_context(mock.patch.object(preap_long._log, "exception", record_exception))
+    es.enter_context(mock.patch.object(preap_long._log, "error", record_exception))
     store = bogpilot_store.ParamStore()
     for key, value in params:
       assert store.put(key, value, block=True), key
@@ -676,12 +691,71 @@ class Recorder:
       col.setdefault(k, []).append(v)
 
 
+def _can_tuple(m):
+  return (m.address, m.dat) if hasattr(m, "address") else (m[0], m[1])
+
+
+PEDAL_ZERO_TORQUE_DI = 10.0   # plant stand-in: the motor torque the car reports is zero at this pedal DI
+PEDAL_TORQUE_PER_DI = 3.0
+
+
+class PreApCS:
+  """Pre-AP CarState double for PreApCarController: engaged in FULL (double pull done) with a live, calibrated Comma Pedal.
+
+  The pedal follows the last command (interceptor reading = commanded DI) and reports a counter that advances every
+  GAS_SENSOR frame; the motor torque level is linear in the pedal DI around PEDAL_ZERO_TORQUE_DI (so the zero-torque learner
+  runs). Brake, door, gear, EPAS and stalk inputs are idle. pedal_live False: no pedal heard (nothing is commanded)."""
+
+  def __init__(self, pedal_live):
+    from opendbc.car.tesla_ap1.preap.engagement import Mode
+    self.hands_on_level = 0
+    self.eac_status = "EAC_ACTIVE"
+    self.steer_warning = "EAC_ERROR_IDLE"
+    self.eac_fault = False
+    self.preap_epas_refusing = False
+    self.preap_pedal_detected = bool(pedal_live)
+    self.preap_pedal_raw = None
+    self.di_gas = 0.0
+    self.pedal_bus = 2
+    self.preap_pedal_bus_ok = True
+    self.preap_fsm_mode = int(Mode.FULL)
+    self.real_brake_pressed = False
+    self.preap_panda_gas_pressed = False
+    self.preap_gas_clear_updates = 100
+    self.preap_standstill_hold = False
+    self.cruise_buttons = 0
+    self.prev_cruise_buttons = 0
+    self.preap_di_cc_engaged = False
+    self.preap_link = None
+    self.msg_stw_actn_req = None
+    self.pedal_interceptor_value = 0.0
+    self.pedal = NS(available=bool(pedal_live), timeout=not pedal_live, interceptor_state=0, idx=0, torque_level=0.0,
+                    interceptor_value=0.0, interceptor_value2=0.0)
+    self.vdas_limited_accel = 0.0
+    self.pedal_command_di = 0.0
+    self.pedal_authority_state = 0
+    self.pedal_brake_required = False
+    self.out = None
+
+  def step(self, frame, v, a, gas):
+    from opendbc.car import structs
+    di = float(self.pedal_command_di)
+    self.pedal_interceptor_value = di
+    if frame % 2 == 0 and self.pedal.available:
+      self.pedal.idx = (self.pedal.idx + 1) % 16
+      self.pedal.interceptor_value = self.pedal.interceptor_value2 = di
+      self.pedal.torque_level = float(np.clip(PEDAL_TORQUE_PER_DI * (di - PEDAL_ZERO_TORQUE_DI), -100.0, 100.0))
+    self.out = NS(steeringAngleDeg=0.0, vEgo=v, vEgoRaw=v, aEgo=a, gasPressed=bool(gas), standstill=v < 0.01, steeringTorque=0.0,
+                  steeringRateDeg=0.0, gearShifter=structs.CarState.GearShifter.drive)
+
+
 def run_scenario(sc: Scenario, pinned_radar=None):
   """Closed loop through radard, the planner, LongControl and the CarController. pinned_radar: the golden 'radar' channel,
   fed to the planner instead of the live radard output (radard is then not run)."""
   from opendbc.car import structs
   from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN
   from opendbc.car.tesla_ap1.carcontroller import CarController
+  from opendbc.car.tesla_ap1.preap.carcontroller import PreApCarController
   from opendbc.car.tesla_ap1.interface import CarInterface
   from opendbc.car.tesla_ap1.values import DBC
   from opendbc.car.tesla_ap1.tests.ap1_harness import decode
@@ -696,8 +770,11 @@ def run_scenario(sc: Scenario, pinned_radar=None):
     rd = None if pinned_radar is not None else make_radard(CP, env)
     planner = LongitudinalPlanner(CP, init_v=sc.v0, init_a=sc.a0)
     loc = LongControl(CP)
-    ctl = None
-    if sc.car != "PREAP":   # Pre-AP has its own pedal controller (PreApCarController): not driven here, see the module notes
+    preap = sc.car == "PREAP"
+    if preap:
+      ctl = PreApCarController(DBC[CP.carFingerprint], CP)
+      pcs = PreApCS(sc.preap_pedal_live)
+    else:
       ctl = CarController(DBC[CP.carFingerprint], CP)
       ctl.cluster = None   # cluster frames are display only and never read by the actuator plan
     world = World(sc)
@@ -758,17 +835,28 @@ def run_scenario(sc: Scenario, pinned_radar=None):
               steer_warning="EAC_ERROR_IDLE", hands_on_level=0, eac_fault=False, eac_status="EAC_ACTIVE", acc_state=4,
               das_control_counters=deque([f % 8]), msg_stw_actn_req={}, cluster_stock={}, stock_steer_counters=(),
               stock_ap_active=False)
-      if ctl is not None:
+      if preap:
+        CC.hudControl.setSpeed = float(bp["vCruise"])
+        pcs.step(f, v, a, not long_active)
+        _, can = ctl.update(CC.as_reader() if hasattr(CC, "as_reader") else CC, pcs, int(round((T0 + t) * 1e9)))
+        pedal = [bytes(m[1]) for m in map(_can_tuple, can) if m[0] == 0x551]
+        pvals = decode(0x551, pedal[0])[1] if pedal else {}
+        enabled = bool(pvals.get("ENABLE", 0))
+        # the plant follows the VirtualDAS jerk-limited accel while the pedal is commanding, else LongControl (see PreApCS)
+        cc_accel = float(pcs.vdas_limited_accel) if enabled else accel
+        rec.add("ctrl", {"loc_accel": accel, "loc_state": _enum_int(loc.long_control_state), "cc_accel": cc_accel,
+                         "pedal": pedal[0].hex() if pedal else "", "pedalCmd": float(pvals.get("GAS_COMMAND", math.nan)),
+                         "pedalEnable": enabled, "vdasAccel": float(pcs.vdas_limited_accel), "pedalDi": float(pcs.pedal_command_di),
+                         "authority": int(pcs.pedal_authority_state), "brakeRequired": bool(pcs.pedal_brake_required)})
+      else:
         out, can = ctl.update(CC.as_reader() if hasattr(CC, "as_reader") else CC, cs, int(round((T0 + t) * 1e9)))
         cc_accel = float(out.accel)
-      else:
-        can, cc_accel = [], accel   # Pre-AP: LongControl's accel goes to the pedal controller, modeled as ideal here
-      das = [bytes(m[1]) for m in can if m[0] == 0x2b9]
-      das_hex = das[0].hex() if das else ""
-      vals = decode(0x2b9, das[0])[1] if das else {}
-      rec.add("ctrl", {"loc_accel": accel, "loc_state": _enum_int(loc.long_control_state), "cc_accel": cc_accel, "das": das_hex,
-                       "accelMin": float(vals.get("DAS_accelMin", math.nan)), "accelMax": float(vals.get("DAS_accelMax", math.nan)),
-                       "jerkMin": float(vals.get("DAS_jerkMin", math.nan)), "jerkMax": float(vals.get("DAS_jerkMax", math.nan))})
+        das = [bytes(m[1]) for m in can if m[0] == 0x2b9]
+        das_hex = das[0].hex() if das else ""
+        vals = decode(0x2b9, das[0])[1] if das else {}
+        rec.add("ctrl", {"loc_accel": accel, "loc_state": _enum_int(loc.long_control_state), "cc_accel": cc_accel, "das": das_hex,
+                         "accelMin": float(vals.get("DAS_accelMin", math.nan)), "accelMax": float(vals.get("DAS_accelMax", math.nan)),
+                         "jerkMin": float(vals.get("DAS_jerkMin", math.nan)), "jerkMax": float(vals.get("DAS_jerkMax", math.nan))})
 
       # plant and world
       sent = cc_accel if long_active else float(gas[2])
@@ -865,7 +953,8 @@ def summary(rec) -> str:
   return (f"ticks={rec['ticks']} frames={rec['frames']} v0={i['v_ego'][0]:.1f} v_end={i['v_ego'][-1]:.2f} s_end={i['ego_s'][-1]:.1f} "
           f"a=[{min(a):.2f},{max(a):.2f}] shouldStop={sum(p['shouldStop'])} fcw={sum(p['fcw'])} sources={src} "
           f"lead1_ticks={sum(lead)} first_lead_tick={first_lead} rp_ticks={rp} lead2_ticks={sum(r['leadTwo.present'])} "
-          f"cc=[{min(c['cc_accel']):.2f},{max(c['cc_accel']):.2f}] das={sum(1 for d in c['das'] if d)} "
+          f"cc=[{min(c['cc_accel']):.2f},{max(c['cc_accel']):.2f}] das={sum(1 for d in c.get('das', []) if d)} "
+          f"pedalOn={sum(c.get('pedalEnable', []))} "
           f"forcingStop={sum(b.get('forcingStop', [False]*0) or [0])} redLight={sum(b.get('redLight', []) or [0])} "
           f"cscCtl={sum(b.get('cscControllingSpeed', []) or [0])} vCruise=[{min(b['vCruise']):.2f},{max(b['vCruise']):.2f}] "
           f"slcOverridden=[{min(b['slcOverriddenSpeed']):.2f},{max(b['slcOverriddenSpeed']):.2f}] exp={sum(b['experimentalMode'])}")
