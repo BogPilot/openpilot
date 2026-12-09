@@ -203,3 +203,65 @@ def test_no_xnor_or_frog_art_in_the_vendored_package():
       assert "xnor" not in text and "frogpilot" not in text, path
   assert (root / "LICENSE").read_text().startswith("MIT License")
   assert "Zeph Leggett" in (root / "LICENSE").read_text()
+
+
+def _first_hand_back(held_frames, frames=40):
+  """Jetlink's own hold rule (JetlinkModelState._note_hold) over one swap: the frame it hands back on and why, or None."""
+  import collections
+  from jetlink.openpilot import model_state
+  st = object.__new__(model_state.JetlinkModelState)
+  st.trips, st._holds, st._holds_in_a_row = model_state.Trips(), collections.deque(), 0
+  for frame in range(1, frames + 1):
+    st._frame_id = frame
+    why = st._note_hold(frame in held_frames)
+    if why:
+      return frame, why
+  return None
+
+
+# the held frames of every swap that handed back on one afternoon drive (frames 2 and 3 are always held; the hand-back was on 4, 5 or 6)
+FAILED_REJOINS = ({2, 3, 4}, {3, 4}, {2, 3, 4}, {2, 6}, {2, 3, 6}, {2, 3, 6}, {2, 3, 6}, {2, 3, 5}, {2, 3, 4}, {2, 3, 6}, {2, 3, 6}, {2, 3, 6})
+
+
+@pytest.fixture
+def jetlink_settling(monkeypatch):
+  from jetlink.openpilot import model_state
+  monkeypatch.setattr(model_state, "SETTLING_FRAMES", model_state.SETTLING_FRAMES)   # put back after the test
+  return model_state
+
+
+def test_jetlink_own_settling_hands_back_every_failed_rejoin(jetlink_settling):
+  """Why the big model never came back: with Jetlink's 3 settling frames each of these swaps hands back on frame 4 to 6."""
+  assert jetlink_settling.SETTLING_FRAMES == 3
+  assert all(_first_hand_back(h) and _first_hand_back(h)[0] in (4, 5, 6) for h in FAILED_REJOINS)
+
+
+def test_the_catch_up_after_a_swap_is_forgiven(jetlink_settling):
+  assert jetlink_adapter.settle_swap_catch_up() is True
+  assert jetlink_settling.SETTLING_FRAMES == jetlink_adapter.SWAP_CATCH_UP_FRAMES == 10
+  assert jetlink_adapter.settle_swap_catch_up() is True and jetlink_settling.SETTLING_FRAMES == 10   # once or twice, the same
+  assert [_first_hand_back(h) for h in FAILED_REJOINS] == [None] * len(FAILED_REJOINS)
+
+
+def test_a_phone_that_is_still_behind_after_the_catch_up_hands_back_before_anyone_can_engage(jetlink_settling):
+  """The proving rule still runs on frames 11 to 20, which are inside the 1 s after a swap in which engaging is refused."""
+  jetlink_adapter.settle_swap_catch_up()
+  assert _first_hand_back({12}) == (12, "held frame 12 of the first 20")
+  assert _first_hand_back(set(range(1, 41)))[0] == 11          # a phone that holds every frame
+  assert _first_hand_back({25, 26, 27, 28, 29}) == (29, "held 5 frames in a row")   # the driving rule is unchanged
+  assert jetlink_settling.SETTLING_FRAMES < jetlink_settling.PROVING_FRAMES
+  from jetlink.openpilot import events
+  assert jetlink_settling.PROVING_FRAMES * 0.05 <= events.SWITCHING_S
+
+
+def test_the_catch_up_only_ever_raises_jetlinks_value(jetlink_settling, monkeypatch):
+  monkeypatch.setattr(jetlink_settling, "SETTLING_FRAMES", 12)
+  jetlink_adapter.settle_swap_catch_up()
+  assert jetlink_settling.SETTLING_FRAMES == 12
+
+
+def test_the_catch_up_is_set_where_only_modeld_asks():
+  src = (OP / "jetlink_adapter.py").read_text()
+  face = src.index("def model_face(self):")
+  assert src.index("settle_swap_catch_up()", face) < src.index("return super().model_face()", face)
+  assert not any(line.strip().startswith(("import jetlink", "from jetlink")) for line in src.splitlines() if not line.startswith(" "))

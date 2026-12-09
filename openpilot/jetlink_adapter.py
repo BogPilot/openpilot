@@ -17,13 +17,20 @@ API = 3              # the jetlink.openpilot API this adapter is written to
 DAEMON = 'jetlinkd'   # manager's name for the gadget daemon
 PROVISION = 'jetlink.openpilot.provision'  # Jetlink's provisioning run, started as python -m
 CAMERA_CONNECT_S = 5.0  # the early warp's camera clients: how long a join waits for camerad
+# Frames after a swap to the big model that a held frame does not count against it (Jetlink's own value is 3). The swap's
+# first frame restarts the phone's history and costs a warm iPhone 50 to 63 ms, which leaves modeld a frame behind the
+# camera; the next few frames then go back to back with no idle gap for the phone, and one or two of frames 4 to 6 come
+# back just past the 46 ms hold. Those catch-up holds drop no camera frames, but Jetlink's proving rule counts a single
+# one as the phone being behind and hands back before the driver can engage. 10 forgives the catch-up (about 8 frames in
+# the logs) and still leaves frames 11 to 20 to prove the phone keeps up, inside the 1 s in which engaging is refused.
+SWAP_CATCH_UP_FRAMES = 10
 
 
 def _adapter_class():
   from jetlink.openpilot.stock import Stock
 
   class Adapter(Stock):
-    """Stock openpilot's paths, plus BogPilot's three additions:
+    """Stock openpilot's paths, plus BogPilot's four additions:
 
     - KEYS.big_model is JetlinkBigModel, the BogPilot menu's Jetlink model page (layouts/settings/bogpilot), so the
       comma's pick is the one Jetlink runs; unset, the attached computer's pick (or Jetlink's default) runs, and a newer
@@ -32,9 +39,16 @@ def _adapter_class():
       Wi-Fi preferred, 6 GB kept free, resumable, cancellable and shown.
     - the early warp (camera_clients): on by default on this test branch, off with the JetlinkEarlyWarp Developer toggle.
       Jetlink asks for the cameras only on a join, which needs the link on, and runs the warp only while the big model
-      drives, so it costs nothing with the link off."""
+      drives, so it costs nothing with the link off.
+    - the settling after a swap (model_face, modeld only): SWAP_CATCH_UP_FRAMES instead of Jetlink's 3, so a phone that
+      keeps up is not handed back for the catch-up holds that follow the swap's slow first frame."""
 
     KEYS = dataclasses.replace(Stock.KEYS, big_model='JetlinkBigModel')
+
+    def model_face(self):
+      # modeld alone asks for it, once, when the join is set up and before any big-model frame
+      settle_swap_catch_up()
+      return super().model_face()
 
     def camera_clients(self):
       if self.get('JetlinkEarlyWarp') is False:
@@ -55,6 +69,18 @@ def _adapter_class():
       return (clients[0], clients[-1]) if clients else None
 
   return Adapter
+
+
+def settle_swap_catch_up() -> bool:
+  """Raise Jetlink's settling frames after a swap to SWAP_CATCH_UP_FRAMES, in this process. Only ever raises it, and only
+  to below its proving frames, so the proving rule still runs on the rest of them. Never raises; False if not applied."""
+  try:
+    from jetlink.openpilot import model_state
+    if model_state.SETTLING_FRAMES < SWAP_CATCH_UP_FRAMES < model_state.PROVING_FRAMES:
+      model_state.SETTLING_FRAMES = SWAP_CATCH_UP_FRAMES
+    return model_state.SETTLING_FRAMES >= SWAP_CATCH_UP_FRAMES
+  except Exception:
+    return False
 
 
 def adapter():
