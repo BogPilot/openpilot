@@ -31,6 +31,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T
 from openpilot.selfdrive.controls.lib.phase3_following import FollowingPlanner
 from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
 from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, UrgentDecelCap, cap_lead_decel, inhibit_cruise_accel
+from openpilot.selfdrive.controls.lib.arbitration_record import PlannerRecords, accel_limits_winner, record_arbitration, record_speed_target
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -88,6 +89,41 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
   return target_accel
 
 
+def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle,
+                         profile_limits=None, throttle_cut=None, ap1_shape=False, above_set=False):
+  """Step 1 record of get_cruise_accel's limits (same inputs, same math, nothing returned to the plan). a_out: its result."""
+  c = rec.contributors
+  rec.clear()
+  if profile_limits is not None and not e2e:
+    c["max_profile"] = profile_limits[1]
+  else:
+    c["max_stock"] = ACCEL_MAX if e2e else float(get_max_accel(v_ego))
+  max_accel = c["max_profile"] if c["max_profile"] is not None else c["max_stock"]
+  if not e2e:
+    a_total_max = np.interp(v_ego, _A_TOTAL_MAX_BP, _A_TOTAL_MAX_V)
+    a_y = v_ego ** 2 * angle_steers * CV.DEG_TO_RAD / (CP.steerRatio * CP.wheelbase)
+    c["max_turn"] = math.sqrt(max(a_total_max ** 2 - a_y ** 2, 0.))
+    max_accel = min(max_accel, c["max_turn"])
+    if throttle_cut is None:
+      throttle_cut = 0.0 if allow_throttle else 1.0
+    if throttle_cut > 0.0:
+      clipped_accel_coast = max(accel_coast, ACCEL_MIN)
+      coast_limit = np.interp(v_ego, [MIN_ALLOW_THROTTLE_SPEED, MIN_ALLOW_THROTTLE_SPEED*2], [max_accel, clipped_accel_coast])
+      c["max_throttle"] = float(apply_cut(max_accel, coast_limit, throttle_cut))
+  c["floor"] = profile_limits[0] if profile_limits is not None and not e2e else A_CRUISE_MIN
+  speed_error = v_cruise - v_ego
+  j_scale = 1.0
+  if ap1_shape and not e2e:
+    speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
+  c["speed_error"] = speed_error
+  if above_set:
+    a_cruise_prev = min(a_cruise_prev, 0.0)
+  j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
+  c["jerk_low"] = a_cruise_prev - j_cruise * dt
+  c["jerk_high"] = a_cruise_prev + j_cruise * dt
+  return accel_limits_winner(c, a_out)
+
+
 class LongitudinalPlanner:
   def __init__(self, CP, init_v=0.0, init_a=0.0, dt=DT_MDL):
     self.CP = CP
@@ -133,6 +169,8 @@ class LongitudinalPlanner:
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
     self.j_desired_trajectory = np.zeros(CONTROL_N)
+    # Step 1: in-memory record of the four control stages (arbitration_record.py); read-only, never changes the plan.
+    self.stage_records = PlannerRecords()
 
   def update(self, sm):
     if len(sm['carControl'].orientationNED) == 3:
@@ -159,6 +197,7 @@ class LongitudinalPlanner:
       v_cruise = self.speed_control.update(sm, v_cruise, v_ego, self.dt)
     except Exception:
       cloudlog.exception("BogPilot Speed Limit Controller unavailable; stock cruise target retained")
+    v_cruise_sc = v_cruise
 
     # forceDecel (driver-monitoring no-response or softDisabling, controlsd.py) must win over a software stalk set.
     # Ap1SpeedControl can replace the zeroed target with a stalk set (a tap latch or a sticky engage set), so reapply
@@ -281,13 +320,16 @@ class LongitudinalPlanner:
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
+    a_cruise_prev = self.a_cruise
     self.a_cruise = get_cruise_accel(experimental, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
                                      ap1_shape=self.ap1_plan.active, above_set=above_set)
     # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
     # previous plan output (braking untouched).
+    a_cruise_jerk = self.a_cruise
     self.a_cruise = self.curve_speed.cap_cruise_accel(self.a_cruise, a_prev)
+    a_cruise_curve = self.a_cruise
     # Radar priority lead closing fast inside 100 m: no positive cruise accel (a lower cruise candidate only removes acceleration).
     self.a_cruise = inhibit_cruise_accel(self.a_cruise, sm['radarState'].leadOne)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
@@ -315,10 +357,42 @@ class LongitudinalPlanner:
       output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     # A stop in force is released only after STOP_HOLD_S (0.45 s) of continuous launch request (no brake hunting at a stopped lead).
     self.output_should_stop = self.stop_hold.update(v_ego, any(should_stop for _, _, should_stop in candidates))
+    a_arb = output_a_target
     output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
+    a_lead_cap = output_a_target
     output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
+    a_shape = output_a_target
     output_a_target = self._apply_comfort_regen(sm, output_a_target, v_ego, t_follow, reset_state)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+
+    if self.stage_records.enabled:
+      try:
+        rec, mono_ns, force_decel = self.stage_records, self.arbiter_clock.last, bool(sm['controlsState'].forceDecel)
+        v_driver = v_cruise_kph * CV.KPH_TO_MS
+        record_speed_target(rec.speed_target, v_driver=v_driver, force_decel=force_decel, v_sc_in=0.0 if force_decel else v_driver,
+                            v_sc_out=v_cruise_sc, slc_active=bool(self.speed_control.active),
+                            v_set=0.0 if force_decel else v_cruise_sc, v_control=v_cruise, mono_ns=mono_ns)
+        winner, _ = record_cruise_limits(rec.accel_limits, a_cruise_jerk, experimental, v_cruise, v_ego, a_cruise_prev,
+                                         steer_angle_without_offset, self.CP, self.dt, accel_coast, self.allow_throttle,
+                                         profile_limits, throttle_cut, ap1_shape=self.ap1_plan.active, above_set=above_set)
+        c = rec.accel_limits.contributors
+        rec.accel_limits.extra["limited"] = a_cruise_jerk
+        if a_cruise_curve != a_cruise_jerk:
+          c["curve_cap"] = a_cruise_curve
+          winner = "curve_cap"
+        if self.a_cruise != a_cruise_curve:
+          c["rp_inhibit"] = self.a_cruise
+          winner = "rp_inhibit"
+        rec.accel_limits.close(winner, self.a_cruise, mono_ns)
+        record_arbitration(rec.arbitration, a_mpc=output_a_target_mpc, a_cruise=self.a_cruise,
+                           a_e2e=output_a_target_e2e if experimental else None,
+                           a_curve=self.curve_speed.a_curve if self.curve_speed.a_curve < 0.0 else None,
+                           arbiter_last=self.arbiter.last if self.arbiter is not None else None, a_arb=a_arb,
+                           should_stop_raw=any(should_stop for _, _, should_stop in candidates),
+                           should_stop=self.output_should_stop, a_lead_cap=a_lead_cap, a_shape=a_shape,
+                           a_regen=output_a_target, a_final=float(self.output_a_target), mono_ns=mono_ns)
+      except Exception:
+        self.stage_records.disable()
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
 
