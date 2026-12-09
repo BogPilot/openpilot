@@ -116,7 +116,9 @@ def test_lead_braking_restores_the_full_floor_and_the_output_clip_stays():
   import inspect
   src = inspect.getsource(lp.LongitudinalPlanner.update)
   assert "np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)" in src
-  assert "a_x_allowed" in inspect.getsource(lp.get_cruise_accel)
+  # control-layering step 5: the cruise law's limits (with the lateral cap) are stage 2a, accel_limits.cruise_limits
+  assert "cruise_limits(" in inspect.getsource(lp.get_cruise_accel)
+  assert "a_x_allowed" in inspect.getsource(lp.cruise_limits)
 
 
 def run(v_set, v, prev=0.0, profile=None, steps=1, dt=0.05, shape=True):

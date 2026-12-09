@@ -30,49 +30,27 @@ except Exception:
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.phase3_following import FollowingPlanner
 from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
-from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, UrgentDecelCap, cap_lead_decel, inhibit_cruise_accel
+from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, UrgentDecelCap, cap_lead_decel
 from openpilot.selfdrive.controls.lib.arbitration_record import PlannerRecords, accel_limits_winner, record_arbitration, record_speed_target
 from openpilot.selfdrive.controls.lib.speed_targets import SpeedSet, force_decel_zero, is_above_set
+from openpilot.selfdrive.controls.lib.accel_limits import (  # noqa: F401  (tables re-exported under their old names)
+  A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS, A_CRUISE_MIN, MIN_ALLOW_THROTTLE_SPEED, _A_TOTAL_MAX_BP, _A_TOTAL_MAX_V, cruise_limits,
+  cruise_post_caps, get_max_accel,
+)
 
-A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
-A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
+# Stage 2 tables (A_CRUISE_MAX_*, A_CRUISE_MIN, MIN_ALLOW_THROTTLE_SPEED, the turn table) and get_max_accel live in
+# accel_limits.py since control-layering step 5; imported above under the same names.
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
-A_CRUISE_MIN = -1.2
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
-MIN_ALLOW_THROTTLE_SPEED = 2.5
-
-# Lookup table for turns
-_A_TOTAL_MAX_V = [1.7, 3.2]
-_A_TOTAL_MAX_BP = [20., 40.]
-
-def get_max_accel(v_ego):
-  return np.interp(v_ego, A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS)
 
 def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
 def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle, profile_limits=None,
                      throttle_cut=None, ap1_shape=False, above_set=False):
-  max_accel = ACCEL_MAX if e2e else get_max_accel(v_ego)
-
-  if profile_limits is not None and not e2e:
-    max_accel = profile_limits[1]
-
-  if not e2e:
-    a_total_max = np.interp(v_ego, _A_TOTAL_MAX_BP, _A_TOTAL_MAX_V)
-    a_y = v_ego ** 2 * angle_steers * CV.DEG_TO_RAD / (CP.steerRatio * CP.wheelbase)
-    a_x_allowed = math.sqrt(max(a_total_max ** 2 - a_y ** 2, 0.))
-    max_accel = min(max_accel, a_x_allowed)
-    # throttle_cut: AP1 0..1 fraction (tesla_ap1/throttle_gate.py); None keeps the stock 0/1 allow_throttle cut.
-    if throttle_cut is None:
-      throttle_cut = 0.0 if allow_throttle else 1.0
-    if throttle_cut > 0.0:
-      clipped_accel_coast = max(accel_coast, ACCEL_MIN)
-      coast_limit = np.interp(v_ego, [MIN_ALLOW_THROTTLE_SPEED, MIN_ALLOW_THROTTLE_SPEED*2], [max_accel, clipped_accel_coast])
-      max_accel = apply_cut(max_accel, coast_limit, throttle_cut)
-
-  min_accel = profile_limits[0] if profile_limits is not None and not e2e else A_CRUISE_MIN
+  # Stage 2a (accel_limits.py): profile floor, stock or profile max, turn limit, throttle cut.
+  min_accel, max_accel = cruise_limits(e2e, v_ego, angle_steers, CP, accel_coast, allow_throttle, profile_limits, throttle_cut)
   speed_error, j_scale = v_cruise - v_ego, 1.0
   if ap1_shape and not e2e:
     # AP1 only: softer set-speed reaction (gain and slower jerk). The floor is the profile's (Eco+ -0.875 by default) or the
@@ -336,13 +314,9 @@ class LongitudinalPlanner:
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
                                      ap1_shape=self.ap1_plan.active, above_set=above_set)
-    # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
-    # previous plan output (braking untouched).
     a_cruise_jerk = self.a_cruise
-    self.a_cruise = self.curve_speed.cap_cruise_accel(self.a_cruise, a_prev)
-    a_cruise_curve = self.a_cruise
-    # Radar priority lead closing fast inside 100 m: no positive cruise accel (a lower cruise candidate only removes acceleration).
-    self.a_cruise = inhibit_cruise_accel(self.a_cruise, sm['radarState'].leadOne)
+    # Stage 2b (accel_limits.py): the curve ceiling, then the radar-priority inhibit; the result is the next a_cruise_prev.
+    a_cruise_curve, self.a_cruise = cruise_post_caps(self.curve_speed, self.a_cruise, a_prev, sm['radarState'].leadOne)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
