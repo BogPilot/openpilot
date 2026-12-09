@@ -10,8 +10,9 @@ code returns) and records one row per planner tick:
   e2e, a_curve, a_cruise, experimental, reset, force stop state, published leadOne
 
 run_probed() drives a golden_replay_harness scenario through H.run_scenario with the probe installed. run_loop() is the
-same closed loop as H.run_scenario (radard, planner, LongControl, the AP1 CarController; Pre-AP: ideal pedal, as in the
-harness) with two test-owned additions: the plant applies the CarParams longitudinalActuatorDelay as a pure delay before the
+same closed loop as H.run_scenario (radard, planner, LongControl, the AP1 CarController; Pre-AP: the real PreApCarController
+on the harness's CarState double, the plant following its VirtualDAS jerk-limited accel while the pedal is commanding)
+with two test-owned additions: the plant applies the CarParams longitudinalActuatorDelay as a pure delay before the
 harness's first-order lag, and the run ends early once the car has stopped (or has driven through a stopped car).
 """
 from __future__ import annotations
@@ -149,6 +150,8 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
   from opendbc.car import structs
   from opendbc.car.tesla_ap1.carcontroller import CarController
   from opendbc.car.tesla_ap1.interface import CarInterface
+  from opendbc.car.tesla_ap1.preap.carcontroller import PreApCarController
+  from opendbc.car.tesla_ap1.tests.ap1_harness import decode
   from opendbc.car.tesla_ap1.values import DBC
   from openpilot.selfdrive.controls.lib.longcontrol import LongControl
   from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
@@ -162,8 +165,11 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
     rd = H.make_radard(CP, env)
     planner = LongitudinalPlanner(CP, init_v=sc.v0, init_a=sc.a0)
     loc = LongControl(CP)
-    ctl = None
-    if sc.car != "PREAP":
+    ctl = pcs = None
+    if sc.car == "PREAP":
+      ctl = PreApCarController(DBC[CP.carFingerprint], CP)   # the real pedal chain: PreAPLongController, VirtualDAS, PedalAuthority
+      pcs = H.PreApCS(sc.preap_pedal_live)
+    else:
       ctl = CarController(DBC[CP.carFingerprint], CP)
       ctl.cluster = None
     world = H.World(sc)
@@ -192,9 +198,11 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
         pl_sm.feed(msgs, mono, tick + 1)
         planner.update(pl_sm)
         planner.publish(pl_sm, pm)
+        planner.publish_bogpilot_plan(pm)
         lp = pm.sent['longitudinalPlan'].longitudinalPlan
         a_target, should_stop, fcw = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw)
         lead = rd.radar_state.leadOne
+        v_cruise = float(pm.sent['bogpilotPlan'].bogpilotPlan.vCruise)
         out.tick_t.append(t)
         out.a_target.append(a_target)
         out.should_stop.append(should_stop)
@@ -221,11 +229,16 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
               steer_warning="EAC_ERROR_IDLE", hands_on_level=0, eac_fault=False, eac_status="EAC_ACTIVE", acc_state=4,
               das_control_counters=deque([f % 8]), msg_stw_actn_req={}, cluster_stock={}, stock_steer_counters=(),
               stock_ap_active=False)
-      if ctl is not None:
+      if pcs is not None:
+        CC.hudControl.setSpeed = v_cruise
+        pcs.step(f, v, a, not long_active)
+        _, can = ctl.update(CC.as_reader() if hasattr(CC, "as_reader") else CC, pcs, int(round((H.T0 + t) * 1e9)))
+        pedal = [bytes(m[1]) for m in map(H._can_tuple, can) if m[0] == 0x551]
+        enabled = bool(decode(0x551, pedal[0])[1].get("ENABLE", 0)) if pedal else False
+        cc_accel = float(pcs.vdas_limited_accel) if enabled else accel   # as in H.run_scenario
+      else:
         res, _ = ctl.update(CC.as_reader() if hasattr(CC, "as_reader") else CC, cs, int(round((H.T0 + t) * 1e9)))
         cc_accel = float(res.accel)
-      else:
-        cc_accel = accel
       sent = cc_accel if long_active else float(gas[2])
       if pipe:
         pipe.append(sent)

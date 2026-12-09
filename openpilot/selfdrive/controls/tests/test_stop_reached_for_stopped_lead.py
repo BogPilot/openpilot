@@ -1,7 +1,7 @@
 """Stop property (control-layering spec, step 2): the car stops behind a stopped car whenever that is physically feasible.
 
-Closed loop on today's code: radard -> LongitudinalPlanner -> LongControl -> the AP1 CarController smoother chain (Pre-AP: ideal
-pedal, as in the step 0 harness) -> a simple plant (pure actuator delay = CarParams longitudinalActuatorDelay, then the harness
+Closed loop on today's code: radard -> LongitudinalPlanner -> LongControl -> the AP1 CarController smoother chain (Pre-AP: the real
+PreApCarController pedal chain) -> a simple plant (pure actuator delay = CarParams longitudinalActuatorDelay, then the harness
 first-order lag; speed and gap integrated). The stopped car is seen by the camera and by a matching radar track (AP1; Pre-AP is
 camera only, the default without the radar retrofit).
 
@@ -48,7 +48,7 @@ def evaluate(car, offset, gap, v):
   closing = [i for i in range(1, len(r.a_target)) if r.lead_present[i] and 0.0 < r.gap_tick[i] < r.gap_tick[i - 1]]
   pos = [(i, r.a_target[i]) for i in closing if r.a_target[i] > 1e-6]
   return {"gap0": gap, "v0": v, "ended": r.ended, "end_gap": r.gap[-1], "min_gap": min(gaps), "t_end": r.t[-1], "v_end": r.v[-1],
-              "end_dRel": r.lead_dRel[-1], "pos_accel": pos}
+              "end_dRel": r.lead_dRel[-1], "pos_accel": pos, "peak_plan": min(r.a_target), "peak_car": min(r.a)}
 
 
 def feasible_case(car):
@@ -99,25 +99,33 @@ def _fails(results, offset):
 
 def _line(r):
   return (f"gap0={r['gap0']:.1f} m v0={r['v0']:.1f} m/s ended={r['ended']} at {r['t_end']:.1f} s stopped_gap={r['end_gap']:.2f} m " +
-          f"min_gap={r['min_gap']:.2f} m published_dRel={r['end_dRel']:.2f} m")
+          f"min_gap={r['min_gap']:.2f} m published_dRel={r['end_dRel']:.2f} m " +
+          f"peak decel: planner {-r['peak_plan']:.2f} m/s^2, car {-r['peak_car']:.2f} m/s^2")
 
 
-# Measured on today's code. Explicit examples (deterministic): stopped true gap per (gap0, v0); "worst" is the worst case of the
-# derandomized draw (hypothesis 6.148.9). All four combinations fail: short approaches end well inside STOP_DISTANCE, and Pre-AP
-# (camera only) settles at 5.00 m (+ offset) even from long approaches.
+# Measured on today's code. Explicit examples (deterministic): (how the run ended, stopped true gap) per (gap0, v0); "worst" is the
+# worst case of the derandomized draw (hypothesis 6.148.9); "through" is how many of the 29 feasible cases of the draw ended with the car
+# driving through the stopped car. AP1 (Model S): all four combinations fail, short approaches end well inside STOP_DISTANCE and none
+# touch the car. Pre-AP through the real PreApCarController (camera only): the pedal chain ramps the decel in at about 2.5 m/s^3 after
+# a short hold, so from 15 m/s and up the car often reaches the stopped car (a run ends once the car is 2 m past it).
+S = "stopped"
 FINDINGS = {
-  ("ap1", "offset_0"): {"examples": {(15.0, 5.0): 2.72, (30.0, 10.0): 2.59, (50.0, 15.0): 4.06}, "worst": ((19.5, 8.0), 1.33)},
-  ("ap1", "offset_10ft"): {"examples": {(15.0, 5.0): 4.55, (30.0, 10.0): 4.93, (50.0, 15.0): 6.33}, "worst": ((19.5, 8.0), 3.35)},
-  ("preap", "offset_0"): {"examples": {(15.0, 5.0): 2.95, (30.0, 10.0): 2.80, (50.0, 15.0): 3.88}, "worst": ((19.9, 8.0), 1.64),
-                              "long_approach": 5.00},
-  ("preap", "offset_10ft"): {"examples": {(15.0, 5.0): 4.89, (30.0, 10.0): 5.08, (50.0, 15.0): 5.66}, "worst": ((19.9, 8.0), 3.50),
-                                 "long_approach": 8.05},
+  ("ap1", "offset_0"): {"examples": {(15.0, 5.0): (S, 2.72), (30.0, 10.0): (S, 2.59), (50.0, 15.0): (S, 4.06)}, "worst": ((19.5, 8.0), 1.33),
+                        "through": 0},
+  ("ap1", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 4.55), (30.0, 10.0): (S, 4.93), (50.0, 15.0): (S, 6.33)},
+                           "worst": ((19.5, 8.0), 3.35), "through": 0},
+  ("preap", "offset_0"): {"examples": {(15.0, 5.0): (S, 1.79), (30.0, 10.0): (S, 0.18), (50.0, 15.0): ("through", -2.00)},
+                          "worst": ((80.0, 19.9), -2.02), "through": 6},
+  ("preap", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 3.08), (30.0, 10.0): (S, 1.62), (50.0, 15.0): (S, -1.62)},
+                             "worst": ((85.7, 20.7), -2.01), "through": 4},
 }
 REASON = ("finding on today's code: inside the feasible domain the car stops, but closer than STOP_DISTANCE + offset - 0.5 m. " +
           "AP1 offset 0: 15 m from 5 m/s stops at 2.72 m, 30 m from 10 m/s at 2.59 m, 50 m from 15 m/s at 4.06 m, worst 1.33 m " +
-          "(19.5 m from 8 m/s). AP1 offset 10 ft (pass >= 8.55 m): 4.55 / 4.93 / 6.33 m, worst 3.35 m. Pre-AP (camera only, ideal " +
-          "pedal) offset 0: 2.95 / 2.80 / 3.88 m, worst 1.64 m, and 5.00 m from every long approach; offset 10 ft: 4.89 / 5.08 / " +
-          "5.66 m, worst 3.50 m, long approaches 8.05 m. No case in the domain touched the stopped car")
+          "(19.5 m from 8 m/s). AP1 offset 10 ft (pass >= 8.55 m): 4.55 / 4.93 / 6.33 m, worst 3.35 m. No AP1 case in the domain touched " +
+          "the stopped car. Pre-AP (camera only, real PreApCarController pedal chain) offset 0: 15 m from 5 m/s stops at 1.79 m, 30 m " +
+          "from 10 m/s at 0.18 m, 50 m from 15 m/s drives through the stopped car, worst 80.0 m from 19.9 m/s through it " +
+          "(6 of 29 cases drive through); offset 10 ft: " +
+          "3.08 / 1.62 / -1.62 m (past the stopped car's rear bumper), worst 85.7 m from 20.7 m/s through it (4 of 29)")
 
 
 def _check(car, offset):
@@ -129,13 +137,12 @@ def _check(car, offset):
     worst = min(fails, key=lambda r: r["end_gap"])
     f = FINDINGS[(car, offset)]
     by = {(r["gap0"], r["v0"]): r for r in results}
-    for key, gap in f["examples"].items():
-      assert by[key]["ended"] == "stopped" and by[key]["end_gap"] == pytest.approx(gap, abs=0.05), _line(by[key])
+    for key, (ended, gap) in f["examples"].items():
+      assert by[key]["ended"] == ended and by[key]["end_gap"] == pytest.approx(gap, abs=0.05), _line(by[key])
     assert (worst["gap0"], worst["v0"]) == f["worst"][0] and worst["end_gap"] == pytest.approx(f["worst"][1], abs=0.05), _line(worst)
-    if "long_approach" in f:
-      longs = [r for r in results if r["gap0"] >= 80.0 and r["v0"] <= 10.0]
-      assert longs and all(r["end_gap"] == pytest.approx(f["long_approach"], abs=0.2) for r in longs), [_line(r) for r in longs]
-    assert all(r["min_gap"] > 0.0 for r in results)
+    assert sum(r["ended"] == "through" for r in results) == f["through"], [_line(r) for r in results if r["ended"] == "through"]
+    if car == "ap1":
+      assert all(r["min_gap"] > 0.0 for r in results)
     raise P.PropertyFailed(f"{len(fails)}/{len(results)} feasible cases stop closer than {limit:.2f} m; worst {_line(worst)}")
 
 
