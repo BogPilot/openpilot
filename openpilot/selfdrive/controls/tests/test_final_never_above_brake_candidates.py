@@ -11,16 +11,16 @@ class. The four stated exceptions are each made explicit and counted:
 Runs on today's code through the step 0 harness closed loop (golden scenarios plus a fixed Hypothesis-drawn set). Behavior is
 not changed: the probe only records what each stage returns.
 """
-import pytest
-
-pytest.importorskip("hypothesis")
-
 from types import SimpleNamespace as NS
+
+import pytest
 
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import BYPASS_ACCEL, COMFORT_JERK_DOWN, CurveArbiter
 from openpilot.selfdrive.controls.lib.radar_priority import RP_DECEL_CAP, RP_MODEL_PROB, cap_lead_decel
 from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
+
+P.require_hypothesis()
 
 TOL = 1e-9
 

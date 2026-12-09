@@ -7,10 +7,10 @@ Runs on today's code through the step 0 harness closed loop (golden scenarios pl
 """
 import pytest
 
-pytest.importorskip("hypothesis")
-
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import COMFORT_JERK_DOWN, COMFORT_JERK_UP
 from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
+
+P.require_hypothesis()
 
 TOL = 1e-9
 

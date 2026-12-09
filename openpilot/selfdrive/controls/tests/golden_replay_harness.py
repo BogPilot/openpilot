@@ -46,7 +46,7 @@ import tempfile
 import time
 import types
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
@@ -57,6 +57,7 @@ SCHEMA = 1
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "golden_replay"
 CARS = {"S": "TESLA_AP1_MODELS", "X": "TESLA_AP1_MODELX", "PREAP": "TESLA_PREAP_MODELS"}
 PREAP_PEDAL_FILES = (("PedalDetected", "1"), ("PedalCalibDone", "1"), ("PedalCalibZero", "5.0"), ("PedalCalibFactor", "1.5"))
+PREAP_PEDAL_UNCALIBRATED_FILES = (("PedalDetected", "1"),)   # pedal on the bus, never calibrated: no CSC, plain min() planner path
 
 DT_CTRL = 0.01
 CTRL_PER_TICK = 5             # 100 Hz controls, 20 Hz model / radard / planner
@@ -109,6 +110,7 @@ class Scenario:
   stalk: tuple = ()                 # ((t_start, t_end, "accel" | "decel" | "resume"), ...) cruise stalk held
   gas: tuple = ()                   # ((t_start, t_end, accel), ...) driver gas: longActive off, the car follows the pedal
   dash_limit: float = 0.0           # carState.bogpilot.dashboardSpeedLimit, m/s (0 = none)
+  experimental: bool = False        # selfdriveState.experimentalMode (the planner's e2e candidate)
 
   @property
   def has_radar(self):
@@ -169,7 +171,37 @@ def _scenarios():
     Scenario("preap_radar_lead_brake_minus3", v0=25.0, v_set=25.0, seconds=18.0, cars=(Car(1, 40.0, 25.0, accel=((3.0, -3.0),)),),
              car="PREAP", radar=True, files=PREAP_PEDAL_FILES),
   ]
+  # Shipped AP1 longitudinal profile (bogpilot_ap1_profile.LEGACY_TESLA_LONG_PROFILE as written on AP1 Model S / X: Eco+
+  # deceleration, -0.875 floor with no lead) on top of the registry defaults (Eco, -1.75) the scenarios above run with.
+  # New goldens next to the Eco ones, not a re-baseline of them.
+  ap1 = _ap1_shipped_long_params()
+  by_name = {s.name: s for s in out}
+  out += [replace(by_name[n], name=f"{n}_ap1_profile", params=by_name[n].params + ap1)
+          for n in ("stopped_lead_50m_from_15ms", "stopped_lead_150m_from_25ms", "cut_in", "stop_and_go", "lead_brake_minus3",
+                    "red_light_force_stop_cruising", "force_decel_25", "curve_above_set", "radar_priority_late_camera",
+                    "x_stopped_lead_150m_from_25ms", "x_curve_above_set")]
+  out += [
+    # Experimental Mode on: the e2e candidate takes part (AP1: comfort arbiter path)
+    Scenario("experimental_stopped_lead_50m_from_15ms", v0=15.0, v_set=15.0, seconds=20.0, cars=(Car(1, 50.0, 0.0),), experimental=True),
+    Scenario("experimental_stop_and_go", v0=10.0, v_set=10.0, seconds=22.0, cars=(Car(1, 40.0, 0.0, accel=((10.0, 1.5),)),),
+             experimental=True),
+    # Pre-AP with the pedal on the bus but never calibrated: openpilot longitudinal is on, CSC is not available, so the planner
+    # takes the plain min() path (no comfort arbiter); the car controller commands no pedal and the plant follows LongControl
+    Scenario("preap_uncal_stopped_lead_50m_from_15ms", v0=15.0, v_set=15.0, seconds=20.0, cars=(Car(1, 50.0, 0.0),), car="PREAP",
+             files=PREAP_PEDAL_UNCALIBRATED_FILES, preap_pedal_live=False),
+    Scenario("preap_uncal_radar_lead_brake_minus3", v0=25.0, v_set=25.0, seconds=18.0, cars=(Car(1, 40.0, 25.0, accel=((3.0, -3.0),)),),
+             car="PREAP", radar=True, files=PREAP_PEDAL_UNCALIBRATED_FILES, preap_pedal_live=False),
+    Scenario("preap_uncal_curve_above_set", v0=28.0, v_set=22.0, seconds=18.0, curve=(120.0, 1.0 / 150.0, 250.0), car="PREAP",
+             files=PREAP_PEDAL_UNCALIBRATED_FILES, preap_pedal_live=False),
+    Scenario("preap_uncal_experimental_stopped_lead_50m_from_15ms", v0=15.0, v_set=15.0, seconds=20.0, cars=(Car(1, 50.0, 0.0),),
+             car="PREAP", files=PREAP_PEDAL_UNCALIBRATED_FILES, preap_pedal_live=False, experimental=True),
+  ]
   return {s.name: s for s in out}
+
+
+def _ap1_shipped_long_params():
+  from openpilot.common.bogpilot_ap1_profile import _legacy_long_profile_for
+  return tuple((k, v) for group in _legacy_long_profile_for(CARS["S"]).values() for k, v in group.items())
 
 
 SCENARIOS = _scenarios()
@@ -238,7 +270,7 @@ class FakeClock:
     return int(round((WALL0 + self.t) * 1e9))
 
   def now_dt(self):
-    return datetime.datetime.fromtimestamp(WALL0 + self.t, tz=datetime.timezone.utc)
+    return datetime.datetime.fromtimestamp(WALL0 + self.t, tz=datetime.UTC)
 
 
 _REAL_CLOCK_NAMES = ("monotonic", "monotonic_ns", "time", "time_ns")
@@ -311,7 +343,7 @@ def _clock_patches(clock: FakeClock):
     d = fn.__defaults__
     if d:
       new = tuple(_fake_default(v, fakes, clock) for v in d)
-      if any(a is not b for a, b in zip(new, d)):
+      if any(a is not b for a, b in zip(new, d, strict=True)):
         out.append((fn, "__defaults__", new))
     kd = fn.__kwdefaults__
     if kd:
@@ -649,7 +681,7 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
   ss = messaging.new_message('selfdriveState').selfdriveState
   ss.enabled = True
   ss.active = True
-  ss.experimentalMode = False
+  ss.experimentalMode = bool(sc.experimental)
   ss.personality = log.LongitudinalPersonality.standard
   cc = messaging.new_message('carControl').carControl
   cc.enabled = True
@@ -754,7 +786,6 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
   fed to the planner instead of the live radard output (radard is then not run). observer(tick, planner, radard, sm, plan):
   called after each planner update, read only (the stage record tests)."""
   from opendbc.car import structs
-  from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN
   from opendbc.car.tesla_ap1.carcontroller import CarController
   from opendbc.car.tesla_ap1.preap.carcontroller import PreApCarController
   from opendbc.car.tesla_ap1.interface import CarInterface
@@ -934,7 +965,7 @@ def diff_channels(golden, fresh, channels):
       if gv is None or nv is None:
         out.append(f"{ch}.{key}: present only in {'fresh' if gv is None else 'golden'}")
         continue
-      idx = next((i for i, (a, b) in enumerate(zip(gv, nv)) if canonical(a) != canonical(b)), min(len(gv), len(nv)))
+      idx = next((i for i, (a, b) in enumerate(zip(gv, nv, strict=False)) if canonical(a) != canonical(b)), min(len(gv), len(nv)))
       unit = "frame" if ch == "ctrl" else "tick"
       ga = gv[idx] if idx < len(gv) else "<end>"
       na = nv[idx] if idx < len(nv) else "<end>"
@@ -950,17 +981,20 @@ def summary(rec) -> str:
   p, r, c, i, b = rec["plan"], rec["radar"], rec["ctrl"], rec["inputs"], rec["bp"]
   a = p["aTarget"]
   lead = r["leadOne.present"]
-  rp = sum(1 for pr, m in zip(lead, r["leadOne.modelProb"]) if pr and abs(m - 0.001) < 1e-6)
+  rp = sum(1 for pr, m in zip(lead, r["leadOne.modelProb"], strict=True) if pr and abs(m - 0.001) < 1e-6)
   src = sorted(set(p["source"]))
   first_lead = next((k for k, x in enumerate(lead) if x), None)
-  return (f"ticks={rec['ticks']} frames={rec['frames']} v0={i['v_ego'][0]:.1f} v_end={i['v_ego'][-1]:.2f} s_end={i['ego_s'][-1]:.1f} "
-          f"a=[{min(a):.2f},{max(a):.2f}] shouldStop={sum(p['shouldStop'])} fcw={sum(p['fcw'])} sources={src} "
-          f"lead1_ticks={sum(lead)} first_lead_tick={first_lead} rp_ticks={rp} lead2_ticks={sum(r['leadTwo.present'])} "
-          f"cc=[{min(c['cc_accel']):.2f},{max(c['cc_accel']):.2f}] das={sum(1 for d in c.get('das', []) if d)} "
-          f"pedalOn={sum(c.get('pedalEnable', []))} "
-          f"forcingStop={sum(b.get('forcingStop', [False]*0) or [0])} redLight={sum(b.get('redLight', []) or [0])} "
-          f"cscCtl={sum(b.get('cscControllingSpeed', []) or [0])} vCruise=[{min(b['vCruise']):.2f},{max(b['vCruise']):.2f}] "
-          f"slcOverridden=[{min(b['slcOverriddenSpeed']):.2f},{max(b['slcOverriddenSpeed']):.2f}] exp={sum(b['experimentalMode'])}")
+  parts = [
+    f"ticks={rec['ticks']} frames={rec['frames']} v0={i['v_ego'][0]:.1f} v_end={i['v_ego'][-1]:.2f} s_end={i['ego_s'][-1]:.1f}",
+    f"a=[{min(a):.2f},{max(a):.2f}] shouldStop={sum(p['shouldStop'])} fcw={sum(p['fcw'])} sources={src}",
+    f"lead1_ticks={sum(lead)} first_lead_tick={first_lead} rp_ticks={rp} lead2_ticks={sum(r['leadTwo.present'])}",
+    f"cc=[{min(c['cc_accel']):.2f},{max(c['cc_accel']):.2f}] das={sum(1 for d in c.get('das', []) if d)}",
+    f"pedalOn={sum(c.get('pedalEnable', []))}",
+    f"forcingStop={sum(b.get('forcingStop', []) or [0])} redLight={sum(b.get('redLight', []) or [0])}",
+    f"cscCtl={sum(b.get('cscControllingSpeed', []) or [0])} vCruise=[{min(b['vCruise']):.2f},{max(b['vCruise']):.2f}]",
+    f"slcOverridden=[{min(b['slcOverriddenSpeed']):.2f},{max(b['slcOverriddenSpeed']):.2f}] exp={sum(b['experimentalMode'])}",
+  ]
+  return " ".join(parts)
 
 
 def main(argv=None):
