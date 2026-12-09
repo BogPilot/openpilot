@@ -749,9 +749,10 @@ class PreApCS:
                   steeringRateDeg=0.0, gearShifter=structs.CarState.GearShifter.drive)
 
 
-def run_scenario(sc: Scenario, pinned_radar=None):
+def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
   """Closed loop through radard, the planner, LongControl and the CarController. pinned_radar: the golden 'radar' channel,
-  fed to the planner instead of the live radard output (radard is then not run)."""
+  fed to the planner instead of the live radard output (radard is then not run). observer(tick, planner, radard, sm, plan):
+  called after each planner update, read only (the stage record tests)."""
   from opendbc.car import structs
   from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN
   from opendbc.car.tesla_ap1.carcontroller import CarController
@@ -807,6 +808,8 @@ def run_scenario(sc: Scenario, pinned_radar=None):
         planner.publish(pl_sm, pm)
         planner.publish_bogpilot_plan(pm)
         lp = pm.sent['longitudinalPlan'].longitudinalPlan
+        if observer is not None:
+          observer(tick, planner, rd, pl_sm, lp)
         a_target, should_stop, fcw = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw)
         rec.add("plan", {"aTarget": a_target, "shouldStop": should_stop, "source": _enum_int(lp.longitudinalPlanSource),
                          "fcw": fcw, "allowThrottle": bool(lp.allowThrottle), "hasLead": bool(lp.hasLead)})

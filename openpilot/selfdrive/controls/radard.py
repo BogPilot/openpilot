@@ -21,6 +21,7 @@ from openpilot.selfdrive.controls.lib.radar_lead_guards import FarLeadHold, Stop
 from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
 from openpilot.selfdrive.controls.lib.radar_priority import RadarPriority, lead_dict, radar_priority_enabled, required_decel, vision_corroborated
 from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB, StoppedLeadGate, path_offset, stopped_lead_gate_enabled
+from openpilot.selfdrive.controls.lib.arbitration_record import LeadRecord
 
 try:  # optional Human Lane Changes consumer; import failure = stock radar behaviour
   from openpilot.selfdrive.controls.lib.phase3_lanechange import LaneChangeSettingsReader, human_lane_change_track, valid_vision_lead
@@ -327,6 +328,8 @@ class RadarD:
     self.radar_state_valid = False
 
     self.ready = False
+    # Step 1: in-memory record of the lead selection layers (arbitration_record.py); read-only, never changes a lead.
+    self.lead_record = LeadRecord()
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData, *, traffic_mode=None):
     self.ready = sm.seen['modelV2']
@@ -377,6 +380,7 @@ class RadarD:
     self.radar_state.mdMonoTime = sm.logMonoTime['modelV2']
     self.radar_state.radarErrors = rr.errors
 
+    self.lead_record.begin()
     if len(sm['modelV2'].velocity.x):
       model_v_ego = sm['modelV2'].velocity.x[0]
     else:
@@ -409,6 +413,7 @@ class RadarD:
                                          low_speed_override=self.low_speed_override,
                                          lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check,
                                          lock_track=lock_track)
+      self.lead_record.layer("stock", self.radar_state.leadOne)
       self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False,
                                          lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
       # Human adjacent preference: ONLY leadOne, and only when settings.human (Phase3HumanLaneChangesEnabled
@@ -428,6 +433,7 @@ class RadarD:
                                               self.lead_prob_filters[0].x, low_speed_override=self.low_speed_override,
                                               preferred_track=preferred,
                                               lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
+          self.lead_record.layer("human_lane_change", self.radar_state.leadOne)
       # The lock follows the camera-matched radar lead (modelProb is the camera's prob; radar-only marks are tiny).
       lo = self.radar_state.leadOne
       self.lead_lock_id = int(lo.radarTrackId) if (self.lead_lock and lo.present and lo.radar and
@@ -442,11 +448,13 @@ class RadarD:
           tr = self.radar_only.update(self.v_ego, self.tracks, list(md.position.x), list(md.position.y), vis, cur)
           if tr is not None:
             self.radar_state.leadOne = tr.get_RadarState(0.0)
+            self.lead_record.layer("radar_only", self.radar_state.leadOne)
         except Exception:
           # Log once, then stay on stock lead selection for the rest of the drive (no per-tick error at 20 Hz).
           cloudlog.exception("radard: radar-only lead unavailable; stock")
           self.radar_only.enabled = False
       if self.ap1_lead_filters is not None:
+        before = (bool(self.radar_state.leadOne.present), float(self.radar_state.leadOne.dRel))
         for i, field in enumerate(("leadOne", "leadTwo")):
           lead = getattr(self.radar_state, field).to_dict()
           lead["status"] = lead.pop("present")
@@ -456,6 +464,8 @@ class RadarD:
                           float(model_lead.v[0]) if len(model_lead.v) else 0.0, self.lead_threshold))
           filtered["present"] = filtered.pop("status", False)
           setattr(self.radar_state, field, filtered)
+        if (bool(self.radar_state.leadOne.present), float(self.radar_state.leadOne.dRel)) != before:
+          self.lead_record.layer("glitch_filter", self.radar_state.leadOne)
       if self.far_hold is not None:
         # Before radar priority on purpose: the urgent braking layer still sees every track and can still pick this lead
         lead_one = self.radar_state.leadOne
@@ -471,11 +481,13 @@ class RadarD:
                                           bool(lead_one.radar), int(lead_one.radarTrackId))
           if tr is not None:
             self.radar_state.leadOne = lead_dict(tr, bool(lead_one.present), float(lead_one.aLeadK))
+            self.lead_record.layer("radar_priority", self.radar_state.leadOne)
           elif (not lead_one.present and self.vision_only_gate and self.ready and self.lead_prob_filters[0].x > self.lead_threshold and
                 vision_corroborated(leads_v3[0], self.radar_priority.steady_d) and
                 vision_only_lead_blocked(self.v_ego, leads_v3[0], self.lead_prob_filters[0].x)):
             # the far / low prob camera gate must not drop the only lead while a steady in-lane radar track corroborates it
             self.radar_state.leadOne = get_RadarState_from_vision(leads_v3[0], self.v_ego, model_v_ego, self.lead_prob_filters[0].x)
+            self.lead_record.layer("vision_restore", self.radar_state.leadOne)
         except Exception:
           cloudlog.exception("radard: radar priority unavailable; stock")
           self.radar_priority = None
@@ -504,11 +516,13 @@ class RadarD:
 
     # Only final selected leads are offset, once per newly allocated radarState.
     # Raw tracks/AP1 filtering/association remain in physical coordinates.
+    d_selected = self.radar_state.leadOne.dRel
     if self.stopping_runtime is not None:
       try:
         self.stopping_runtime.adjust_radar_state(self.radar_state, traffic_mode=traffic_mode)
       except Exception:
         cloudlog.exception("BogPilot stopped-distance settings unavailable")
+    self.lead_record.end(self.radar_state.leadOne, self.radar_state.leadOne.dRel != d_selected, sm.logMonoTime['modelV2'])
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None
