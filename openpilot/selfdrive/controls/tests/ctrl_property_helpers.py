@@ -263,6 +263,31 @@ class PropertyFailed(Exception):
   plain AssertionError means the measured numbers moved away from the recorded finding and fails the test."""
 
 
+# Hypothesis is not in the build image. The derandomized draw (and so the numbers pinned in the xfail findings) depends on the
+# exact Hypothesis version, so the property tests run only with this version and skip otherwise (with
+# CTRL_PROPERTY_REQUIRE_HYPOTHESIS=1 a missing or different version is a collection error instead of a skip). To run them, put
+# the pure-Python wheels hypothesis 6.148.9, attrs 26.1.0 and sortedcontainers 2.4.0 on PYTHONPATH (e.g. unpack them into a
+# directory with `python3 -m zipfile -e <wheel> <dir>`), no network needed at test time. Determinism: derandomize=True, no
+# example database, explicit + generate phases only (no shrinking), no deadline, so a run draws the same examples every time.
+HYPOTHESIS_VERSION = "6.148.9"
+
+
+def require_hypothesis():
+  import os
+
+  import pytest
+  try:
+    import hypothesis
+    found = hypothesis.__version__
+  except ImportError:
+    found = None
+  if found != HYPOTHESIS_VERSION:
+    msg = f"property tests need hypothesis {HYPOTHESIS_VERSION} (found {found}); see ctrl_property_helpers.HYPOTHESIS_VERSION"
+    if os.environ.get("CTRL_PROPERTY_REQUIRE_HYPOTHESIS") == "1":
+      raise RuntimeError(msg)
+    pytest.skip(msg, allow_module_level=True)
+
+
 def hypothesis_settings(max_examples):
   from hypothesis import HealthCheck, Phase, settings
   return settings(derandomize=True, database=None, deadline=None, max_examples=max_examples, phases=(Phase.explicit, Phase.generate),

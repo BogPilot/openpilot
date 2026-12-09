@@ -17,13 +17,13 @@ import math
 
 import pytest
 
-pytest.importorskip("hypothesis")
-from hypothesis import example, given, strategies as st
-
 from opendbc.car.tesla_ap1.values import AP1_LONG_ACTUATOR_DELAY, PREAP_LONG_ACTUATOR_DELAY
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE
 from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
 from openpilot.selfdrive.controls.tests import golden_replay_harness as H
+
+P.require_hypothesis()
+from hypothesis import example, given, strategies as st
 
 A_PHYS = 3.0      # m/s^2, the braking the feasibility domain assumes
 EPS = 0.5         # m

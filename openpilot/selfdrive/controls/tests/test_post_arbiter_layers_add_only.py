@@ -5,12 +5,10 @@
   StopHold changes should_stop only, never accel: the value that enters the add-only chain is exactly the arbiter output.
 Runs on today's code through the step 0 harness closed loop (golden scenarios plus a fixed Hypothesis-drawn set).
 """
-import pytest
-
-pytest.importorskip("hypothesis")
-
 from opendbc.car.interfaces import ACCEL_MIN
 from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
+
+P.require_hypothesis()
 
 TOL = 1e-9
 LAYERS = ("lead_accel_cap", "shape_stop", "comfort_regen")

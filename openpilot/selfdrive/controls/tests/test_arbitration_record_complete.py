@@ -18,7 +18,9 @@ from openpilot.selfdrive.controls.tests.golden_replay_harness import SCENARIOS, 
 
 COVERAGE = ("stopped_lead_50m_from_15ms", "stop_and_go", "cut_in", "lead_brake_minus3", "red_light_force_stop", "force_decel_15",
             "curve_above_set", "hlc_closer_inlane", "radar_priority_late_camera", "slc_override_then_tap", "tap_in_lat_only_gas_hold",
-            "x_curve_above_set", "preap_curve_above_set_pedal_csc_off", "preap_stop_and_go")
+            "x_curve_above_set", "preap_curve_above_set_pedal_csc_off", "preap_stop_and_go", "experimental_stopped_lead_50m_from_15ms",
+            "preap_uncal_stopped_lead_50m_from_15ms", "preap_uncal_experimental_stopped_lead_50m_from_15ms",
+            "lead_brake_minus3_ap1_profile")
 
 
 class Checker:

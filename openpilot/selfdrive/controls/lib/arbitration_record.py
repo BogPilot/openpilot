@@ -182,7 +182,7 @@ def record_arbitration(rec: StageRecord, *, a_mpc, a_cruise, a_e2e, a_curve, arb
   x["should_stop_raw"] = should_stop_raw
   x["should_stop"] = should_stop
   final_by, prev = winner, a_arb
-  for name, v in zip(POST_TRANSFORMS, (a_lead_cap, a_shape, a_regen)):
+  for name, v in zip(POST_TRANSFORMS, (a_lead_cap, a_shape, a_regen), strict=True):
     x[name] = v
     if v != prev:
       final_by = name
