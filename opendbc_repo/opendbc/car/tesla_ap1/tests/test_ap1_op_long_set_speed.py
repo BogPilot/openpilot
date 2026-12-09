@@ -730,7 +730,7 @@ def test_standstill_tap_with_known_limit_car_and_planner_agree_on_tap_from_stop_
   hold.update(False, False, True, False, slc_ms, 0.0, cruise_on=False)                 # UP tap at the stop
   hold.update(False, False, False, False, slc_ms, 0.0, current_set_ms=car_ms, cruise_on=True)   # cruise edge
   allow, sticky = hold.update(True, False, False, False, slc_ms, 0.0, current_set_ms=car_ms, cruise_on=True)
-  plan_ms = ap1_cruise_ms(car_ms, sticky, hold.tip_ms, allow, slc_ms, slc_ms, 0.0, False, 0.0,
+  plan_ms = ap1_cruise_ms(car_ms, sticky, hold.tip_ms, allow, slc_ms, slc_ms, 0.0,
                           sticky_zero_is_none=True)
   assert car_ms == pytest.approx(tap_ms, abs=1e-6)
   assert plan_ms == pytest.approx(tap_ms, abs=1e-6)
@@ -864,7 +864,7 @@ def test_rolling_tap_then_stop_within_window_car_and_planner_agree():
     hold.update(False, False, False, False, slc_ms, 0.0, cruise_on=False)
   hold.update(False, False, False, False, slc_ms, 0.0, current_set_ms=car_ms, cruise_on=True)   # cruise edge
   allow, sticky = hold.update(True, False, False, False, slc_ms, 0.0, current_set_ms=car_ms, cruise_on=True)
-  plan_ms = ap1_cruise_ms(car_ms, sticky, hold.tip_ms, allow, slc_ms, LIMIT_45_MS, 0.0, False, 0.0,
+  plan_ms = ap1_cruise_ms(car_ms, sticky, hold.tip_ms, allow, slc_ms, LIMIT_45_MS, 0.0,
                           sticky_zero_is_none=True)
   assert car_ms == pytest.approx(3.0 * CV.MPH_TO_MS, abs=1e-6)
   assert plan_ms == pytest.approx(car_ms, abs=1e-6)
@@ -972,7 +972,7 @@ def _rolling_tap_stop_then_engage(tap_mph, stop_s, press=None, tap_zero_mph=15):
   assert all(ols.update("STANDSTILL", 0.0, True, **car_kw) == car_ms for _ in range(20))   # held
   hold.update(False, False, False, False, slc_ms, 0.0, current_set_ms=car_ms, cruise_on=True)   # cruise edge
   allow, sticky = hold.update(True, False, False, False, slc_ms, 0.0, current_set_ms=car_ms, cruise_on=True)  # long edge
-  plan_ms = ap1_cruise_ms(car_ms, sticky, hold.tip_ms, allow, slc_ms, LIMIT_45_MS, 0.0, False, 0.0,
+  plan_ms = ap1_cruise_ms(car_ms, sticky, hold.tip_ms, allow, slc_ms, LIMIT_45_MS, 0.0,
                           sticky_zero_is_none=True)
   return car_ms, plan_ms
 

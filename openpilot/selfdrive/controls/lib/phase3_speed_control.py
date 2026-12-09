@@ -563,9 +563,25 @@ class SpeedLimitController:
     else:
       self.overridden_speed = 0.0
     if ceiling_ms is not None:
-      self.overridden_speed = cap_at_latch_ms(self.overridden_speed, ceiling_ms)
+      self.overridden_speed = latch_ceiling(self.overridden_speed, ceiling_ms, "before_holdoff")
       if self.overridden_speed <= 0.0:
         self.override_slc = False
+
+
+# Control-layering step 4: the tap-latch ceiling, named in one place. It is applied at three points that are not
+# duplicates of each other, so all three stay (each is a separate path to an output):
+#   before_holdoff  SLC override, with the latch read before holdoff.update; also clears override_slc when the capped
+#                   override reaches 0, which gates the map look-ahead (update_override)
+#   lateral_only    the lateral-only return path (cruise on, openpilot longitudinal not engaged)
+#   after_holdoff   the published set and the SLC override, with the latch read after holdoff.update
+LATCH_POINTS = ("before_holdoff", "lateral_only", "after_holdoff")
+
+
+def latch_ceiling(value_ms: float, latch_ms: float | None, point: str) -> float:
+  """Never above the driver's tap latch (cap_at_latch_ms); None, 0 or non-finite latch: no ceiling. point: LATCH_POINTS."""
+  if point not in LATCH_POINTS:
+    raise ValueError(f"unknown latch point {point!r}")
+  return cap_at_latch_ms(value_ms, latch_ms)
 
 
 def _time_validated(now_dt) -> bool:
@@ -964,7 +980,7 @@ class Ap1SpeedControl:
         v_cruise = float(v_ego)
       held_ms = float(self.holdoff.tap_latch_ms)
       if math.isfinite(held_ms) and held_ms > 0.0:
-        v_cruise = cap_at_latch_ms(v_cruise, held_ms)
+        v_cruise = latch_ceiling(v_cruise, held_ms, "lateral_only")
       self.v_cruise_out = float(v_cruise)
       return self.v_cruise_out
 
@@ -1043,7 +1059,7 @@ class Ap1SpeedControl:
       slc_desired = max(0.0, float(self.slc_target) + float(self.slc_offset)) - v_ego_diff
     if taps_only:
       sticky = None   # SLC off: no engage latch here (carState.vCruise already is the car-layer engage set); taps only
-    out = ap1_cruise_ms(out, sticky, tip_ms, allow_raise, slc_desired, self.slc_target, CRUISING_SPEED, False, csc_target,
+    out = ap1_cruise_ms(out, sticky, tip_ms, allow_raise, slc_desired, self.slc_target, CRUISING_SPEED,
                         sticky_zero_is_none=self._ap1_op_long)
 
     if not math.isfinite(out):
@@ -1052,9 +1068,9 @@ class Ap1SpeedControl:
     # Hard ceiling: after a tap latch, nothing in this module may publish a set or override above it.
     latch_ms = float(self.holdoff.tap_latch_ms)
     if math.isfinite(latch_ms) and latch_ms > 0.0:
-      self.v_cruise_out = cap_at_latch_ms(self.v_cruise_out, latch_ms)
+      self.v_cruise_out = latch_ceiling(self.v_cruise_out, latch_ms, "after_holdoff")
       if self.slc.overridden_speed > 0.0:
-        self.slc.overridden_speed = cap_at_latch_ms(self.slc.overridden_speed, latch_ms)
+        self.slc.overridden_speed = latch_ceiling(self.slc.overridden_speed, latch_ms, "after_holdoff")
     # The SLC is what sets the speed now (no driver tap set in charge): the planner brakes toward it at SLC_SLOWDOWN_FLOOR_MS2.
     self.slc_capping = bool(slc_on and tip_ms <= 0.0 and slc_desired >= CRUISING_SPEED and
                             abs(self.v_cruise_out - slc_desired) < 0.05)
