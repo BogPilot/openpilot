@@ -302,6 +302,7 @@ class TestBsm(unittest.TestCase):
       cs.leftBlindspot, cs.rightBlindspot = l, r
       model._draw_lane_lines()
       self.assertEqual(model.bp_bsm_shown, (l, r))
+      self.assertAlmostEqual(model._flames.ego_v, 27.0)   # own speed goes to the flame trigger for its arm window
     cs.leftBlindspot = True
     now[0] = self.now + 0.6                            # carState now stale
     model._draw_lane_lines()
