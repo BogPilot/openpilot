@@ -43,7 +43,8 @@ ACCEL_LIMITS_EXTRA = ("limited",)   # get_cruise_accel's output (after the jerk 
 ARBITRATION = ("mpc", "cruise", "e2e", "curve")
 ARBITRATION_EXTRA = ("comfort_raw", "comfort", "should_stop_raw", "should_stop", "lead_accel_cap", "shape_stop", "comfort_regen",
                      "final", "final_by")
-LEAD_SELECTION = ("stock", "human_lane_change", "radar_only", "glitch_filter", "radar_priority", "vision_restore", "stopped_offset")
+LEAD_SELECTION = ("stock", "human_lane_change", "radar_only", "glitch_filter", "far_hold", "radar_priority", "vision_restore",
+                  "stopped_gate", "stopped_offset")
 LEAD_WINNERS = LEAD_SELECTION[:-1]
 POST_TRANSFORMS = ("lead_accel_cap", "shape_stop", "comfort_regen")
 
