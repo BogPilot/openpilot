@@ -88,6 +88,7 @@ class Car:
   y: tuple = ((0.0, 0.0),)          # ((t, y), ...) linear between points, held outside
   accel: tuple = ()                 # ((t_start, a), ...) piecewise constant, speed floored at 0
   cam: tuple | None = None          # ((t_start, prob), ...) model lead prob while in path; None = 0.9 in camera range
+  fixed_d: float | None = None      # radar-only ghost: always this far ahead of the ego, relative speed zero, whatever the ego does
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,12 @@ class Scenario:
   stalk: tuple = ()                 # ((t_start, t_end, "accel" | "decel" | "resume"), ...) cruise stalk held
   gas: tuple = ()                   # ((t_start, t_end, accel), ...) driver gas: longActive off, the car follows the pedal
   dash_limit: float = 0.0           # carState.bogpilot.dashboardSpeedLimit, m/s (0 = none)
-  experimental: bool = False        # selfdriveState.experimentalMode (the planner's e2e candidate)
+  experimental: bool = False        # selfdriveState.experimentalMode (the planner's e2e candidate), whole run
+  experimental_windows: tuple = ()  # ((t_start, t_end), ...) Experimental Mode switched on for these windows
+  cruise_off: tuple = ()            # ((t_start, t_end), ...) cruise disengaged: cruiseState off, longActive off, no steering
+  phantom_stops: tuple = ()         # ((s_from, s_to, d_ahead), ...) the synthetic model ends its plan d_ahead m in front of the car
+                                    # while the car is between s_from and s_to, with nothing in the world there (a false stop)
+  model_launch: bool = False        # the synthetic model plans to pull away to the set speed when nothing blocks the path
 
   @property
   def has_radar(self):
@@ -196,6 +202,78 @@ def _scenarios():
     Scenario("preap_uncal_experimental_stopped_lead_50m_from_15ms", v0=15.0, v_set=15.0, seconds=20.0, cars=(Car(1, 50.0, 0.0),),
              car="PREAP", files=PREAP_PEDAL_UNCALIBRATED_FILES, preap_pedal_live=False, experimental=True),
   ]
+  FS = (("ForceStops", "1"), ("Phase3ForceStopsEnabled", "1"))
+  tap_20 = {"v0": 20.0, "v_set": 20.0, "dash_limit": 20.1168}
+  out += [
+    # leadOne is a camera-late (radar-priority marked) car; leadTwo, behind it, brakes first and hard
+    Scenario("lead_two_braking", v0=25.0, v_set=25.0, seconds=20.0,
+             cars=(Car(1, 70.0, 22.0, cam=((0.0, 0.3), (6.0, 0.95)), accel=((4.5, -3.0),)), Car(2, 120.0, 22.0, accel=((3.0, -3.0),)))),
+    # a stalk tap on the same tick as a change of the cruise / gas state
+    Scenario("tap_with_gas_release_same_tick", seconds=14.0, gas=((2.0, 7.0, 0.6),), stalk=((7.0, 7.15, "accel"),), **tap_20),
+    Scenario("tap_with_gas_start_same_tick", seconds=12.0, gas=((4.0, 6.0, 0.6),), stalk=((4.0, 4.15, "accel"),), **tap_20),
+    Scenario("tap_with_cruise_engage_same_tick", seconds=12.0, cruise_off=((3.0, 6.0),), stalk=((6.0, 6.15, "accel"),), **tap_20),
+    Scenario("tap_with_cruise_disengage_same_tick", seconds=12.0, cruise_off=((6.0, 9.0),), stalk=((6.0, 6.15, "accel"),), **tap_20),
+    Scenario("resume_with_cruise_engage_same_tick", seconds=12.0, cruise_off=((3.0, 6.0),), stalk=((6.0, 6.15, "resume"),), **tap_20),
+    # the comfort request crosses the -1.0 m/s^2 bypass: braking for a tight curve, then easing off after it
+    Scenario("slew_cross_tight_curve", v0=30.0, v_set=30.0, seconds=24.0, curve=(300.0, 1.0 / 80.0, 150.0)),
+    Scenario("slew_cross_curve_above_set", v0=32.0, v_set=28.0, seconds=24.0, curve=(300.0, 1.0 / 100.0, 120.0)),
+    # engage and re-engage ticks with a car ahead
+    Scenario("engage_with_lead_ahead", v0=15.0, v_set=20.0, seconds=14.0, cars=(Car(1, 45.0, 12.0),), cruise_off=((0.0, 2.0),)),
+    Scenario("disengage_reengage_lead_braking", v0=22.0, v_set=25.0, seconds=16.0, cruise_off=((4.0, 7.0),),
+             cars=(Car(1, 70.0, 20.0, accel=((3.0, -2.0), (8.0, 0.0))),)),
+    # Experimental Mode on for the whole run, and switched on and off during one
+    Scenario("experimental_cut_in", v0=25.0, v_set=25.0, seconds=15.0, experimental=True,
+             cars=(Car(1, 30.0, 20.0, y=((0.0, 3.6), (2.0, 3.6), (4.0, 0.0))),)),
+    Scenario("experimental_lead_brake_minus3", v0=25.0, v_set=25.0, seconds=18.0, experimental=True,
+             cars=(Car(1, 40.0, 25.0, accel=((3.0, -3.0),)),)),
+    Scenario("experimental_curve_above_set", v0=28.0, v_set=22.0, seconds=18.0, curve=(120.0, 1.0 / 150.0, 250.0), experimental=True),
+    Scenario("experimental_red_light_force_stop", v0=12.0, v_set=25.0, seconds=26.0, stop_line=120.0, experimental=True,
+             cars=(Car(1, 25.0, 8.0, y=((0.0, 0.0), (6.0, 0.0), (7.5, -3.6))),), params=FS),
+    Scenario("experimental_toggle_lead_brake", v0=25.0, v_set=25.0, seconds=18.0, experimental_windows=((5.0, 11.0),),
+             cars=(Car(1, 60.0, 25.0, accel=((3.0, -2.0), (8.0, 0.0))),)),
+    # a car the camera and radar both see that keeps its range while the ego speeds up (the Pre-AP stuck track filter drops the radar track)
+    Scenario("ghost_track_while_speeding_up", v0=10.0, v_set=22.0, seconds=20.0, radar=True,
+             cars=(Car(1, 0.0, 0.0, fixed_d=35.0),)),
+    # a stopped car only the radar sees, 15 m ahead of an ego creeping at 1.5 m/s (the low speed lead override: on for AP1, off on Pre-AP)
+    Scenario("stopped_lead_radar_only", v0=1.5, v_set=1.5, seconds=16.0, radar=True, cars=(Car(1, 15.0, 0.0, cam=((0.0, 0.0),)),)),
+    # Force Stops on, the model's plan ends short for a moment with nothing there: crest, curve, overhead gantry or sign, rail crossing
+    Scenario("nostop_crest_20ms", v0=20.0, v_set=20.0, seconds=30.0, params=FS, phantom_stops=((300.0, 330.0, 45.0),)),
+    Scenario("nostop_crest_short_20ms", v0=20.0, v_set=20.0, seconds=30.0, params=FS, phantom_stops=((300.0, 312.0, 45.0),)),
+    Scenario("nostop_curve_20ms", v0=20.0, v_set=20.0, seconds=30.0, params=FS, curve=(300.0, 1.0 / 120.0, 120.0),
+             phantom_stops=((285.0, 320.0, 40.0),)),
+    Scenario("nostop_gantry_25ms", v0=25.0, v_set=25.0, seconds=30.0, params=FS, phantom_stops=((300.0, 315.0, 35.0),)),
+    Scenario("nostop_gantry_slow_12ms", v0=12.0, v_set=12.0, seconds=30.0, params=FS, phantom_stops=((300.0, 315.0, 35.0),)),
+    Scenario("nostop_rail_crossing_15ms", v0=15.0, v_set=15.0, seconds=30.0, params=FS, phantom_stops=((300.0, 345.0, 60.0),)),
+    # the same artifacts lasting seconds instead of a moment
+    Scenario("nostop_crest_long_20ms", v0=20.0, v_set=20.0, seconds=30.0, params=FS, phantom_stops=((300.0, 380.0, 45.0),)),
+    Scenario("nostop_gantry_long_15ms", v0=15.0, v_set=15.0, seconds=30.0, params=FS, phantom_stops=((300.0, 345.0, 40.0),)),
+    Scenario("nostop_rail_crossing_long_10ms", v0=10.0, v_set=10.0, seconds=40.0, params=FS, phantom_stops=((300.0, 340.0, 40.0),)),
+    # the synthetic model plans a launch (the plain synthetic model only holds the current speed): see experimental_stop_and_go
+    Scenario("experimental_stop_and_go_model_launch", v0=10.0, v_set=10.0, seconds=22.0, experimental=True, model_launch=True,
+             cars=(Car(1, 40.0, 0.0, accel=((10.0, 1.5),)),)),
+  ]
+  # every scenario above on the other two fingerprints: AP1 Model X, Pre-AP with the pedal calibrated and live (the comfort arbiter
+  # is there), Pre-AP with the pedal not calibrated (CSC unavailable, the planner's plain min() path)
+  base = [sc for sc in out if sc.car == "S" and not sc.name.endswith("_ap1_profile")]
+  have = list(out)
+  for sc in base:
+    for suffix, kw in (("x", {"car": "X"}),
+                       ("preap", {"car": "PREAP", "files": sc.files + PREAP_PEDAL_FILES}),
+                       ("preap_uncal", {"car": "PREAP", "files": sc.files + PREAP_PEDAL_UNCALIBRATED_FILES, "preap_pedal_live": False})):
+      new = replace(sc, name=f"{sc.name}_{suffix}", **kw)
+      if not any(replace(new, name=h.name) == h for h in have):   # an existing scenario already is this one
+        out.append(new)
+  # Pre-AP specific extras
+  out += [
+    Scenario("preap_auto_speed_tap", car="PREAP", files=PREAP_PEDAL_FILES + (("TeslaPreApAutoSpeed", "1"),), seconds=16.0,
+             stalk=((2.0, 3.2, "accel"), (8.0, 8.15, "accel")), **tap_20),
+    Scenario("preap_ghost_track_radar_retrofit", car="PREAP", files=PREAP_PEDAL_FILES, v0=10.0, v_set=22.0, seconds=20.0, radar=True,
+             cars=(Car(1, 0.0, 0.0, fixed_d=35.0),)),
+  ]
+  # Pre-AP with the radar retrofit (the matrix above is camera only) on the scenarios where a radar track decides the lead
+  for n in ("stopped_lead_50m_from_15ms", "cut_in", "stop_and_go", "radar_priority_late_camera", "hlc_closer_inlane", "lead_two_braking"):
+    sc = next(s for s in base if s.name == n)
+    out.append(replace(sc, name=f"{n}_preap_radar", car="PREAP", radar=True, files=sc.files + PREAP_PEDAL_FILES))
   return {s.name: s for s in out}
 
 
@@ -550,11 +628,13 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
   X = np.array(ModelConstants.X_IDXS)
   LT = np.array(ModelConstants.LEAD_T_IDXS)
 
+  objects = [(o[0], o[0].fixed_d, o[2], max(v_ego, 0.0), 0.0) if o[0].fixed_d is not None else o for o in objects]
   in_path = sorted([o for o in objects if abs(o[2]) < IN_PATH_Y_M and o[1] > 0.0], key=lambda o: o[1])
   # where the model stops: the stop line, or a stopped car in our lane
   stops = []
   if sc.stop_line is not None and sc.stop_line - ego_s > 0.0:
     stops.append(sc.stop_line - ego_s)
+  stops += [d for s_from, s_to, d in sc.phantom_stops if s_from <= ego_s < s_to]
   stops += [o[1] - 4.0 for o in in_path if o[3] < 1.0]
   v_now = max(v_ego, 0.0)
   stop_d = min(stops) if stops else None
@@ -564,7 +644,13 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
     a_stop = v_now * v_now / (2.0 * d_eff)
     if v_now * T[-1] < stop_d or a_stop < 0.3:
       stop_d, a_stop = None, 0.0
-  if stop_d is None:
+  launch = sc.model_launch and stop_d is None and not any(o[3] < 1.0 for o in in_path)
+  if launch:
+    # nothing blocks the path: the model plans a gentle pull away to the set speed (or the speed of the car in front)
+    v_goal = min(sc.v_set, max(in_path[0][3], v_now)) if in_path else sc.v_set
+    v_model = np.minimum(v_now + 1.0 * T, max(v_goal, v_now))
+    x_model = np.concatenate([[0.0], np.cumsum((v_model[:-1] + v_model[1:]) / 2.0 * np.diff(T))])
+  elif stop_d is None:
     v_model = np.full(len(T), v_now)
     x_model = v_now * T
   else:
@@ -582,6 +668,8 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
     closing = v_now - o[3]
     if closing > 0.0:
       e2e = min(e2e, -closing * closing / (2.0 * max(o[1] - 6.0, 1.0)))
+  if launch and v_model[-1] > v_now:
+    e2e = 1.0
   e2e = float(np.clip(e2e, -3.5, 2.0))
 
   model = messaging.new_message('modelV2')
@@ -591,7 +679,7 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
   m.position.t = [float(v) for v in T]
   m.velocity.x = [float(v) for v in v_model]
   m.velocity.t = [float(v) for v in T]
-  m.acceleration.x = [float(-a_stop if (stop_d is not None and v > 0.0) else 0.0) for v in v_model]
+  m.acceleration.x = [float(-a_stop if (stop_d is not None and v > 0.0) else (1.0 if launch else 0.0)) for v in v_model]
   m.orientationRate.z = [float(k * v) for k, v in zip(ks, v_model, strict=True)]
   m.orientationRate.t = [float(v) for v in T]
   m.action.desiredAcceleration = e2e
@@ -656,7 +744,8 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
   cs.leftBlinker = lc
   cs.canValid = True
   cs.gearShifter = car.CarState.GearShifter.drive
-  cs.cruiseState.enabled = True
+  cruise_off = sc.window(sc.cruise_off, t) is not None
+  cs.cruiseState.enabled = not cruise_off
   cs.cruiseState.available = True
   cs.steeringAngleDeg = float(-math.degrees(k_now * CP.steerRatio * CP.wheelbase))
   cs.vEgoCluster = float(v_ego)
@@ -679,14 +768,14 @@ def build_inputs(sc: Scenario, t: float, ego_s: float, v_ego: float, a_ego: floa
   ctrl.curvature = float(k_now)
   ctrl.forceDecel = bool(sc.force_decel_t is not None and t + 1e-9 >= sc.force_decel_t)
   ss = messaging.new_message('selfdriveState').selfdriveState
-  ss.enabled = True
-  ss.active = True
-  ss.experimentalMode = bool(sc.experimental)
+  ss.enabled = not cruise_off
+  ss.active = not cruise_off
+  ss.experimentalMode = bool(sc.experimental or sc.window(sc.experimental_windows, t) is not None)
   ss.personality = log.LongitudinalPersonality.standard
   cc = messaging.new_message('carControl').carControl
-  cc.enabled = True
-  cc.latActive = True
-  cc.longActive = gas is None
+  cc.enabled = not cruise_off
+  cc.latActive = not cruise_off
+  cc.longActive = gas is None and not cruise_off
   cc.orientationNED = [0.0, 0.0, 0.0]
   vp = messaging.new_message('vehicleParameters').vehicleParameters
   return {'modelV2': m, 'radarTracks': rt, 'carState': cs, 'controlsState': ctrl, 'selfdriveState': ss,
@@ -839,6 +928,7 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
         planner.publish(pl_sm, pm)
         planner.publish_bogpilot_plan(pm)
         lp = pm.sent['longitudinalPlan'].longitudinalPlan
+        pl_sm.msgs = msgs
         if observer is not None:
           observer(tick, planner, rd, pl_sm, lp)
         a_target, should_stop, fcw = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw)
@@ -851,27 +941,28 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
 
       # controlsd: LongControl, then the car controller (100 Hz)
       gas = sc.window(sc.gas, t)
-      long_active = gas is None
+      cruise_off = sc.window(sc.cruise_off, t) is not None
+      long_active = gas is None and not cruise_off
       lc_cs = NS(brakePressed=False, cruiseState=NS(standstill=False), aEgo=a, vEgo=v)
       if not long_active:
         loc.reset()
       accel = float(loc.update(long_active, lc_cs, a_target, should_stop, CarInterface.get_pid_accel_limits(CP, v, sc.v_set)))
       CC = structs.CarControl()
-      CC.enabled = True
-      CC.latActive = True
+      CC.enabled = not cruise_off
+      CC.latActive = not cruise_off
       CC.longActive = long_active
       CC.actuators.accel = accel
       CC.actuators.longControlState = loc.long_control_state
       if fcw:
         CC.hudControl.visualAlert = FCW
-      cs = NS(out=NS(steeringAngleDeg=0.0, vEgo=v, vEgoRaw=v, gasPressed=not long_active, standstill=v < 0.01, aEgo=a,
+      cs = NS(out=NS(steeringAngleDeg=0.0, vEgo=v, vEgoRaw=v, gasPressed=gas is not None, standstill=v < 0.01, aEgo=a,
                      steeringTorque=0.0, steeringRateDeg=0.0, gearShifter=structs.CarState.GearShifter.drive),
               steer_warning="EAC_ERROR_IDLE", hands_on_level=0, eac_fault=False, eac_status="EAC_ACTIVE", acc_state=4,
               das_control_counters=deque([f % 8]), msg_stw_actn_req={}, cluster_stock={}, stock_steer_counters=(),
               stock_ap_active=False)
       if preap:
         CC.hudControl.setSpeed = float(bp["vCruise"])
-        pcs.step(f, v, a, not long_active)
+        pcs.step(f, v, a, gas is not None)
         _, can = ctl.update(CC.as_reader() if hasattr(CC, "as_reader") else CC, pcs, int(round((T0 + t) * 1e9)))
         pedal = [bytes(m[1]) for m in map(_can_tuple, can) if m[0] == 0x551]
         pvals = decode(0x551, pedal[0])[1] if pedal else {}
@@ -893,7 +984,7 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
                          "jerkMin": float(vals.get("DAS_jerkMin", math.nan)), "jerkMax": float(vals.get("DAS_jerkMax", math.nan))})
 
       # plant and world
-      sent = cc_accel if long_active else float(gas[2])
+      sent = cc_accel if long_active else (float(gas[2]) if gas is not None else 0.0)
       a += (sent - a) * DT_CTRL / TAU
       v = max(0.0, v + a * DT_CTRL)
       if v == 0.0:

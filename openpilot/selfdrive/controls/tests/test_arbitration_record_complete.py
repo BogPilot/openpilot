@@ -20,7 +20,15 @@ COVERAGE = ("stopped_lead_50m_from_15ms", "stop_and_go", "cut_in", "lead_brake_m
             "curve_above_set", "hlc_closer_inlane", "radar_priority_late_camera", "slc_override_then_tap", "tap_in_lat_only_gas_hold",
             "x_curve_above_set", "preap_curve_above_set_pedal_csc_off", "preap_stop_and_go", "experimental_stopped_lead_50m_from_15ms",
             "preap_uncal_stopped_lead_50m_from_15ms", "preap_uncal_experimental_stopped_lead_50m_from_15ms",
-            "lead_brake_minus3_ap1_profile")
+            "lead_brake_minus3_ap1_profile",
+            # step 0 revised: leadTwo, same tick events, slew crossings, engage ticks, Experimental Mode, radar tracks, phantom stops
+            "lead_two_braking", "lead_two_braking_x", "lead_two_braking_preap_radar", "slew_cross_tight_curve",
+            "slew_cross_tight_curve_preap", "slew_cross_tight_curve_preap_uncal", "slew_cross_curve_above_set_x",
+            "engage_with_lead_ahead", "disengage_reengage_lead_braking", "disengage_reengage_lead_braking_preap",
+            "tap_with_cruise_engage_same_tick", "resume_with_cruise_engage_same_tick_preap", "tap_with_gas_start_same_tick_x",
+            "experimental_cut_in", "experimental_toggle_lead_brake", "experimental_red_light_force_stop_x",
+            "experimental_stop_and_go_model_launch", "ghost_track_while_speeding_up_preap", "stopped_lead_radar_only_x",
+            "nostop_crest_long_20ms", "nostop_rail_crossing_long_10ms_preap")
 
 
 class Checker:
