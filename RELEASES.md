@@ -1,5 +1,6 @@
 What's new
 =======================
+* Jetlink (comma 3X and comma 4): after the big model drops, cancelling and engaging again now actually switches back to it. The first fraction of a second after the switch no longer counts the phone's normal catch-up as falling behind.
 * Tesla AP1 (Model S and Model X) and Pre-AP: the crossed-out GPS icon now goes away as soon as the car's own GPS has a good fix, usually within a second or two of driving off, instead of waiting for the comma's GPS, which can take several minutes. Map speed limits and Map Curve Speed already use the car's position meanwhile. Other cars are unchanged
 * Jetlink (comma 3X and comma 4): when the large model is driving and openpilot is engaged, the mint green jet icon now has a white ring around its round button. When openpilot is not engaged it looks as before, and the other icon states are unchanged. Display only
 * Tesla AP1 (Model S and Model X): no more false Turn Exceeds Steering Limit warning just after you let go of the wheel. While openpilot waits for your hands to be off and eases the wheel back onto its path (up to about 1.5 s), that planned delay no longer counts as running out of steering. Steering and its limits are unchanged, and a real shortfall still warns after 1 s
