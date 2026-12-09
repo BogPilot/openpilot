@@ -159,6 +159,10 @@ struct BogPilotCarStateMsg @0xda96579883444c35 {
   ap1RearRpmPerMs @26 :Float32;
   ap1FrontRpmPerMs @27 :Float32;
   ap1RpmPerMsMeasured @28 :Bool;
+  # Legacy Model S / X: card's car GPS freshness test (car_gps_check.fresh on the 0x3D8 / 0x2F8 car fix, as the map
+  # position feed uses it) passed and the map may use the car's position (SUBSTITUTE_CAR_GPS). False on other cars.
+  # Read by the onroad no-GPS icon only.
+  carGpsOk @29 :Bool;
 
   struct ButtonEvent {
     enum Type {

@@ -7,6 +7,11 @@ shared helper (system/bogpilot/gps_fix.position_usable: a fix flag, a sane posit
 limit, where a comma 3X qcomgpsd fix reports no accuracy), on the GPS message the UI already receives (ui_state's one
 GPS subscription), so this adds no reads of its own.
 
+Legacy Model S / X: the car's own GPS has a fix within about a second of starting, while the comma 3X GPS can take
+minutes, and the map position uses the car's fix meanwhile. So a good car fix counts too: card runs the map feed's
+car GPS test and sends the result as bogpilotCarState.carGpsOk, a message the HUD already receives (car_fix_ok).
+The blended map position only exists while one of the two is good, so comma-or-car covers it.
+
 0.9.7 showed it after liveLocationKalman.gpsOK had been false for 5 s, with the red slash blinking 1 s on / 1 s off.
 liveLocationKalman is gone in 0.11, so the fix comes from the GPS message directly; the debounce and blink are kept.
 Pure logic (no pyray): the painters are redesign.paint_no_gps_indicator and c4_paint.paint_no_gps_indicator.
@@ -30,6 +35,23 @@ def fix_usable(sm, service: str, started_frame: int, now: float) -> bool:
       return False
     g = sm[service]
     return position_usable(g.hasFix, g.latitude, g.longitude, g.horizontalAccuracy, getattr(g, "source", None))
+  except (KeyError, AttributeError, TypeError, ValueError):
+    return False
+
+
+CAR_STATE = "bogpilotCarState"
+
+
+def car_fix_ok(psm, since: float, now: float) -> bool:
+  """True when the latest bogpilotCarState (the UI SubMaster or the HUD's existing bogpilotPlan / bogpilotCarState
+  read) is from this drive, fresh and valid, and says card's car GPS test passed (carGpsOk)."""
+  try:
+    if psm is None or CAR_STATE not in getattr(psm, "data", {}):
+      return False
+    t = psm.recv_time[CAR_STATE]
+    if not psm.valid[CAR_STATE] or t < since or now - t > STALE_S:
+      return False
+    return bool(psm[CAR_STATE].carGpsOk)
   except (KeyError, AttributeError, TypeError, ValueError):
     return False
 
