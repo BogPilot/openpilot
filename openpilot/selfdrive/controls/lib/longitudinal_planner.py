@@ -33,6 +33,7 @@ from openpilot.selfdrive.controls.lib.phase3_following import FollowingPlanner
 from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl, SLC_SLOWDOWN_FLOOR_MS2
 from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, UrgentDecelCap, cap_lead_decel, inhibit_cruise_accel
 from openpilot.selfdrive.controls.lib.arbitration_record import PlannerRecords, accel_limits_winner, record_arbitration, record_speed_target
+from openpilot.selfdrive.controls.lib.speed_targets import SpeedSet, force_decel_zero, is_above_set
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -184,25 +185,10 @@ class LongitudinalPlanner:
     # Step 1: in-memory record of the four control stages (arbitration_record.py); read-only, never changes the plan.
     self.stage_records = PlannerRecords()
 
-  def update(self, sm):
-    if len(sm['carControl'].orientationNED) == 3:
-      accel_coast = get_coast_accel(sm['carControl'].orientationNED[1])
-    else:
-      accel_coast = ACCEL_MAX
-
-    v_ego = sm['carState'].vEgo
+  def _speed_set(self, sm, v_ego):
+    """Stage 1, phase 1 (speed_targets.py). Returns SpeedSet(v_cruise_kph, v_sc, v_set, above_set)."""
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
-    v_cruise = v_cruise_kph * CV.KPH_TO_MS
-    if sm['controlsState'].forceDecel:
-      v_cruise = 0.0
-
-    long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
-
-    # Reset current state when not engaged, or user is controlling the speed
-    reset_state = long_control_off if self.CP.openpilotLongitudinalControl else not sm['selfdriveState'].enabled
-    # PCM cruise speed may be updated a few cycles later, check if initialized
-    v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
-    reset_state = reset_state or not v_cruise_initialized
+    v_cruise = force_decel_zero(v_cruise_kph * CV.KPH_TO_MS, sm['controlsState'].forceDecel)
 
     # AP1 Speed Limit Controller + software stalk set (phase3_speed_control; bit-exact passthrough unless SLC is active).
     try:
@@ -219,7 +205,44 @@ class LongitudinalPlanner:
     v_cruise_slc = v_cruise   # what the SLC / stalk set published, before curve and Force Stop targets
     # The driver set speed (stalk set or tap latch, SLC): the car above it carries no positive accel (legacy Teslas). Taken here,
     # before the curve and forced-stop targets lower v_cruise further, so those keep their own behaviour.
-    above_set = self.no_accel_above_set and v_cruise < v_ego
+    return SpeedSet(v_cruise_kph, v_cruise_sc, v_cruise, is_above_set(self.no_accel_above_set, v_cruise, v_ego))
+
+  def _force_stop_target(self, sm, v_cruise, v_ego, reset_state):
+    """Stage 1, phase 2 (speed_targets.py): the force-stop arbiter may lower v_cruise. Sets self.force_stop_result."""
+    try:
+      if self.long_stopping is None or self.long_accel is None:
+        raise RuntimeError("stopping runtime not initialised")
+      self.long_stopping.store = self.long_accel.store
+      observation = self.long_stopping.observe_model_stop(sm, self.long_accel, active=not reset_state)
+      self.force_stop_result = self.long_stopping.arbitrate_force_stop(
+        v_cruise, model_stop=observation, longitudinal_active=not reset_state,
+        gas_pressed=bool(sm['carState'].gasPressed), accel_pressed=bool(sm['carState'].bogpilot.accelPressed),
+        standstill=bool(sm['carState'].standstill), v_ego=v_ego, dt=self.dt)
+      v_cruise = self.force_stop_result.target
+    except Exception:
+      if self.long_stopping is not None and self.long_accel is not None:
+        cloudlog.exception("BogPilot force-stop unavailable; stock cruise target retained")
+      self.force_stop_result = None
+    return v_cruise
+
+  def update(self, sm):
+    if len(sm['carControl'].orientationNED) == 3:
+      accel_coast = get_coast_accel(sm['carControl'].orientationNED[1])
+    else:
+      accel_coast = ACCEL_MAX
+
+    v_ego = sm['carState'].vEgo
+
+    long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
+
+    # Reset current state when not engaged, or user is controlling the speed
+    reset_state = long_control_off if self.CP.openpilotLongitudinalControl else not sm['selfdriveState'].enabled
+    # PCM cruise speed may be updated a few cycles later, check if initialized
+    v_cruise_initialized = sm['carState'].vCruise != V_CRUISE_UNSET
+    reset_state = reset_state or not v_cruise_initialized
+
+    # Stage 1, phase 1 (speed_targets.py): driver set, forceDecel, speed controller, forceDecel again, above_set.
+    v_cruise_kph, v_cruise_sc, v_cruise, above_set = self._speed_set(sm, v_ego)
 
     # BogPilot phase3 following: ONE effective T-follow (custom profile / AP1 stalk / weather / human following),
     # also handed to the Gas/Brake consumers (context["t_follow"]). follow None -> exact stock path.
@@ -263,20 +286,8 @@ class LongitudinalPlanner:
     # The cruise speed itself is not lowered for curves (returned unchanged).
     self.curve_speed.show_set = bool(getattr(self.speed_control, "set_flash", False))   # a stalk tap shows the stored set
     v_cruise = self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay)
-    try:
-      if self.long_stopping is None or self.long_accel is None:
-        raise RuntimeError("stopping runtime not initialised")
-      self.long_stopping.store = self.long_accel.store
-      observation = self.long_stopping.observe_model_stop(sm, self.long_accel, active=not reset_state)
-      self.force_stop_result = self.long_stopping.arbitrate_force_stop(
-        v_cruise, model_stop=observation, longitudinal_active=not reset_state,
-        gas_pressed=bool(sm['carState'].gasPressed), accel_pressed=bool(sm['carState'].bogpilot.accelPressed),
-        standstill=bool(sm['carState'].standstill), v_ego=v_ego, dt=self.dt)
-      v_cruise = self.force_stop_result.target
-    except Exception:
-      if self.long_stopping is not None and self.long_accel is not None:
-        cloudlog.exception("BogPilot force-stop unavailable; stock cruise target retained")
-      self.force_stop_result = None
+    # Stage 1, phase 2 (speed_targets.py): the force-stop target (needs the CEM state above).
+    v_cruise = self._force_stop_target(sm, v_cruise, v_ego, reset_state)
 
     throttle_probs = sm['modelV2'].meta.disengagePredictions.gasPressProbs
     throttle_prob = throttle_probs[1] if len(throttle_probs) > 1 else 1.0
