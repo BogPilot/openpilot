@@ -10,7 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource  # noqa: F401  (LongitudinalPlanSource: imported from here by tests)
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.controls.lib.stop_hold import StopHold
@@ -34,6 +34,7 @@ from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedContro
 from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, UrgentDecelCap, cap_lead_decel
 from openpilot.selfdrive.controls.lib.arbitration_record import PlannerRecords, accel_limits_winner, record_arbitration, record_speed_target
 from openpilot.selfdrive.controls.lib.speed_targets import SpeedSet, force_decel_zero, is_above_set
+from openpilot.selfdrive.controls.lib.arbitration import arbiter_source, build_candidates, build_named, plain_min, stop_requested
 from openpilot.selfdrive.controls.lib.accel_limits import (  # noqa: F401  (tables re-exported under their old names)
   A_CRUISE_MAX_BP, A_CRUISE_MAX_VALS, A_CRUISE_MIN, MIN_ALLOW_THROTTLE_SPEED, _A_TOTAL_MAX_BP, _A_TOTAL_MAX_V, cruise_limits,
   cruise_post_caps, get_max_accel,
@@ -204,6 +205,39 @@ class LongitudinalPlanner:
       self.force_stop_result = None
     return v_cruise
 
+  def _arbitrate(self, sm, a_mpc, stop_mpc, a_e2e, stop_e2e, experimental, v_ego, reset_state, above_set, t_follow, profile_limits):
+    """Stage 3 (arbitration.py), before the clip. Sets self.mpc.source and self.output_should_stop.
+
+    Returns (output after the transforms, candidates, after the min, after lead_accel_cap, after the stop shape)."""
+    cruise_should_stop = should_stop(v_ego, self.a_cruise)
+    a_curve = self.curve_speed.a_curve
+    candidates = build_candidates(a_mpc, self.mpc.source, stop_mpc, self.a_cruise, cruise_should_stop, experimental, a_e2e,
+                                  stop_e2e, a_curve)
+
+    dt_model = self.arbiter_clock.step(sm)
+    if self.arbiter is not None:
+      # AP1: the one arbitration point. Same min(), comfort-class (cruise, curve brake) switches are slewed, lead/e2e are not.
+      output_a_target, winner, _ = self.arbiter.arbitrate(build_named(a_mpc, self.a_cruise, experimental, a_e2e, a_curve),
+                                                          dt_model, reset_state, above_set=above_set)
+      self.mpc.source = arbiter_source(winner, self.mpc.source)
+    else:
+      output_a_target, self.mpc.source = plain_min(candidates)
+    # Stop Hold toggle on (StopHold, default off): a stop in force is released only after STOP_HOLD_S (0.35 s) of continuous launch
+    # request (no brake hunting at a stopped lead). Off: the stock should_stop passes straight through.
+    stock_should_stop = stop_requested(candidates)
+    if self._stop_hold_toggle():
+      self.output_should_stop = self.stop_hold.update(v_ego, stock_should_stop)
+    else:
+      self.stop_hold.reset()
+      self.output_should_stop = stock_should_stop
+    a_arb = output_a_target
+    output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
+    a_lead_cap = output_a_target
+    output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
+    a_shape = output_a_target
+    output_a_target = self._apply_comfort_regen(sm, output_a_target, v_ego, t_follow, reset_state)
+    return output_a_target, candidates, a_arb, a_lead_cap, a_shape
+
   def update(self, sm):
     if len(sm['carControl'].orientationNED) == 3:
       accel_coast = get_coast_accel(sm['carControl'].orientationNED[1])
@@ -342,43 +376,10 @@ class LongitudinalPlanner:
     a_cruise_jerk = self.a_cruise
     # Stage 2b (accel_limits.py): the curve ceiling, then the radar-priority inhibit; the result is the next a_cruise_prev.
     a_cruise_curve, self.a_cruise = cruise_post_caps(self.curve_speed, self.a_cruise, a_prev, sm['radarState'].leadOne)
-    cruise_should_stop = should_stop(v_ego, self.a_cruise)
-
-    candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
-                  (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
-    if experimental:
-      candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
-    if self.curve_speed.a_curve < 0.0:
-      # Curve speed planner: an extra min() candidate, so it can only add braking.
-      candidates.append((self.curve_speed.a_curve, LongitudinalPlanSource.cruise, False))
-
-    dt_model = self.arbiter_clock.step(sm)
-    if self.arbiter is not None:
-      # AP1: the one arbitration point. Same min(), comfort-class (cruise, curve brake) switches are slewed, lead/e2e are not.
-      named = [("mpc", output_a_target_mpc), ("cruise", self.a_cruise)]
-      if experimental:
-        named.append(("e2e", output_a_target_e2e))
-      if self.curve_speed.a_curve < 0.0:
-        named.append(("curve", self.curve_speed.a_curve))
-      output_a_target, winner, _ = self.arbiter.arbitrate(named, dt_model, reset_state,
-                                                          above_set=above_set)
-      self.mpc.source = {"mpc": self.mpc.source, "e2e": LongitudinalPlanSource.e2e}.get(winner, LongitudinalPlanSource.cruise)
-    else:
-      output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
-    # Stop Hold toggle on (StopHold, default off): a stop in force is released only after STOP_HOLD_S (0.35 s) of continuous launch
-    # request (no brake hunting at a stopped lead). Off: the stock should_stop passes straight through.
-    stock_should_stop = any(should_stop for _, _, should_stop in candidates)
-    if self._stop_hold_toggle():
-      self.output_should_stop = self.stop_hold.update(v_ego, stock_should_stop)
-    else:
-      self.stop_hold.reset()
-      self.output_should_stop = stock_should_stop
-    a_arb = output_a_target
-    output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
-    a_lead_cap = output_a_target
-    output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
-    a_shape = output_a_target
-    output_a_target = self._apply_comfort_regen(sm, output_a_target, v_ego, t_follow, reset_state)
+    # Stage 3 (arbitration.py): candidates, the min, StopHold and the add-only transforms; then the clip.
+    output_a_target, candidates, a_arb, a_lead_cap, a_shape = self._arbitrate(
+      sm, output_a_target_mpc, output_should_stop_mpc, output_a_target_e2e, output_should_stop_e2e, experimental, v_ego,
+      reset_state, above_set, t_follow, profile_limits)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
 
     if self.stage_records.enabled:
