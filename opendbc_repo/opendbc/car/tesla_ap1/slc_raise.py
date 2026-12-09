@@ -811,32 +811,28 @@ class Ap1SlcLimitGuard:
 
 def ap1_cruise_ms(v_cruise_ms: float, sticky_vego_ms: float | None, tip_ms: float,
                   allow_raise: bool, slc_desired_ms: float | None, slc_target_ms: float,
-                  cruising_speed_ms: float, csc_controlling_speed: bool,
-                  csc_target_ms: float, sticky_zero_is_none: bool = False) -> float:
-  """AP1 set authority after Ap1RaiseHoldoff.update (used by bogpilot_vcruise).
+                  cruising_speed_ms: float, sticky_zero_is_none: bool = False) -> float:
+  """AP1 set authority after Ap1RaiseHoldoff.update (used by phase3_speed_control).
 
   Sticky (stalk-tip engage) and tipped set are the driver's set: they hold
   through posted-limit changes in BOTH directions until RWD pull / disengage.
-  Only an active Curve Speed Controller may lower them temporarily.
   SLC tracking (after a pull, allow_raise) keeps the post-min value (follows
   lower limits) and lifts to SLC+offset on higher limits.
+
+  The Curve Speed Controller acts through the planner's curve candidate, never through this set, so the former
+  csc_controlling_speed / csc_target_ms arguments (always False / unused at the only caller) were removed in
+  control-layering step 4 with no behavior change.
   """
   if sticky_zero_is_none and sticky_vego_ms is not None and float(sticky_vego_ms) <= 0.0:
     sticky_vego_ms = None  # AP1 openpilot long: a sticky 0 (0.9.7 standstill tap engage) is no set
   if sticky_vego_ms is not None:
-    v = float(sticky_vego_ms)
-    if csc_controlling_speed:
-      v = min(v, csc_target_ms)
-    return v
+    return float(sticky_vego_ms)
   if float(tip_ms) > 0.0:
-    v = float(tip_ms)
-    if csc_controlling_speed:
-      v = min(v, csc_target_ms)
-    return v
+    return float(tip_ms)
   if allow_raise:
     return apply_slc_raise_after_min(
       v_cruise_ms, slc_desired_ms, slc_target_ms, cruising_speed_ms,
-      csc_controlling_speed, csc_target_ms)
+      False, v_cruise_ms)
   return v_cruise_ms
 
 
