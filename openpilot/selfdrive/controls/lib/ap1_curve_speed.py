@@ -162,6 +162,31 @@ class Ap1CurveSpeed:
       return 0.0, 0.0
     return max(cap, float(CRUISING_SPEED)), raw
 
+  def _observe_map(self, sm, v_ego) -> None:
+    """Feed the planner's map memory every tick (engaged or not) so a hard acceleration latch is counted down with the
+    distance driven and a dropped value stays dropped across disengages. Map Curve Speed or CSC off: nothing is kept."""
+    if self.planner is None:
+      return
+    if not self.enabled_toggle or not self._map_on():
+      self.planner.map_memory.reset()
+      return
+    try:
+      v = float(v_ego)
+    except (TypeError, ValueError):
+      return
+    if not math.isfinite(v):
+      return
+    try:
+      a_ego = float(sm['carState'].aEgo)
+    except (AttributeError, KeyError, TypeError, ValueError):
+      a_ego = 0.0   # unknown accel is never a hard acceleration latch
+    a_ego = a_ego if math.isfinite(a_ego) else 0.0
+    try:
+      raw = self._map_curve_speed()
+    except Exception:
+      raw = 0.0
+    self.planner.map_memory.observe(raw, v, a_ego, self._dt_s)
+
   def _toggle_on(self) -> bool:
     try:
       return bool(self.store.toggle_bool(TOGGLE))
@@ -248,6 +273,7 @@ class Ap1CurveSpeed:
     dt_s = self.clock.step(sm)
     self._dt_s = self.dt if dt_s is None else dt_s
     self.enabled_toggle = self._toggle_on()
+    self._observe_map(sm, v_ego)
     path = model_path(sm['modelV2']) if _service_ok(sm, 'modelV2') else None
     fresh = path is not None and _service_ok(sm, 'carState') and math.isfinite(v_ego) and math.isfinite(v_cruise)
     if not self.enabled_toggle or not fresh:
@@ -309,7 +335,8 @@ class Ap1CurveSpeed:
       # short. AP1 (friction brakes blend in) keeps the CurveMaxDecel floor.
       floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
       self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vision_curve_points(x, v, yaw, yaw_t, lat),
-                                         map_speed=map_speed, map_speed_raw=map_raw, a_ego=a_ego, active=True, floor=floor)
+                                         map_speed=map_speed, map_speed_raw=map_raw, a_ego=a_ego, active=True, floor=floor,
+                                         lat_accel=lateral_acceleration)
       self.cruise_ceiling = self.planner.cruise_ceiling
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
