@@ -403,124 +403,7 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      md = sm['modelV2']
-      path_x, path_y = list(md.position.x), list(md.position.y)   # plain lists: capnp lists take no negative index
-      lead_tracks = self.tracks
-      if self.ghost_filter is not None:
-        ghosts = self.ghost_filter.ghost_ids(self.v_ego, self.tracks, self.lead_prob_filters[0].x, self.lead_threshold, V_EGO_STATIONARY)
-        if ghosts:
-          lead_tracks = {k: v for k, v in self.tracks.items() if k not in ghosts}
-      lock_track = None
-      if self.lead_lock:
-        try:
-          lock_track = lead_lock_track(leads_v3[0], self.tracks, self.lead_lock_id, path_x, path_y)
-        except Exception:
-          cloudlog.exception("radard: radar lead lock unavailable; stock")
-          self.lead_lock = False
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
-                                         low_speed_override=self.low_speed_override,
-                                         lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check,
-                                         lock_track=lock_track)
-      self.lead_record.layer("stock", self.radar_state.leadOne)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False,
-                                         lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
-      # Human adjacent preference: ONLY leadOne, and only when settings.human (Phase3HumanLaneChangesEnabled
-      # adopted, or on by default on the AP1 Model S and AP1 Model X). leadTwo keeps the in-lane match (never duplicated).
-      if self.lane_change_settings is not None:
-        try:
-          preferred = human_lane_change_track(
-            self.tracks, sm['modelV2'],
-            {self.radar_state.leadOne.radarTrackId, self.radar_state.leadTwo.radarTrackId} - {-1},
-            enabled=self.lane_change_settings.read().human,
-            valid=self.ready and self.radar_state_valid and not any(rr.errors.to_dict().values()))
-        except Exception:
-          cloudlog.exception("radard: human lane change lead unavailable; stock")
-          preferred = None
-        if preferred is not None:
-          self.radar_state.leadOne = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[0], model_v_ego,
-                                              self.lead_prob_filters[0].x, low_speed_override=self.low_speed_override,
-                                              preferred_track=preferred,
-                                              lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
-          self.lead_record.layer("human_lane_change", self.radar_state.leadOne)
-      # The lock follows the camera-matched radar lead (modelProb is the camera's prob; radar-only marks are tiny).
-      lo = self.radar_state.leadOne
-      self.lead_lock_id = int(lo.radarTrackId) if (self.lead_lock and lo.present and lo.radar and
-                                                   lo.modelProb > self.lead_threshold) else -1
-      if self.radar_only.enabled:
-        try:
-          md = sm['modelV2']
-          # capnp lists take an integer index only: a slice raises TypeError (pycapnp 2.1.0), so index the two leads.
-          vis = [float(leads_v3[i].x[0]) - RADAR_TO_CAMERA for i in range(2) if len(leads_v3[i].x) and leads_v3[i].prob > self.lead_threshold]
-          lead_one = self.radar_state.leadOne
-          cur = float(lead_one.dRel) if lead_one.present else None
-          tr = self.radar_only.update(self.v_ego, self.tracks, list(md.position.x), list(md.position.y), vis, cur)
-          if tr is not None:
-            self.radar_state.leadOne = tr.get_RadarState(0.0)
-            self.lead_record.layer("radar_only", self.radar_state.leadOne)
-        except Exception:
-          # Log once, then stay on stock lead selection for the rest of the drive (no per-tick error at 20 Hz).
-          cloudlog.exception("radard: radar-only lead unavailable; stock")
-          self.radar_only.enabled = False
-      if self.ap1_lead_filters is not None:
-        before = (bool(self.radar_state.leadOne.present), float(self.radar_state.leadOne.dRel))
-        for i, field in enumerate(("leadOne", "leadTwo")):
-          lead = getattr(self.radar_state, field).to_dict()
-          lead["status"] = lead.pop("present")
-          model_lead = leads_v3[i]
-          filtered = dict(self.ap1_lead_filters[i].update(lead, model_lead.prob,
-                          float(model_lead.x[0]) - RADAR_TO_CAMERA if len(model_lead.x) else 0.0,
-                          float(model_lead.v[0]) if len(model_lead.v) else 0.0, self.lead_threshold))
-          filtered["present"] = filtered.pop("status", False)
-          setattr(self.radar_state, field, filtered)
-        if (bool(self.radar_state.leadOne.present), float(self.radar_state.leadOne.dRel)) != before:
-          self.lead_record.layer("glitch_filter", self.radar_state.leadOne)
-      if self.far_hold is not None:
-        # Before radar priority on purpose: the urgent braking layer still sees every track and can still pick this lead
-        lead_one = self.radar_state.leadOne
-        if not self.far_hold.update(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
-                                    float(lead_one.modelProb)):
-          self.radar_state.leadOne = {'present': False}
-      if self.radar_priority is not None:
-        # After the glitch filter on purpose: a steady track (0.6 s and more) is not a one-frame glitch, and the filter state
-        # stays exactly the stock one. Only replaces leadOne, only by a nearer lead that asks for at least as much braking.
-        try:
-          lead_one = self.radar_state.leadOne
-          tr = self.radar_priority.select(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
-                                          bool(lead_one.radar), int(lead_one.radarTrackId))
-          if tr is not None:
-            self.radar_state.leadOne = lead_dict(tr, bool(lead_one.present), float(lead_one.aLeadK))
-            self.lead_record.layer("radar_priority", self.radar_state.leadOne)
-          elif (not lead_one.present and self.vision_only_gate and self.ready and self.lead_prob_filters[0].x > self.lead_threshold and
-                vision_corroborated(leads_v3[0], self.radar_priority.steady_d) and
-                vision_only_lead_blocked(self.v_ego, leads_v3[0], self.lead_prob_filters[0].x)):
-            # the far / low prob camera gate must not drop the only lead while a steady in-lane radar track corroborates it
-            self.radar_state.leadOne = get_RadarState_from_vision(leads_v3[0], self.v_ego, model_v_ego, self.lead_prob_filters[0].x)
-            self.lead_record.layer("vision_restore", self.radar_state.leadOne)
-        except Exception:
-          cloudlog.exception("radard: radar priority unavailable; stock")
-          self.radar_priority = None
-      if self.stopped_gate is not None:
-        # Stopped lead gate (stopped_lead_gate.py), last on purpose: it sees the lead every other layer chose and only
-        # replaces it with a closer stopped radar track in our path that the camera lines up with by distance.
-        try:
-          lead_one = self.radar_state.leadOne
-          cam = leads_v3[0]
-          cam_d = float(cam.x[0]) - RADAR_TO_CAMERA if len(cam.x) else math.nan
-          lead_two = self.radar_state.leadTwo
-          stock_req = max([required_decel(self.v_ego, float(ld.vLead), float(ld.dRel)) for ld in (lead_one, lead_two) if ld.present],
-                          default=0.0)
-          tr = self.stopped_gate.update(self.v_ego, self.tracks, float(cam.prob), cam_d, path_x, path_y,
-                                        bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead), stock_req,
-                                        lead_radar=bool(lead_one.radar),
-                                        cam_v=float(cam.v[0]) if len(cam.v) else math.nan)
-          if tr is not None:
-            ld = tr.get_RadarState(SLG_MODEL_PROB)
-            ld["aLeadK"] = min(ld["aLeadK"], 0.0)       # never predict a stopped lead that speeds up
-            self.radar_state.leadOne = ld
-        except Exception:
-          cloudlog.exception("radard: stopped lead gate unavailable; stock")
-          self.stopped_gate = None
-
+      self._select_leads(sm, rr, leads_v3, model_v_ego)
 
     # Only final selected leads are offset, once per newly allocated radarState.
     # Raw tracks/AP1 filtering/association remain in physical coordinates.
@@ -531,6 +414,170 @@ class RadarD:
       except Exception:
         cloudlog.exception("BogPilot stopped-distance settings unavailable")
     self.lead_record.end(self.radar_state.leadOne, self.radar_state.leadOne.dRel != d_selected, sm.logMonoTime['modelV2'])
+
+  # Stage 4 (control-layering step 7): lead selection, one method per layer, in this order. The stuck-track filter runs before
+  # _select_leads (in update(), on the raw radar points) and the stopped-distance offset after it. The stopped-ghost filter and
+  # the radar lead lock are inputs to the stock layer (which tracks it may pick, which locked track it keeps), not layers of
+  # their own: they never replace leadOne themselves.
+  LEAD_PRIORITY = ("stuck_filter", "stock", "human_lane_change", "radar_only", "glitch_filter", "far_hold", "radar_priority",
+                   "vision_restore", "stopped_gate", "stopped_offset")
+
+  def _select_leads(self, sm, rr, leads_v3, model_v_ego):
+    """Layers 2-9 of LEAD_PRIORITY, in that order (the lead filters' probabilities are already updated)."""
+    md = sm['modelV2']
+    path_x, path_y = list(md.position.x), list(md.position.y)   # plain lists: capnp lists take no negative index
+    lead_tracks = self._lead_ghost_filter()
+    lock_track = self._lead_lock_track(leads_v3, path_x, path_y)
+    self._lead_stock(leads_v3, model_v_ego, lead_tracks, lock_track)
+    self._lead_human_lane_change(sm, rr, leads_v3, model_v_ego, lead_tracks)
+    self._lead_lock_follow()
+    self._lead_radar_only(sm, leads_v3)
+    self._lead_glitch_filter(leads_v3)
+    self._lead_far_hold()
+    self._lead_radar_priority(leads_v3, model_v_ego)
+    self._lead_stopped_gate(leads_v3, path_x, path_y)
+
+  def _lead_ghost_filter(self):
+    """Stock layer input: the tracks the stock / human-lane-change pick may use (stopped ghosts left out)."""
+    lead_tracks = self.tracks
+    if self.ghost_filter is not None:
+      ghosts = self.ghost_filter.ghost_ids(self.v_ego, self.tracks, self.lead_prob_filters[0].x, self.lead_threshold, V_EGO_STATIONARY)
+      if ghosts:
+        lead_tracks = {k: v for k, v in self.tracks.items() if k not in ghosts}
+    return lead_tracks
+
+  def _lead_lock_track(self, leads_v3, path_x, path_y):
+    """Stock layer input: the locked radar track to keep (or None)."""
+    lock_track = None
+    if self.lead_lock:
+      try:
+        lock_track = lead_lock_track(leads_v3[0], self.tracks, self.lead_lock_id, path_x, path_y)
+      except Exception:
+        cloudlog.exception("radard: radar lead lock unavailable; stock")
+        self.lead_lock = False
+    return lock_track
+
+  def _lead_stock(self, leads_v3, model_v_ego, lead_tracks, lock_track):
+    self.radar_state.leadOne = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
+                                       low_speed_override=self.low_speed_override,
+                                       lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check,
+                                       lock_track=lock_track)
+    self.lead_record.layer("stock", self.radar_state.leadOne)
+    self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False,
+                                       lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
+
+  def _lead_human_lane_change(self, sm, rr, leads_v3, model_v_ego, lead_tracks):
+    # Human adjacent preference: ONLY leadOne, and only when settings.human (Phase3HumanLaneChangesEnabled
+    # adopted, or on by default on the AP1 Model S and AP1 Model X). leadTwo keeps the in-lane match (never duplicated).
+    if self.lane_change_settings is not None:
+      try:
+        preferred = human_lane_change_track(
+          self.tracks, sm['modelV2'],
+          {self.radar_state.leadOne.radarTrackId, self.radar_state.leadTwo.radarTrackId} - {-1},
+          enabled=self.lane_change_settings.read().human,
+          valid=self.ready and self.radar_state_valid and not any(rr.errors.to_dict().values()))
+      except Exception:
+        cloudlog.exception("radard: human lane change lead unavailable; stock")
+        preferred = None
+      if preferred is not None:
+        self.radar_state.leadOne = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[0], model_v_ego,
+                                            self.lead_prob_filters[0].x, low_speed_override=self.low_speed_override,
+                                            preferred_track=preferred,
+                                            lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
+        self.lead_record.layer("human_lane_change", self.radar_state.leadOne)
+
+  def _lead_lock_follow(self):
+    # The lock follows the camera-matched radar lead (modelProb is the camera's prob; radar-only marks are tiny).
+    lo = self.radar_state.leadOne
+    self.lead_lock_id = int(lo.radarTrackId) if (self.lead_lock and lo.present and lo.radar and
+                                                 lo.modelProb > self.lead_threshold) else -1
+
+  def _lead_radar_only(self, sm, leads_v3):
+    if self.radar_only.enabled:
+      try:
+        md = sm['modelV2']
+        # capnp lists take an integer index only: a slice raises TypeError (pycapnp 2.1.0), so index the two leads.
+        vis = [float(leads_v3[i].x[0]) - RADAR_TO_CAMERA for i in range(2) if len(leads_v3[i].x) and leads_v3[i].prob > self.lead_threshold]
+        lead_one = self.radar_state.leadOne
+        cur = float(lead_one.dRel) if lead_one.present else None
+        tr = self.radar_only.update(self.v_ego, self.tracks, list(md.position.x), list(md.position.y), vis, cur)
+        if tr is not None:
+          self.radar_state.leadOne = tr.get_RadarState(0.0)
+          self.lead_record.layer("radar_only", self.radar_state.leadOne)
+      except Exception:
+        # Log once, then stay on stock lead selection for the rest of the drive (no per-tick error at 20 Hz).
+        cloudlog.exception("radard: radar-only lead unavailable; stock")
+        self.radar_only.enabled = False
+
+  def _lead_glitch_filter(self, leads_v3):
+    if self.ap1_lead_filters is not None:
+      before = (bool(self.radar_state.leadOne.present), float(self.radar_state.leadOne.dRel))
+      for i, field in enumerate(("leadOne", "leadTwo")):
+        lead = getattr(self.radar_state, field).to_dict()
+        lead["status"] = lead.pop("present")
+        model_lead = leads_v3[i]
+        filtered = dict(self.ap1_lead_filters[i].update(lead, model_lead.prob,
+                        float(model_lead.x[0]) - RADAR_TO_CAMERA if len(model_lead.x) else 0.0,
+                        float(model_lead.v[0]) if len(model_lead.v) else 0.0, self.lead_threshold))
+        filtered["present"] = filtered.pop("status", False)
+        setattr(self.radar_state, field, filtered)
+      if (bool(self.radar_state.leadOne.present), float(self.radar_state.leadOne.dRel)) != before:
+        self.lead_record.layer("glitch_filter", self.radar_state.leadOne)
+
+  def _lead_far_hold(self):
+    if self.far_hold is not None:
+      # Before radar priority on purpose: the urgent braking layer still sees every track and can still pick this lead
+      lead_one = self.radar_state.leadOne
+      if not self.far_hold.update(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
+                                  float(lead_one.modelProb)):
+        self.radar_state.leadOne = {'present': False}
+        self.lead_record.layer("far_hold", self.radar_state.leadOne)
+
+  def _lead_radar_priority(self, leads_v3, model_v_ego):
+    """radar_priority, then vision_restore when no priority track replaced leadOne."""
+    if self.radar_priority is not None:
+      # After the glitch filter on purpose: a steady track (0.6 s and more) is not a one-frame glitch, and the filter state
+      # stays exactly the stock one. Only replaces leadOne, only by a nearer lead that asks for at least as much braking.
+      try:
+        lead_one = self.radar_state.leadOne
+        tr = self.radar_priority.select(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
+                                        bool(lead_one.radar), int(lead_one.radarTrackId))
+        if tr is not None:
+          self.radar_state.leadOne = lead_dict(tr, bool(lead_one.present), float(lead_one.aLeadK))
+          self.lead_record.layer("radar_priority", self.radar_state.leadOne)
+        elif (not lead_one.present and self.vision_only_gate and self.ready and self.lead_prob_filters[0].x > self.lead_threshold and
+              vision_corroborated(leads_v3[0], self.radar_priority.steady_d) and
+              vision_only_lead_blocked(self.v_ego, leads_v3[0], self.lead_prob_filters[0].x)):
+          # the far / low prob camera gate must not drop the only lead while a steady in-lane radar track corroborates it
+          self.radar_state.leadOne = get_RadarState_from_vision(leads_v3[0], self.v_ego, model_v_ego, self.lead_prob_filters[0].x)
+          self.lead_record.layer("vision_restore", self.radar_state.leadOne)
+      except Exception:
+        cloudlog.exception("radard: radar priority unavailable; stock")
+        self.radar_priority = None
+
+  def _lead_stopped_gate(self, leads_v3, path_x, path_y):
+    if self.stopped_gate is not None:
+      # Stopped lead gate (stopped_lead_gate.py), last on purpose: it sees the lead every other layer chose and only
+      # replaces it with a closer stopped radar track in our path that the camera lines up with by distance.
+      try:
+        lead_one = self.radar_state.leadOne
+        cam = leads_v3[0]
+        cam_d = float(cam.x[0]) - RADAR_TO_CAMERA if len(cam.x) else math.nan
+        lead_two = self.radar_state.leadTwo
+        stock_req = max([required_decel(self.v_ego, float(ld.vLead), float(ld.dRel)) for ld in (lead_one, lead_two) if ld.present],
+                        default=0.0)
+        tr = self.stopped_gate.update(self.v_ego, self.tracks, float(cam.prob), cam_d, path_x, path_y,
+                                      bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead), stock_req,
+                                      lead_radar=bool(lead_one.radar),
+                                      cam_v=float(cam.v[0]) if len(cam.v) else math.nan)
+        if tr is not None:
+          ld = tr.get_RadarState(SLG_MODEL_PROB)
+          ld["aLeadK"] = min(ld["aLeadK"], 0.0)       # never predict a stopped lead that speeds up
+          self.radar_state.leadOne = ld
+          self.lead_record.layer("stopped_gate", self.radar_state.leadOne)
+      except Exception:
+        cloudlog.exception("radard: stopped lead gate unavailable; stock")
+        self.stopped_gate = None
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None
