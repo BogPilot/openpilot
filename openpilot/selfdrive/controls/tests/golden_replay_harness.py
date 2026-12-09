@@ -29,6 +29,15 @@ and date start at a fixed epoch; each scenario builds a fresh planner (and MPC s
 (pedal path: PreAPLongController, VirtualDAS, PedalAuthority, the zero-torque learner) runs on a CarState double (PreApCS) and
 its GAS_COMMAND frames are recorded; the plant follows the VirtualDAS jerk-limited accel while the pedal is enabled (else
 LongControl's accel). Timing outputs (MPC solve time, processing delay) are not recorded.
+
+Plants (Scenario.plant). "ideal": the car delivers whatever acceleration is sent, after the first-order lag TAU, down to the
+VirtualDAS / ACCEL_MIN floor; every golden recorded before the regen plant uses it, the Pre-AP ones included (the "ideal-decel
+Pre-AP set"). "preap_regen" (scenarios named *_regen): the simulated Pre-AP car physically delivers at most the measured
+regen-only decel at its speed (preap_regen_ceiling), has no friction brake, and answers after a 0.16 s command delay and a
+0.19 s lag (90 % of a step in about 0.6 s, matching the measured 0.36-0.51 s clean pedal releases after the 0.14-0.19 s command
+path). "preap_regen_slow": the same with a 0.37 s lag (90 % in about 1.0 s, the 0.85 s median over all measured pedal ramps), used
+by the sweeps as a sensitivity check. The plant only limits what the car DELIVERS: the planner, LongControl and the pedal controller
+are untouched and request whatever they want (the request is recorded next to what was delivered).
 """
 from __future__ import annotations
 
@@ -70,6 +79,44 @@ IN_PATH_Y_M = 1.6
 LANE_Y = (5.4, 1.8, -1.8, -5.4)   # laneLines 0..3 lateral position, left positive (model y is right positive)
 ROAD_EDGE_Y = (9.0, -9.0)
 RADAR_TO_CAMERA = 1.52
+
+# Measured Pre-AP regen-only decel (m/s^2, positive = slowing), grade-corrected, warm weather, pedal at zero: median about 1.40
+# from 5 to 20 m/s, essentially none below about 3 m/s (only rolling resistance, about 0.1; creep is not modeled), ramping between 3
+# and 5 m/s (median 0.65 at 3-4 m/s, 1.39 at 4-5 m/s). Above 20 m/s nothing was measured: a power-limited projection with the
+# highest regen power seen (59 kW): 1.13 at 25, 1.01 at 30, 0.94 at 35 m/s (held above 35).
+PREAP_REGEN_POINTS = ((3.0, 0.10), (3.5, 0.65), (4.5, 1.39), (5.0, 1.40), (20.0, 1.40), (25.0, 1.13), (30.0, 1.01), (35.0, 0.94))
+PREAP_COAST_DECEL = 0.10
+PREAP_REGEN_DELAY = 0.16          # s, pedal command to the car (measured 0.14-0.19 s)
+PLANTS = {"ideal": None, "preap_regen": 0.19, "preap_regen_slow": 0.37}   # lag time constant toward more decel, s
+
+
+def preap_regen_ceiling(v: float) -> float:
+  """Most decel (m/s^2, positive) the simulated Pre-AP car can deliver at speed v with the pedal at zero (regen only, no brake)."""
+  if v <= PREAP_REGEN_POINTS[0][0]:
+    return PREAP_COAST_DECEL
+  return float(np.interp(v, [p[0] for p in PREAP_REGEN_POINTS], [p[1] for p in PREAP_REGEN_POINTS]))
+
+
+class RegenPlant:
+  """Pre-AP plant with the measured regen limit: the sent accel reaches the car after PREAP_REGEN_DELAY, is floored at minus the
+  regen ceiling at the current speed (no friction brake), then followed with a first-order lag (PLANTS[name] toward more decel,
+  TAU toward less decel, which was not measured). Positive accel is not limited. Only the delivered accel is limited; the request is
+  not changed."""
+
+  def __init__(self, name: str, a0: float):
+    self.tau_down = PLANTS[name]
+    self.pipe = deque([a0] * int(round(PREAP_REGEN_DELAY / DT_CTRL)))
+    self.floor = -preap_regen_ceiling(0.0)
+    self.target = a0
+
+  def step(self, sent: float, a: float, v: float) -> float:
+    self.pipe.append(sent)
+    arrived = self.pipe.popleft()
+    self.floor = -preap_regen_ceiling(v)
+    self.target = max(arrived, self.floor)
+    tau = self.tau_down if self.target < a else TAU
+    return a + (self.target - a) * DT_CTRL / tau
+
 
 LEAD_FIELDS = ("present", "dRel", "yRel", "vRel", "vLead", "vLeadK", "aLeadK", "aLeadTau", "modelProb", "radar", "radarTrackId")
 PLAN_FIELDS = ("aTarget", "shouldStop", "source", "fcw", "allowThrottle", "hasLead")
@@ -117,6 +164,7 @@ class Scenario:
   phantom_stops: tuple = ()         # ((s_from, s_to, d_ahead), ...) the synthetic model ends its plan d_ahead m in front of the car
                                     # while the car is between s_from and s_to, with nothing in the world there (a false stop)
   model_launch: bool = False        # the synthetic model plans to pull away to the set speed when nothing blocks the path
+  plant: str = "ideal"              # PLANTS key: "ideal" (every golden before the regen plant) or the measured Pre-AP regen limit
 
   @property
   def has_radar(self):
@@ -274,6 +322,9 @@ def _scenarios():
   for n in ("stopped_lead_50m_from_15ms", "cut_in", "stop_and_go", "radar_priority_late_camera", "hlc_closer_inlane", "lead_two_braking"):
     sc = next(s for s in base if s.name == n)
     out.append(replace(sc, name=f"{n}_preap_radar", car="PREAP", radar=True, files=sc.files + PREAP_PEDAL_FILES))
+  # every Pre-AP scenario with a live, calibrated pedal again on the measured regen plant (*_regen); the ideal-decel Pre-AP set
+  # above stays as it is, under its old names
+  out += [replace(sc, name=f"{sc.name}_regen", plant="preap_regen") for sc in list(out) if sc.car == "PREAP" and sc.preap_pedal_live]
   return {s.name: s for s in out}
 
 
@@ -807,7 +858,7 @@ class Recorder:
     self.ch = {"inputs": {}, "radar": {}, "plan": {}, "bp": {}, "ctrl": {}}
 
   def add(self, channel, values):
-    col = self.ch[channel]
+    col = self.ch.setdefault(channel, {})   # "plant" only on the regen plant, so ideal-plant records keep their five channels
     for k, v in values.items():
       col.setdefault(k, []).append(v)
 
@@ -903,6 +954,8 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
     pl_sm = SM(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'])
     pm = FakePM()
     v, a, ego_s = sc.v0, sc.a0, 0.0
+    assert sc.plant == "ideal" or preap, "the regen plant is a Pre-AP plant"
+    plant = RegenPlant(sc.plant, sc.a0) if sc.plant != "ideal" else None
     a_target, should_stop, fcw = 0.0, False, False
     n_frames = int(round(sc.seconds / DT_CTRL))
     FCW = structs.CarControl.HUDControl.VisualAlert.fcw
@@ -985,7 +1038,11 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
 
       # plant and world
       sent = cc_accel if long_active else (float(gas[2]) if gas is not None else 0.0)
-      a += (sent - a) * DT_CTRL / TAU
+      if plant is None:
+        a += (sent - a) * DT_CTRL / TAU
+      else:
+        a = plant.step(sent, a, v)
+        rec.add("plant", {"requested": sent, "regenFloor": plant.floor, "delivered": plant.target})
       v = max(0.0, v + a * DT_CTRL)
       if v == 0.0:
         a = min(a, 0.0)

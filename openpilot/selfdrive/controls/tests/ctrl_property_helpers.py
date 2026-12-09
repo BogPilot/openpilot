@@ -13,7 +13,9 @@ run_probed() drives a golden_replay_harness scenario through H.run_scenario with
 same closed loop as H.run_scenario (radard, planner, LongControl, the AP1 CarController; Pre-AP: the real PreApCarController
 on the harness's CarState double, the plant following its VirtualDAS jerk-limited accel while the pedal is commanding)
 with two test-owned additions: the plant applies the CarParams longitudinalActuatorDelay as a pure delay before the
-harness's first-order lag, and the run ends early once the car has stopped (or has driven through a stopped car).
+harness's first-order lag, and the run ends early once the car has stopped (or has driven through a stopped car). On the Pre-AP
+regen plant (Scenario.plant "preap_regen" / "preap_regen_slow") the harness RegenPlant replaces both: its own measured 0.16 s command
+delay, the speed-dependent regen ceiling (no friction brake) and its lag. The request itself is never limited.
 """
 from __future__ import annotations
 
@@ -157,9 +159,14 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
   from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
   ctx = probe.install() if probe is not None else contextlib.nullcontext()
   out = NS(t=[], ego_s=[], v=[], a=[], gap=[], cc_accel=[], tick_t=[], a_target=[], should_stop=[], lead_present=[], lead_dRel=[],
-           gap_tick=[], model_stop=[], ended="time", delay=None)
+           gap_tick=[], model_stop=[], ended="time", delay=None, requested=[], regen_floor=[])
   with ctx, H.hermetic(sc.params, sc.files) as env:
     CP = H.car_params(sc)
+    plant = H.RegenPlant(sc.plant, sc.a0) if sc.plant != "ideal" else None
+    assert plant is None or sc.car == "PREAP", "the regen plant is a Pre-AP plant"
+    if plant is not None:
+      assert delay is None, "the regen plant has its own measured delay"
+      delay = H.PREAP_REGEN_DELAY
     delay = float(CP.longitudinalActuatorDelay) if delay is None else float(delay)
     out.delay = delay
     rd = H.make_radard(CP, env)
@@ -177,7 +184,7 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
     pl_sm = H.SM(['carControl', 'carState', 'controlsState', 'vehicleParameters', 'radarState', 'modelV2', 'selfdriveState'])
     pm = H.FakePM()
     v, a, ego_s = sc.v0, sc.a0, 0.0
-    pipe = deque([sc.a0] * max(int(round(delay / H.DT_CTRL)), 0))
+    pipe = deque([sc.a0] * max(int(round(delay / H.DT_CTRL)), 0)) if plant is None else deque()
     a_target, should_stop, fcw = 0.0, False, False
     n_frames = int(round((max_seconds if max_seconds is not None else sc.seconds) / H.DT_CTRL))
     FCW = structs.CarControl.HUDControl.VisualAlert.fcw
@@ -240,10 +247,15 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
         res, _ = ctl.update(CC.as_reader() if hasattr(CC, "as_reader") else CC, cs, int(round((H.T0 + t) * 1e9)))
         cc_accel = float(res.accel)
       sent = cc_accel if long_active else float(gas[2])
-      if pipe:
-        pipe.append(sent)
-        sent = pipe.popleft()
-      a += (sent - a) * H.DT_CTRL / H.TAU
+      out.requested.append(sent)
+      if plant is not None:
+        a = plant.step(sent, a, v)
+        out.regen_floor.append(plant.floor)
+      else:
+        if pipe:
+          pipe.append(sent)
+          sent = pipe.popleft()
+        a += (sent - a) * H.DT_CTRL / H.TAU
       v = max(0.0, v + a * H.DT_CTRL)
       if v == 0.0:
         a = min(a, 0.0)
