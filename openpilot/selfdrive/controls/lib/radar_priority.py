@@ -17,13 +17,18 @@ or above what stock would command):
 3. inhibit_cruise_accel(): while the marked lead is closing faster than INHIBIT_CLOSING_MS inside INHIBIT_RANGE_M, the cruise
    candidate may not ask for positive acceleration.
 
-Stationary tracks are excluded (overhead signs, parked cars; they need the camera). Pure Python, one short loop over the
+Stationary tracks are excluded (overhead signs, parked cars; they need the camera). Stopped cars the camera lines up with by
+distance are the stopped lead gate's job (stopped_lead_gate.py): its leads carry their own mark (SLG_MODEL_PROB) and get the same
+braking cap here, plus no cruise acceleration at all while the mark is present, plus StoppedGateSettle: the stock lead plan
+brakes for a far stopped car only late, so while the mark is present an extra min() candidate asks at once for the constant
+decel that stops GAP_M behind it (at most RP_DECEL_CAP, jerk limited). Pure Python, one short loop over the
 radar tracks per radard frame, and a 21 sample history only for tracks that are in front of us.
 """
 import math
 from collections import deque
 
 from opendbc.car.tesla_ap1.values import is_ap1_family
+from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB
 
 LANE_Y_M = 1.3            # median |yRel| of the last 5 samples
 PRE_Y_M = 2.6             # tracks farther off than this keep no history
@@ -67,9 +72,18 @@ def lead_dict(track, stock_present: bool, stock_a_lead: float) -> dict:
 
 
 def is_marked(lead) -> bool:
-  """True for a radar priority leadOne (radarState message or dict)."""
+  """True for a radar priority or stopped lead gate leadOne (radarState message or dict): radar, not camera confirmed."""
   try:
-    return bool(lead.present) and bool(lead.radar) and abs(float(lead.modelProb) - RP_MODEL_PROB) < 1e-5
+    p = float(lead.modelProb)
+    return bool(lead.present) and bool(lead.radar) and (abs(p - RP_MODEL_PROB) < 1e-5 or abs(p - SLG_MODEL_PROB) < 1e-5)
+  except Exception:
+    return False
+
+
+def is_stopped_gate_lead(lead) -> bool:
+  """True for a stopped lead gate leadOne (stopped_lead_gate.py)."""
+  try:
+    return bool(lead.present) and bool(lead.radar) and abs(float(lead.modelProb) - SLG_MODEL_PROB) < 1e-5
   except Exception:
     return False
 
@@ -82,12 +96,45 @@ def cap_lead_decel(a_lead: float, lead) -> float:
 
 
 def inhibit_cruise_accel(a_cruise: float, lead) -> float:
-  """The cruise candidate, never positive while the marked lead closes fast inside 100 m. Only ever lowers a_cruise."""
+  """The cruise candidate, never positive while the marked lead closes fast inside 100 m, or at all while a stopped lead
+  gate lead is present (until the camera agrees). Only ever lowers a_cruise."""
+  if a_cruise > 0.0 and is_stopped_gate_lead(lead):
+    return 0.0
   if a_cruise > 0.0 and is_marked(lead):
     closing = -float(lead.vRel)
     if closing > INHIBIT_CLOSING_MS and float(lead.dRel) < INHIBIT_RANGE_M:
       return 0.0
   return a_cruise
+
+
+SETTLE_MARGIN = 1.1       # on the constant decel to stop GAP_M behind a stopped lead gate lead
+SETTLE_JERK = 2.0         # m/s^3: onset and release rate of the settle request
+SETTLE_MIN = 0.05         # m/s^2: smaller requests are ignored
+
+
+class StoppedGateSettle:
+  """Planner side of the stopped lead gate. While leadOne carries the stopped lead gate mark, asks for the constant decel that
+  stops GAP_M behind it (times SETTLE_MARGIN, never more than RP_DECEL_CAP), ramped at SETTLE_JERK. Otherwise ramps back to 0.
+  The result is only ever used in a min() with the plan, so it can only add braking (it is always <= 0)."""
+  def __init__(self, dt: float):
+    self.dt = dt
+    self.a = 0.0
+
+  def reset(self):
+    self.a = 0.0
+
+  def update(self, v_ego: float, lead, reset: bool = False) -> float:
+    if reset or not math.isfinite(v_ego):
+      self.a = 0.0
+      return 0.0
+    target = 0.0
+    if is_stopped_gate_lead(lead):
+      req = required_decel(v_ego, max(float(lead.vLead), 0.0), float(lead.dRel))
+      if req >= SETTLE_MIN:
+        target = -min(req * SETTLE_MARGIN, RP_DECEL_CAP)
+    step = SETTLE_JERK * self.dt
+    self.a = min(0.0, self.a + step, max(target, self.a - step))
+    return self.a
 
 
 def vision_corroborated(lead_msg, steady_d) -> bool:

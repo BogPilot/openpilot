@@ -19,6 +19,7 @@ CLUSTER = "EnableICIntegration"
 REGEN = "RegenComfortBrake"
 X_LONG = "AP1XOpenpilotLong"
 SIDE_CHECK = "AP1LeadSideCheck"
+STOPPED_GATE = "AP1StoppedLeadGate"
 AP1_X = "TESLA_AP1_MODELX"
 AUTO_HEIGHT = "AutoHeight"                 # was LowerOnPark; the saved LowerOnPark / LowerOnParkHeight values carry over
 AUTO_HEIGHT_PARK = "AutoHeightPark"
@@ -129,6 +130,7 @@ TITLES = {LONG: "Disable openpilot Longitudinal Control",
           CLUSTER: "Tesla AP1: Dash Cluster Integration",
           REGEN: "Tesla AP1: Earlier, Gentler Regen Stops",
           SIDE_CHECK: "Tesla AP1: Ignore Radar Cars to the Side (Experimental)",
+          STOPPED_GATE: "Tesla AP1: Brake for Stopped Cars the Radar Sees",
           X_LONG: "Tesla AP1 Model X: openpilot Longitudinal (Experimental)",
           AUTO_HEIGHT: "Tesla AP1: Auto Height",
           DOUBLE_PULL: "Pre-AP: Double Pull to Engage Pedal Longitudinal",
@@ -167,6 +169,7 @@ DESCRIPTIONS = {
   SIDE_CHECK: ("Experimental, off by default. At 34 mph and up, a radar car more than about 8 ft to the side of the car the camera "
                "sees ahead is not used as your lead, so a car in the next lane does not slow you down. The camera's lead is used "
                "instead; nothing changes below 34 mph. Takes effect the next time the car starts."),
+  STOPPED_GATE: ("On by default. When the radar sees a stopped or nearly stopped car in your path and the camera sees something at the same distance, openpilot starts slowing even before the camera is sure it is a car: gently, at up to about 3.4 mph per second, until the camera agrees, then normally. It can slow you briefly for an overhead sign or a bridge. It only adds braking and never raises your set speed. Turn it off to go back to the camera deciding alone. Takes effect the next time the car starts."),
   REGEN: "Start slowing gently (up to about 2 mph per second) for a slower car the radar sees. It only adds braking; following "
          "distance, emergency braking and cut-in response are unchanged. "
          "Takes effect the next time the planner starts (normally the next drive).",
@@ -245,6 +248,9 @@ class VehicleSettings:
     from opendbc.car.tesla_ap1 import lead_side_check
     self.side_check = lead_side_check
     self.side_check_path = self.file_dir / SIDE_CHECK if file_dir is not None else lead_side_check._side_check_path
+    from openpilot.selfdrive.controls.lib import stopped_lead_gate
+    self.stopped_gate = stopped_lead_gate
+    self.stopped_gate_path = self.file_dir / STOPPED_GATE if file_dir is not None else stopped_lead_gate.STOPPED_LEAD_GATE_PATH
     self._custom_dir = file_dir is not None
 
   def visible(self, key):
@@ -268,7 +274,7 @@ class VehicleSettings:
     if key == AUTO_HEIGHT_DRIVE:
       # Also needs this build's panda to have the Drive-at-standstill rule.
       return self.visible(AUTO_HEIGHT) and self.read(AUTO_HEIGHT) and self.ride_height.PANDA_DRIVE_TX_SUPPORTED
-    if key == SIDE_CHECK:
+    if key in (SIDE_CHECK, STOPPED_GATE):
       # AP1 Model S and AP1 Model X, both with openpilot longitudinal. Never Pre-AP.
       op_long = bool(getattr(cp, "openpilotLongitudinalControl", False))
       return op_long and (is_x(cp) or (supported(cp) and not is_preap(cp)))
@@ -685,6 +691,9 @@ class VehicleSettings:
       return self.ride_height.enabled(path=self.ah_path)           # default off; a saved LowerOnPark carries over
     if key == SIDE_CHECK:
       return self.side_check.side_check_enabled(path=self.side_check_path)    # default off
+    if key == STOPPED_GATE:
+      # default on; the row is only shown for the AP1 Model S / X with openpilot longitudinal, so read it as that car
+      return self.stopped_gate.stopped_lead_gate_enabled("TESLA_AP1_MODELS", True, path=self.stopped_gate_path)
     if key == X_LONG:
       from openpilot.selfdrive.ui.bogpilot import onroad_policy
       staged = onroad_policy.pending(X_LONG)
@@ -733,6 +742,8 @@ class VehicleSettings:
       self.regen.set_regen_comfort_brake(state, path=self.regen_path)
     elif key == SIDE_CHECK:
       self.side_check.set_side_check(state, path=self.side_check_path)
+    elif key == STOPPED_GATE:
+      self.stopped_gate.set_stopped_lead_gate(state, path=self.stopped_gate_path)
     self.on_change(key)
     return True
 
