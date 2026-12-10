@@ -3,7 +3,7 @@
 
 Why: the camera often sees a stopped car far ahead but reads it as moving at 30+ mph. Stock radard then throws away the
 radar's correct "stopped" reading (the speed sanity check in match_vision_to_track) and the planner follows a "moving"
-car until the driver brakes. Radar Priority (radar_priority.py) only takes moving cars (4 m/s and up) on purpose.
+car until the driver brakes. Radar Priority (radar_priority.py) only takes moving cars (4 mph and up) on purpose.
 
 The gate (replay study X1, minus the radar height filter, which radarTracks does not carry):
   - ego at least MIN_EGO_MS (11 mph)
