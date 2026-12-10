@@ -1,5 +1,6 @@
 What's new
 =======================
+* Bog to the Future: the flames now fire for a passing car going 88 mph or faster, as in the film (before, exactly 88 did not count), and they also catch a car that passes you at only a little over 88 mph when you are driving fast. After the red blind spot fill turns off, the screen now waits up to 4.0 s at 77 mph (3.4 s at 75 mph, 2.5 s at 70 mph, never more than 5 s) instead of always 2.2 s. Display only
 * Jetlink (comma 3X and comma 4): after the big model drops, cancelling and engaging again now actually switches back to it. The first fraction of a second after the switch no longer counts the phone's normal catch-up as falling behind.
 * Tesla AP1 (Model S and Model X) and Pre-AP: the crossed-out GPS icon now goes away as soon as the car's own GPS has a good fix, usually within a second or two of driving off, instead of waiting for the comma's GPS, which can take several minutes. Map speed limits and Map Curve Speed already use the car's position meanwhile. Other cars are unchanged
 * Jetlink (comma 3X and comma 4): when the large model is driving and openpilot is engaged, the mint green jet icon now has a white ring around its round button. When openpilot is not engaged it looks as before, and the other icon states are unchanged. Display only
