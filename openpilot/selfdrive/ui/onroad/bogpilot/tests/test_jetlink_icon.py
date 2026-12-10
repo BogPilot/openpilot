@@ -1,6 +1,7 @@
 """Jetlink status icon: states, placement beside the comma 3X driver-monitor icon (personality button on and off, LHD and RHD),
 keepouts, the comma 4 spot, and that a painter failure never touches the rest of the frame (synthetic, headless).
-The engaged state: the big model driving with openpilot engaged adds a white border round the button."""
+The four steps (Jetlink on, no link: slate jet; link established: white jet; big model ready: blue jet; big model driving
+engaged: green jet in a green ring) and what each of Jetlink's progress records, hand-backs and failures reads as."""
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -20,9 +21,14 @@ def sm_with(big=None, frame=11, alive=True, valid=True):
   return sm
 
 
-def ui(on=True, started=True, sm=None, started_frame=10, engaged=False):
+def rec(code, stage="connect"):
+  """A JetlinkProgress record as Jetlink publishes it."""
+  return {"stage": stage, "frac": 0.0, "msg": "", "drops": 0, "code": code}
+
+
+def ui(on=True, started=True, sm=None, started_frame=10, engaged=False, progress=None):
   return SimpleNamespace(jetlink_on=on, started=started, started_frame=started_frame, sm=sm if sm is not None else sm_with(False),
-                         engaged=engaged)
+                         engaged=engaged, jetlink_progress=progress)
 
 
 class TestState(unittest.TestCase):
@@ -33,8 +39,8 @@ class TestState(unittest.TestCase):
   def test_on_small_model_is_enabled(self):
     self.assertEqual(JL.read_state(ui(sm=sm_with(False))), JL.ENABLED)
 
-  def test_on_big_model_is_active(self):
-    self.assertEqual(JL.read_state(ui(sm=sm_with(True))), JL.ACTIVE)
+  def test_on_big_model_is_ready(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(True))), JL.READY)
 
   def test_big_only_counts_when_fresh_valid_and_this_drive(self):
     for kw in ({"alive": False}, {"valid": False}, {"frame": 10}, {"frame": 3}):
@@ -50,14 +56,14 @@ class TestState(unittest.TestCase):
     self.assertEqual(JL.read_state(SimpleNamespace()), JL.HIDDEN)
 
 
-class TestEngagedState(unittest.TestCase):
-  def test_big_model_and_engaged_is_active_engaged(self):
-    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=True)), JL.ACTIVE_ENGAGED)
-    self.assertEqual(JL.icon_state(True, True, True), JL.ACTIVE_ENGAGED)
+class TestDrivingState(unittest.TestCase):
+  def test_big_model_and_engaged_is_driving(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=True)), JL.DRIVING)
+    self.assertEqual(JL.icon_state(True, True, True), JL.DRIVING)
 
-  def test_big_model_not_engaged_stays_active(self):
-    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=False)), JL.ACTIVE)
-    self.assertEqual(JL.icon_state(True, True), JL.ACTIVE)
+  def test_big_model_not_engaged_stays_ready(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=False)), JL.READY)
+    self.assertEqual(JL.icon_state(True, True), JL.READY)
 
   def test_engaged_on_the_small_model_stays_enabled(self):
     self.assertEqual(JL.read_state(ui(sm=sm_with(False), engaged=True)), JL.ENABLED)
@@ -71,8 +77,8 @@ class TestEngagedState(unittest.TestCase):
 
   def test_only_a_real_true_counts_as_engaged(self):
     for odd in (1, "1", None, object()):
-      self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=odd)), JL.ACTIVE, odd)
-    self.assertEqual(JL.read_state(SimpleNamespace(jetlink_on=True, started=True, started_frame=10, sm=sm_with(True))), JL.ACTIVE)
+      self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=odd)), JL.READY, odd)
+    self.assertEqual(JL.read_state(SimpleNamespace(jetlink_on=True, started=True, started_frame=10, sm=sm_with(True))), JL.READY)
 
   def test_an_engaged_read_that_raises_is_not_engaged(self):
     class Raises(SimpleNamespace):
@@ -80,62 +86,219 @@ class TestEngagedState(unittest.TestCase):
       def engaged(self):
         raise KeyError("selfdriveState")
     st = Raises(jetlink_on=True, started=True, started_frame=10, sm=sm_with(True))
-    self.assertEqual(JL.read_state(st), JL.ACTIVE)
+    self.assertEqual(JL.read_state(st), JL.READY)
 
   def test_reads_the_ui_state_engaged_property(self):
     from openpilot.selfdrive.ui import ui_state as U
     self.assertIsInstance(U.UIState.__dict__["engaged"], property)    # started and selfdriveState.enabled, no new read
 
 
+class TestFourSteps(unittest.TestCase):
+  """Every step, and the progress record each existing Jetlink situation maps onto."""
+  def state(self, progress=None, big=False, engaged=False):
+    return JL.read_state(ui(sm=sm_with(big), engaged=engaged, progress=progress))
+
+  def test_step_1_jetlink_on_nothing_else_is_the_slate_jet(self):
+    self.assertEqual(self.state(), JL.ENABLED)
+    self.assertEqual(self.state(engaged=True), JL.ENABLED)
+
+  def test_step_2_link_established_while_the_model_is_got_ready(self):
+    for code in ("finding_model", "model_missing", "download", "upload", "patch", "parse", "convert", "compile", "build", "load",
+                 "warm", "engine_ready"):
+      self.assertEqual(self.state(rec(code, stage=code)), JL.LINKED, code)
+      self.assertEqual(self.state(rec(code, stage=code), engaged=True), JL.LINKED, code)     # engaged on the small model: still step 2
+
+  def test_a_server_line_with_no_code_reads_by_its_stage(self):
+    self.assertEqual(self.state({"stage": "build", "frac": 0.4, "msg": "building"}), JL.LINKED)
+    self.assertEqual(self.state({"stage": "connect", "msg": "x"}), JL.ENABLED)
+
+  def test_step_3_big_model_ready_waiting_for_the_re_engage(self):
+    self.assertEqual(self.state(rec("ready_waiting_window")), JL.READY)
+    self.assertEqual(self.state(rec("ready_waiting_window"), engaged=True), JL.READY)        # engaged on the small model: not driving
+
+  def test_step_3_big_model_producing_the_frame_but_not_engaged(self):
+    self.assertEqual(self.state(big=True), JL.READY)
+    self.assertEqual(self.state(rec("ready_waiting_window"), big=True), JL.READY)
+
+  def test_step_4_big_model_driving_engaged(self):
+    self.assertEqual(self.state(big=True, engaged=True), JL.DRIVING)
+    self.assertEqual(self.state(rec("ready_waiting_window"), big=True, engaged=True), JL.DRIVING)
+    self.assertEqual(self.state(rec("reconnecting"), big=True, engaged=True), JL.DRIVING)    # still drives until it is handed back
+
+  def test_waiting_for_the_phone_is_step_1(self):
+    self.assertEqual(self.state(rec("waiting_for_host")), JL.ENABLED)
+
+  def test_a_lost_or_lagging_link_is_step_1_after_the_hand_back(self):
+    for why in ("lost", "behind", "load_failed", "bad_output"):
+      r = rec("reconnecting")
+      r["args"] = {"why": why}
+      self.assertEqual(self.state(r), JL.ENABLED, why)
+
+  def test_hand_back_after_driving_drops_from_step_4_to_step_1(self):
+    self.assertEqual(self.state(big=True, engaged=True), JL.DRIVING)
+    self.assertEqual(self.state(rec("reconnecting"), big=False, engaged=True), JL.ENABLED)
+
+  def test_failures_downloads_and_unknown_codes_are_step_1(self):
+    for code in ("failed", "download_failed", "downloading", "download_stalled", "downloaded_waiting_host", "connecting", "future", None, 7):
+      self.assertEqual(self.state(rec(code, stage="failed" if code == "failed" else "connect")), JL.ENABLED, code)
+    for odd in ("ready_waiting_window", 5, [], object()):                                    # not a record at all
+      self.assertEqual(self.state(odd), JL.ENABLED, odd)
+
+  def test_a_progress_record_alone_never_shows_anything_with_jetlink_off_or_offroad(self):
+    self.assertEqual(JL.read_state(ui(on=False, progress=rec("ready_waiting_window"))), JL.HIDDEN)
+    self.assertEqual(JL.read_state(ui(started=False, progress=rec("ready_waiting_window"))), JL.HIDDEN)
+
+  def test_without_the_progress_attribute_it_is_the_old_two_looks(self):
+    st = SimpleNamespace(jetlink_on=True, started=True, started_frame=10, sm=sm_with(False), engaged=False)
+    self.assertEqual(JL.read_state(st), JL.ENABLED)
+
+  def test_link_level_reads_stage_when_there_is_no_code(self):
+    self.assertEqual(JL.link_level({"stage": "ready"}), JL.NO_LINK)
+    self.assertEqual(JL.link_level({"stage": "load", "code": None}), JL.LINK_UP)
+    self.assertEqual(JL.link_level(None), JL.NO_LINK)
+
+  def test_ui_state_reads_the_progress_in_its_params_pass(self):
+    import inspect
+    from openpilot.selfdrive.ui import ui_state as U
+    src = inspect.getsource(U.UIState.update_params)
+    self.assertIn('"JetlinkProgress"', src)                                  # one more get in the existing pass, no thread or timer
+    self.assertNotIn("Thread", src)
+
+
 class TestPainter(unittest.TestCase):
-  """redesign.paint_jetlink_icon: the engaged state adds a solid white border round the dark disc; the others are unchanged."""
+  """redesign.paint_jetlink_icon: one white jet picture, tinted slate, plain, blue or green, in the same black disc; a green ring
+  only in step 4."""
   def paint(self, state, d=124, frac=0.60):
     from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
     fills, rings, texs = [], [], []
-    tex = SimpleNamespace(width=int(round(d * frac)), height=int(round(d * frac)))
+    tex = SimpleNamespace(width=int(round(d * frac)), height=int(round(d * frac)), asset=None)
     with mock.patch.object(R, "fill_circle", lambda cx, cy, r, c: fills.append((cx, cy, r, (c.r, c.g, c.b, c.a)))), \
          mock.patch.object(R, "stroke_circle", lambda cx, cy, r, w, c: rings.append((cx, cy, r, w, (c.r, c.g, c.b, c.a)))), \
-         mock.patch.object(R.rl, "draw_texture_ex", lambda t, pos, rot, sc, col: texs.append(t)), \
-         mock.patch.dict(R._JET_TEXTURES, {(a, tex.width): tex for a in set(R.JET_ASSETS.values())}):
+         mock.patch.object(R.rl, "draw_texture_ex", lambda t, pos, rot, sc, col: texs.append((t.asset, (col.r, col.g, col.b, col.a)))), \
+         mock.patch.dict(R._JET_TEXTURES, {(a, tex.width): SimpleNamespace(width=tex.width, height=tex.height, asset=a)
+                                           for a in set(R.JET_ASSETS.values())}):
       R.paint_jetlink_icon(500, 900, state, d, frac)
     return fills, rings, texs
 
-  def test_engaged_has_a_solid_white_border_at_the_edge(self):
-    fills, rings, texs = self.paint("active_engaged")
-    self.assertEqual(fills, [(500, 900, 60, (14, 17, 22, 190))])            # the same black circle
-    self.assertEqual(len(rings), 1)
+  WHITE, GREEN = (255, 255, 255, 255), (80, 235, 30, 255)
+  SLATE, BLUE = (100, 114, 128, 255), (30, 120, 255, 255)
+  FILL = (14, 17, 22, 190)
+  WHITE_JET = "icons/bogpilot/icon_jetlink_white.png"
+
+  def test_step_1_slate_jet_no_ring(self):
+    fills, rings, texs = self.paint("enabled")
+    self.assertEqual(fills, [(500, 900, 60, self.FILL)])
+    self.assertEqual(rings, [])
+    self.assertEqual(texs, [(self.WHITE_JET, self.SLATE)])
+
+  def test_step_2_white_jet_no_ring(self):
+    fills, rings, texs = self.paint("linked")
+    self.assertEqual(fills, [(500, 900, 60, self.FILL)])                     # the same black circle in every step
+    self.assertEqual(rings, [])
+    self.assertEqual(texs, [(self.WHITE_JET, self.WHITE)])                    # drawn as is: no tint
+
+  def test_step_3_blue_jet_no_ring(self):
+    fills, rings, texs = self.paint("ready")
+    self.assertEqual(fills, [(500, 900, 60, self.FILL)])
+    self.assertEqual(rings, [])
+    self.assertEqual(texs, [(self.WHITE_JET, self.BLUE)])
+
+  def test_step_4_green_jet_in_a_green_ring(self):
+    fills, rings, texs = self.paint("driving")
+    self.assertEqual(fills, [(500, 900, 60, self.FILL)])
     cx, cy, r, w, col = rings[0]
-    self.assertEqual(col, (255, 255, 255, 255))
-    self.assertEqual(w, 5)
+    self.assertEqual((len(rings), col, w), (1, self.GREEN, 5))
+    self.assertEqual((cx, cy), (500, 900))
     self.assertEqual(r + w / 2, 62)                                          # its outside edge is the button edge
-    self.assertEqual(len(texs), 1)
+    self.assertEqual(texs, [(self.WHITE_JET, self.GREEN)])                    # the jet is the ring's green
 
-  def test_engaged_uses_the_active_mint_jet(self):
-    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
-    self.assertEqual(R.JET_ASSETS["active_engaged"], R.JET_ASSETS["active"])
-
-  def test_other_states_keep_the_faint_ring(self):
-    for st in ("enabled", "active"):
+  def test_every_step_paints_one_jet_and_only_step_4_has_a_ring(self):
+    for st in ("enabled", "linked", "ready", "driving"):
       fills, rings, texs = self.paint(st)
-      self.assertEqual(rings, [(500, 900, 60, 3, (255, 255, 255, 60))], st)
-      self.assertEqual(fills, [(500, 900, 60, (14, 17, 22, 190))], st)
+      self.assertEqual((len(fills), len(texs)), (1, 1), st)
+      self.assertEqual(len(rings), 1 if st == "driving" else 0, st)
 
-  def test_comma4_size_border_stays_visible(self):
-    fills, rings, texs = self.paint("active_engaged", d=40, frac=0.66)
-    cx, cy, r, w, col = rings[0]
-    self.assertEqual((w, col[3]), (2.0, 255))                               # 5 px at 124 would be 1.6 px: kept at 2 px
+  def test_the_four_jet_colours_read_on_the_button_and_apart_from_each_other(self):
+    import colorsys
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+
+    def lum(c):
+      def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+      return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
+
+    def contrast(a, b):
+      la, lb = sorted((lum(a), lum(b)))
+      return (lb + 0.05) / (la + 0.05)
+
+    def hsv(c):
+      return colorsys.rgb_to_hsv(c[0] / 255, c[1] / 255, c[2] / 255)
+
+    tint = {st: (c.r, c.g, c.b, c.a) for st, c in R.JET_TINTS.items()}
+    self.assertEqual(tint, {"enabled": self.SLATE, "linked": self.WHITE, "ready": self.BLUE, "driving": self.GREEN})
+    ring = R.JET_RING_GREEN
+    self.assertEqual((ring.r, ring.g, ring.b, ring.a), self.GREEN)
+    fill = self.FILL[:3]
+    for st, c in tint.items():
+      self.assertGreaterEqual(contrast(c, fill), 3.5, st)                   # every jet reads on the dark button
+    self.assertGreaterEqual(contrast(self.SLATE, self.WHITE), 3.5)          # step 1 is clearly darker than the white of step 2
+    hs, ss, _ = hsv(self.SLATE)
+    hb, sb, vb = hsv(self.BLUE)
+    hg, sg, vg = hsv(self.GREEN)
+    self.assertLess(ss, 0.35)                                               # slate is a grey ...
+    self.assertGreater(sb, 0.8)                                             # ... and the blue a vivid colour, so they never blur
+    self.assertGreater(abs(hb - hg) * 360, 90)                              # blue and green are far apart in hue
+    self.assertGreater(sg, 0.8)                                             # the green is vivid, not a pale tint
+    self.assertGreater(vg, 0.85)                                            # and bright enough to read against a dark road
+
+  def test_the_ring_is_5_px_and_only_in_step_4(self):
+    widths = {st: [r[3] for r in self.paint(st)[1]] for st in ("enabled", "linked", "ready", "driving")}
+    self.assertEqual(widths, {"enabled": [], "linked": [], "ready": [], "driving": [5]})
+
+  def test_jets(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+    self.assertEqual(R.JET_ASSETS, {"enabled": self.WHITE_JET, "linked": self.WHITE_JET, "ready": self.WHITE_JET,
+                                    "driving": self.WHITE_JET})
+    self.assertEqual(set(R.JET_TINTS), set(R.JET_ASSETS))
+    self.assertEqual(set(R.JET_RINGS), set(R.JET_ASSETS))
+
+  def test_the_white_jet_asset_exists_and_is_white(self):
+    import os
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+    from PIL import Image
+    root = os.path.join(os.path.dirname(R.__file__), "..", "..", "..", "assets")
+    im = Image.open(os.path.join(root, R.JET_WHITE)).convert("RGBA")
+    raw = im.tobytes()
+    px = [raw[i:i + 4] for i in range(0, len(raw), 4) if raw[i + 3] == 255]
+    self.assertGreater(len(px), 0)
+    white = sum(1 for p in px if min(p[:3]) > 240)
+    self.assertGreater(white, len(px) * 0.5)                               # white, so a tint gives its own colour
+    grey = sum(1 for p in px if max(p[:3]) - min(p[:3]) <= 8)
+    self.assertEqual(grey, len(px))                                         # no colour of its own to mix with a tint
+    for old in ("icon_jetlink_active.png", "icon_jetlink_enabled.png"):
+      self.assertFalse(os.path.exists(os.path.join(root, "icons", "bogpilot", old)), old)
+
+  def test_comma4_size_ring_stays_visible(self):
+    fills, rings, texs = self.paint("driving", d=40, frac=0.66)
+    cx, cy, r, w, c = rings[0]
+    self.assertEqual((len(rings), w, c), (1, 2.0, self.GREEN))              # 5 px at 124 would be 1.6 px: kept at 2 px
     self.assertAlmostEqual(r + w / 2, 20)
+    self.assertEqual(texs, [(self.WHITE_JET, self.GREEN)])
+    for st, tint in (("enabled", self.SLATE), ("linked", self.WHITE), ("ready", self.BLUE)):
+      fills, rings, texs = self.paint(st, d=40, frac=0.66)
+      self.assertEqual((rings, texs), ([], [(self.WHITE_JET, tint)]), st)
 
   def test_hidden_or_unknown_paints_nothing(self):
-    for st in ("hidden", "engaged", None):
+    for st in ("hidden", "engaged", "active", "active_engaged", None):
       self.assertEqual(self.paint(st), ([], [], []), st)
 
   def test_comma4_painter_forwards_the_state(self):
     from openpilot.selfdrive.ui.onroad.bogpilot import c4_paint as C4P
     got = []
     with mock.patch.object(C4P.R, "paint_jetlink_icon", lambda *a: got.append(a)):
-      out = C4P.paint_jetlink_icon("active_engaged")
-    self.assertEqual(got, [(448, 148, "active_engaged", 40, 0.66)])
+      out = C4P.paint_jetlink_icon("driving")
+    self.assertEqual(got, [(448, 148, "driving", 40, 0.66)])
     self.assertEqual(out, {"jetlink icon": C4.jetlink_rect()})
 
 
@@ -229,30 +392,53 @@ class TestHud3X(Hud):
     self.assertEqual(c.frame.jetlink_state, "enabled")
     self.assertEqual(c.order.index("jetlink_icon"), c.order.index("stock_dm") + 1)
 
-  def test_active_when_big_model(self):
+  def test_ready_when_big_model(self):
     self.state.sm["modelV2"] = SimpleNamespace(big=True)
     self.render()
-    self.assertEqual(self.painted[0][2], "active")
+    self.assertEqual(self.painted[0][2], "ready")
 
-  def test_active_engaged_when_big_model_and_engaged(self):
+  def test_driving_when_big_model_and_engaged(self):
     self.state.sm["modelV2"] = SimpleNamespace(big=True)
     self.state.engaged = True
     c = self.render()
-    self.assertPainted(0, False, True, "active_engaged")              # same spot and size, only the look changes
-    self.assertEqual(c.frame.jetlink_state, "active_engaged")
+    self.assertPainted(0, False, True, "driving")                     # same spot and size, only the look changes
+    self.assertEqual(c.frame.jetlink_state, "driving")
     self.assertIn(c.frame.jetlink_rect, c.frame.keepouts)
+
+  def test_linked_when_the_link_is_up_and_the_model_is_getting_ready(self):
+    self.state.jetlink_progress = {"stage": "build", "code": "build"}
+    c = self.render()
+    self.assertPainted(0, False, True, "linked")
+    self.assertEqual(c.frame.jetlink_state, "linked")
+
+  def test_ready_when_the_big_model_waits_for_the_re_engage(self):
+    self.state.jetlink_progress = {"stage": "connect", "code": "ready_waiting_window"}
+    self.state.engaged = True
+    self.render()
+    self.assertPainted(0, False, True, "ready")                       # engaged on the small model: not the green ring
+
+  def test_every_step_keeps_the_same_spot_and_size(self):
+    spots = []
+    for prog, big, eng in ((None, False, False), ({"code": "load"}, False, False), ({"code": "ready_waiting_window"}, False, False),
+                           (None, True, False), (None, True, True)):
+      self.painted.clear()
+      self.state.jetlink_progress, self.state.engaged = prog, eng
+      self.state.sm["modelV2"] = SimpleNamespace(big=big)
+      self.render()
+      spots.append(self.painted[0][:2] + self.painted[0][3:])
+    self.assertEqual(len(set(spots)), 1)
 
   def test_engaged_small_model_stays_enabled(self):
     self.state.engaged = True
     self.render()
     self.assertEqual(self.painted[0][2], "enabled")
 
-  def test_redesign_off_engaged_state_too(self):
+  def test_redesign_off_driving_state_too(self):
     self.toggles["RedesignUI"] = False
     self.state.sm["modelV2"] = SimpleNamespace(big=True)
     self.state.engaged = True
     self.render()
-    self.assertPainted(0, False, False, "active_engaged")
+    self.assertPainted(0, False, False, "driving")
 
   def test_without_personality_button(self):
     self.policy = SimpleNamespace(get=lambda: {"hide_lead_marker": False, "onroad_distance_button": False})
