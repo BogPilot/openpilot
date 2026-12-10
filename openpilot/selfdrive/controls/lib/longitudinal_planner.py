@@ -30,7 +30,7 @@ except Exception:
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.phase3_following import FollowingPlanner
 from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
-from openpilot.selfdrive.controls.lib.radar_priority import cap_lead_decel, inhibit_cruise_accel
+from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, cap_lead_decel, inhibit_cruise_accel
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -96,6 +96,7 @@ class LongitudinalPlanner:
     self.dt = dt
     self.ap1_plan = Ap1Planning(CP, dt)
     self.curve_speed = Ap1CurveSpeed(CP, dt)
+    self.stopped_settle = StoppedGateSettle(dt)
     self.arbiter = CurveArbiter(dt) if self.curve_speed.available else None  # CSC cars (AP1, Pre-AP pedal): comfort arbitration
     self.arbiter_clock = ModelClock(dt)
     self.no_accel_above_set = CP.carFingerprint in (AP1, AP1_X, PREAP)   # legacy Teslas only; every other car keeps the stock law
@@ -268,6 +269,11 @@ class LongitudinalPlanner:
     # Radar priority lead (radar only, not camera confirmed): its braking is capped until the camera confirms. Only ever
     # raises a harder request; no mark, no change.
     output_a_target_mpc = cap_lead_decel(output_a_target_mpc, sm['radarState'].leadOne)
+    # Stopped lead gate lead (AP1 radar stopped car, camera not sure yet): the MPC brakes for a far stopped car only late, so
+    # ask now for the gentle constant decel that stops behind it (at most the cap above, jerk limited). Only ever lowers the plan.
+    settle = self.stopped_settle.update(v_ego, sm['radarState'].leadOne, reset=reset_state)
+    if settle < 0.0:
+      output_a_target_mpc = min(output_a_target_mpc, settle)
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop

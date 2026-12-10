@@ -165,6 +165,15 @@ _add("AP1LeadSideCheck", "Tesla AP1: Ignore Radar Cars to the Side (Experimental
           "car is less exact than the radar's, so a short slowdown can come a little earlier or later. Takes effect the next time "
           "the car starts.",
      default="Off")
+_add("AP1StoppedLeadGate", "Tesla AP1: Brake for Stopped Cars the Radar Sees",
+     "When the radar sees a stopped or nearly stopped car in your path and the camera sees something at the same distance, "
+     "openpilot starts slowing before the camera is sure it is a car: gently, at up to about 3.4 mph per second, "
+     "until the camera agrees, then normally. Meant for a stopped car the camera mistakes for a moving one.",
+     when="Keep it on. Turn it off only if it slows you for overhead signs or bridges too often.",
+     note="AP1 Model S, and the AP1 Model X with openpilot longitudinal. Never Pre-AP. Only from 11 mph up, only adds braking and "
+          "never raises your set speed. A short slowdown for an overhead sign or bridge is possible. Takes effect the next time "
+          "the car starts.",
+     default="On")
 _add("RegenComfortBrake", "Tesla AP1: Earlier, Gentler Regen Stops",
      "With this on, openpilot starts slowing gently for a slower car ahead that the radar sees, so it settles at the normal "
      "following distance using all the room available, at no more than about 2 mph per second. If more than that is needed, "
