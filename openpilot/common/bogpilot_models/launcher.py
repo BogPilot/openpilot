@@ -47,7 +47,7 @@ def install(m, res, store):
     return base
   stock_path, stock_dir = m.modeld_pkl_path, m.MODELS_DIR
   try:
-    chestnut_mode = bool(m.chestnut_compiled() and (m.chestnut_present() or m.cable_connected()))
+    chestnut_mode = bool(m.chestnut_compiled() and (m.chestnut_present() or m.chestnut_cable()))
   except Exception:
     chestnut_mode = True
 
