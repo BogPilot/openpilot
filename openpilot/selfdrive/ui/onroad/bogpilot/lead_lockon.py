@@ -40,11 +40,11 @@ def _bounds(r):
   return r.x, r.y, r.x + r.width, r.y + r.height
 
 
-def _inside(box, view, margin=0):
-  x, y, right, bottom = _bounds(box)
+def _inside(box, view, margin=0, bottom=True):
+  x, y, right, bot = _bounds(box)
   l, t, r, b = _bounds(view)
-  return (_finite(x, y, right, bottom, l, t, r, b) and box.width > 0 and box.height > 0
-          and l + margin <= x and t + margin <= y and right <= r - margin and bottom <= b - margin)
+  return (_finite(x, y, right, bot, l, t, r, b) and box.width > 0 and box.height > 0
+          and l + margin <= x and t + margin <= y and right <= r - margin and (not bottom or bot <= b - margin))
 
 
 def _overlaps(a, b):
@@ -138,18 +138,22 @@ class LeadLockOn:
     return out
 
   def _project_box(self, renderer, d, y, size_d, local):
-    """Stock calibrated projection of (d, -y) at the model path's road height; None when not cleanly on screen."""
+    """Stock calibrated projection of (d, -y) at the model path's road height; None when not cleanly on screen.
+
+    Same road height lookup as stock _update_leads: the last path point at or before the lead's distance (the first
+    point when none is), and a ground height of 0 when the path is missing or unusable. A stopped car has a flat path
+    and a creeping car a short one, so the lead's distance is not required to lie inside a rising path."""
     try:
       points = renderer._path.raw_points
-      if len(points) < 2:
-        return None
-      # Match upstream lead projection's road height, without a fabricated z=0
-      # fallback or extrapolation beyond this model's observed road shape.
-      xs = [float(p[0]) for p in points]
-      if not _finite(*xs) or any(a >= b for a, b in zip(xs, xs[1:])) or not xs[0] <= d <= xs[-1]:
-        return None
-      idx = max(i for i, x in enumerate(xs) if x <= d)
-      z = float(points[idx][2]) + float(renderer._path_offset_z)
+      idx = 0
+      for i, p in enumerate(points):
+        x = float(p[0])
+        if math.isfinite(x) and x <= d:
+          idx = i
+      z = 0.0
+      if len(points) > 0 and math.isfinite(float(points[idx][2])):
+        z = float(points[idx][2])
+      z += float(renderer._path_offset_z)
       if not _finite(z):
         return None
       # Stock _map_to_screen accepts negative homogeneous depth. Reject points
@@ -159,7 +163,13 @@ class LeadLockOn:
       if not math.isfinite(depth) or depth <= 1e-6:
         return None
       point = renderer._map_to_screen(d, -y, z)
-      if point is None or not _finite(*point):
+      if point is None:
+        # Stock only projects inside its clip region (500 px around the picture). A car a few feet ahead has its road
+        # contact point far below that, so project it with the same calibrated matrix; the checks below still require
+        # it to be ahead of the camera and within the picture's width.
+        point = (sum(float(transform[0][i]) * v for i, v in enumerate((d, -y, z))) / depth,
+                 sum(float(transform[1][i]) * v for i, v in enumerate((d, -y, z))) / depth)
+      if not _finite(*point):
         return None
       view = renderer._rect
       if not _finite(view.x, view.y, view.width, view.height) or min(view.width, view.height) <= 0:
@@ -167,12 +177,14 @@ class LeadLockOn:
       cx, cy = point
       if local:
         cx, cy = cx + view.x, cy + view.y
-      if not (view.x <= cx <= view.x + view.width and view.y <= cy <= view.y + view.height):
+      # A very close lead's road contact point is below the bottom of the picture: its box sits on the bottom edge
+      # (the painter clamps it there) instead of vanishing. Left, right and top stay strict.
+      if not (view.x <= cx <= view.x + view.width and view.y <= cy):
         return None
       box = self.style.lead_lock_box(cx, cy, size_d, view.x + view.width, view.y + view.height, view.x)
       # Painter's outline/glow extends past its nominal box; never clamp a lead
-      # from outside the view onto a visible edge. Reserve its full footprint.
-      if not _inside(box, view, 24):
+      # from outside the view onto a visible side or top edge. The bottom edge is the one place the box rests.
+      if not _inside(box, view, 24, bottom=False):
         return None
       return box
     except (AttributeError, KeyError, IndexError, TypeError, ValueError, OverflowError):
