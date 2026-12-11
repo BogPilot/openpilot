@@ -11,8 +11,9 @@ The gate (replay study X1, minus the radar height filter, which radarTracks does
     crawling, never oncoming), closing at least MIN_CLOSING_MS, with its range change matching the radar's own speed
   - within PATH_M (about 3 ft) of the model's planned path at the track's distance (not the car's straight-ahead axis)
   - all of the above for PERSIST_S on the same track id, and in at least CORR_FRAC of those frames a camera lead
-    (any speed, prob at least CAM_PROB) within CAM_MATCH_FRAC of the track's range that no moving radar car in our path
-    explains (so a car driving under a bridge does not "confirm" the bridge)
+    (stopped or slow: at most CAM_MAX_V_MS, or below CAM_MOVING_FRAC of our speed; prob at least CAM_PROB) within
+    CAM_MATCH_FRAC of the track's range that no moving radar car in our path explains (so a car driving under a bridge does
+    not "confirm" the bridge, and a camera car moving at about our speed near a stationary roadside return does not either)
   - only when the planner has no closer lead and no slow lead at about that range already, and the leads it already has
     ask for no more than STOCK_REQ_MAX of braking (so the 1.5 m/s2 cap can never brake less than the stock leads would)
 Once it fires it keeps the track while the geometry holds and the camera still lines up at least once per HOLD_CORR_S.
@@ -39,6 +40,9 @@ PERSIST_S = 0.5
 CORR_FRAC = 0.6
 CAM_PROB = 0.15
 CAM_MATCH_FRAC = 0.2
+CAM_MAX_V_MS = 8.0             # 18 mph: a camera lead this slow always counts as stopped or slow
+CAM_MOVING_FRAC = 0.8          # faster than that and at 80% of our speed or more: a moving car the camera tracks, not a
+                               # confirmation of a stationary radar object (the camera reads a real stopped car well below it)
 MOVING_MS = 4.0                # a radar car this fast in our path near the camera range explains the camera lead
 MOVING_PATH_M = 2.0
 MOVING_MATCH_M = 8.0
@@ -129,16 +133,20 @@ class StoppedLeadGate:
     return math.isfinite(off) and abs(off) <= PATH_M
 
   @staticmethod
-  def _camera_corroborates(d, cam_prob, cam_d, moving_d) -> bool:
+  def _camera_corroborates(d, cam_prob, cam_d, moving_d, cam_v=None, v_ego=0.0) -> bool:
     if cam_prob < CAM_PROB or not math.isfinite(cam_d) or abs(cam_d - d) > CAM_MATCH_FRAC * d:
       return False
+    if cam_v is not None and not (math.isfinite(cam_v) and cam_v <= max(CAM_MAX_V_MS, CAM_MOVING_FRAC * float(v_ego))):
+      return False   # the camera sees a moving car there (or no speed): that does not confirm a stopped radar object
     tol = max(MOVING_MATCH_M, CAM_MATCH_FRAC * cam_d)
     return not any(abs(m - cam_d) <= tol for m in moving_d)
 
   def update(self, v_ego: float, tracks: dict, cam_prob: float, cam_d: float, path_x, path_y,
-             lead_present: bool, lead_d: float, lead_v: float, stock_req: float = 0.0, lead_radar: bool = True):
+             lead_present: bool, lead_d: float, lead_v: float, stock_req: float = 0.0, lead_radar: bool = True,
+             cam_v: float | None = None):
     """The track to publish as leadOne (with the SLG mark), or None to keep leadOne as it is. stock_req: the braking
-    (m/s2, positive) the current leadOne / leadTwo already ask for (radar_priority.required_decel)."""
+    (m/s2, positive) the current leadOne / leadTwo already ask for (radar_priority.required_decel). cam_v: the camera
+    lead's speed (m/s); radard always passes it, None skips the speed check."""
     if not self.enabled or not math.isfinite(v_ego) or v_ego < MIN_EGO_MS:
       self.reset()
       return None
@@ -158,7 +166,7 @@ class StoppedLeadGate:
       h = hist.get(tid)
       if h is None:
         h = hist[tid] = deque(maxlen=self._n)
-      corr = self._camera_corroborates(t.dRel, cam_prob, cam_d, moving_d)
+      corr = self._camera_corroborates(t.dRel, cam_prob, cam_d, moving_d, cam_v, v_ego)
       h.append((t.dRel, corr))
       if tid == self.active_id:
         self._last_corr = 0.0 if corr else self._last_corr + self.dt
