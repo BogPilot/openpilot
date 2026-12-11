@@ -104,7 +104,7 @@ class LeadLockOn:
       d, y, v = float(lead.dRel), float(lead.yRel), float(lead.vRel)
       if not lead.present or not _finite(d, y, v, ego) or d <= 0 or ego < 0:
         return None
-      box = self._project_box(renderer, d, y, d, local)
+      box = self._project_box(renderer, d, y, d, local, bottom_lift=float(getattr(self.style, "LEAD_BOTTOM_LIFT", 0.0)))
       if box is None:
         return None
       view = renderer._rect
@@ -137,7 +137,7 @@ class LeadLockOn:
       return []
     return out
 
-  def _project_box(self, renderer, d, y, size_d, local):
+  def _project_box(self, renderer, d, y, size_d, local, bottom_lift=0.0):
     """Stock calibrated projection of (d, -y) at the model path's road height; None when not cleanly on screen.
 
     Same road height lookup as stock _update_leads: the last path point at or before the lead's distance (the first
@@ -181,7 +181,9 @@ class LeadLockOn:
       # (the painter clamps it there) instead of vanishing. Left, right and top stay strict.
       if not (view.x <= cx <= view.x + view.width and view.y <= cy):
         return None
-      box = self.style.lead_lock_box(cx, cy, size_d, view.x + view.width, view.y + view.height, view.x)
+      # bottom_lift (primary box only, from the style): the box's outline and glow reach about 11 px past its edge, so a
+      # box resting on the bottom edge is lifted enough to stay whole inside the picture.
+      box = self.style.lead_lock_box(cx, cy, size_d, view.x + view.width, view.y + view.height - bottom_lift, view.x)
       # Painter's outline/glow extends past its nominal box; never clamp a lead
       # from outside the view onto a visible side or top edge. The bottom edge is the one place the box rests.
       if not _inside(box, view, 24, bottom=False):

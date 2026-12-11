@@ -244,6 +244,17 @@ class TestLeadLockOn(unittest.TestCase):
     self.renderer._car_space_transform = [[1080, 0, 0], [-10, 0, 0], [1, 0, 0]]
     self.assertIsNone(self.update())
 
+  def test_primary_box_lift_keeps_outline_inside_and_adjacent_unchanged(self):
+    self.style.LEAD_BOTTOM_LIFT = 12.0
+    self.renderer._map_to_screen.return_value = (1080., 1200.)
+    self.lead.dRel = 3.
+    target = self.update()
+    self.assertEqual(target.box.y + target.box.height, 1080. - 12 - 8)
+    self.assertEqual(target.box, self.style.lead_lock_box(1080., 1200., 3., 2160., 1080. - 12, 0))
+    # adjacent boxes keep the shared bottom clamp
+    box = self.lock._project_box(self.renderer, 3., 0., 3., False)
+    self.assertEqual(box.y + box.height, 1080. - 8)
+
   def test_projection_bounds_no_edge_invention(self):
     for point in (None, (float("nan"), 650), (-1, 650), (2161, 650), (1080, -1), (1080, 20), (0, 650),
                   (2160, 650), (1080, float("inf"))):

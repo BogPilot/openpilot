@@ -41,6 +41,7 @@ OFFSET_BADGE_INSET = 4   # keep the badge this far inside the pill's right edge
 
 WHITE_BELOW_V = 3.58   # m/s, 8 mph
 ADJ_SPEED_MIN = 5
+LEAD_BOTTOM_LIFT = 12.0   # primary lock-on box: kept this far above the bottom clamp so its outline stays inside the picture
 ADJ_LABEL_MARGIN = 8
 ADJ_LABEL_OUTSIDE = 26
 ADJ_LABEL_LEADER_MIN = 40
