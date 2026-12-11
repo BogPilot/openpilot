@@ -142,7 +142,7 @@ def test_real_params_api_round_trip(tmp_path, monkeypatch):
   except Exception as exc:  # noqa: BLE001
     pytest.skip(f"real Params unavailable here: {type(exc).__name__}")
   assert not hasattr(Params, "get_int")
-  params = Params()
+  params = Params(str(tmp_path / "params"))   # own params folder: other tests running at the same time use the shared one
   params.put("CarModel", "TESLA_AP1_MODELX")
   params.put_bool("ConditionalExperimental", True, block=True)
   written = P.apply_legacy_tesla_ce_off_once(params, bogpilot_dir=tmp_path)
