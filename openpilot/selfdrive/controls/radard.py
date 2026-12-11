@@ -16,7 +16,7 @@ from opendbc.car.tesla_ap1.lead_filter import Ap1LeadGlitchFilter
 from opendbc.car.tesla_ap1.preap_radar_filters import StuckTrackFilter
 from opendbc.car.tesla_ap1.lead_side_check import SIDE_CHECK_MIN_SPEED_MS, side_check_active, track_within_side_limit
 from opendbc.car.tesla_ap1.values import AP1_RADARTRACKS_MIN_FREQ_HZ, is_ap1_family, is_preap
-from openpilot.selfdrive.controls.lib.radar_lead_guards import StoppedGhostFilter
+from openpilot.selfdrive.controls.lib.radar_lead_guards import FarLeadHold, StoppedGhostFilter
 from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
 from openpilot.selfdrive.controls.lib.radar_priority import RadarPriority, lead_dict, radar_priority_enabled, required_decel, vision_corroborated
 from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB, StoppedLeadGate, path_offset, stopped_lead_gate_enabled
@@ -309,6 +309,7 @@ class RadarD:
     self.ap1_lead_filters = [Ap1LeadGlitchFilter(DT_MDL) for _ in range(2)] if ap1_lead_filter else None
     # AP1 radar lead guards (radar_lead_guards.py), same cars as the glitch filter; None everywhere else (stock)
     self.ghost_filter = StoppedGhostFilter() if ap1_lead_filter else None
+    self.far_hold = FarLeadHold(DT_MDL) if ap1_lead_filter else None
     self.tracks: dict[int, Track] = {}
     self.kalman_params = KalmanParams(DT_MDL)
     self.lead_prob_filters = [FirstOrderFilter(0.0, 0.2, DT_MDL) for _ in range(2)]
@@ -450,6 +451,12 @@ class RadarD:
                           float(model_lead.v[0]) if len(model_lead.v) else 0.0, self.lead_threshold))
           filtered["present"] = filtered.pop("status", False)
           setattr(self.radar_state, field, filtered)
+      if self.far_hold is not None:
+        # Before radar priority on purpose: the urgent braking layer still sees every track and can still pick this lead
+        lead_one = self.radar_state.leadOne
+        if not self.far_hold.update(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
+                                    float(lead_one.modelProb)):
+          self.radar_state.leadOne = {'present': False}
       if self.radar_priority is not None:
         # After the glitch filter on purpose: a steady track (0.6 s and more) is not a one-frame glitch, and the filter state
         # stays exactly the stock one. Only replaces leadOne, only by a nearer lead that asks for at least as much braking.
