@@ -39,8 +39,9 @@ def panda_firmware_text(version, bootstub: bool = False, up_to_date: bool = True
 # RETRY_WAIT_S on later ones, with a backoff between attempts. Only a panda that is found in its bootstub, on other
 # firmware, or that cannot be read (old firmware, SPI protocol mismatch) is reflashed. A panda that is not found at
 # all is only recovered through DFU after MISSING_BEFORE_RECOVER attempts in a row, so a dead or wedged panda is
-# still recovered as upstream does. The "Connecting to panda..." offroad alert is shown once the panda has not
-# answered within ALERT_AFTER_S, and cleared as soon as it is ready.
+# still recovered as upstream does; one that does not enter DFU either has no power yet and is waited for instead.
+# The "Connecting to panda..." offroad alert is shown once the panda has not answered within ALERT_AFTER_S, and
+# cleared as soon as it is ready.
 COLD_START_WAIT_S = 10.0
 RETRY_WAIT_S = 3.0
 # Measured on 82 boots of one AP1 car, 67 on 0.9.7 and 15 on 0.11.2 (wrapper start to ./pandad start, so the reset and
@@ -51,6 +52,10 @@ RETRY_WAIT_S = 3.0
 ALERT_AFTER_S = 6.0
 RETRY_BACKOFF_S = (0.5, 1.0, 2.0, 4.0)
 MISSING_BEFORE_RECOVER = 3
+# A missing panda that does not enter DFU either has no power yet (a cold start before the car's 12 V reaches it): there is
+# nothing to flash, so pandad keeps polling for it as a missing panda and tries DFU again only after NO_POWER_DFU_RETRY_S
+# more without it. A panda that answers but is in its bootstub, on other firmware or unreadable is still reflashed at once.
+NO_POWER_DFU_RETRY_S = 60.0
 CONNECTING_ALERT = "Offroad_ConnectingPanda"
 
 READY, MISSING, BOOTSTUB, OUT_OF_DATE, UNREADABLE = "ready", "missing", "bootstub", "out_of_date", "unreadable"
@@ -111,13 +116,18 @@ def panda_ready(wait_s: float = 1.0) -> bool:
   return panda_state(wait_s) == READY
 
 
-def next_action(state: str, missing_in_a_row: int) -> str:
-  """What the loop does with a panda_state result: run ./pandad, reflash, or wait and retry."""
+def next_action(state: str, missing_in_a_row: int, dfu_hold: bool = False) -> str:
+  """What the loop does with a panda_state result: run ./pandad, reflash, or wait and retry.
+  dfu_hold: a missing panda did not enter DFU less than NO_POWER_DFU_RETRY_S ago (no power yet), so keep waiting."""
   if state == READY:
     return "run"
   if state in NEEDS_FLASH:
     return "flash"
-  return "flash" if missing_in_a_row >= MISSING_BEFORE_RECOVER else "retry"
+  return "flash" if missing_in_a_row >= MISSING_BEFORE_RECOVER and not dfu_hold else "retry"
+
+
+class PandaNotPowered(AssertionError):
+  """The panda did not enter DFU: nothing answers, so there is nothing to flash yet."""
 
 
 def backoff_s(attempt: int) -> float:
@@ -128,7 +138,8 @@ def flash_panda() -> None:
   """Reflash bootstub + app from the ST bootloader. Works from any state the panda can be in."""
   cloudlog.warning("flashing panda")
   HARDWARE.recover_internal_panda()
-  assert Panda.wait_for_dfu(None, timeout=5), "panda didn't enter DFU"
+  if not Panda.wait_for_dfu(None, timeout=5):
+    raise PandaNotPowered("panda didn't enter DFU")
   with PandaDFU(None) as dfu:
     dfu.recover()
 
@@ -165,6 +176,7 @@ def main() -> None:
   count = 0
   missing = 0
   failures = 0
+  no_dfu_at = None
   alert_shown = False
   t_start = time.monotonic()
 
@@ -192,7 +204,10 @@ def main() -> None:
       t = time.monotonic()
       state = panda_state(COLD_START_WAIT_S if first else RETRY_WAIT_S, ALERT_AFTER_S, lambda: set_alert(True))
       missing = missing + 1 if state == MISSING else 0
-      action = next_action(state, missing)
+      if state != MISSING:
+        no_dfu_at = None
+      dfu_hold = no_dfu_at is not None and time.monotonic() - no_dfu_at < NO_POWER_DFU_RETRY_S
+      action = next_action(state, missing, dfu_hold)
       log_step("wait_for_panda", t, t_start, count=count, state=state, action=action)
 
       if action == "retry":
@@ -202,7 +217,16 @@ def main() -> None:
       if action == "flash":
         set_alert(True)
         t = time.monotonic()
-        flash_panda()
+        try:
+          flash_panda()
+        except PandaNotPowered:
+          if state != MISSING:
+            raise
+          no_dfu_at = time.monotonic()
+          cloudlog.warning("panda not found and not in DFU: waiting for it to power up")
+          log_step("no_power", t, t_start, count=count)
+          sleep_unless_exit(backoff_s(missing - 1))
+          continue
         missing = 0
         log_step("flash", t, t_start, count=count)
         assert panda_ready(RETRY_WAIT_S), "panda not ready after flashing"
