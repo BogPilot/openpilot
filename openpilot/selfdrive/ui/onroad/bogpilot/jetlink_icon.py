@@ -6,6 +6,9 @@ no-GPS spot. Hidden while Jetlink is off. Four steps, so the driver can see how 
   READY    the big model is ready (waiting for a re-engage to switch to it) or already producing the driving output, with
            openpilot not engaged: a blue jet, no ring.
   DRIVING  the big model is driving with openpilot engaged: a green jet inside a green ring.
+In Experimental Mode (selfdriveState.experimentalMode) the two big-model steps have their own look, so Chill and Experimental
+read apart at a glance: READY_EXP an orange jet with no ring (the Experimental Mode orange), DRIVING_EXP a purple jet inside a
+purple ring (the Experimental Mode screen border purple). ENABLED and LINKED are the same in both modes.
 
 Pure logic (no pyray): the painter is redesign.paint_jetlink_icon; the comma 4 spot is c4_layout.jetlink_rect.
 
@@ -20,6 +23,7 @@ Inputs are reads the UI already makes, nothing new is polled:
 from __future__ import annotations
 
 HIDDEN, ENABLED, LINKED, READY, DRIVING = "hidden", "enabled", "linked", "ready", "driving"
+READY_EXP, DRIVING_EXP = "ready_exp", "driving_exp"   # READY / DRIVING in Experimental Mode
 
 # What the link's progress record says (JetlinkProgress: {stage, code, ...}, written by Jetlink's join and provisioning run).
 # NO_LINK: nothing on the other end yet, or it was just lost: waiting for the host, reconnecting after a lost or lagging link,
@@ -58,16 +62,29 @@ def link_level(progress) -> int:
   return LINK_UP if key in LINK_UP_CODES else NO_LINK
 
 
-def icon_state(jetlink_on, big_running, engaged=False, link=NO_LINK) -> str:
+def icon_state(jetlink_on, big_running, engaged=False, link=NO_LINK, experimental=False) -> str:
   """The step for one frame. The big model producing the frame (modelV2.big) outranks the progress record: it is ready, and
-  driving once openpilot is engaged on it. Otherwise the record says how far the link has got."""
+  driving once openpilot is engaged on it. Otherwise the record says how far the link has got. experimental: Experimental
+  Mode is on; only the two big-model steps change (READY_EXP, DRIVING_EXP)."""
   if not jetlink_on:
     return HIDDEN
+  exp = experimental is True
   if big_running:
-    return DRIVING if engaged is True else READY
+    if engaged is True:
+      return DRIVING_EXP if exp else DRIVING
+    return READY_EXP if exp else READY
   if link == LINK_READY:
-    return READY
+    return READY_EXP if exp else READY
   return LINKED if link == LINK_UP else ENABLED
+
+
+def experimental_mode(ui_state) -> bool:
+  """selfdriveState.experimentalMode from the UI's SubMaster (the same source as the steering arc and the purple border).
+  Anything odd reads as Chill."""
+  try:
+    return bool(ui_state.sm["selfdriveState"].experimentalMode)
+  except Exception:
+    return False
 
 
 def openpilot_engaged(ui_state) -> bool:
@@ -86,7 +103,7 @@ def read_state(ui_state) -> str:
     if not on or not getattr(ui_state, "started", False):
       return HIDDEN
     return icon_state(on, big_model_running(ui_state.sm, ui_state.started_frame), openpilot_engaged(ui_state),
-                      link_level(getattr(ui_state, "jetlink_progress", None)))
+                      link_level(getattr(ui_state, "jetlink_progress", None)), experimental_mode(ui_state))
   except Exception:
     return HIDDEN
 

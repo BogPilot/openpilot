@@ -1,7 +1,8 @@
 """Jetlink status icon: states, placement beside the comma 3X driver-monitor icon (personality button on and off, LHD and RHD),
 keepouts, the comma 4 spot, and that a painter failure never touches the rest of the frame (synthetic, headless).
 The four steps (Jetlink on, no link: slate jet; link established: white jet; big model ready: blue jet; big model driving
-engaged: green jet in a green ring) and what each of Jetlink's progress records, hand-backs and failures reads as."""
+engaged: green jet in a green ring), the Experimental Mode looks of steps 3 and 4 (orange jet; purple jet in a purple ring),
+and what each of Jetlink's progress records, hand-backs and failures reads as."""
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -29,6 +30,39 @@ def rec(code, stage="connect"):
 def ui(on=True, started=True, sm=None, started_frame=10, engaged=False, progress=None):
   return SimpleNamespace(jetlink_on=on, started=started, started_frame=started_frame, sm=sm if sm is not None else sm_with(False),
                          engaged=engaged, jetlink_progress=progress)
+
+
+def exp_sm(big=None, experimental=True):
+  sm = sm_with(big)
+  sm["selfdriveState"] = SimpleNamespace(experimentalMode=experimental)
+  return sm
+
+
+class TestExperimentalState(unittest.TestCase):
+  def test_experimental_big_model_engaged_is_driving_exp(self):
+    self.assertEqual(JL.read_state(ui(sm=exp_sm(True), engaged=True)), JL.DRIVING_EXP)
+    self.assertEqual(JL.icon_state(True, True, True, experimental=True), JL.DRIVING_EXP)
+
+  def test_experimental_big_model_ready_not_engaged_is_ready_exp(self):
+    self.assertEqual(JL.read_state(ui(sm=exp_sm(True))), JL.READY_EXP)
+    self.assertEqual(JL.read_state(ui(sm=exp_sm(False), progress=rec("ready_waiting_window"))), JL.READY_EXP)
+    self.assertEqual(JL.icon_state(True, False, False, JL.LINK_READY, experimental=True), JL.READY_EXP)
+
+  def test_link_down_and_up_are_the_same_in_both_modes(self):
+    for exp in (False, True):
+      self.assertEqual(JL.read_state(ui(sm=exp_sm(False, exp))), JL.ENABLED, exp)
+      self.assertEqual(JL.read_state(ui(sm=exp_sm(False, exp), progress=rec("compile"))), JL.LINKED, exp)
+      self.assertEqual(JL.read_state(ui(on=False, sm=exp_sm(True, exp), engaged=True)), JL.HIDDEN, exp)
+
+  def test_chill_is_unchanged(self):
+    self.assertEqual(JL.read_state(ui(sm=exp_sm(True, False), engaged=True)), JL.DRIVING)
+    self.assertEqual(JL.read_state(ui(sm=exp_sm(True, False))), JL.READY)
+
+  def test_no_or_odd_selfdrive_state_reads_as_chill(self):
+    self.assertEqual(JL.read_state(ui(sm=sm_with(True), engaged=True)), JL.DRIVING)
+    sm = sm_with(True)
+    sm["selfdriveState"] = SimpleNamespace()
+    self.assertEqual(JL.read_state(ui(sm=sm, engaged=True)), JL.DRIVING)
 
 
 class TestState(unittest.TestCase):
@@ -181,6 +215,7 @@ class TestPainter(unittest.TestCase):
     return fills, rings, texs
 
   WHITE, GREEN = (255, 255, 255, 255), (80, 235, 30, 255)
+  PURPLE, ORANGE = (150, 100, 255, 255), (255, 115, 0, 255)
   SLATE, BLUE = (100, 114, 128, 255), (90, 205, 255, 255)
   FILL = (14, 17, 22, 190)
   WHITE_JET = "icons/bogpilot/icon_jetlink_white.png"
@@ -212,11 +247,39 @@ class TestPainter(unittest.TestCase):
     self.assertEqual(r + w / 2, 62)                                          # its outside edge is the button edge
     self.assertEqual(texs, [(self.WHITE_JET, self.GREEN)])                    # the jet is the ring's green
 
+  def test_experimental_step_4_purple_jet_in_a_purple_ring(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import steering_arc as ARC
+    fills, rings, texs = self.paint("driving_exp")
+    self.assertEqual(fills, [(500, 900, 60, self.FILL)])
+    cx, cy, r, w, col = rings[0]
+    self.assertEqual((len(rings), col, w), (1, self.PURPLE, 5))
+    self.assertEqual(texs, [(self.WHITE_JET, self.PURPLE)])                   # jet and ring: the steering arc purple
+    self.assertEqual(self.PURPLE[:3], ARC.PURPLE)                            # the Experimental Mode border's original, undimmed colour
+    import colorsys
+    hb = colorsys.rgb_to_hsv(*(v / 255 for v in ARC.EXPERIMENTAL_BORDER_PURPLE))
+    hp = colorsys.rgb_to_hsv(*(v / 255 for v in self.PURPLE[:3]))
+    self.assertLess(abs(hp[0] - hb[0]) * 360, 3)                            # the same purple hue as the dimmed screen border ...
+    self.assertGreater(hp[2], hb[2] * 1.3)                                  # ... only brighter
+
+  def test_experimental_step_3_orange_jet_no_ring(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import steering_arc as ARC
+    fills, rings, texs = self.paint("ready_exp")
+    self.assertEqual(fills, [(500, 900, 60, self.FILL)])
+    self.assertEqual(rings, [])                                              # no ring, as the Chill ready step
+    self.assertEqual(texs, [(self.WHITE_JET, self.ORANGE)])
+    self.assertEqual(self.ORANGE[:3], ARC.ORANGE)
+
+  def test_experimental_comma4_size(self):
+    fills, rings, texs = self.paint("driving_exp", d=40, frac=0.66)
+    self.assertEqual((len(rings), rings[0][3], rings[0][4]), (1, 2.0, self.PURPLE))
+    fills, rings, texs = self.paint("ready_exp", d=40, frac=0.66)
+    self.assertEqual((rings, texs), ([], [(self.WHITE_JET, self.ORANGE)]))
+
   def test_every_step_paints_one_jet_and_only_step_4_has_a_ring(self):
-    for st in ("enabled", "linked", "ready", "driving"):
+    for st in ("enabled", "linked", "ready", "driving", "ready_exp", "driving_exp"):
       fills, rings, texs = self.paint(st)
       self.assertEqual((len(fills), len(texs)), (1, 1), st)
-      self.assertEqual(len(rings), 1 if st == "driving" else 0, st)
+      self.assertEqual(len(rings), 1 if st in ("driving", "driving_exp") else 0, st)
 
   def test_the_four_jet_colours_read_on_the_button_and_apart_from_each_other(self):
     import colorsys
@@ -236,7 +299,17 @@ class TestPainter(unittest.TestCase):
       return colorsys.rgb_to_hsv(c[0] / 255, c[1] / 255, c[2] / 255)
 
     tint = {st: (c.r, c.g, c.b, c.a) for st, c in R.JET_TINTS.items()}
-    self.assertEqual(tint, {"enabled": self.SLATE, "linked": self.WHITE, "ready": self.BLUE, "driving": self.GREEN})
+    self.assertEqual(tint, {"enabled": self.SLATE, "linked": self.WHITE, "ready": self.BLUE, "driving": self.GREEN,
+                            "ready_exp": self.ORANGE, "driving_exp": self.PURPLE})
+    exp_tints = {st: tint.pop(st) for st in ("ready_exp", "driving_exp")}
+    # Experimental Mode looks: the screen orange, and a brighter shade of the screen border purple, both read on the button
+    for st, c in exp_tints.items():
+      self.assertGreaterEqual(contrast(c, self.FILL[:3]), 3.5, st)
+    self.assertGreaterEqual(contrast(exp_tints["driving_exp"], self.FILL[:3]), 4.5)     # the purple comfortably (about 5.0:1)
+    self.assertGreaterEqual(contrast(exp_tints["driving_exp"], self.WHITE), 2.5)       # clearly darker than the white of step 2
+    hp, sp, _ = hsv(exp_tints["driving_exp"])
+    self.assertGreater(sp, 0.3)                                                         # a clear purple, not a grey
+    self.assertGreater(abs(hp - hsv(self.BLUE)[0]) * 360, 45)                           # well away from the light blue in hue
     ring = R.JET_RING_GREEN
     self.assertEqual((ring.r, ring.g, ring.b, ring.a), self.GREEN)
     fill = self.FILL[:3]
@@ -255,13 +328,13 @@ class TestPainter(unittest.TestCase):
     self.assertGreater(vg, 0.85)                                            # and bright enough to read against a dark road
 
   def test_the_ring_is_5_px_and_only_in_step_4(self):
-    widths = {st: [r[3] for r in self.paint(st)[1]] for st in ("enabled", "linked", "ready", "driving")}
-    self.assertEqual(widths, {"enabled": [], "linked": [], "ready": [], "driving": [5]})
+    widths = {st: [r[3] for r in self.paint(st)[1]] for st in ("enabled", "linked", "ready", "driving", "ready_exp", "driving_exp")}
+    self.assertEqual(widths, {"enabled": [], "linked": [], "ready": [], "driving": [5], "ready_exp": [], "driving_exp": [5]})
 
   def test_jets(self):
     from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
     self.assertEqual(R.JET_ASSETS, {"enabled": self.WHITE_JET, "linked": self.WHITE_JET, "ready": self.WHITE_JET,
-                                    "driving": self.WHITE_JET})
+                                    "driving": self.WHITE_JET, "ready_exp": self.WHITE_JET, "driving_exp": self.WHITE_JET})
     self.assertEqual(set(R.JET_TINTS), set(R.JET_ASSETS))
     self.assertEqual(set(R.JET_RINGS), set(R.JET_ASSETS))
 

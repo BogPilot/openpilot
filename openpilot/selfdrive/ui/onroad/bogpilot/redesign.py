@@ -21,6 +21,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   cap_height, spaced, rect, rect_lrtb, inflate, intersects, overlap_area, clamp, lerp_color, with_alpha,
 )
 from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import HUMAN_FADE_BLUE   # pure module, no window needed
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import ORANGE as EXPERIMENTAL_ORANGE, PURPLE as ARC_PURPLE
 
 CAP_RADIUS = 44
 COL_MAX, COL_SPEED, COL_LIMIT = 140, 370, 612
@@ -674,15 +675,22 @@ def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_
 # ---------------- Jetlink status icon ----------------
 _JET_TEXTURES: dict = {}
 JET_WHITE = "icons/bogpilot/icon_jetlink_white.png"   # the one jet picture; each step tints it
-JET_ASSETS = {"enabled": JET_WHITE, "linked": JET_WHITE, "ready": JET_WHITE, "driving": JET_WHITE}
+JET_ASSETS = {"enabled": JET_WHITE, "linked": JET_WHITE, "ready": JET_WHITE, "driving": JET_WHITE,
+              "ready_exp": JET_WHITE, "driving_exp": JET_WHITE}
 JET_SLATE = C(100, 114, 128, 255)   # step 1: slate grey, about 3.8:1 on the button fill and clearly darker than the white of step 2
 JET_PLAIN = C(255, 255, 255, 255)   # step 2: the white jet as drawn (no tint)
 JET_BLUE = C(*HUMAN_FADE_BLUE, 255)  # step 3: the same light blue as the driver-steering arc, about 10.5:1 on the button fill
 JET_GREEN = C(80, 235, 30, 255)     # step 4: a vivid leaf green, the same as its ring
-JET_TINTS = {"enabled": JET_SLATE, "linked": JET_PLAIN, "ready": JET_BLUE, "driving": JET_GREEN}
+JET_ORANGE = C(*EXPERIMENTAL_ORANGE, 255)          # step 3 in Experimental Mode: the Experimental Mode orange
+JET_PURPLE = C(*ARC_PURPLE, 255)   # step 4 in Experimental Mode: the steering arc purple (150, 100, 255), the Experimental Mode
+                                   # border's original colour before it was dimmed for night; about 5.0:1 on the button fill
+JET_TINTS = {"enabled": JET_SLATE, "linked": JET_PLAIN, "ready": JET_BLUE, "driving": JET_GREEN,
+             "ready_exp": JET_ORANGE, "driving_exp": JET_PURPLE}
 JET_RING_PX = 5   # the ring's width round the button at 124 px, scaled with it and never under 2 px (so 2 px on the 40 px comma 4 button)
 JET_RING_GREEN = JET_GREEN
-JET_RINGS = {"enabled": None, "linked": None, "ready": None, "driving": JET_RING_GREEN}   # a ring only while the big model drives engaged
+JET_RING_PURPLE = JET_PURPLE
+JET_RINGS = {"enabled": None, "linked": None, "ready": None, "driving": JET_RING_GREEN,
+             "ready_exp": None, "driving_exp": JET_RING_PURPLE}   # a ring only while the big model drives engaged
 
 
 def paint_jetlink_icon(cx: float, cy: float, state: str, d: float = REC_DIAMETER, glyph_frac: float = 0.60) -> None:
