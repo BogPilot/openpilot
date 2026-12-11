@@ -202,7 +202,7 @@ class DriveState:
     try:
       if self._parked is not None:
         return bool(self._parked())
-      from openpilot.cereal import car
+      from opendbc.car.structs import car
       cs = self._ui().sm["carState"]
       return cs.gearShifter == car.CarState.GearShifter.park
     except Exception:

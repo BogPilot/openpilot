@@ -244,7 +244,7 @@ def _persistent_fingerprint(params) -> str | None:
     raw = params.get("CarParamsPersistent")
     if not raw:
       return None
-    from openpilot.cereal import car
+    from opendbc.car.structs import car
     with car.CarParams.from_bytes(raw) as cp:
       return str(cp.carFingerprint)
   except Exception:
