@@ -71,11 +71,11 @@ LOOKAHEAD_MIN_LIMIT_MPH = 15.0
 LOOKAHEAD_MIN_LIMIT_MS = LOOKAHEAD_MIN_LIMIT_MPH * MPH_TO_MS
 TOGGLE_CACHE_S = 1.0
 INACTIVE_SOURCE = ""          # published while SLC is not controlling (0.9.7 used "None" for "active, no source")
-# Driver rule: a stalk tap latches the travel speed (slc_raise.tap_travel_latch_ms) and that set is a hard ceiling:
+# Driver rule: the first stalk tap sets the travel speed +-1 / +-5 (slc_raise.first_tap_set_ms) and that set is a hard ceiling:
 # no controller (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart / resume, cruise resume) may
 # command a target or set above it until a pull re-arms SLC or the driver taps again. CSC and a lead may still go
 # below. The gas overrides while pressed and does not raise the set afterward, unless the driver taps with the gas
-# pressed (that re-latches the pressed speed). The set HOLDS through lower
+# pressed (that sets the pressed speed). The set HOLDS through lower
 # AND higher posted limits (school zones too) until the driver re-arms SLC with a stalk pull; no limit lowers it.
 # A planner forced stop can still stop the car (an up tap cancels it); it does not change the set.
 SLC_ACK = "Phase3SpeedLimitEnabled"   # adoption marker (file store; written only by configure())

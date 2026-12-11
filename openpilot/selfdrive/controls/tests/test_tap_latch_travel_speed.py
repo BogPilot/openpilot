@@ -1,4 +1,5 @@
-"""Stalk tap rule for every legacy Tesla: a tap up or down, light or deep, latches the CURRENT travel speed at once.
+"""Stalk tap rule for every legacy Tesla: the first moving tap, up or down, latches the CURRENT travel speed plus a step
+in the direction of the tap at once: light +-1, deep +-5.
 
 AP1 Model S and Model X openpilot long (planner holdoff, opendbc tesla_ap1/slc_raise.py) and Pre-AP with pedal (VCruiseHelper
 detent, selfdrive/car/cruise.py) use the same helper (slc_raise.tap_travel_latch_ms), on the comma 3X and the comma 4 alike,
@@ -12,7 +13,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from opendbc.car.tesla_ap1 import slc_raise
-from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, tap_travel_latch_ms
+from opendbc.car.tesla_ap1.slc_raise import Ap1RaiseHoldoff, first_tap_set_ms, tap_travel_latch_ms
 from openpilot.common.bogpilot_onroad_toggles import onroad_toggles
 from openpilot.selfdrive.controls.lib import phase3_speed_control as sc
 from openpilot.selfdrive.controls.lib.phase3_long_stopping import ForceStopController
@@ -32,6 +33,12 @@ CP_PREAP = NS(carFingerprint="TESLA_PREAP_MODELS", openpilotLongitudinalControl=
               enableBsm=False)
 TAPS = [("up", 16), ("dn", 32), ("up", 4), ("dn", 8)]
 TAP_IDS = ["light_up", "light_dn", "deep_up", "deep_dn"]
+STEP = {16: 1, 32: -1, 4: 5, 8: -5}   # raw lever -> the first-tap step in display units
+
+
+def first(travel_mph, spd):
+  """The set a first moving tap gives, in m/s: the whole-mph travel speed plus the tap's step."""
+  return (travel_mph + STEP[spd]) * MPH
 
 
 def ctl_for(model, slc=True, **vals):
@@ -84,15 +91,33 @@ def test_helper_caps_at_cruise_max():
   assert tap_travel_latch_ms(200 * MPH) == pytest.approx(145 * KPH)
 
 
+@pytest.mark.parametrize("v_mph,direction,deep,want", [
+  (52, 1, False, 53), (52, 1, True, 57), (52, -1, False, 51), (52, -1, True, 47),
+  (3, -1, True, 1), (3, -1, False, 2), (2, -1, True, 1),          # down never goes below 1 mph
+])
+def test_first_tap_set_helper_steps_and_clamps(v_mph, direction, deep, want):
+  assert first_tap_set_ms(v_mph * MPH, direction, deep) == pytest.approx(want * MPH)
+
+
+def test_first_tap_set_helper_extremes():
+  assert first_tap_set_ms(0.5 * MPH, -1, False) == pytest.approx(0.5 * MPH)    # a crawl under the floor never rises
+  assert first_tap_set_ms(88 * MPH, 1, True) == pytest.approx(145 * KPH)       # up is capped at the cruise maximum, 145 km/h
+  assert first_tap_set_ms(145 * KPH, 1, False) == pytest.approx(145 * KPH)
+  assert first_tap_set_ms(100 * KPH, 1, True, True) == pytest.approx(105 * KPH)   # metric: +-1 / +-5 km/h
+  assert first_tap_set_ms(100 * KPH, -1, False, True) == pytest.approx(99 * KPH)
+  assert first_tap_set_ms(5 * KPH, -1, True, True) == pytest.approx(1 * MPH)    # the floor is 1 mph, also in metric
+
+
 # ---------------- AP1 Model S / Model X openpilot long ----------------
 
 @pytest.mark.parametrize("model", list(CPS))
 @pytest.mark.parametrize("kind,spd", TAPS, ids=TAP_IDS)
-def test_slc_30_traveling_14_any_tap_gives_14(model, kind, spd):
-  """School zone / neighbourhood: SLC set 30, car at 14. Light or deep, up or down: 14 (was 29 / 25 / 31 / 35)."""
+def test_slc_30_traveling_14_first_tap_is_14_plus_or_minus_the_step(model, kind, spd):
+  """School zone / neighbourhood: SLC set 30, car at 14. Light up 15, light down 13, deep up 19, deep down 9 (was 29 / 25 /
+  31 / 35, then 14 for every tap)."""
   ctl, sm = school_zone(model)
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, kind, spd, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
-  assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=25 * MPH, n=60) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, kind, spd, limit=25 * MPH) == pytest.approx(first(14, spd), abs=1e-3)
+  assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=25 * MPH, n=60) == pytest.approx(first(14, spd), abs=1e-3)
   assert ctl.holdoff.engage_kind == "tap"
 
 
@@ -102,16 +127,16 @@ def test_slc_30_traveling_14_any_tap_gives_14(model, kind, spd):
 def test_tap_latches_travel_speed_slc_on_and_off(model, slc, kind, spd):
   ctl, sm = ctl_for(model, slc)
   assert engage(ctl, sm, 60 * MPH, 55 * MPH, 60 * MPH) > 59 * MPH
-  assert tap(ctl, sm, 60 * MPH, 46.3 * MPH, kind, spd) == pytest.approx(46 * MPH, abs=1e-3)
-  assert run(ctl, sm, 60 * MPH, 46.3 * MPH, n=40) == pytest.approx(46 * MPH, abs=1e-3)   # holds; never back to 62 / 60
+  assert tap(ctl, sm, 60 * MPH, 46.3 * MPH, kind, spd) == pytest.approx(first(46, spd), abs=1e-3)   # 46.3 -> 46, +-1 / +-5
+  assert run(ctl, sm, 60 * MPH, 46.3 * MPH, n=40) == pytest.approx(first(46, spd), abs=1e-3)   # holds; never back to 62 / 60
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_lower_limit_after_the_latch_keeps_it_and_a_pull_rearms_slc(model):
   ctl, sm = school_zone(model)
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(9 * MPH, abs=1e-3)
   for limit in (15 * MPH, 20 * MPH, 45 * MPH):     # a lower school-zone sign, then a higher limit: neither moves it
-    assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=limit, n=60) == pytest.approx(14 * MPH, abs=1e-3)
+    assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=limit, n=60) == pytest.approx(9 * MPH, abs=1e-3)
   run(ctl, sm, 25 * MPH, 14 * MPH, limit=25 * MPH, n=60)
   run(ctl, sm, 25 * MPH, 14 * MPH, limit=25 * MPH, rwd=True)
   out = run(ctl, sm, 25 * MPH, 14 * MPH, limit=25 * MPH, rwd=True)   # a pull re-arms SLC: 25 + 5
@@ -120,18 +145,18 @@ def test_lower_limit_after_the_latch_keeps_it_and_a_pull_rearms_slc(model):
 
 
 @pytest.mark.parametrize("model", list(CPS))
-def test_tap_up_latches_travel_speed_not_a_step(model):
+def test_tap_up_is_travel_speed_plus_one_not_a_step_from_the_set(model):
   ctl, sm = school_zone(model)
-  assert tap(ctl, sm, 25 * MPH, 18.4 * MPH, "up", 16, limit=25 * MPH) == pytest.approx(18 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 18.4 * MPH, "up", 16, limit=25 * MPH) == pytest.approx(19 * MPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_repeat_taps_step_down_from_the_latch(model):
-  """Later taps use the standard steps from the tap latch: 14 -> light down 13 -> deep down 10 (previous 5).
-  A later light up steps from 10 to 11, not back to the travel speed 17."""
+  """The first light down at 14 gives 13. Later taps use the standard steps from that latch: light down 12, deep down 10
+  (previous 5). A later light up steps from 10 to 11, not back to the travel speed 17."""
   ctl, sm = school_zone(model)
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(13 * MPH, abs=1e-3)   # quick 2nd: 13
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(13 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(12 * MPH, abs=1e-3)   # quick 2nd: 12
   assert tap(ctl, sm, 25 * MPH, 12.2 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(10 * MPH, abs=1e-3)
   assert tap(ctl, sm, 25 * MPH, 16.8 * MPH, "up", 16, limit=25 * MPH) == pytest.approx(11 * MPH, abs=1e-3)
 
@@ -140,72 +165,106 @@ def test_repeat_taps_step_down_from_the_latch(model):
 @pytest.mark.parametrize("slc", [True, False], ids=["slc_on", "slc_off"])
 def test_repeated_deep_down_taps_slow_the_car(model, slc):
   """Set 30, car at 22: three deep down taps used to stay 22, 22, 22 and the car never slowed.
-  Now 22 -> 20 -> 15. With the car at 24.8, five deep down taps give 25, 20, 15, 10, 5."""
+  Now 17 -> 15 -> 10. With the car at 24.8, five deep down taps give 20, 15, 10, 5 and then the 1 mph floor."""
   ctl, sm = ctl_for(model, slc)
   engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
   got = [tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8, limit=25 * MPH) for _ in range(3)]
-  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (22, 20, 15)]
-  assert run(ctl, sm, 30 * MPH, 22.0 * MPH, limit=25 * MPH, n=40) == pytest.approx(15 * MPH, abs=1e-3)
+  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (17, 15, 10)]
+  assert run(ctl, sm, 30 * MPH, 22.0 * MPH, limit=25 * MPH, n=40) == pytest.approx(10 * MPH, abs=1e-3)
   ctl, sm = ctl_for(model, slc)
   engage(ctl, sm, 24.8 * MPH, 25 * MPH, 30 * MPH)
   got = [tap(ctl, sm, 30 * MPH, 24.8 * MPH, "dn", 8, limit=25 * MPH) for _ in range(5)]
-  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (25, 20, 15, 10, 5)]
+  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (20, 15, 10, 5, 1)]
 
 
 @pytest.mark.parametrize("model", list(CPS))
-def test_later_down_tap_latches_travel_when_csc_slowed_the_car(model):
-  """Latch 22, CSC has slowed the car to 16.3: a later deep down tap latches the travel speed 16, not the previous 5 (20)."""
+def test_later_down_tap_is_travel_minus_the_step_when_csc_slowed_the_car(model):
+  """Latch 21 (a first light down at 22), CSC has slowed the car to 16.3: a later deep down tap is the travel speed 16 - 5 = 11,
+  not the previous 5 (20); a later light down tap is 16 - 1 = 15. If the standard step is already below the travel speed
+  it is kept (latch 21 -> previous 5 = 20 with the car at 22)."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
-  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8) == pytest.approx(22 * MPH, abs=1e-3)
-  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "dn", 8) == pytest.approx(16 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32) == pytest.approx(21 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "dn", 8) == pytest.approx(11 * MPH, abs=1e-3)
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32) == pytest.approx(21 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "dn", 32) == pytest.approx(15 * MPH, abs=1e-3)
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32) == pytest.approx(21 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8) == pytest.approx(20 * MPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_later_up_taps_keep_stepping_above_travel(model):
-  """After the first tap latches 22, later deep up taps step 25, 30, 35 while the car stays at 22.
-  They used to fall back to 22 on every other up tap."""
+  """After a first deep down tap at 22 gives 17, later deep up taps step 20, 25, 30 while the car stays at 22.
+  They used to fall back to the travel speed on every other up tap."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
   got = [tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8) ]
   got += [tap(ctl, sm, 30 * MPH, 22.0 * MPH, "up", 4) for _ in range(3)]
-  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (22, 25, 30, 35)]
+  assert got == [pytest.approx(x * MPH, abs=1e-3) for x in (17, 20, 25, 30)]
 
 
 @pytest.mark.parametrize("model", list(CPS))
-def test_later_up_after_csc_sync_then_keeps_stepping(model):
-  """Latch 22, CSC slowed the car to 16: a later up sets 16. The next deep up taps are normal steps, 20 then 25."""
+def test_later_up_after_csc_slowed_the_car_steps_up_from_the_latch_and_never_lowers_it(model):
+  """Latch 21 (a first light down at 22), CSC slowed the car to 16: a later deep up tap steps from the latch to the next 5
+  (25), it does not drop the set to the slower travel speed. The next deep up taps keep stepping, 30 then 35."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
-  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 8) == pytest.approx(22 * MPH, abs=1e-3)
-  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "up", 4) == pytest.approx(16 * MPH, abs=1e-3)
-  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(20 * MPH, abs=1e-3)
-  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(25 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32) == pytest.approx(21 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "up", 4) == pytest.approx(25 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(30 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(35 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_up_taps_while_slowing_behind_a_lead_never_chase_the_set_down(model):
+  """SLC 55, the car slows through 30 behind a lead: a first light up tap is 31, a second light up tap while the car is at 28 is
+  32, never 29 (the set used to follow the falling travel speed on every up tap)."""
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 50 * MPH, 50 * MPH, 55 * MPH)
+  assert tap(ctl, sm, 55 * MPH, 30.0 * MPH, "up", 16, limit=50 * MPH) == pytest.approx(31 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 55 * MPH, 28.2 * MPH, "up", 16, limit=50 * MPH) == pytest.approx(32 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 55 * MPH, 25.0 * MPH, "up", 16, limit=50 * MPH) == pytest.approx(33 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_up_tap_may_pull_down_to_travel_when_that_option_is_on(model, monkeypatch):
+  """The open option: a later up tap with the car already below the latch is travel +1 / +5 (it can lower the set)."""
+  monkeypatch.setattr(slc_raise, "UP_TAP_MAY_PULL_DOWN_TO_TRAVEL", True)
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32) == pytest.approx(21 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 16.3 * MPH, "up", 4) == pytest.approx(21 * MPH, abs=1e-3)    # min(25, 16 + 5)
+  assert tap(ctl, sm, 30 * MPH, 16.0 * MPH, "up", 4) == pytest.approx(25 * MPH, abs=1e-3)    # then normal steps
 
 
 @pytest.mark.parametrize("model", list(CPS))
 @pytest.mark.parametrize("kind,spd", TAPS, ids=TAP_IDS)
-def test_held_lever_never_steps_from_the_latch(model, kind, spd):
+def test_held_lever_never_steps_from_the_first_tap(model, kind, spd):
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 60 * MPH, 55 * MPH, 60 * MPH)
   outs = [run(ctl, sm, 60 * MPH, 50.2 * MPH, up=kind == "up", dn=kind == "dn", spd=spd) for _ in range(int(1.5 / DT))]
-  assert all(o == pytest.approx(50 * MPH, abs=1e-3) for o in outs)
+  assert all(o == pytest.approx(first(50, spd), abs=1e-3) for o in outs)
 
 
 @pytest.mark.parametrize("model", list(CPS))
-def test_light_then_deep_keeps_the_latch(model):
+def test_light_then_deep_upgrades_the_first_tap_once(model):
+  """A light down tap (49) that reaches the deep detent while held becomes travel - 5 = 45, once, and stays there."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 60 * MPH, 55 * MPH, 60 * MPH)
-  run(ctl, sm, 60 * MPH, 50.2 * MPH, dn=True, spd=32)
+  assert run(ctl, sm, 60 * MPH, 50.2 * MPH, dn=True, spd=32) == pytest.approx(49 * MPH, abs=1e-3)
   outs = [run(ctl, sm, 60 * MPH, 50.2 * MPH, dn=True, spd=8) for _ in range(int(1.0 / DT))]
-  assert all(o == pytest.approx(50 * MPH, abs=1e-3) for o in outs)
+  assert all(o == pytest.approx(45 * MPH, abs=1e-3) for o in outs)
 
 
 @pytest.mark.parametrize("v_kph,want", [(73.6, 74), (73.4, 73), (73.5, 74)])
 def test_metric_latch_is_whole_kph(v_kph, want):
   ctl, sm = ctl_for("AP1_S", IsMetric="1")
   engage(ctl, sm, 100 * KPH, 90 * KPH, 100 * KPH)
-  assert tap(ctl, sm, 100 * KPH, v_kph * KPH, "up", 16) == pytest.approx(want * KPH, abs=1e-3)
+  assert tap(ctl, sm, 100 * KPH, v_kph * KPH, "up", 16) == pytest.approx((want + 1) * KPH, abs=1e-3)   # whole km/h, +1 km/h
 
 
 @pytest.mark.parametrize("model", list(CPS))
@@ -235,11 +294,11 @@ def test_gas_held_past_override_tap_locks_the_pressed_speed(model, kind):
 @pytest.mark.parametrize("model", list(CPS))
 @pytest.mark.parametrize("kind,spd", TAPS, ids=TAP_IDS)
 def test_later_gas_pressed_tap_locks_the_pressed_speed(model, kind, spd):
-  """Latch 22, then the driver pushes to 36 and taps again: the later tap keeps the pressed speed 36, never a standard
-  step from the latch (23 / 25 / 21 / 20) that would drop the set below the speed the driver is holding."""
+  """Latch 21 (a first light down at 22), then the driver pushes to 36 and taps again: the later tap keeps the pressed speed 36,
+  never a standard step from the latch (22 / 25 / 20 / 15) that would drop the set below the speed the driver is holding."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 22 * MPH, 25 * MPH, 30 * MPH)
-  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(22 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 30 * MPH, 22.0 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(21 * MPH, abs=1e-3)
   run(ctl, sm, 30 * MPH, 36 * MPH, limit=25 * MPH, gas=True, n=3)
   tap(ctl, sm, 30 * MPH, 36.2 * MPH, kind, spd, limit=25 * MPH, gas=True)
   run(ctl, sm, 30 * MPH, 36.2 * MPH, limit=25 * MPH, gas=True, n=3)
@@ -259,7 +318,7 @@ def test_slc_off_tap_keeps_the_plan_valid_for_the_cluster(model):
   ctl, sm = ctl_for(model, slc=False)
   engage(ctl, sm, 60 * MPH, 55 * MPH, 60 * MPH)
   assert not ctl.tap_latched
-  assert tap(ctl, sm, 60 * MPH, 46.3 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(46 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 60 * MPH, 46.3 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(45 * MPH, abs=1e-3)
   assert ctl.tap_latched and not ctl.active
   plan = NS()
   ctl.fill(plan)
@@ -292,22 +351,21 @@ def test_forced_stop_overrides_a_down_tap_and_an_up_tap_cancels_it(model):
   fs = ForceStopController()
   res = _confirmed_stop(fs, 30 * MPH, 14 * MPH)
   assert res.forcing_stop and res.target < 14 * MPH
-  # down tap during the stop: the set is the travel speed, the stop still wins (lower target)
+  # down tap during the stop: the set is the travel speed - 1, the stop still wins (lower target)
   set_ms = tap(ctl, sm, 25 * MPH, 12.3 * MPH, "dn", 32, limit=25 * MPH)
-  assert set_ms == pytest.approx(12 * MPH, abs=1e-3)
+  assert set_ms == pytest.approx(11 * MPH, abs=1e-3)
   res = fs.update(enabled=True, option=True, stop_light_detected=True, model_stopped=True, gas_pressed=False,
                   accel_pressed=False, standstill=False, model_length=30.0, v_ego=12.3 * MPH, v_cruise=set_ms,
                   planner_time=10.0, dt=DT)
   assert res.forcing_stop and res.target < set_ms
-  # later up tap: cancels the stop (accelPressed) and, because the car is already slower than the tap latch,
-  # latches the current travel speed 10 rather than stepping the latch up to 13
+  # later up tap: cancels the stop (accelPressed) and steps the latch up to 12, not down to the slower travel speed
   set_ms = run(ctl, sm, 25 * MPH, 9.6 * MPH, up=True, spd=16, limit=25 * MPH)
   res = fs.update(enabled=True, option=True, stop_light_detected=True, model_stopped=True, gas_pressed=False,
                   accel_pressed=True, standstill=False, model_length=20.0, v_ego=9.6 * MPH, v_cruise=set_ms,
                   planner_time=10.0, dt=DT)
-  assert set_ms == pytest.approx(10 * MPH, abs=1e-3)
+  assert set_ms == pytest.approx(12 * MPH, abs=1e-3)
   assert not res.forcing_stop and res.target == pytest.approx(set_ms)
-  assert run(ctl, sm, 25 * MPH, 9.6 * MPH, limit=25 * MPH, n=20) == pytest.approx(10 * MPH, abs=1e-3)
+  assert run(ctl, sm, 25 * MPH, 9.6 * MPH, limit=25 * MPH, n=20) == pytest.approx(12 * MPH, abs=1e-3)
 
 
 def test_force_decel_wins_after_the_stalk_set():
@@ -322,26 +380,26 @@ def test_force_decel_wins_after_the_stalk_set():
 
 @pytest.mark.parametrize("lever", [pa.LIGHT_UP, pa.LIGHT_DOWN, pa.DEEP_UP, pa.DEEP_DOWN])
 def test_preap_tap_latches_travel_speed(lever):
-  assert pa.stepped(pa.drive(pa.make(50), [(lever, 0.10), (0, 0.5)], v_ego=46.3 * MPH)) == [46]
+  assert pa.stepped(pa.drive(pa.make(50), [(lever, 0.10), (0, 0.5)], v_ego=46.3 * MPH)) == [46 + STEP[lever]]
 
 
 @pytest.mark.parametrize("lever", [pa.LIGHT_UP, pa.LIGHT_DOWN, pa.DEEP_UP, pa.DEEP_DOWN])
-def test_preap_set_30_traveling_14_gives_14(lever):
-  assert pa.stepped(pa.drive(pa.make(30), [(lever, 0.10), (0, 0.5)], v_ego=14 * MPH)) == [14]
+def test_preap_set_30_traveling_14_gives_14_plus_or_minus_the_step(lever):
+  assert pa.stepped(pa.drive(pa.make(30), [(lever, 0.10), (0, 0.5)], v_ego=14 * MPH)) == [14 + STEP[lever]]
 
 
 @pytest.mark.parametrize("lever", [pa.LIGHT_UP, pa.LIGHT_DOWN, pa.DEEP_UP, pa.DEEP_DOWN])
 def test_preap_held_lever_never_steps(lever):
-  assert pa.stepped(pa.drive(pa.make(60), [(lever, 1.5), (0, 0.3)], v_ego=50.2 * MPH)) == [50]
+  assert pa.stepped(pa.drive(pa.make(60), [(lever, 1.5), (0, 0.3)], v_ego=50.2 * MPH)) == [50 + STEP[lever]]
 
 
-def test_preap_light_then_deep_keeps_latch():
-  assert pa.stepped(pa.drive(pa.make(60), [(pa.LIGHT_DOWN, 0.05), (pa.DEEP_DOWN, 1.0), (0, 0.2)], v_ego=50.2 * MPH)) == [50]
+def test_preap_light_then_deep_upgrades_the_first_tap_once():
+  assert pa.stepped(pa.drive(pa.make(60), [(pa.LIGHT_DOWN, 0.05), (pa.DEEP_DOWN, 1.0), (0, 0.2)], v_ego=50.2 * MPH)) == [49, 45]
 
 
 def test_preap_repeat_taps_step_down_from_the_latch():
   h = pa.make(30)
-  pa.drive(h, [(pa.LIGHT_DOWN, 0.1), (0, 0.3)], v_ego=14 * MPH)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.1), (0, 0.3)], v_ego=14 * MPH)) == [13]
   assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=12.2 * MPH)) == [10]
   assert pa.stepped(pa.drive(h, [(pa.LIGHT_UP, 0.1), (0, 0.3)], v_ego=16.8 * MPH)) == [11]
 
@@ -351,7 +409,7 @@ def test_preap_repeated_deep_down_taps_slow_the_car():
   got = []
   for _ in range(3):
     got += pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH))
-  assert got == [22, 20, 15]
+  assert got == [17, 15, 10]
 
 
 def test_preap_later_up_taps_keep_stepping_above_travel():
@@ -360,13 +418,13 @@ def test_preap_later_up_taps_keep_stepping_above_travel():
   got += pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH))
   for _ in range(3):
     got += pa.stepped(pa.drive(h, [(pa.DEEP_UP, 0.1), (0, 0.3)], v_ego=22.0 * MPH))
-  assert got == [22, 25, 30, 35]
+  assert got == [17, 20, 25, 30]
 
 
 @pytest.mark.parametrize("lever", [pa.LIGHT_UP, pa.LIGHT_DOWN, pa.DEEP_UP, pa.DEEP_DOWN])
 def test_preap_later_gas_pressed_tap_locks_the_pressed_speed(lever):
   h = pa.make(30)
-  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH)) == [22]
+  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH)) == [17]
   assert pa.stepped(pa.drive(h, [(lever, 0.1), (0, 0.3)], gas=True, v_ego=36.2 * MPH)) == [36]
 
 
@@ -383,7 +441,7 @@ def test_preap_gas_pressed_tap_locks_the_pressed_speed(lever):
 
 @pytest.mark.parametrize("v_kph,want", [(73.6, 74), (73.4, 73)])
 def test_preap_metric_half_up(v_kph, want):
-  assert pa.stepped(pa.drive(pa.make(100, metric=True), [(pa.LIGHT_DOWN, 0.1), (0, 0.2)], metric=True, v_ego=v_kph * KPH)) == [want]
+  assert pa.stepped(pa.drive(pa.make(100, metric=True), [(pa.LIGHT_DOWN, 0.1), (0, 0.2)], metric=True, v_ego=v_kph * KPH)) == [want - 1]
 
 
 def test_preap_standstill_keeps_step_rules():
@@ -439,17 +497,17 @@ def test_comma_3x_and_comma_4_give_the_same_sets(model, monkeypatch):
     monkeypatch.setattr(HARDWARE, "get_device_type", lambda d=device: d)
     got[device] = _trace(model)
   assert got["tizi"] == got["mici"]
-  assert got["tizi"][0] == pytest.approx(14 * MPH, abs=1e-3) and got["tizi"][3] == [14]
+  assert got["tizi"][0] == pytest.approx(9 * MPH, abs=1e-3) and got["tizi"][3] == [9]
 
 
 def test_ap1_holdoff_direct_engaged_deep_down_from_slc():
-  """The holdoff itself (no planner): engaged at SLC 30, moving 14, deep down -> 14 (was prev-5 = 25)."""
+  """The holdoff itself (no planner): engaged at SLC 30, moving 14, deep down -> 9 (was prev-5 = 25, then 14)."""
   h = Ap1RaiseHoldoff(round_whole=True)
   h.update(False, False, False, True, 30 * MPH, 14 * MPH, current_set_ms=0.0, cruise_on=True)
   for _ in range(5):
     h.update(True, False, False, False, 30 * MPH, 14 * MPH, current_set_ms=30 * MPH, cruise_on=True)
   h.update(True, True, False, False, 30 * MPH, 14 * MPH, current_set_ms=30 * MPH, tip_full=True, cruise_on=True)
-  assert h.tip_ms == pytest.approx(14 * MPH)
+  assert h.tip_ms == pytest.approx(9 * MPH)
   assert math.isfinite(h.tip_ms)
 
 # ---------------- after a latch, nothing may command a set or target above it ----------------
@@ -465,49 +523,49 @@ def test_cap_at_latch_helper():
 def test_higher_slc_limit_cannot_raise_the_latch(model):
   """A higher posted limit after the latch must not lift the set (SLC raise used to, after a pull)."""
   ctl, sm = school_zone(model)
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(9 * MPH, abs=1e-3)
   for limit in (35 * MPH, 45 * MPH, 70 * MPH):
-    assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=limit, n=40) == pytest.approx(14 * MPH, abs=1e-3)
+    assert run(ctl, sm, 25 * MPH, 14 * MPH, limit=limit, n=40) == pytest.approx(9 * MPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_set_with_gas_pedal_does_not_raise_the_set_after_a_latch(model):
-  """Default SLC override (Set With Gas Pedal): gas after a latch may speed the car up, but the set stays at 14."""
+  """Default SLC override (Set With Gas Pedal): gas after a latch may speed the car up, but the set stays at 15."""
   ctl, sm = school_zone(model, SLCOverride="1")
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "up", 16, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "up", 16, limit=25 * MPH) == pytest.approx(15 * MPH, abs=1e-3)
   during = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=True, n=20)
   after = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=False, n=20)
-  assert during == pytest.approx(14 * MPH, abs=1e-3)
-  assert after == pytest.approx(14 * MPH, abs=1e-3)
-  assert ctl.slc.overridden_speed <= 14 * MPH + 1e-3
+  assert during == pytest.approx(15 * MPH, abs=1e-3)
+  assert after == pytest.approx(15 * MPH, abs=1e-3)
+  assert ctl.slc.overridden_speed <= 15 * MPH + 1e-3
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_gas_held_while_long_is_not_ours_does_not_raise_the_set(model):
   ctl, sm = school_zone(model, SLCOverride="1")
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 32, limit=25 * MPH) == pytest.approx(13 * MPH, abs=1e-3)
   during = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=True, long_active=False, n=40)
   after = run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=False, long_active=True, n=20)
-  assert during == pytest.approx(14 * MPH, abs=1e-3)
-  assert after == pytest.approx(14 * MPH, abs=1e-3)
+  assert during == pytest.approx(13 * MPH, abs=1e-3)
+  assert after == pytest.approx(13 * MPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_max_set_speed_override_returns_to_the_latch(model):
   ctl, sm = school_zone(model, SLCOverride="2")
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "up", 4, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "up", 4, limit=25 * MPH) == pytest.approx(19 * MPH, abs=1e-3)
   run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, gas=True, n=10)
-  assert run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, n=10) == pytest.approx(14 * MPH, abs=1e-3)
-  assert ctl.slc.overridden_speed <= 14 * MPH + 1e-3
+  assert run(ctl, sm, 25 * MPH, 36 * MPH, limit=25 * MPH, n=10) == pytest.approx(19 * MPH, abs=1e-3)
+  assert ctl.slc.overridden_speed <= 19 * MPH + 1e-3
 
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_experimental_fallback_cannot_raise_the_latch(model):
   """No posted limit + Experimental fallback: the planner may go experimental, but the set stays at the latch."""
   ctl, sm = school_zone(model, SLCFallback="1")
-  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(14 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 25 * MPH, 14 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(9 * MPH, abs=1e-3)
   out = run(ctl, sm, 25 * MPH, 14 * MPH, limit=0.0, n=20)
-  assert out == pytest.approx(14 * MPH, abs=1e-3)
+  assert out == pytest.approx(9 * MPH, abs=1e-3)
   assert ctl.experimental_mode is True
 
 
@@ -560,5 +618,47 @@ def test_preap_auto_speed_higher_limit_keeps_the_latch():
 
 def test_preap_gas_without_a_tap_does_not_raise_the_helper_set():
   h = pa.make(30)
-  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.2)], v_ego=14 * MPH)) == [14]
-  assert pa.stepped(pa.drive(h, [(0, 0.5)], gas=True, v_ego=36 * MPH)) == [14]
+  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.2)], v_ego=14 * MPH)) == [9]
+  assert pa.stepped(pa.drive(h, [(0, 0.5)], gas=True, v_ego=36 * MPH)) == [9]
+
+
+@pytest.mark.parametrize("model", list(CPS))
+@pytest.mark.parametrize("kind,spd,want", [("up", 16, 53), ("up", 4, 57), ("dn", 32, 51), ("dn", 8, 47)],
+                         ids=TAP_IDS)
+def test_cruising_52_with_slc_set_52_the_first_tap_always_moves_the_set(model, kind, spd, want):
+  """52 mph, SLC engaged by a pull at a 47 limit (47 + 5 = 52): the first tap is never empty."""
+  ctl, sm = ctl_for(model)
+  assert engage(ctl, sm, 52 * MPH, 47 * MPH, 52 * MPH) == pytest.approx(52 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 52 * MPH, 52.0 * MPH, kind, spd, limit=47 * MPH) == pytest.approx(want * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_top_clamp_the_first_up_tap_never_passes_145_kph(model):
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 88 * MPH, 80 * MPH, 88 * MPH)
+  assert tap(ctl, sm, 88 * MPH, 88.0 * MPH, "up", 4, limit=80 * MPH) == pytest.approx(145 * KPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_bottom_clamp_the_first_down_tap_never_goes_below_1_mph(model):
+  ctl, sm = ctl_for(model)
+  engage(ctl, sm, 3 * MPH, 25 * MPH, 30 * MPH)
+  assert tap(ctl, sm, 30 * MPH, 3.0 * MPH, "dn", 8, limit=25 * MPH) == pytest.approx(1 * MPH, abs=1e-3)
+
+
+def test_preap_later_up_tap_after_csc_slowed_the_car_steps_up_from_the_latch():
+  h = pa.make(30)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH)) == [21]
+  assert pa.stepped(pa.drive(h, [(pa.DEEP_UP, 0.1), (0, 0.3)], v_ego=16.3 * MPH)) == [25]
+
+
+def test_preap_later_down_tap_after_csc_slowed_the_car_is_travel_minus_the_step():
+  h = pa.make(30)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.1), (0, 0.3)], v_ego=22.0 * MPH)) == [21]
+  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.3)], v_ego=16.3 * MPH)) == [11]
+
+
+def test_preap_light_up_taps_while_slowing_never_chase_the_set_down():
+  h = pa.make(55)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_UP, 0.1), (0, 0.3)], v_ego=30.0 * MPH)) == [31]
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_UP, 0.1), (0, 0.3)], v_ego=28.2 * MPH)) == [32]
