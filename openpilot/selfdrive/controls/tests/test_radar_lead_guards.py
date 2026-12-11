@@ -41,3 +41,38 @@ def test_pruned_tracks_forget_where_they_were_born():
 
 def test_numbers():
   assert G.GHOST_MAX_D_M * 3.28084 < 15.2 and G.GHOST_STOPPED_MS < 0.35
+
+
+DT = 0.05
+
+
+def run_hold(frames, **kw):
+  h = G.FarLeadHold(DT)
+  return [h.update(**dict(kw, present=p)) for p in frames]
+
+
+def test_far_unconfirmed_slow_closing_lead_needs_a_steady_half_second():
+  out = run_hold([True] * 12, v_ego=20.0, d_rel=100.0, v_lead=18.0, model_prob=0.45)
+  n = round(G.FAR_HOLD_S / DT)
+  assert out[:n - 1] == [False] * (n - 1) and all(out[n - 1:])
+
+
+def test_a_far_blink_shorter_than_the_hold_never_counts():
+  out = run_hold([True, True, False, True, True, False] * 3, v_ego=20.0, d_rel=110.0, v_lead=19.0, model_prob=0.4)
+  assert not any(out[i] for i, p in enumerate([True, True, False, True, True, False] * 3) if p)
+
+
+def test_close_confirmed_or_fast_closing_leads_are_never_held():
+  assert run_hold([True], v_ego=20.0, d_rel=50.0, v_lead=18.0, model_prob=0.1) == [True]       # under 200 ft
+  assert run_hold([True], v_ego=20.0, d_rel=100.0, v_lead=18.0, model_prob=0.6) == [True]      # camera confirmed
+  assert run_hold([True], v_ego=30.0, d_rel=100.0, v_lead=0.0, model_prob=0.1) == [True]       # 3.3 s to reach it
+
+
+def test_a_counted_lead_stays_counted_as_it_moves_away():
+  h = G.FarLeadHold(DT)
+  assert h.update(v_ego=20.0, present=True, d_rel=40.0, v_lead=18.0, model_prob=0.9)
+  assert h.update(v_ego=20.0, present=True, d_rel=120.0, v_lead=25.0, model_prob=0.3)
+
+
+def test_far_numbers():
+  assert 199 < G.FAR_MIN_D_M * 3.28084 < 201 and G.FAR_HOLD_S <= 0.5 and G.FAR_MIN_TTC_S >= 8.0
