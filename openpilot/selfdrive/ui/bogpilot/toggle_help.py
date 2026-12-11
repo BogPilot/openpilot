@@ -788,7 +788,8 @@ _add("driving_model.inline", "Driving Model",
 _add("driving_model.download", "Downloadable model",
      "A model we publish on BogPilot's GitHub releases. Download fetches only from there, checks every file against its "
      "pinned hash, and installs it only if it passes the 0.11.2 compatibility check. It is not selected until you pick it.",
-     note="Downloads only run while the car is off. Only models whose license allows redistribution are offered.")
+     note="Downloads only run with the car off or in Park, and stop if the car leaves Park. Only models whose license allows "
+          "redistribution are offered.")
 
 # ---------------------------------------------------------------- Visuals
 _add("ConfidenceBall", "Confidence Ball",

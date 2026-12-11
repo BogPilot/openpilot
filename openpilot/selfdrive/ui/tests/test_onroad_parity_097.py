@@ -430,6 +430,31 @@ def test_lock_site_uses_policy(path, needle):
     assert bad not in src, (path, bad)
 
 
+def test_driving_model_downloads_follow_the_download_rule():
+  """Downloads (network and disk) run with the car off or in Park, the 0.9.7 rule the Software download follows, and stop when the car
+  leaves Park (the installer asks the gate again before every file)."""
+  from openpilot.selfdrive.ui.bogpilot.bogpilot_model_selector import parked_gate
+  gate = parked_gate()
+  try:
+    op.set_state(op.DriveState(started=lambda: False))
+    assert gate() is True
+    op.set_state(op.DriveState(started=lambda: True, parked=lambda: True))
+    assert gate() is True
+    op.set_state(op.DriveState(started=lambda: True, parked=lambda: False))
+    assert gate() is False
+
+    def boom():
+      raise RuntimeError
+    op.set_state(op.DriveState(started=boom))
+    assert gate() is False           # a state that cannot be read counts as driving: no download
+    op.set_state(op.DriveState(started=lambda: True, parked=boom))
+    assert gate() is False
+  finally:
+    op.set_state(None)
+  src = (UI / "bogpilot/bogpilot_model_selector.py").read_text()
+  assert "download_gate=parked_gate()" in src
+
+
 def test_stock_offroad_only_actions_untouched():
   dev = (UI / "layouts/settings/device.py").read_text()
   assert "set_visible(ui_state.is_offroad())" in dev                     # Power Off
