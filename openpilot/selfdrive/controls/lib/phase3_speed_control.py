@@ -615,6 +615,9 @@ class LongEngageGate:
     return self.long_on, not self.long_on
 
 
+SET_FLASH_S = 2.0   # after every stalk tap while engaged, the set digit shows the stored set for this long (over a curve speed)
+
+
 class Ap1SpeedControl:
   """Planner bridge: SLC + AP1 software stalk set authority (bogpilot_vcruise.py:70-171)."""
 
@@ -677,6 +680,8 @@ class Ap1SpeedControl:
     self._tip_override_active = False
     self._sd_enabled_prev = False
     self._gas_since_long = False   # gas seen since longActive was last True (the gas override and its release ticks)
+    self._prev_tap = False         # a stalk up / down level last tick (tap edges start the set flash)
+    self._set_flash_s = 0.0        # seconds left showing the stored set instead of the curve speed after a tap
     self._reset_outputs()
 
   def _new_holdoff(self):
@@ -885,6 +890,43 @@ class Ap1SpeedControl:
       self._gas_since_long = False
     elif gas:
       self._gas_since_long = True
+    tap_edge = bool((up or dn) and not self._prev_tap)
+    self._prev_tap = bool(up or dn)
+    self._set_flash_s = max(self._set_flash_s - float(dt), 0.0)
+    if tap_edge and enabled and cruise_on:
+      self._set_flash_s = SET_FLASH_S
+    if not (enabled and cruise_on):
+      self._set_flash_s = 0.0
+    gas_override = bool(lat_only and self._ap1_op_long and enabled and cruise_on and self.engage.was_on and self._gas_since_long)
+    if gas_override:
+      # Gas override after longitudinal was ours in this engagement, held past DROP_S (and its release ticks until
+      # longActive is seen again): the stalk taps keep working and the driver's set is kept. The holdoff stays engaged,
+      # so a tap is applied at once (an up tap never lowers the set and follows the speed up until the gas release) and
+      # nothing is wiped or replayed from the last tap. carState.vCruise is the car-layer engage latch (after a pull, the
+      # engage-time limit + offset), not a driver set: publish the driver's own set, else the current limit + offset.
+      self._tip_override_active = False
+      self.slc.overridden_speed = 0.0
+      self.slc.override_slc = False
+      fallback_ms = float(self.slc_target) + float(self.slc_offset) - v_ego_diff
+      hold = self.holdoff
+      hold.round_whole = bool(self._tip_round)
+      hold.is_metric = bool(getattr(t, "is_metric", False))
+      hold.tap_from_zero_ms = self._tap_from_zero.ms()
+      set_ms = float(hold.driver_set_ms)
+      if not (math.isfinite(set_ms) and set_ms > 0.0):
+        set_ms = fallback_ms
+      spd = int(_finite(bp.spdCtrlLvr))
+      hold.update(True, dn, up, rwd, float(self.slc_target), float(v_ego),
+                  current_set_ms=set_ms if math.isfinite(set_ms) and set_ms > 0.0 else 0.0, dt=dt, tip_full=spd in (4, 8),
+                  cruise_on=cruise_on, gas_pressed=gas)
+      held_ms = float(hold.driver_set_ms)
+      if not (math.isfinite(held_ms) and held_ms > 0.0):
+        held_ms = fallback_ms
+      if math.isfinite(held_ms) and held_ms > 0.0:
+        self.v_cruise_out = float(min(held_ms, V_CRUISE_MAX_MS))
+        return self.v_cruise_out
+      self.v_cruise_out = float(v_cruise)
+      return self.v_cruise_out
     if lat_only:
       # cruise on but openpilot longitudinal never engaged (double-pull mode, first pull): lateral only. No hand-over, no cap, no
       # raise, no tip: the set speed is not ours. Limits above keep updating (display, Previous Limit bookkeeping).
@@ -1004,6 +1046,11 @@ class Ap1SpeedControl:
       if self.slc.overridden_speed > 0.0:
         self.slc.overridden_speed = cap_at_latch_ms(self.slc.overridden_speed, latch_ms)
     return self.v_cruise_out
+
+  @property
+  def set_flash(self) -> bool:
+    """True for SET_FLASH_S after a stalk tap while engaged: the set digit shows the stored set over a curve speed."""
+    return bool(self._set_flash_s > 0.0)
 
   @property
   def experimental_mode(self) -> bool:
@@ -1192,7 +1239,7 @@ class EngageClusterFloor:
 
 def cluster_set_kph(v_cruise_cluster_kph: float, plan, plan_fresh: bool,
                     v_ego_ms: float | None = None, engage_floor: bool = False,
-                    plan_v_ms: float | None = None, follow_plan: bool = False) -> float:
+                    plan_v_ms: float | None = None, follow_plan: bool = False, cruise_unset: bool = False) -> float:
   """card.py consumer for slc_raise.cluster_display_kph (0.9.7 controlsd.py:536-543).
 
   0.9.7 lifted whenever frogpilotPlan had been received and plan.vCruise was a
@@ -1210,6 +1257,10 @@ def cluster_set_kph(v_cruise_cluster_kph: float, plan, plan_fresh: bool,
   """
   from opendbc.car.tesla_ap1.slc_raise import cluster_display_kph
   cluster = float(v_cruise_cluster_kph)
+  if cruise_unset and not engage_floor:
+    # Cruise off and no set (carState.vCruise is V_CRUISE_UNSET): the set digit stays unset ("-"). The plan's cruise
+    # ceiling (145 km/h, 90 mph, when no speed limit is known) is not a set speed.
+    return V_CRUISE_UNSET_KPH
   if engage_floor and v_ego_ms is not None and math.isfinite(v_ego_ms) and v_ego_ms > 0.0:
     cluster = max(cluster, float(v_ego_ms) * MS_TO_KPH)
   if not plan_fresh or plan is None:

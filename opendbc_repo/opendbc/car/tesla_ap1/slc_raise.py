@@ -30,7 +30,9 @@ Engage / tip policy (simplified):
     current travel speed -1 (light) or the previous multiple of 5 below it (deep) when the standard step would stay
     above that; a later UP tap
     always steps up from its latch and never lowers the set (UP_TAP_MAY_PULL_DOWN_TO_TRAVEL).
-    A tap with the gas pressed, first or later, latches the current (pressed) travel speed, no step.
+    A down tap with the gas pressed, first or later, latches the current (pressed) travel speed, no step. An up tap with the
+    gas pressed never lowers the set: max(set, pressed travel speed), then the set follows the travel speed upward while the
+    gas stays down and is the travel speed at the gas release (never lower than the set it had).
     Whatever controls the set (SLC, CSC, a lead, Experimental, a forced stop).
     The tapped set holds through lower and higher posted limits until a pull re-arms SLC.
     At a standstill (vEgo < LATCH_MIN_MS) the
@@ -338,6 +340,9 @@ class Ap1RaiseHoldoff:
     # The travel speed a first moving tap latched, while that press is still down (0 = not a first-tap press). Lets a light
     # first tap that reaches the deep detent upgrade to the next / previous 5, and stops a held first tap from repeating.
     self._first_tap_travel_ms = 0.0
+    # An up tap with the gas pressed: the set follows the whole-unit travel speed upward while the gas stays down and
+    # takes the travel speed at the gas release (never lower than the set it had). False = not following.
+    self._gas_follow = False
 
   @property
   def driver_set_ms(self) -> float:
@@ -382,6 +387,7 @@ class Ap1RaiseHoldoff:
     self._tip_upgraded = False
     self._tip_repeated = False
     self._first_tap_travel_ms = 0.0
+    self._gas_follow = False
     self._tip_rpt.reset()
 
   def _latch_tap(self, v_ego_ms: float, direction: int = 1, deep: bool = False) -> bool:
@@ -521,11 +527,15 @@ class Ap1RaiseHoldoff:
             self.tip_ms = self._cap_later_step_at_travel(stepped, prev_latch, travel_ms, 1, 5 if tip_full else 1)
             self._tip_base_ms = prev_latch
           elif gas_pressed:
-            # A tap with the gas pressed (first or later): the set is the pressed travel speed, no step.
-            self.tip_ms = float(self._first_tap_travel_ms)
-            self._travel_ref_ms = self.tip_ms
+            # An up tap with the gas pressed (first or later, light or deep) never lowers the set: the higher of the set the
+            # driver already had and the pressed travel speed, no step. The set then follows the travel speed upward while
+            # the gas stays down and takes the travel speed at the gas release (below), not the speed at the tap.
+            travel_ms = float(self._first_tap_travel_ms)
+            self.tip_ms = min(max(travel_ms, float(prev_latch), float(base)), self.V_CRUISE_MAX_MS)
+            self._travel_ref_ms = travel_ms
             self._first_tap_travel_ms = 0.0
             self._tip_upgraded = True
+            self._gas_follow = True
           else:
             self._travel_ref_ms = float(self._first_tap_travel_ms)   # the travel speed the first tap acknowledged
         elif base <= 0.0:
@@ -572,6 +582,7 @@ class Ap1RaiseHoldoff:
             self._travel_ref_ms = self.tip_ms
             self._first_tap_travel_ms = 0.0
             self._tip_upgraded = True
+            self._gas_follow = False   # a down tap ends any upward follow: it keeps the pressed speed, as before
           else:
             self._travel_ref_ms = float(self._first_tap_travel_ms)   # the travel speed the first tap acknowledged
         elif base <= 0.0:
@@ -620,6 +631,14 @@ class Ap1RaiseHoldoff:
               dn1 = step_1_ms(cur, -1, round_whole=True, is_metric=self.is_metric) if self.round_whole else cur - self.TIP_STEP_MS
               stepped = self._dn_set_ms(cur, dn1)
               self.tip_ms = self._cap_later_step_at_travel(stepped, self._tip_base_ms, travel_ms, -1, 1)
+      if self._gas_follow:
+        # After an up tap with the gas pressed: follow the travel speed upward while the gas stays down, and take it once
+        # more on the release tick, so the set is the speed at the release, never lower than the set already held.
+        travel = tap_travel_latch_ms(v_ego_ms, self.is_metric)
+        if travel is not None and float(self.tip_ms) > 0.0:
+          self.tip_ms = min(max(float(self.tip_ms), float(travel)), self.V_CRUISE_MAX_MS)
+        if not gas_pressed:
+          self._gas_follow = False
       # Release ends hold timing (tip_ms latched value remains until clear)
       if self.tip_dir > 0 and not up_pressed:
         self._tip_press_active = False

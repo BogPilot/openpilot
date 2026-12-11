@@ -403,10 +403,11 @@ class Car:
       engage_floor = bool(self._cluster_floor is not None and
                           self._cluster_floor.update(enabled, fresh, plan_v, float(CS.vEgo),
                                                      floor_ms=float(CS.cruiseState.speed) if op_long else 0.0, tip=tip))
-      if fresh or engage_floor:
+      if fresh or engage_floor or (not CS.cruiseState.enabled and CS.vCruise >= 254.5):
         CS.vCruiseCluster = float(cluster_set_kph(CS.vCruiseCluster, plan, fresh,
                                                   v_ego_ms=float(CS.vEgo), engage_floor=engage_floor,
-                                                  follow_plan=op_long))
+                                                  follow_plan=op_long,
+                                                  cruise_unset=bool(not CS.cruiseState.enabled and CS.vCruise >= 254.5)))
 
     return CS, RD
 

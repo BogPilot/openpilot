@@ -204,6 +204,7 @@ class LongitudinalPlanner:
 
     # Curve speed control (AP1, Pre-AP pedal in FULL): one curve candidate (a_curve) plus a cap on positive cruise accel.
     # The cruise speed itself is not lowered for curves (returned unchanged).
+    self.curve_speed.show_set = bool(getattr(self.speed_control, "set_flash", False))   # a stalk tap shows the stored set
     v_cruise = self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay)
     try:
       if self.long_stopping is None or self.long_accel is None:
