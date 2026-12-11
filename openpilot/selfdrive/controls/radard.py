@@ -16,6 +16,7 @@ from opendbc.car.tesla_ap1.lead_filter import Ap1LeadGlitchFilter
 from opendbc.car.tesla_ap1.preap_radar_filters import StuckTrackFilter
 from opendbc.car.tesla_ap1.lead_side_check import SIDE_CHECK_MIN_SPEED_MS, side_check_active, track_within_side_limit
 from opendbc.car.tesla_ap1.values import AP1_RADARTRACKS_MIN_FREQ_HZ, is_ap1_family, is_preap
+from openpilot.selfdrive.controls.lib.radar_lead_guards import StoppedGhostFilter
 from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
 from openpilot.selfdrive.controls.lib.radar_priority import RadarPriority, lead_dict, radar_priority_enabled, required_decel, vision_corroborated
 from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB, StoppedLeadGate, path_offset, stopped_lead_gate_enabled
@@ -306,6 +307,8 @@ class RadarD:
     self.stopping_runtime = stopping_runtime
     self.lane_change_settings = lane_change_settings
     self.ap1_lead_filters = [Ap1LeadGlitchFilter(DT_MDL) for _ in range(2)] if ap1_lead_filter else None
+    # AP1 radar lead guards (radar_lead_guards.py), same cars as the glitch filter; None everywhere else (stock)
+    self.ghost_filter = StoppedGhostFilter() if ap1_lead_filter else None
     self.tracks: dict[int, Track] = {}
     self.kalman_params = KalmanParams(DT_MDL)
     self.lead_prob_filters = [FirstOrderFilter(0.0, 0.2, DT_MDL) for _ in range(2)]
@@ -338,6 +341,8 @@ class RadarD:
     for ids in list(self.tracks.keys()):
       if ids not in ar_pts:
         self.tracks.pop(ids, None)
+    if self.ghost_filter is not None:
+      self.ghost_filter.prune(ar_pts.keys())
 
     # *** compute the tracks ***
     for ids in ar_pts:
@@ -349,6 +354,8 @@ class RadarD:
       # create the track if it doesn't exist or it's a new track
       if ids not in self.tracks:
         self.tracks[ids] = Track(ids, v_lead, self.kalman_params)
+        if self.ghost_filter is not None:
+          self.ghost_filter.track_created(ids, self.v_ego)
       self.tracks[ids].update(rpt[0], rpt[1], rpt[2], v_lead)
 
     if self.radar_priority is not None:
@@ -380,6 +387,11 @@ class RadarD:
 
       md = sm['modelV2']
       path_x, path_y = list(md.position.x), list(md.position.y)   # plain lists: capnp lists take no negative index
+      lead_tracks = self.tracks
+      if self.ghost_filter is not None:
+        ghosts = self.ghost_filter.ghost_ids(self.v_ego, self.tracks, self.lead_prob_filters[0].x, self.lead_threshold, V_EGO_STATIONARY)
+        if ghosts:
+          lead_tracks = {k: v for k, v in self.tracks.items() if k not in ghosts}
       lock_track = None
       if self.lead_lock:
         try:
@@ -387,11 +399,11 @@ class RadarD:
         except Exception:
           cloudlog.exception("radard: radar lead lock unavailable; stock")
           self.lead_lock = False
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
+      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x,
                                          low_speed_override=self.low_speed_override,
                                          lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check,
                                          lock_track=lock_track)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False,
+      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False,
                                          lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
       # Human adjacent preference: ONLY leadOne, and only when settings.human (Phase3HumanLaneChangesEnabled
       # adopted, or on by default on the AP1 Model S). leadTwo keeps the in-lane match (never duplicated).
@@ -406,7 +418,7 @@ class RadarD:
           cloudlog.exception("radard: human lane change lead unavailable; stock")
           preferred = None
         if preferred is not None:
-          self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego,
+          self.radar_state.leadOne = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[0], model_v_ego,
                                               self.lead_prob_filters[0].x, low_speed_override=self.low_speed_override,
                                               preferred_track=preferred,
                                               lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
