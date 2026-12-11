@@ -79,7 +79,9 @@ def test_section_reset_tables_preap_gets_no_other_non_slc_profile_key_and_x_matc
   from openpilot.common.bogpilot_ap1_profile import AP1_SLC_KEYS, LEGACY_SLC_PROFILE
   from openpilot.selfdrive.ui.layouts.settings.phase3_speed_control_settings import slc_reset_profile
   allowed = set(AP1_SLC_KEYS) | set(LEGACY_SLC_PROFILE) | {"ConditionalExperimental"}
+  allowed |= {"DecelerationProfile"}            # every legacy Tesla, Pre-AP included, resets to the Eco+ deceleration profile
   assert set(slc_reset_profile(FakeParams(CarModel="TESLA_PREAP_MODELS"))) <= allowed
+  assert slc_reset_profile(FakeParams(CarModel="TESLA_PREAP_MODELS"))["DecelerationProfile"] == "2"
   assert slc_reset_profile(FakeParams(CarModel="TESLA_AP1_MODELX")) == slc_reset_profile(FakeParams(CarModel="TESLA_AP1_MODELS"))
 
 
