@@ -344,7 +344,9 @@ class Ap1CurveSpeed:
     self.controlling = bool(control and (self.a_curve < 0.0 or self.planner.limiting or detected))
     if self.controlling:
       self.target = min(v_limit, v_cruise) if math.isfinite(v_limit) else v_cruise
-      self.v_cruise_out = min(self.target, v_cruise)   # IC set digit follows the curve speed (display only)
+      # IC set digit follows the curve speed (display only), except right after a stalk tap: then it shows the stored set
+      # (set_flash, SET_FLASH_S) so the tap is never invisible.
+      self.v_cruise_out = v_cruise if bool(getattr(self, "show_set", False)) else min(self.target, v_cruise)
     else:
       self.csc.log_data(v_ego, tracking_lead, bool(sm['carControl'].longActive), driving_in_curve, blinker,
                         lateral_acceleration, self.road_curvature)
