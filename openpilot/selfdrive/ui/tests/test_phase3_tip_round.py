@@ -53,7 +53,7 @@ def test_holdoff_class_default_off_and_attributes_drive_it():
   assert tip(h, 14.8 * MPH, v_ego=0.0) == pytest.approx(20 * MPH)    # stopped: rounded step
   h = Ap1RaiseHoldoff()
   assert tip(h, 14.8 * MPH, v_ego=0.0) == pytest.approx(15 * MPH)    # stopped: legacy step
-  for rnd in (True, False):                                           # moving: a deep up tap is 14.8 -> 15, +5 either way
+  for rnd in (True, False):                                           # moving: a deep up tap is 14.8 -> 15, next 5 = 20 either way
     h = Ap1RaiseHoldoff(); h.round_whole = rnd
     assert tip(h, 14.8 * MPH) == pytest.approx(20 * MPH)
 
@@ -186,4 +186,4 @@ def test_tip_round_does_not_change_pull_or_whole_number_tips():
     out = ctl.update(sm, 10.0, 20.0, DT)
     assert out == pytest.approx(55 * MPH)                           # pull hand-over unchanged
     sm.set(v_ego=20.0, limit=50 * MPH, cruise=True, long_active=True, dn=True, spd=8)
-    assert ctl.update(sm, 10.0, 20.0, DT) == pytest.approx(40 * MPH)   # moving deep down tap: 20 m/s -> 45 mph, -5 = 40 either way
+    assert ctl.update(sm, 10.0, 20.0, DT) == pytest.approx(40 * MPH)   # moving deep down tap: 20 m/s -> 45 mph, previous 5 = 40 either way

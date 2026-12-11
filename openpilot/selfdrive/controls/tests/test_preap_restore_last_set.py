@@ -227,7 +227,7 @@ def test_zero_set_tips_step_from_the_current_speed_and_never_lift_on_a_down_tip(
   s4.pull_engage()
   s4.double_pull_full()
   s4.v = 22.0
-  assert s4.tip(DEEP_UP) == 27.0                    # deep: the travel speed 22 +5 (was the next 5)
+  assert s4.tip(DEEP_UP) == 25.0                    # deep: the next 5 above the travel speed 22
 
 
 def test_auto_speed_on_engages_the_automatic_speed_never_restores():

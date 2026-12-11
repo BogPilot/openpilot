@@ -184,12 +184,13 @@ class VCruiseHelper:
   def _update_v_cruise_tesla_detent(self, CS, enabled, is_metric):
     """Tesla Pre-AP pedal set speed from the raw SpdCtrlLvr detent (BogPilot 0.11.2).
     Moving: the first tap, up or down, leaves SLC and latches the current travel speed (opendbc tesla_ap1
-    slc_raise.tap_travel_latch_ms, the same helper and rounding as AP1 Model S / X) plus 1 (light) or 5 (deep) in the
-    direction of the tap (slc_raise.first_tap_set_ms); a light tap that reaches the deep detent while held becomes +-5
-    once, and a held first tap does not repeat. With the gas pressed the first tap latches the pressed speed, no step.
+    slc_raise.tap_travel_latch_ms, the same helper and rounding as AP1 Model S / X) moved in the direction of the tap:
+    light +-1, deep to the next / previous multiple of 5 (slc_raise.first_tap_set_ms); a light tap that reaches the deep
+    detent while held becomes that multiple of 5 once, and a held first tap does not repeat. With the gas pressed the first tap latches the pressed speed, no step.
     Later taps follow the standard up/down steps from that tap latch: light +-1, then +-1 every
     0.2 s after 0.35 s while held; deep to the next / previous 5. If CSC or a lead has already slowed the car below that
-    tap latch, a later down tap sets the current travel speed -1 / -5 when the standard step would stay above that; a later
+    tap latch, a later down tap sets the current travel speed -1 / the previous 5 below it when the standard step would
+    stay above that; a later
     up tap keeps stepping up from its latch (slc_raise.UP_TAP_MAY_PULL_DOWN_TO_TRAVEL).
     A later tap with the gas pressed latches the current (pressed) travel speed.
     Stopped (vEgo < LATCH_MIN_MS) the older rules below stay:
@@ -231,8 +232,8 @@ class VCruiseHelper:
         self._tesla_press = {"ok": ok, "base_units": cur_units(), "dir": direction, "latched": latch_ms is not None,
                              "latch_before_kph": float(getattr(self, "_tesla_tap_latch_kph", 0.0) or 0.0)}
         if latch_ms is not None:
-          # Moving: the first tap latches the travel speed +-1 (light) or +-5 (deep), with the gas pressed the travel speed
-          # itself. A light first tap that reaches the deep detent is upgraded to +-5 once (below); it never repeats.
+          # Moving: the first tap latches the travel speed +-1 (light) or the next / previous 5 (deep), with the gas pressed the
+          # travel speed itself. A light first tap that reaches the deep detent is upgraded once (below); it never repeats.
           # A later tap, up or down, falls through to the standard steps from the tap latch.
           prev_kph = float(getattr(self, "_tesla_tap_latch_kph", 0.0) or 0.0)
           # A tap with the gas pressed always latches the pressed travel speed (first or later), never a step below it.
@@ -247,7 +248,7 @@ class VCruiseHelper:
             continue
           self._tesla_press["latched"] = False
       if ev == "upgrade" and self._tesla_press.get("latched") and float(self._tesla_press.get("first_travel_ms", 0.0) or 0.0) > 0.0:
-        # A light first tap reached the deep detent while held: travel +-5, once.
+        # A light first tap reached the deep detent while held: the next / previous 5 from the travel speed, once.
         deep_ms = first_tap_set_ms(float(self._tesla_press["first_travel_ms"]), direction, True, bool(is_metric))
         self.v_cruise_kph = float(np.clip(round(deep_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))
         self._tesla_tap_latch_kph = float(self.v_cruise_kph)
