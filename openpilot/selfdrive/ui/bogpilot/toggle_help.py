@@ -558,7 +558,8 @@ _add("DecelerationProfile", "Deceleration Profile",
      "so the car coasts more.",
      note="When following a lead car, full braking is always restored, so a gentler profile never weakens braking behind a "
           "lead. " + _GB,
-     default="Eco+ on the AP1 Model S (its profile sets it once); Eco on the AP1 Model X and Pre-AP Model S", range="Standard, Eco or Eco+")
+     default="Eco+ on every legacy Tesla (AP1 Model S, AP1 Model X and Pre-AP Model S), set once on update; a later choice is kept",
+     range="Standard, Eco or Eco+")
 _add("HumanAcceleration", "Human-Like Acceleration",
      "Eases the throttle at low set speeds and as you approach the set speed, instead of accelerating at the full limit.",
      note="Only limits acceleration. Braking is not affected. " + _GB,
