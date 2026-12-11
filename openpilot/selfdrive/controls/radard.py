@@ -486,7 +486,8 @@ class RadarD:
                           default=0.0)
           tr = self.stopped_gate.update(self.v_ego, self.tracks, float(cam.prob), cam_d, path_x, path_y,
                                         bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead), stock_req,
-                                        lead_radar=bool(lead_one.radar))
+                                        lead_radar=bool(lead_one.radar),
+                                        cam_v=float(cam.v[0]) if len(cam.v) else math.nan)
           if tr is not None:
             ld = tr.get_RadarState(SLG_MODEL_PROB)
             ld["aLeadK"] = min(ld["aLeadK"], 0.0)       # never predict a stopped lead that speeds up
