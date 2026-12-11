@@ -181,7 +181,7 @@ class TestPainter(unittest.TestCase):
     return fills, rings, texs
 
   WHITE, GREEN = (255, 255, 255, 255), (80, 235, 30, 255)
-  SLATE, BLUE = (100, 114, 128, 255), (30, 120, 255, 255)
+  SLATE, BLUE = (100, 114, 128, 255), (90, 205, 255, 255)
   FILL = (14, 17, 22, 190)
   WHITE_JET = "icons/bogpilot/icon_jetlink_white.png"
 
@@ -220,7 +220,7 @@ class TestPainter(unittest.TestCase):
 
   def test_the_four_jet_colours_read_on_the_button_and_apart_from_each_other(self):
     import colorsys
-    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R, steering_arc as ARC
 
     def lum(c):
       def ch(v):
@@ -243,11 +243,13 @@ class TestPainter(unittest.TestCase):
     for st, c in tint.items():
       self.assertGreaterEqual(contrast(c, fill), 3.5, st)                   # every jet reads on the dark button
     self.assertGreaterEqual(contrast(self.SLATE, self.WHITE), 3.5)          # step 1 is clearly darker than the white of step 2
+    self.assertEqual(self.BLUE[:3], ARC.HUMAN_FADE_BLUE)                    # step 3 is the light blue of the driver-steering arc
+    self.assertEqual(R.JET_BLUE.r, ARC.HUMAN_FADE_BLUE[0])
     hs, ss, _ = hsv(self.SLATE)
     hb, sb, vb = hsv(self.BLUE)
     hg, sg, vg = hsv(self.GREEN)
     self.assertLess(ss, 0.35)                                               # slate is a grey ...
-    self.assertGreater(sb, 0.8)                                             # ... and the blue a vivid colour, so they never blur
+    self.assertGreater(sb, 0.6)                                             # ... and the blue a clear colour, so they never blur
     self.assertGreater(abs(hb - hg) * 360, 90)                              # blue and green are far apart in hue
     self.assertGreater(sg, 0.8)                                             # the green is vivid, not a pale tint
     self.assertGreater(vg, 0.85)                                            # and bright enough to read against a dark road

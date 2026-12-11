@@ -20,6 +20,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   fill_circle, stroke_circle, line, polyline, fill_convex, draw_text, draw_text_centred, draw_text_in_rect_centred, text_width,
   cap_height, spaced, rect, rect_lrtb, inflate, intersects, overlap_area, clamp, lerp_color, with_alpha,
 )
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import HUMAN_FADE_BLUE   # pure module, no window needed
 
 CAP_RADIUS = 44
 COL_MAX, COL_SPEED, COL_LIMIT = 140, 370, 612
@@ -676,7 +677,7 @@ JET_WHITE = "icons/bogpilot/icon_jetlink_white.png"   # the one jet picture; eac
 JET_ASSETS = {"enabled": JET_WHITE, "linked": JET_WHITE, "ready": JET_WHITE, "driving": JET_WHITE}
 JET_SLATE = C(100, 114, 128, 255)   # step 1: slate grey, about 3.8:1 on the button fill and clearly darker than the white of step 2
 JET_PLAIN = C(255, 255, 255, 255)   # step 2: the white jet as drawn (no tint)
-JET_BLUE = C(30, 120, 255, 255)     # step 3: a clear blue, about 4.7:1 on the button fill
+JET_BLUE = C(*HUMAN_FADE_BLUE, 255)  # step 3: the same light blue as the driver-steering arc, about 10.5:1 on the button fill
 JET_GREEN = C(80, 235, 30, 255)     # step 4: a vivid leaf green, the same as its ring
 JET_TINTS = {"enabled": JET_SLATE, "linked": JET_PLAIN, "ready": JET_BLUE, "driving": JET_GREEN}
 JET_RING_PX = 5   # the ring's width round the button at 124 px, scaled with it and never under 2 px (so 2 px on the 40 px comma 4 button)
