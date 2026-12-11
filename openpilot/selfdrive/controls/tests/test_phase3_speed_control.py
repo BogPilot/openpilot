@@ -185,7 +185,7 @@ class TestAp1Stalk(unittest.TestCase):
     self.engage(ctl, sm, 20.0, 45 * MPH, rwd=True)               # set 50
     self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 46 * MPH, places=3)   # first tap: 44.7 mph -> 45, +1
     run(ctl, sm, 10.0, 20.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 35 * MPH, places=3)    # later deep down, car slowed to 40: 40 - 5
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 35 * MPH, places=3)    # later deep down, car slowed to 40: previous 5 below 40
     run(ctl, sm, 10.0, 18.0)
     self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, up=True, spd=4), 40 * MPH, places=3)    # later deep up: 35 -> 40
     run(ctl, sm, 10.0, 22.4)

@@ -14,8 +14,8 @@ from opendbc.car.tesla_ap1.slc_raise import prev_5_ms
 V_CRUISE = 20.0 * 1.0      # m/s planner/DI set while the stalk set is "ours" to compare against
 V_EGO = 20.0
 V_LATCH = 45 * sc.MPH_TO_MS   # v6: a tip / no-stalk engage latches vEgo in whole mph (20 m/s = 44.7 mph -> 45)
-V_UP5 = 50 * sc.MPH_TO_MS     # a first deep up tap at 20 m/s: the travel speed 45 + 5
-V_DN5 = 40 * sc.MPH_TO_MS     # a first deep down tap at 20 m/s: the travel speed 45 - 5
+V_UP5 = 50 * sc.MPH_TO_MS     # a first deep up tap at 20 m/s: the next 5 above the travel speed 45
+V_DN5 = 40 * sc.MPH_TO_MS     # a first deep down tap at 20 m/s: the previous 5 below the travel speed 45
 
 
 def frames(seconds):
@@ -293,7 +293,7 @@ class TestEngagedSlcTapLatch(unittest.TestCase):
   """Engaged in SLC (after a pull): a tap leaves SLC and latches until the next pull (e.g. a school zone)."""
 
   def slc_then_down_to(self, ctl, sm, limit, target_mph):
-    """Pull into SLC, then one deep down tap while the car travels at target_mph + 5: the set latches target_mph (it was a
+    """Pull into SLC, then one deep down tap while the car travels at target_mph + 5 (target a multiple of 5): the set latches target_mph (it was a
     loop of deep taps stepping 30-25-20-15 from the SLC set). The car is back at V_EGO afterwards; the set holds."""
     off(ctl, sm, 0.1, limit, rwd=True)
     long_on(ctl, sm, 0.5, limit)
@@ -309,7 +309,7 @@ class TestEngagedSlcTapLatch(unittest.TestCase):
     self.assertAlmostEqual(out, 13 * MPH, places=3)   # DN_1ST at 14 mph latches 14 - 1 (was -1 from the SLC set: 29)
     self.assertGreater(ctl.holdoff.tip_ms, 0.0)
     self.assertEqual(ctl.holdoff.engage_kind, "tap")
-    self.assertAlmostEqual(self.slc_then_down_to(make(), Sm(), 25 * MPH, 14), 14 * MPH, places=3)  # DN_2ND at 19: 19 - 5 = 14 (was 25)
+    self.assertAlmostEqual(self.slc_then_down_to(make(), Sm(), 25 * MPH, 15), 15 * MPH, places=3)  # DN_2ND at 20: previous 5 = 15 (was 25)
 
   def test_latched_limit_increase_never_raises_set(self):
     ctl, sm = make(), Sm()

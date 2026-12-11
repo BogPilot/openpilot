@@ -21,12 +21,14 @@ Engage / tip policy (simplified):
     accelPressed / decelPressed / resumePressed), not 10 ms buttonEvents —
     bogpilot_vcruise samples at 20 Hz and misses short holds.
   - While engaged and moving, the first stalk UP or DN tap leaves SLC and latches the current travel speed
-    (a whole display unit, tap_travel_latch_ms) plus a step in the direction of the tap: light +-1, deep +-5
-    (first_tap_set_ms). A light tap that reaches the deep detent while still held is upgraded to +-5 once; a
+    (a whole display unit, tap_travel_latch_ms) moved in the direction of the tap: light +-1, deep to the next / previous
+    multiple of 5 strictly above / below it, as stock openpilot and Tesla TACC (first_tap_set_ms). A light tap that
+    reaches the deep detent while still held is upgraded to that multiple of 5 once; a
     held first tap does not repeat. Later taps follow the standard up/down steps from that tap latch: light +-1 on the
     press, then +-1 every 0.2 s after 0.35 s while held; deep to the next / previous 5,
     no repeat. If CSC or a lead has already slowed the car below that tap latch, a later DOWN tap sets the
-    current travel speed -1 (light) or -5 (deep) when the standard step would stay above that; a later UP tap
+    current travel speed -1 (light) or the previous multiple of 5 below it (deep) when the standard step would stay
+    above that; a later UP tap
     always steps up from its latch and never lowers the set (UP_TAP_MAY_PULL_DOWN_TO_TRAVEL).
     A tap with the gas pressed, first or later, latches the current (pressed) travel speed, no step.
     Whatever controls the set (SLC, CSC, a lead, Experimental, a forced stop).
@@ -69,18 +71,18 @@ V_CRUISE_UNSET_MS = V_CRUISE_UNSET_KPH * CV.KPH_TO_MS
 V_CRUISE_MAX_MPH = 145.0 * CV.KPH_TO_MPH
 
 # Driver rule: the first stalk tap up or down while moving latches the CURRENT travel speed plus a step in the direction of
-# the tap (light +-1, deep +-5 display units, first_tap_set_ms), at once, on every legacy Tesla (AP1 Model S and Model X
+# the tap (light +-1 display unit, deep to the next / previous multiple of 5, first_tap_set_ms), at once, on every legacy Tesla (AP1 Model S and Model X
 # openpilot long here, Pre-AP pedal in selfdrive/car/cruise.py through the same helpers), on the comma 3X and comma 4 alike,
 # whatever is controlling the speed. A held first tap does not repeat. The latch holds through posted limits until a stalk
 # pull re-arms SLC. Only a planner forced stop may slow the car below it.
 TAP_LATCHES_CURRENT_SPEED = True
 LATCH_MIN_MS = 0.1   # below this the car is stopped: the standstill tap rules stay (latching 0 would be no set)
 FIRST_TAP_LIGHT_UNITS = 1   # first moving tap, light detent: travel speed +-1 display unit
-FIRST_TAP_DEEP_UNITS = 5    # first moving tap, deep detent: travel speed +-5 display units
+FIRST_TAP_DEEP_UNITS = 5    # first moving tap, deep detent: the next / previous multiple of 5 display units
 FIRST_TAP_MIN_MS = 1.0 * CV.MPH_TO_MS   # lowest set a first down tap can reach (same floor as Ap1RaiseHoldoff.TIP_MIN_MS)
 # A later UP tap, when CSC or a lead has already slowed the car below the tap latch: False = the tap steps up from the latch
 # like any other up tap and never lowers the set (a lead slowing the car then cannot ratchet the set down with each up tap).
-# True = the tap sets travel +1 / +5 instead (the later-tap rule of the down taps), which can lower the set. Open question.
+# True = the tap sets travel +1 / the next 5 instead (the later-tap rule of the down taps), which can lower the set. Open question.
 UP_TAP_MAY_PULL_DOWN_TO_TRAVEL = False
 
 
@@ -179,15 +181,24 @@ def tap_travel_latch_ms(v_ego_ms: float, is_metric: bool = False) -> float | Non
 
 
 def first_tap_set_ms(travel_ms: float, direction: int, deep: bool, is_metric: bool = False) -> float:
-  """The set the first moving stalk tap gives: the travel speed (already a whole display unit, tap_travel_latch_ms) plus
-  1 (light) or 5 (deep) display units up, or minus them down. Up is capped at the cruise maximum. Down never goes below
-  FIRST_TAP_MIN_MS and never above the travel speed (a crawl under that floor keeps the travel speed)."""
+  """The set the first moving stalk tap gives, from the travel speed in a whole display unit (tap_travel_latch_ms).
+  Light: +1 / -1 display unit. Deep: the next multiple of 5 above (up) or the previous multiple of 5 below (down), as the
+  stock openpilot long press (ceil / floor to 5) and Tesla TACC: 50..54 up -> 55, 50 down -> 45, 52 down -> 50 (km/h
+  multiples in metric). Up is capped at the cruise maximum. Down never goes below FIRST_TAP_MIN_MS and never above the
+  travel speed (a crawl under that floor keeps the travel speed)."""
   travel = float(travel_ms)
-  units = FIRST_TAP_DEEP_UNITS if deep else FIRST_TAP_LIGHT_UNITS
-  step = float(units) * (CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS)
-  if int(direction) >= 0:
-    return min(travel + step, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
-  return min(travel, max(travel - step, FIRST_TAP_MIN_MS))
+  unit = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
+  up = int(direction) >= 0
+  if deep:
+    w = int(math.floor(round(travel / unit, 4) + 0.5))
+    m = FIRST_TAP_DEEP_UNITS
+    target = (w // m + 1) * m if up else (w - m if w % m == 0 else (w // m) * m)
+    new = float(target) * unit
+  else:
+    new = travel + (FIRST_TAP_LIGHT_UNITS if up else -FIRST_TAP_LIGHT_UNITS) * unit
+  if up:
+    return min(new, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
+  return min(travel, max(new, FIRST_TAP_MIN_MS))
 
 
 def next_5_ms(speed_ms: float, round_whole: bool = False, is_metric: bool = False) -> float:
@@ -325,7 +336,7 @@ class Ap1RaiseHoldoff:
     # Travel speed acknowledged by the first tap latch, or by a later tap pulled down to travel.
     self._travel_ref_ms = 0.0
     # The travel speed a first moving tap latched, while that press is still down (0 = not a first-tap press). Lets a light
-    # first tap that reaches the deep detent upgrade to travel +-5, and stops a held first tap from repeating.
+    # first tap that reaches the deep detent upgrade to the next / previous 5, and stops a held first tap from repeating.
     self._first_tap_travel_ms = 0.0
 
   @property
@@ -375,7 +386,7 @@ class Ap1RaiseHoldoff:
 
   def _latch_tap(self, v_ego_ms: float, direction: int = 1, deep: bool = False) -> bool:
     """Engaged tap while moving: the current travel speed (tap_travel_latch_ms) plus the first-tap step in the tap's
-    direction, light +-1 or deep +-5 (first_tap_set_ms). A light tap stays open to one upgrade to +-5 while the lever is
+    direction, light +-1 or deep to the next / previous 5 (first_tap_set_ms). A light tap stays open to one deep upgrade while the lever is
     still held (update); a held first tap never repeats. False while stopped; the caller keeps the standstill rules.
     The caller resets the travel reference and the first-tap marker when this turns out to be a later tap."""
     latched = tap_travel_latch_ms(v_ego_ms, self.is_metric)
@@ -393,9 +404,9 @@ class Ap1RaiseHoldoff:
                                 direction: int = 1, units: int = FIRST_TAP_LIGHT_UNITS) -> float:
     """Later taps keep the standard step, unless the car is already slower than the tap latch
     (CSC or a lead slowing it) and the standard step would stay above the travel speed. Then a DOWN tap takes the
-    travel speed minus the tap's step (1 light, 5 deep), so the set cannot stay above the speed the car is doing. An UP tap keeps
+    travel speed -1 (light) or the previous multiple of 5 below it (deep), so the set cannot stay above the speed the car is doing. An UP tap keeps
     its standard step from the latch and never lowers the set, so a car slowing behind a lead cannot ratchet the
-    set down with each up tap (UP_TAP_MAY_PULL_DOWN_TO_TRAVEL switches that to travel +1 / +5).
+    set down with each up tap (UP_TAP_MAY_PULL_DOWN_TO_TRAVEL switches that to travel +1 / the next 5).
 
     The travel speed recorded when the tap latch was made, or when a later tap was pulled down
     to travel, is the acknowledged travel. If the car is not slower than that, the set is above
@@ -411,7 +422,7 @@ class Ap1RaiseHoldoff:
       if int(direction) > 0 and not UP_TAP_MAY_PULL_DOWN_TO_TRAVEL:
         return stepped
       if stepped > travel + 1e-3:
-        # The standard step would stay above the travel speed: the travel speed +-1 / +-5 instead.
+        # The standard step would stay above the travel speed: from the travel speed instead (+-1, or the next / previous 5).
         self._travel_ref_ms = travel
         return min(stepped, first_tap_set_ms(travel, direction, units >= FIRST_TAP_DEEP_UNITS, self.is_metric))
     return stepped
@@ -494,7 +505,7 @@ class Ap1RaiseHoldoff:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
         elif self._latch_tap(v_ego_ms, 1, tip_full):
-          # Moving: the first tap leaves SLC and latches the travel speed +1 (light) or +5 (deep). A later up tap follows
+          # Moving: the first tap leaves SLC and latches the travel speed +1 (light) or the next 5 above it (deep). A later up tap follows
           # the standard step from that tap latch (light +1, deep to the next 5). A later light hold may repeat +1.
           # With the gas pressed the tap keeps the pressed travel speed (no step).
           if prev_latch > 0.0 and not gas_pressed:
@@ -542,8 +553,8 @@ class Ap1RaiseHoldoff:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
         elif self._latch_tap(v_ego_ms, -1, tip_full):
-          # Moving: the first down tap leaves SLC and latches the travel speed -1 (light) or -5 (deep) (SLC 30 at 14 mph
-          # -> 13 or 9). A later down tap follows the standard step from that tap latch (light -1, deep to the previous
+          # Moving: the first down tap leaves SLC and latches the travel speed -1 (light) or the previous 5 below it (deep)
+          # (SLC 30 at 14 mph -> 13 or 10). A later down tap follows the standard step from that tap latch (light -1, deep to the previous
           # 5), not the travel speed again (latch 22 -> deep 20 -> deep 15). A later light hold may repeat -1.
           # With the gas pressed the tap keeps the pressed travel speed, never a step below it.
           if prev_latch > 0.0 and not gas_pressed:
@@ -575,7 +586,7 @@ class Ap1RaiseHoldoff:
           self._tip_upgraded = False
       rpt_events = self._tip_rpt.update(1 if up_pressed else (-1 if decel_pressed else 0), tip_full, dt)
       if self._tip_press_active and not self._tip_upgraded and self._first_tap_travel_ms > 0.0:
-        # First moving tap still held: a light tap that reaches the deep detent becomes travel +-5 once; a held light tap
+        # First moving tap still held: a light tap that reaches the deep detent becomes the next / previous 5 once; a held light tap
         # never repeats.
         if tip_full:
           self.tip_ms = min(first_tap_set_ms(self._first_tap_travel_ms, self.tip_dir, True, self.is_metric), self.V_CRUISE_MAX_MS)
