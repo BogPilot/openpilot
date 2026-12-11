@@ -45,11 +45,11 @@ STOCK_REQ_MAX = 1.0       # m/s^2: a stock lead that already asks for more braki
 
 RP_MODEL_PROB = 0.001     # mark on leadOne.modelProb: radar priority lead, not camera confirmed
 RP_DECEL_CAP = 1.5        # m/s^2: strongest braking the lead-derived plan may ask for while the mark is present
-# Candidate (bend event 2026-12-10, local only): a close marked lead may use the planner's full braking. Default off until
-# approved. When the braking needed to stop GAP_M behind the marked lead exceeds RP_URGENT_REQ, or its time to collision is under
-# RP_URGENT_TTC_S, the cap rises from RP_DECEL_CAP to RP_URGENT_CAP at RP_URGENT_RAMP (1.5 -> 3.5 m/s^2 in 0.25 s), and falls back
-# at RP_URGENT_RELEASE once the lead is no longer urgent or no longer marked. Only ever allows more braking; never adds acceleration.
-RP_URGENT_ENABLED = False
+# A close marked lead may use the planner's full braking (bend event 2026-12-10); on by default. When the braking needed to stop
+# GAP_M behind the marked lead exceeds RP_URGENT_REQ, or its time to collision is under RP_URGENT_TTC_S, the cap rises from
+# RP_DECEL_CAP to RP_URGENT_CAP at RP_URGENT_RAMP (1.5 -> 3.5 m/s^2 in 0.25 s), and falls back at RP_URGENT_RELEASE once the lead is
+# no longer urgent or no longer marked. Only ever allows more braking; never adds acceleration.
+RP_URGENT_ENABLED = True
 RP_URGENT_REQ = 1.2           # m/s^2
 RP_URGENT_TTC_S = 3.0
 RP_URGENT_CAP = 3.5           # m/s^2: stock ACCEL_MIN (panda active floor -3.52)

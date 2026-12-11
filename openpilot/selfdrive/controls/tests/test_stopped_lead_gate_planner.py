@@ -11,7 +11,8 @@ from openpilot.selfdrive.controls.tests.test_radar_priority_planner import run
 SLG = slg.SLG_MODEL_PROB
 
 
-def test_stopped_lead_braking_is_capped_at_1_5_and_matches_radar_priority():
+def test_stopped_lead_braking_is_capped_at_1_5_and_matches_radar_priority(monkeypatch):
+  monkeypatch.setattr(rp, "RP_URGENT_ENABLED", False)   # the plain cap; the close-lead ramp is tested next
   lead = (30.0, 0.0)                               # stopped car 98 ft ahead at 45 mph: needs hard braking
   stock, marked, rp_marked = run(lead, 1.0), run(lead, SLG), run(lead, rp.RP_MODEL_PROB)
   assert stock[:5].min() < -rp.RP_DECEL_CAP - 0.2
@@ -19,6 +20,14 @@ def test_stopped_lead_braking_is_capped_at_1_5_and_matches_radar_priority():
   # already does for a Radar Priority lead (more braking, never less)
   assert marked[:45].min() >= -rp.RP_DECEL_CAP - 1e-6 and marked.min() < -1.0
   assert np.all(marked <= rp_marked + 1e-9) and np.all(marked >= stock - 1e-9)
+
+
+def test_close_stopped_lead_ramps_past_the_cap_but_never_past_stock():
+  lead = (30.0, 0.0)                               # stopped car 98 ft ahead at 45 mph: needs hard braking
+  stock, marked = run(lead, 1.0), run(lead, SLG)
+  assert rp.RP_URGENT_ENABLED
+  assert marked.min() < -rp.RP_DECEL_CAP - 0.5 and marked.min() >= -rp.RP_URGENT_CAP - 1e-6
+  assert np.all(marked >= stock - 0.05) and np.all(marked <= 1e-6)   # 0.05: the planner's stopping ramp may differ a little at the -3.5 clip
 
 
 def test_far_stopped_lead_brakes_gently_and_never_accelerates():
