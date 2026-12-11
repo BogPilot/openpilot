@@ -156,28 +156,102 @@ class TestLeadLockOn(unittest.TestCase):
         setattr(self.lead, field, value)
         self.assertIsNone(self.update())
       setattr(self.lead, field, original)
-    for d in (-1, 0, 101):
+    for d in (-1, 0):
       self.lead.dRel = d
       self.assertIsNone(self.update())
 
-  def test_invalid_path_and_depth(self):
-    for points in ([], [[0, 0, 0]], [[0, 0, 0], [0, 0, 0]],
-                   [[0, 0, 0], [100, 0, float("nan")]], [[100, 0, 0], [0, 0, 0]]):
-      self.renderer._path.raw_points = points
-      # Select NaN height at lead distance in the NaN case.
-      if len(points) == 2 and points[-1][0] == 100:
-        self.lead.dRel = 100
-      self.assertIsNone(self.update())
+  def test_stopped_car_flat_path_still_gets_a_box(self):
+    # Stopped: the model path does not advance, every point is at the car. The box uses the last point's height.
+    self.renderer._path.raw_points = [[0., 0., 0.2]] * 33
+    self.lead.dRel = 6.
+    target = self.update()
+    self.assertIsNotNone(target)
+    self.renderer._map_to_screen.assert_called_once_with(6., -2., 0.2 + 1.2)
+    self.assertEqual(target.box, self.style.lead_lock_box(1080., 650., 6., 2160., 1080., 0))
+
+  def test_creeping_short_path_lead_beyond_path_end(self):
+    # Creeping at about 3 mph: the path ends near 4.3 m (14 ft) and the car is 15 m (50 ft) ahead.
+    self.renderer._path.raw_points = [[0., 0., 0.], [1.5, 0., 0.1], [3., 0., 0.2], [4.3, 0., 0.3]]
+    self.lead.dRel = 15.
+    self.assertIsNotNone(self.update())
+    self.renderer._map_to_screen.assert_called_once_with(15., -2., 0.3 + 1.2)
+    # A lead beyond the end of a long path (the old 100 m limit) is drawn too.
     self.setUp()
+    self.lead.dRel = 101.
+    self.assertIsNotNone(self.update())
+    self.renderer._map_to_screen.assert_called_once_with(101., -2., 1. + 1.2)
+
+  def test_degenerate_path_falls_back_to_ground_height(self):
+    # Same as stock: no usable path height means the camera height alone, never a hidden box.
+    for points in ([], [[0, 0, 0]], [[0, 0, float("nan")]]):
+      with self.subTest(points=points):
+        self.setUp()
+        self.renderer._path.raw_points = points
+        self.assertIsNotNone(self.update())
+        self.renderer._map_to_screen.assert_called_once_with(30., -2., 1.2)
+    # A path that is not increasing uses the last point at or before the lead, as stock does.
+    self.setUp()
+    self.renderer._path.raw_points = [[0., 0., 0.1], [40., 0., 9.], [10., 0., 0.4], [5., 0., 0.7]]
+    self.assertIsNotNone(self.update())
+    self.renderer._map_to_screen.assert_called_once_with(30., -2., 0.7 + 1.2)
+    # Every point beyond the lead: the first point.
+    self.setUp()
+    self.renderer._path.raw_points = [[50., 0., 0.5], [60., 0., 0.9]]
+    self.assertIsNotNone(self.update())
+    self.renderer._map_to_screen.assert_called_once_with(30., -2., 0.5 + 1.2)
+
+  def test_invalid_depth_and_height_still_hide(self):
     for depth in (-1., 0., float("nan")):
       self.renderer._car_space_transform[2] = [depth, 0, 0]
       self.assertIsNone(self.update())
+    self.setUp()
+    self.renderer._path_offset_z = float("nan")
+    self.assertIsNone(self.update())
+
+  def test_very_close_lead_sits_on_the_bottom_edge(self):
+    # The road contact point is below the picture (about 2 m ahead): the box rests on the bottom edge.
+    for cy in (1075., 1080., 1200.):
+      with self.subTest(cy=cy):
+        self.renderer._map_to_screen.return_value = (1080., cy)
+        self.lead.dRel = 3.
+        target = self.update()
+        self.assertIsNotNone(target)
+        self.assertEqual(target.box.y + target.box.height, 1080. - 8)
+        self.assertEqual(target.box, self.style.lead_lock_box(1080., cy, 3., 2160., 1080., 0))
+    # The composer keeps and paints it (nothing reserves that spot).
+    layer = module.make_layer()
+    layer.lock = self.lock
+    frame = NS(model_renderer=self.renderer, sm=self.sm, started_frame=50, redesign=True,
+               engaged=True, longitudinal=True, hide_lead_marker=False, full_alert=False, mici=False, keepouts=[])
+    self.assertTrue(layer.enabled(frame))
+    rl = NS(begin_scissor_mode=Mock(), end_scissor_mode=Mock())
+    with patch.dict(sys.modules, pyray=rl):
+      self.assertEqual(layer.draw(frame), self.lock.target.box)
+    self.style.paint_lead_lock.assert_called_once()
+
+  def test_lead_below_stock_clip_region_still_rests_on_the_bottom_edge(self):
+    # Stock projection returns None far below the picture; the same matrix puts the contact point at (1080, 3000).
+    self.renderer._map_to_screen.return_value = None
+    self.renderer._car_space_transform = [[1080, 0, 0], [3000, 0, 0], [1, 0, 0]]
+    self.lead.dRel = 3.
+    target = self.update()
+    self.assertIsNotNone(target)
+    self.assertEqual(target.box, self.style.lead_lock_box(1080., 3000., 3., 2160., 1080., 0))
+    self.assertEqual(target.box.y + target.box.height, 1080. - 8)
+    # Off to the side or above the picture it stays hidden.
+    self.renderer._car_space_transform = [[-1080, 0, 0], [3000, 0, 0], [1, 0, 0]]
+    self.assertIsNone(self.update())
+    self.renderer._car_space_transform = [[1080, 0, 0], [-10, 0, 0], [1, 0, 0]]
+    self.assertIsNone(self.update())
 
   def test_projection_bounds_no_edge_invention(self):
-    for point in (None, (float("nan"), 650), (-1, 650), (2161, 650), (1080, -1),
-                  (1080, 1081), (1080, 20), (0, 650)):
+    for point in (None, (float("nan"), 650), (-1, 650), (2161, 650), (1080, -1), (1080, 20), (0, 650),
+                  (2160, 650), (1080, float("inf"))):
       self.renderer._map_to_screen.return_value = point
       self.assertIsNone(self.update(), point)
+    # Only the bottom may run past the picture (checked above), never a side.
+    self.renderer._map_to_screen.return_value = (1080., 5000.)
+    self.assertIsNotNone(self.update())
 
   def test_c3x_and_c4_resize_coordinate_offsets(self):
     self.assertIsNotNone(self.update())
