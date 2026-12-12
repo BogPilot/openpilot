@@ -26,7 +26,7 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
   mode is chosen. If the link drops or lags while engaged, the comma says TAKE CONTROL and keeps driving on the small model, still engaged.
 - The comma must be powered by the car (the harness or its own power port), never by the computer. While the mode is USB computer or Android or iPhone, Jetlink
   holds the USB port, so ADB over USB is not available.
-- Jetlink has only been tested by its authors on the comma 4. The comma 3X shares the kernel and is expected to work but is untested.
+- Jetlink works on both the comma 4 and the comma 3X. BogPilot takes its GPS from the Tesla's own bus, so a computer or phone on the comma 3X's USB-C port does not cost it GPS.
 
 ## What BogPilot changed
 
