@@ -7,11 +7,12 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.egl import init_egl, create_egl_image, destroy_egl_image, bind_egl_image_to_texture, EGLImage
+from openpilot.system.ui.lib.egl import init_egl, create_egl_image, destroy_egl_image, bind_egl_image_to_texture, EGLImage, StaleFrameFd
 from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.ui_state import ui_state
 
 CONNECTION_RETRY_INTERVAL = 0.2  # seconds between connection attempts
+STALE_FRAME_RECONNECT_INTERVAL = 1.0  # minimum seconds between reconnects caused by a stale frame fd
 
 VERSION = """
 #version 300 es
@@ -92,6 +93,11 @@ class CameraView(Widget):
     # EGL resources
     self.egl_images: dict[int, EGLImage] = {}
     self.egl_texture: rl.Texture | None = None
+    # Last image drawn. It stays alive outside egl_images when the cache is flushed (_last_egl_orphaned),
+    # so a frame that cannot be imported redraws it instead of leaving the view blank
+    self._last_egl_image: EGLImage | None = None
+    self._last_egl_orphaned: bool = False
+    self._last_stale_reconnect: float = -STALE_FRAME_RECONNECT_INTERVAL
 
     self._placeholder_color: rl.Color | None = None
 
@@ -240,11 +246,19 @@ class CameraView(Widget):
 
     # Create EGL image if needed
     if egl_image is None:
-      egl_image = create_egl_image(self.frame.width, self.frame.height, self.frame.stride, self.frame.fd, self.frame.uv_offset)
+      try:
+        egl_image = create_egl_image(self.frame.width, self.frame.height, self.frame.stride, self.frame.fd, self.frame.uv_offset)
+      except StaleFrameFd:
+        self._handle_stale_frame_fd()
+        egl_image = None
+
       if egl_image:
         self.egl_images[idx] = egl_image
       else:
-        return
+        # Keep showing the last good image instead of a blank view
+        egl_image = self._last_egl_image
+        if egl_image is None:
+          return
 
     # Update texture dimensions to match current frame
     self.egl_texture.width = self.frame.width
@@ -252,11 +266,55 @@ class CameraView(Widget):
 
     # Bind the EGL image to our texture
     bind_egl_image_to_texture(self.egl_texture.id, egl_image)
+    self._set_last_egl_image(egl_image)
 
     # Render with shader
     rl.begin_shader_mode(self.shader)
     rl.draw_texture_pro(self.egl_texture, src_rect, dst_rect, rl.Vector2(0, 0), 0.0, rl.WHITE)
     rl.end_shader_mode()
+
+  def _set_last_egl_image(self, egl_image: EGLImage) -> None:
+    old = self._last_egl_image
+    if old is egl_image:
+      return
+    if old is not None and self._last_egl_orphaned:
+      destroy_egl_image(old)
+    self._last_egl_image = egl_image
+    self._last_egl_orphaned = False
+
+  def _flush_egl_images(self, keep_last: bool = False) -> None:
+    """Destroy the cached EGL images. keep_last keeps the last drawn one alive so it can still be drawn."""
+    last = self._last_egl_image
+    for image in self.egl_images.values():
+      if keep_last and image is last:
+        self._last_egl_orphaned = True
+      else:
+        destroy_egl_image(image)
+    self.egl_images = {}
+
+    if not keep_last:
+      if last is not None and self._last_egl_orphaned:
+        destroy_egl_image(last)
+      self._last_egl_image = None
+      self._last_egl_orphaned = False
+
+  def _handle_stale_frame_fd(self) -> None:
+    """A frame's fd is closed, so the cached images belong to a dead buffer ring: flush them and reconnect."""
+    self._flush_egl_images(keep_last=True)
+
+    # Bounded, so a camerad that stays broken or down does not cause a tight reconnect loop
+    now = rl.get_time()
+    if now - self._last_stale_reconnect < STALE_FRAME_RECONNECT_INTERVAL:
+      return
+    self._last_stale_reconnect = now
+
+    cloudlog.warning(f"Stale frame fd on {self._name} stream {self._stream_type}, reconnecting")
+    client = VisionIpcClient(self._name, self._stream_type, conflate=True)
+    self.last_connection_attempt = now
+    if client.connect(False) and client.num_buffers:
+      # Reconnected: keep the last frame and image up until the next frame arrives
+      self.available_streams = client.available_streams(self._name, block=False)
+    self.client = client  # if not connected yet, _ensure_connection keeps retrying at CONNECTION_RETRY_INTERVAL
 
   def _render_textures(self, src_rect: rl.Rectangle, dst_rect: rl.Rectangle) -> None:
     """Render using texture copies"""
@@ -356,9 +414,7 @@ class CameraView(Widget):
 
     # Clean up EGL resources
     if COMMA_HARDWARE:
-      for data in self.egl_images.values():
-        destroy_egl_image(data)
-      self.egl_images = {}
+      self._flush_egl_images()
 
 
 if __name__ == "__main__":
