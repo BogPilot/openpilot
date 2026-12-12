@@ -5,132 +5,42 @@
   <img src="docs/media/bogpilot_logo_dark.png" alt="BogPilot" width="200">
 </picture>
 
-# BogPilot Jetlink test branch
+# BogPilot for legacy Tesla Model S and Model X
 
-`bogpilot-tesla-jetlink`: BogPilot for legacy Tesla Model S and Model X, with the large driving model running on a computer plugged into the comma.
+openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
 
 </div>
 
 BogPilot is a community fork of FrogPilot, which is a fork of openpilot. It is not a comma product. You are always
 responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
-> [!CAUTION]
-> **This is an experimental alpha test branch.** Jetlink is off by default. Jetlink itself has been tested by its
-> authors on the comma 4 only. The BogPilot additions on this branch (the Jetlink Model page, the comma download, the
-> early warp and the no-GPS icon) are new and are being tested now. For everyday driving use `bogpilot-tesla`.
-> Report problems in GitHub Issues.
+> [!IMPORTANT]
+> **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
+> It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
+> Install URL: `installer.bogpilot.app/bogpilot-tesla`
+>
+> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
+> Pre-Autopilot Model S are untested on the comma 4.
+>
+> Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
+>
+> **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
+> For a comma 3 and an AP1 Model S, use the `bogpilot-tesla-0.9.7` branch (AGNOS 10.1):
+> `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
 
-## What Jetlink is
+> [!WARNING]
+> **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
+> If you try either, expect problems and report them in GitHub Issues.
+> The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
+> the supported device for every car in the table below.
 
-openpilot normally drives on the small driving model that runs on the comma itself. With Jetlink, a computer plugged
-into the comma's USB-C port runs openpilot's larger driving model on every camera frame and sends the plan back to the
-comma. The computer can be a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an iPhone or Android phone
-running the Jetlink app. The computer side and its setup guides are in the Jetlink project
-([github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink)).
+| comma 3X | comma 4 |
+|---|---|
+| [![BogPilot on the comma 3X at night: a car passes on the right at over 100 mph (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c3x_pass.png)](docs/media/bogpilot_ui_demo_comma3x_regen_bar_github.mp4) | [![BogPilot on the comma 4 in daytime traffic, following a lead car (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c4_pass.png)](docs/media/bogpilot_ui_demo_comma4_regen_bar_github.mp4) |
+| At night, a car passes on the right at over 100 mph. | Daytime traffic, following a lead car. |
 
-How it behaves on the road:
-- The big model takes over only while openpilot is not engaged. The comma tells you when it is ready, and a short
-  moment where you cannot engage follows turning Jetlink on.
-- If the link drops or lags while engaged, the comma says **TAKE CONTROL**, stays engaged and carries on with the small
-  model.
-- The comma must be powered by the car (the harness or its own power port), never by the computer. While Jetlink is on
-  it holds the USB port, so ADB over USB is not available.
-- With Jetlink set to Off, no Jetlink process runs and the car drives exactly as on the other BogPilot branches.
-
-## Supported hardware and test order
-
-1. **comma 4 first.** This is where Jetlink has been tested, and it is the first device to test this branch on.
-2. **comma 3X next.** It shares the comma 4's kernel and is expected to work, but it is untested. When you test on a
-   comma 3X, use a shielded USB-C cable with ferrite cores on it.
-
-Both devices need AGNOS 19.9. The cars are the same as on `bogpilot-tesla` (see [Supported cars](#supported-cars) below);
-on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
-
-## Install
-
-**If your comma already runs BogPilot (easiest):**
-1. Park with the car off and the comma on Wi-Fi.
-2. Settings > Software > Target Branch > SELECT > `bogpilot-tesla-jetlink`.
-3. Tap Check, wait for the download, then Install. The comma restarts.
-4. Settings > Software should now show branch `bogpilot-tesla-jetlink`.
-
-**On a new or reset comma:** the installer link for this branch is not set up yet. Install
-`installer.bogpilot.app/bogpilot-tesla-fix` first, then switch with Target Branch as above. On a new comma 4, keep it on
-Wi-Fi and powered through the AGNOS 19.9 update on the first start (see [docs/comma4_install.md](docs/comma4_install.md)).
-
-**Turning Jetlink on:** with the car off and the computer or phone plugged into the comma's USB-C port, open Settings >
-Developer > **Jetlink** and pick the mode that matches what is plugged in. On the comma 3X, step with - and +; on the
-comma 4, tap the card to go to the next mode.
-- **Off:** the default.
-- **USB computer or Android:** a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an Android phone.
-- **iPhone:** an iPhone or iPad. An iPhone app cannot use a raw USB link, so in this mode the comma puts a small
-  network link on the cable for the phone to reach. **iPhone users: pick iPhone.** The USB mode never links with an
-  iPhone.
-- **Wi-Fi:** an iPhone over its Personal Hotspot, for testing. It is set over SSH, so the picker never sets it. If it
-  was set that way, the row shows Wi-Fi, and stepping off it is fine.
-
-A change made with the car on is saved at once and takes effect after the car restarts; turning Jetlink on or off is refused while
-openpilot is engaged. Anything other than Off counts as on for the status line and the JETLINK
-MODEL page below.
-
-## The Jetlink Model page and the status line
-
-- **Status line (comma 3X and comma 4):** under the Jetlink row in Developer settings, a read-only line reads
-  `Big model: <name>, <state>`. It shows only while Jetlink is not Off.
-- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is not Off. The comma 4
-  has the same page.
-  - **Now:** the same text as the status line.
-  - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
-    computer, or else Jetlink's own default. A change is confirmed first, can be made with the car on too (it is used after the car restarts), and is
-    used from the next time the computer loads a model.
-  - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
-    never checks on its own.
-  - **Comma download** and **Download on cellular:** see below.
-
-## Model download on the comma
-
-When the computer is offline and does not have the picked model, the comma can download it on its own connection and
-hand it to the computer over USB.
-- **Car off only.** A download is refused while the car is on, and stops at once when the car turns on.
-- **Wi-Fi unless you allow cellular.** On a metered connection (cellular or a phone hotspot) it waits until you turn on
-  **Download on cellular** (off by default). Models are about 0.8 to 1.8 GB.
-- **Keeps 6 GB free.** A download that would leave less than 6 GB free is refused or stopped.
-- **Cancel and resume.** CANCEL stops the download and holds it, and the button changes to RESUME. RESUME carries on
-  from where it stopped instead of starting over. A held download stays held after a restart until you tap RESUME.
-- The download state shows on the Comma download row, the status line and the Now row.
-
-## Early warp
-
-Settings > Developer > **Jetlink early warp** is **on by default on this test branch**. It starts preparing each camera
-frame for the big model before the frame is complete, which shortens the delay on the link. It does something only
-while Jetlink is on and the big model is driving, and then it costs some CPU and GPU time on the comma. With Jetlink off
-it costs nothing. Turn it off to compare.
-
-## No-GPS icon
-
-While driving, a crossed-out GPS icon shows after 5 s with no usable GPS fix, next to the screen recorder button on the
-comma 3X and in the lower right of the road view on the comma 4. The red slash blinks. It goes away once a fix has held
-for 2 s, and it never shows offroad. It matters because Curve Speed Control's map corner speeds need GPS: while the icon
-shows, those corner speeds may be missing or out of date, so take corners with extra care. Display only. On a fresh
-install, the comma follows the GPS receiver setting saved on its first boot, so the icon still clears once GPS locks.
-
-## Safety
-
-The big model plans within the same limits as every other driving model. It never takes the car above your set speed or
-above a tapped (latched) speed. Only your foot on the gas can take the car above them, and when you let off the car
-settles back to the set speed. A test on this branch runs a big-model plan that asks for far more than the set speed
-through the real longitudinal planner and checks that the car never passes it. Jetlink's setup on the comma never touches
-the panda or its safety code.
-
-## Network use with Jetlink on
-
-When the link is set up, the comma fetches Jetlink's model list and the big model's files. The computer side downloads
-models too. Nothing is sent about the car, the driver or your drives. With Jetlink set to Off, none of this happens.
-
----
-
-The rest of this page is the general BogPilot information. Everything outside Jetlink and the no-GPS icon matches the
-`bogpilot-tesla` branch.
+*BogPilot on a legacy Model S, shown on the comma 3X and the comma 4 screens, with the new regen bar in the pedal gauge
+(replay, signs and plates blurred). Click a picture for the video.*
 
 ## Supported cars
 
@@ -164,10 +74,76 @@ depend on these numbers.
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
 
-## BogPilot features in this build
+## What's new
 
-This branch is built on `bogpilot-tesla`. Its full notes, newest first, are in `RELEASES.md`, and every change from the
-references is listed in `docs/tesla/DIVERGENCES.md`.
+This list covers the work since the last update of this branch, newest first. Full notes are in `RELEASES.md`, and
+every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
+
+### Latest build
+- **Faster steering turn-in (AP1 Model S, AP1 Model X and Pre-AP).** Between about 5 and 65 mph the wheel now turns in
+  to a corner faster, for example 44 deg/s at 34 mph and 28 deg/s at 45 mph (both were 15 deg/s), so openpilot follows
+  corners it can take comfortably and asks you to take over less often. It stays inside the stock lateral jerk limit
+  and the panda's limits. At highway speed the wheel returns toward center more gently (about 20 deg/s at 55 mph
+  instead of 40).
+- **Steering comes back sooner after you touch the wheel (AP1 and Pre-AP).** After a pause from your hands on the
+  wheel, steering resumes once the hands-on level drops to 1 with low torque for 0.3 s, which helps in corners. Each
+  steering session starts from the measured wheel angle, so the first command after a pause is no longer refused.
+- **First engage no longer dropped (AP1 Model S and Model X).** A stalk pull at the start of a drive is no longer
+  cancelled by a brief blip; a real refusal still cancels a fraction of a second later.
+- **Cruise stalk taps (AP1 Model S and Model X with openpilot longitudinal, Pre-AP with the Comma Pedal).** The first
+  tap up or down, light or deep, sets your current speed and leaves the Speed Limit Controller. Later taps step
+  normally: a light tap changes the set by 1 (hold it to keep stepping), a deep tap goes to the next or previous 5,
+  and up taps keep stepping from a set you already raised. If Curve Speed Control or a lead car has slowed you below
+  the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
+  pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
+  openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
+- **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal).** A car ahead in
+  your lane, moving at 9 mph or more, that the radar has followed steadily and that you are closing on is used as the
+  lead when the camera misses it or has its distance wrong. It can only add braking, at most 1.5 m/s² until the camera
+  confirms it, and while it closes fast inside about 330 ft the cruise plan stops asking for acceleration. A far
+  camera-only lead that a steady radar track confirms is no longer dropped. The optional radar-only close in-lane lead
+  (off by default) now works when turned on.
+- **Adaptive Accel Near Lead is on by default (AP1 Model S, AP1 Model X and Pre-AP Model S, on the comma 3X and the
+  comma 4).** Close behind a slower car it eases the acceleration so the car does not surge toward it and then brake.
+  This update turns it on once, even if you had it off; if you turn it off again, it stays off.
+- **Smoother stops and set speed changes (AP1 and Pre-AP with openpilot longitudinal).** Stopped behind a car, the
+  brake is no longer let go and re-applied while the car ahead's speed reading jitters, and the launch waits until the
+  car ahead has been moving off for 0.75 s. A down tap or lower set speed that leaves you above the new set stops the
+  acceleration at once; braking still ramps in smoothly. On AP1, no drive torque is carried into a braking plan.
+- **Pre-AP with the Comma Pedal.** A pedal whose readings freeze for more than 1 s counts as not responding, and the
+  panda checks every pedal frame, so a bad frame is never taken as a gas press. Engaging right after you let go of the
+  accelerator no longer regens first: speed control picks up from your press. After the engage ramp, acceleration
+  stays within your driving personality's limit. Curve Speed Control may use full regen, down to your Pedal Regen
+  Limit, when a curve needs it, and the "Brake if needed" alert asks you to brake if regen is not enough. That alert
+  has its own Regen Limit Volume row in the Alert Volume Controller (Pre-AP only).
+- **Engage and disengage chimes play once (AP1 and Pre-AP).** When a stalk pull, stalk cancel, brake or accelerator
+  press would play the same sound twice within 3 s, only the first plays. Disengages and faults openpilot starts
+  itself always keep their sound. With the Alert Volume Controller on, Prompt and Warning alerts never play quieter
+  than the automatic volume.
+- **Map Curve Speed brakes for a bend on time (AP1 and Pre-AP).** When the map lowers the speed for a bend you are
+  already approaching, the car keeps counting down to that bend instead of treating it as a new one further away, so
+  curve braking starts about 1 s sooner.
+- **No more repeating 'cruise control unavailable' popup (AP1 Model S and Model X).** In rain or with a dirty
+  windshield, the car's popup and beeps no longer come back every second while openpilot drives.
+- **Forced stops** show a countdown ("Stopping in 150 ft"), then "Holding at a forced stop" until you press the gas or
+  Resume. **Green Light and Lead Departed** now work at most stops.
+- **comma 4:** the driver camera shows in reverse, as on the comma 3X; the speed pill shows the orange curve speed
+  slot; Custom Log Upload Stats (off by default) can show on the home screen; the steering arc no longer grows tall at
+  large angles; and the personality and screen recorder buttons have bigger tap areas. The installer no longer stops
+  at 10% on a new or freshly flashed comma 4.
+- **comma 3X sidebar:** the MODELD box is removed. The CPU box taps through CPU and GPU, and the onroad middle box
+  through Vehicle, CPU and GPU.
+- **Driver steering arc (comma 3X and comma 4):** the color fade now runs from 120° to the 260° marker, so the yellow
+  is spread out instead of flashing by.
+- **Pre-AP Bosch radar retrofit:** Flip Radar and Radar Offset are kept in the settings backup with the other radar
+  settings.
+- **Installer and boot image:** a stalled download is retried, a failed install shows the reason and returns to setup,
+  and the BogPilot boot image shows from the first boot.
+- **Lighter on the device:** the car, radar, alert and screen processes do less work on the busy cores, settings and
+  learned values are written to storage less often, and a comma with no SIM no longer retries the modem every 1.6 s.
+  Nothing changes in how the car drives.
+- **New panda firmware** (updates itself once on the first start after updating): the unrestricted debug mode is
+  removed.
 
 ### AP1 Model X
 - openpilot longitudinal is on by default on a detected AP1 Model X, with engage from a stop, the Model S comfort
@@ -224,9 +200,7 @@ references is listed in `docs/tesla/DIVERGENCES.md`.
   writing heartbeat files, the stalk Experimental Mode switch and Auto Height settings save without holding up the car
   or the screen, and driving logs stay lined up with the video when a new segment starts.
 
-## Other BogPilot branches
-
-To leave this test branch, use Target Branch, or a fresh install with these installer links.
+## Install
 
 Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -235,11 +209,105 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
 
    Testing branches: `installer.bogpilot.app/bogpilot-tesla-fix` (alpha, new fixes land here first) and
    `installer.bogpilot.app/bogpilot-tesla-preap-alpha` (Pre-AP alpha).
-2. After install, check that Settings > Software shows the branch you picked.
+2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install
 it on a comma 3X that is already on AGNOS 19.9.
+
+## Jetlink (experimental, off by default)
+
+Jetlink is off by default. Jetlink itself has been tested by its authors on the comma 4 only, and the BogPilot additions
+for it (the Jetlink Model page, the comma download, the early warp) are new. Report problems in GitHub Issues.
+
+### What Jetlink is
+
+openpilot normally drives on the small driving model that runs on the comma itself. With Jetlink, a computer plugged
+into the comma's USB-C port runs openpilot's larger driving model on every camera frame and sends the plan back to the
+comma. The computer can be a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an iPhone or Android phone
+running the Jetlink app. The computer side and its setup guides are in the Jetlink project
+([github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink)).
+
+How it behaves on the road:
+- The big model takes over only while openpilot is not engaged. The comma tells you when it is ready, and a short
+  moment where you cannot engage follows turning Jetlink on.
+- If the link drops or lags while engaged, the comma says **TAKE CONTROL**, stays engaged and carries on with the small
+  model.
+- The comma must be powered by the car (the harness or its own power port), never by the computer. While Jetlink is on
+  it holds the USB port, so ADB over USB is not available.
+- With Jetlink set to Off, no Jetlink process runs and the car drives exactly as it does without Jetlink.
+
+### Supported hardware
+
+1. **comma 4 first.** This is where Jetlink has been tested.
+2. **comma 3X next.** It shares the comma 4's kernel and is expected to work, but it is untested. When you test on a
+   comma 3X, use a shielded USB-C cable with ferrite cores on it.
+
+Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
+on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
+
+### Turning Jetlink on
+
+With the car off and the computer or phone plugged into the comma's USB-C port, open Settings >
+Developer > **Jetlink** and pick the mode that matches what is plugged in. On the comma 3X, step with - and +; on the
+comma 4, tap the card to go to the next mode.
+- **Off:** the default.
+- **USB computer or Android:** a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an Android phone.
+- **iPhone:** an iPhone or iPad. An iPhone app cannot use a raw USB link, so in this mode the comma puts a small
+  network link on the cable for the phone to reach. **iPhone users: pick iPhone.** The USB mode never links with an
+  iPhone.
+- **Wi-Fi:** an iPhone over its Personal Hotspot, for testing. It is set over SSH, so the picker never sets it. If it
+  was set that way, the row shows Wi-Fi, and stepping off it is fine.
+
+A change made with the car on is saved at once and takes effect after the car restarts; turning Jetlink on or off is refused while
+openpilot is engaged. Anything other than Off counts as on for the status line and the JETLINK
+MODEL page below.
+
+### The Jetlink Model page and the status line
+
+- **Status line (comma 3X and comma 4):** under the Jetlink row in Developer settings, a read-only line reads
+  `Big model: <name>, <state>`. It shows only while Jetlink is not Off.
+- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is not Off. The comma 4
+  has the same page.
+  - **Now:** the same text as the status line.
+  - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
+    computer, or else Jetlink's own default. A change is confirmed first, can be made with the car on too (it is used after the car restarts), and is
+    used from the next time the computer loads a model.
+  - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
+    never checks on its own.
+  - **Comma download** and **Download on cellular:** see below.
+
+### Model download on the comma
+
+When the computer is offline and does not have the picked model, the comma can download it on its own connection and
+hand it to the computer over USB.
+- **Car off only.** A download is refused while the car is on, and stops at once when the car turns on.
+- **Wi-Fi unless you allow cellular.** On a metered connection (cellular or a phone hotspot) it waits until you turn on
+  **Download on cellular** (off by default). Models are about 0.8 to 1.8 GB.
+- **Keeps 6 GB free.** A download that would leave less than 6 GB free is refused or stopped.
+- **Cancel and resume.** CANCEL stops the download and holds it, and the button changes to RESUME. RESUME carries on
+  from where it stopped instead of starting over. A held download stays held after a restart until you tap RESUME.
+- The download state shows on the Comma download row, the status line and the Now row.
+
+### Early warp
+
+Settings > Developer > **Jetlink early warp** is **on by default**. It starts preparing each camera
+frame for the big model before the frame is complete, which shortens the delay on the link. It does something only
+while Jetlink is on and the big model is driving, and then it costs some CPU and GPU time on the comma. With Jetlink off
+it costs nothing. Turn it off to compare.
+
+### Jetlink safety
+
+The big model plans within the same limits as every other driving model. It never takes the car above your set speed or
+above a tapped (latched) speed. Only your foot on the gas can take the car above them, and when you let off the car
+settles back to the set speed. A test runs a big-model plan that asks for far more than the set speed
+through the real longitudinal planner and checks that the car never passes it. Jetlink's setup on the comma never touches
+the panda or its safety code.
+
+### Network use with Jetlink on
+
+When the link is set up, the comma fetches Jetlink's model list and the big model's files. The computer side downloads
+models too. Nothing is sent about the car, the driver or your drives. With Jetlink set to Off, none of this happens.
 
 ## Features and defaults
 
@@ -259,6 +327,11 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
   longitudinal is active. The regen bar fills in a straight line up to the car's peak regen (42 kW on a single motor
   Model S; front plus rear motor on dual motor cars), and flashes light blue when openpilot asks for more regen than
   the motor can give. Display only.
+
+  | Regen bar, comma 3X (12 s clip) | Regen bar, comma 4 |
+  |---|---|
+  | [![The regen bar on the comma 3X while openpilot slows for a lead car (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c3x_regen.png)](docs/media/bogpilot_ui_regen_clip_comma3x_github.mp4) | [![The regen bar on the comma 4 while openpilot slows in traffic (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c4_regen.png)](docs/media/bogpilot_ui_demo_comma4_regen_bar_github.mp4) |
+
 - **Human-Like Acceleration** (BogPilot > Driving Controls > Gas / Brake > Longitudinal Tuning, default On on the AP1
   Model S, AP1 Model X and Pre-AP Model S with openpilot longitudinal): eases the throttle at low set speeds and as
   you near the set speed. Turn it off if you want acceleration closer to the stock profile. Braking is not affected.
@@ -295,7 +368,6 @@ Read this before you drive.
 ## Privacy
 
 BogPilot does not register with comma servers and does not upload driving data to comma by default.
-With Jetlink on, see [Network use with Jetlink on](#network-use-with-jetlink-on) above.
 
 ## Credits
 
@@ -308,9 +380,6 @@ With Jetlink on, see [Network use with Jetlink on](#network-use-with-jetlink-on)
   in form, and the reference for the AP1 cluster, pedal calibration and radar behavior.
 - BogPilot 0.9.7 (`bogpilot-tesla-0.9.7`): Pre-AP CAN definitions and the first Pre-AP port.
 - mapd map data by pfeiferj (MIT).
-- Jetlink by Zeph Leggett (MIT, [github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink), see `jetlink/LICENSE`):
-  the comma side that runs the large driving model on an attached computer, vendored unmodified in `jetlink/` (see
-  `jetlink/UPSTREAM.md` and `docs/jetlink.md`).
 - Beta tester **IRIT-able** (GitHub, fork `github.com/IRIT-able/bogpilot-openpilot`) contributed Pre-AP fixes.
   On Nov 5 2026 they fixed the Comma Pedal sensor bit layout (GAS_SENSOR state and counter nibbles), engaging only on a stalk pull, and re-arming on a new pull. BogPilot took those fixes in; the sensor layout and the panda re-arm on a new pull are still in this code, while the engagement logic has since been rewritten.
   On Nov 17 2026 they contributed five more Pre-AP fixes, which BogPilot merged with only small wording changes: the first pull engages without "Press Set to Engage", the Steering only banner times out, the radar status shows which fault bits are set, the Donor VIN entry row, and a fix for a stall on the first engage.
