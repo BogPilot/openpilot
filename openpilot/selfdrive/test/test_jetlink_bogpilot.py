@@ -33,37 +33,15 @@ class FakeParams(dict):
 
 # ---------------------------------------------------------------- download rules
 
-def ok_free(_):
-  return 100 * GB
-
-
 @pytest.mark.parametrize("params,state", [
-  ({"IsOffroad": False}, dl.CAR_ON),
-  ({"IsOffroad": True, dl.PAUSED_KEY: True}, dl.PAUSED),
-  ({"IsOffroad": True, "NetworkMetered": True}, dl.WAIT_WIFI),
-  ({"IsOffroad": True, "NetworkMetered": True, dl.CELLULAR_KEY: True}, None),
-  ({"IsOffroad": True}, None),
+  ({dl.PAUSED_KEY: True}, dl.PAUSED),
+  ({}, None),
+  ({"IsOffroad": False}, None),                         # driving does not hold a download
+  ({"NetworkMetered": True}, None),                     # neither does a metered (cellular or hotspot) connection
 ])
-def test_check_rules(tmp_path, params, state):
+def test_check_rules(params, state):
   p = FakeParams(params)
-  assert dl.check(p.get, GB, tmp_path / "m.onnx", free=ok_free)[0] == state
-
-
-def test_check_keeps_six_gb_free(tmp_path):
-  p = FakeParams({"IsOffroad": True})
-  dest = tmp_path / "m.onnx"
-  assert dl.check(p.get, 2 * GB, dest, free=lambda _: 8 * GB)[0] is None              # 8 - 2 = 6 left: allowed
-  state, why = dl.check(p.get, 2 * GB, dest, free=lambda _: 8 * GB - 1)
-  assert state == dl.LOW_SPACE and "6 GB" in why
-
-
-def test_check_counts_the_part_already_downloaded(tmp_path):
-  p = FakeParams({"IsOffroad": True})
-  dest = tmp_path / "m.onnx"
-  with open(str(dest) + ".part", "wb") as f:
-    f.truncate(1 << 20)
-  # 6 GB + (size - part) exactly: allowed only because the .part counts
-  assert dl.check(p.get, 2 << 20, dest, free=lambda _: 6 * GB + (1 << 20))[0] is None
+  assert dl.check(p.get)[0] == state
 
 
 class FakeModels:
@@ -98,8 +76,7 @@ def fake(tmp_path, params, **kw):
   return m
 
 
-def test_guard_runs_and_shows_progress(tmp_path, monkeypatch):
-  monkeypatch.setattr(dl, "free_bytes", ok_free)
+def test_guard_runs_and_shows_progress(tmp_path):
   p = FakeParams({"IsOffroad": True})
   m = fake(tmp_path, p)
   seen = []
@@ -108,19 +85,7 @@ def test_guard_runs_and_shows_progress(tmp_path, monkeypatch):
   assert p[dl.STATE_KEY]["state"] == dl.DONE
 
 
-@pytest.mark.parametrize("params,state", [({"IsOffroad": False}, dl.CAR_ON), ({"IsOffroad": True, "NetworkMetered": True}, dl.WAIT_WIFI),
-                                          ({"IsOffroad": True, dl.PAUSED_KEY: True}, dl.PAUSED)])
-def test_guard_holds_without_downloading(tmp_path, monkeypatch, params, state):
-  monkeypatch.setattr(dl, "free_bytes", ok_free)
-  p = FakeParams(params)
-  m = fake(tmp_path, p)
-  with pytest.raises(dl.DownloadHeld):
-    m.fetch()
-  assert m.calls == [] and p[dl.STATE_KEY]["state"] == state
-
-
 def test_cancel_stops_a_running_download_and_keeps_it_held(tmp_path, monkeypatch):
-  monkeypatch.setattr(dl, "free_bytes", ok_free)
   monkeypatch.setattr(dl, "CHECK_EVERY_S", 0.0)
   p = FakeParams({"IsOffroad": True})
   m = fake(tmp_path, p)
@@ -133,16 +98,6 @@ def test_cancel_stops_a_running_download_and_keeps_it_held(tmp_path, monkeypatch
   assert p[dl.STATE_KEY]["state"] == dl.PAUSED
   p[dl.PAUSED_KEY] = False      # Resume
   assert m.fetch() == tmp_path / "m.onnx"
-
-
-def test_car_on_mid_download_stops_it(tmp_path, monkeypatch):
-  monkeypatch.setattr(dl, "free_bytes", ok_free)
-  monkeypatch.setattr(dl, "CHECK_EVERY_S", 0.0)
-  p = FakeParams({"IsOffroad": True})
-  m = fake(tmp_path, p)
-  with pytest.raises(RuntimeError):
-    m.fetch(progress=lambda f: p.update(IsOffroad=False) if f >= 0.25 else None)
-  assert p[dl.STATE_KEY]["state"] == dl.CAR_ON
 
 
 def test_a_model_already_here_is_not_checked(tmp_path):
@@ -230,7 +185,7 @@ def test_download_rules_only_in_the_provisioning_run(monkeypatch):
   import sys
   from jetlink.openpilot.models import Models
   calls = []
-  monkeypatch.setattr(dl, "install", lambda: calls.append(1) or True)
+  monkeypatch.setattr(dl, "install", lambda **kw: calls.append(1) or True)
   jetlink_adapter.adapter()
   assert calls == []
   main = types.ModuleType("__main__")
@@ -294,9 +249,9 @@ def test_model_value_unavailable(monkeypatch):
 
 
 def test_a_held_download_shows(monkeypatch, fresh):
-  monkeypatch.setattr(jetlink_ui, "_read_download", lambda: {"state": dl.WAIT_WIFI, "msg": "waiting for Wi-Fi (cellular downloads are off)"})
-  assert jetlink_ui.model_value() == "Cinque Terre V3, waiting for Wi-Fi"
-  assert jetlink_ui.download_held().startswith("waiting for Wi-Fi")
+  monkeypatch.setattr(jetlink_ui, "_read_download", lambda: {"state": dl.PAUSED, "msg": "cancelled; tap Resume to carry on"})
+  assert jetlink_ui.model_value() == "Cinque Terre V3, cancelled"
+  assert jetlink_ui.download_held().startswith("cancelled")
 
 
 def test_warp_switch_defaults_on():
@@ -556,7 +511,7 @@ def test_short_names_and_states():
   assert picker.short("No date") == "No date"
   assert picker.shown_name(snap()) == "Default" and picker.shown_name(snap("b")) == "B"
   assert picker.download_state(None) == "not needed"
-  assert picker.download_state({"state": dl.WAIT_WIFI, "msg": "long words"}) == dl.WAIT_WIFI
+  assert picker.download_state({"state": dl.PAUSED, "msg": "long words"}) == dl.PAUSED
   assert picker.download_state({"state": dl.DOWNLOADING, "msg": "downloading 1 of 9 MB"}) == "downloading 1 of 9 MB"
 
 
@@ -575,3 +530,17 @@ def test_the_page_is_in_the_menu_and_hidden_with_the_link_off(monkeypatch):
   monkeypatch.setattr(jetlink_adapter, "link_on_cached", lambda: True)
   assert pill.visible() is True
   assert onroad_policy.PAGE_CLASS[picker.PAGE_KEY] == onroad_policy.REBOOT
+
+
+def test_guard_holds_a_cancelled_download_without_downloading(tmp_path):
+  p = FakeParams({dl.PAUSED_KEY: True})
+  m = fake(tmp_path, p)
+  with pytest.raises(dl.DownloadHeld):
+    m.fetch()
+  assert m.calls == [] and p[dl.STATE_KEY]["state"] == dl.PAUSED
+
+
+def test_guard_downloads_while_the_car_is_on_and_on_a_metered_connection(tmp_path):
+  p = FakeParams({"IsOffroad": False, "NetworkMetered": True})
+  m = fake(tmp_path, p)
+  assert m.fetch() == tmp_path / "m.onnx" and p[dl.STATE_KEY]["state"] == dl.DONE

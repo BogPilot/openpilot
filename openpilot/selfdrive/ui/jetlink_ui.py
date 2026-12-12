@@ -175,7 +175,7 @@ def warp_on(params) -> bool:
 
 def status_line(params) -> str:
   """Jetlink's own words for what it is doing, '' with the link off, at most one lookup a second. A comma-side download
-  that BogPilot's rules hold (car on, no Wi-Fi, low space, cancelled) shows as 'download: <why>'."""
+  that was cancelled shows as 'download: <why>'."""
   if not is_on(params):
     return ""
   st = snapshot()

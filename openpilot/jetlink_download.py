@@ -1,18 +1,18 @@
-"""BogPilot's rules for Jetlink's comma-side big-model download (the fallback when the attached computer is offline).
+"""BogPilot's Cancel / Resume and download status for Jetlink's comma-side big-model download (the fallback when the attached
+computer is offline).
 
-Jetlink (jetlink/openpilot/provision.py) downloads the picked big model on the comma only when the computer has no copy and
-cannot fetch it itself, then hands it over USB. The transfer resumes from its .part file (jetlink/registry/lfs.py), and the
-manager's daemon stops a provisioning run at the onroad transition. BogPilot adds, without changing the vendored package:
+Jetlink (jetlink/openpilot/provision.py and, since 0.11.0, jetlink/openpilot/fetch.py) downloads the picked big model on the
+comma when the computer has no copy and cannot fetch it itself, then hands it over USB. Jetlink's own rules apply unchanged:
+parked or driving, Wi-Fi or cellular, pieces over several connections that resume after a drop, and its own free-space check.
+BogPilot adds, without changing the vendored package:
 
-- car off only: refused while the car is on, and stopped as soon as it turns on;
-- Wi-Fi preferred: held while the connection is metered (cellular), unless JetlinkDownloadCellular is on;
-- free space: refused (or stopped) unless at least MIN_FREE_BYTES stays free after the rest of the download;
-- cancellable: JetlinkDownloadPaused stops a running download and holds new ones until it is cleared (Resume). The .part
-  stays, so Resume carries on where it stopped;
+- cancellable: JetlinkDownloadPaused stops a running download and holds new ones until it is cleared (Resume). The partial
+  download stays, so Resume carries on where it stopped. In the fetch run the held run waits for Resume itself;
 - a visible state: JetlinkDownload (JSON {state, msg, name, size, got, at}) for the status line and the picker page.
 
 install() wraps jetlink.openpilot.models.Models.fetch_shipped_model once per process; jetlink_adapter.adapter() calls it
-only in the provisioning run, which the daemon starts only with the link on, so with the link off it costs nothing.
+only in the provisioning run and the fetch run, which the daemon starts only with the link on, so with the link off it
+costs nothing.
 """
 from __future__ import annotations
 
@@ -20,25 +20,23 @@ import json
 import os
 import time
 
-MIN_FREE_BYTES = 6 * 1024 ** 3
 STATE_KEY = "JetlinkDownload"
 PAUSED_KEY = "JetlinkDownloadPaused"
-CELLULAR_KEY = "JetlinkDownloadCellular"
 CHECK_EVERY_S = 1.0
 
 # states, as the UI shows them
 DOWNLOADING = "downloading"
 DONE = "done"
-WAIT_WIFI = "waiting for Wi-Fi"
-LOW_SPACE = "not enough free space"
 PAUSED = "cancelled"
-CAR_ON = "car on"
 FAILED = "failed"
-HELD = (WAIT_WIFI, LOW_SPACE, PAUSED, CAR_ON)
+HELD = (PAUSED,)
 
 
 class DownloadHeld(Exception):
-  """A download BogPilot's rules do not allow now. The provisioning run logs it and the daemon tries again later."""
+  """A download the user cancelled (until Resume). The provisioning run logs it and the daemon tries again later."""
+
+
+_FETCH_RUN = False  # install(fetch_run=True): this process is Jetlink's fetch run
 
 
 def _truthy(value) -> bool:
@@ -49,11 +47,6 @@ def _truthy(value) -> bool:
   return bool(value)
 
 
-def free_bytes(path) -> int:
-  st = os.statvfs(path)
-  return st.f_bavail * st.f_frsize
-
-
 def part_bytes(dest) -> int:
   try:
     return os.path.getsize(str(dest) + ".part")
@@ -61,25 +54,10 @@ def part_bytes(dest) -> int:
     return 0
 
 
-def check(get, size: int, dest, free=free_bytes) -> tuple[str | None, str]:
-  """(None, '') when a download may run now, else (state, why). `get(key)` reads a param (None when unset)."""
-  offroad = get("IsOffroad")
-  if offroad is not None and not _truthy(offroad):
-    return CAR_ON, "the car is on; the download waits for the car to be off"
+def check(get) -> tuple[str | None, str]:
+  """(None, '') when a download may run now, else (state, why). 'get(key)' reads a param (None when unset)."""
   if _truthy(get(PAUSED_KEY)):
     return PAUSED, "cancelled; tap Resume to carry on"
-  if _truthy(get("NetworkMetered")) and not _truthy(get(CELLULAR_KEY)):
-    return WAIT_WIFI, "waiting for Wi-Fi (cellular downloads are off)"
-  folder = os.path.dirname(str(dest)) or "."
-  try:
-    os.makedirs(folder, exist_ok=True)
-    left = max(int(size or 0) - part_bytes(dest), 0)
-    room = free(folder)
-  except OSError as e:
-    return LOW_SPACE, f"cannot check free space ({e.strerror or e})"
-  if room - left < MIN_FREE_BYTES:
-    need_gb = (left + MIN_FREE_BYTES - room) / 1024 ** 3
-    return LOW_SPACE, f"not enough free space: free {need_gb:.1f} GB more (6 GB must stay free)"
   return None, ""
 
 
@@ -102,28 +80,45 @@ def parse_state(raw) -> dict | None:
 
 
 def guard(fetch):
-  """Wrap Models.fetch_shipped_model with the rules above."""
-  def guarded(self, progress=None, should_stop=None, retrying=None):
+  """Wrap Models.fetch_shipped_model with Cancel / Resume and the download state."""
+  def guarded(self, progress=None, should_stop=None, retrying=None, **kw):
+    # kw: Jetlink 0.11.0's transfer=, block= and delays=, passed through as they came
     model = self.selected_model()
     if model is None or not model.get("oid") or self.has_file(model):
-      return fetch(self, progress=progress, should_stop=should_stop, retrying=retrying)
+      return fetch(self, progress=progress, should_stop=should_stop, retrying=retrying, **kw)
     op = self.op
     dest = self.model_path(model)
     size, name = int(model.get("size") or 0), str(model.get("name") or "")
-    state, why = check(op.get, size, dest)
-    if state is not None:
-      write_state(op.put, state, why, name, size, part_bytes(dest))
-      raise DownloadHeld(why)
+    block = kw.get("block")
     seen: list = [-1e9, None]
 
-    def stop():
-      if should_stop is not None and should_stop():
-        return True
+    def paused() -> bool:
       now = time.monotonic()
       if now - seen[0] >= CHECK_EVERY_S:
         seen[0] = now
-        seen[1] = check(op.get, size, dest)[0]
-      return seen[1] is not None
+        seen[1] = check(op.get)[0] is not None
+      return bool(seen[1])
+
+    state, why = check(op.get)
+    if state is not None:
+      write_state(op.put, state, why, name, size, part_bytes(dest))
+      if not _FETCH_RUN:
+        raise DownloadHeld(why)
+      # the fetch run waits here for Resume, so Resume needs no restart; Jetlink's own stop or network block ends the wait
+      from jetlink.openpilot.fetch import stop_error
+      while check(op.get)[0] is not None:
+        reason = block() if block is not None else None
+        if reason is not None:
+          raise stop_error(reason)
+        time.sleep(CHECK_EVERY_S)
+
+    if _FETCH_RUN:
+      # a cancel mid-download is a stop; the daemon starts the run again, which waits above until Resume
+      kw = {**kw, "block": (lambda: "stopped" if paused() else (block() if block is not None else None))}
+      stopper = should_stop
+    else:
+      def stopper():
+        return (should_stop is not None and should_stop()) or paused()
 
     last = [-(1 << 30)]
 
@@ -138,9 +133,9 @@ def guard(fetch):
     have = part_bytes(dest)
     write_state(op.put, DOWNLOADING, f"downloading {have >> 20} of {size >> 20} MB", name, size, have)
     try:
-      path = fetch(self, progress=told, should_stop=stop, retrying=retrying)
+      path = fetch(self, progress=told, should_stop=stopper, retrying=retrying, **kw)
     except Exception:
-      held, why = check(op.get, size, dest)
+      held, why = check(op.get)
       if held is not None:
         write_state(op.put, held, why, name, size, part_bytes(dest))
       else:
@@ -152,8 +147,11 @@ def guard(fetch):
   return guarded
 
 
-def install() -> bool:
-  """Wrap Jetlink's comma-side download once in this process. False when jetlink is missing."""
+def install(fetch_run: bool = False) -> bool:
+  """Wrap Jetlink's comma-side download once in this process. False when jetlink is missing. fetch_run: this process is
+  Jetlink's fetch run (a cancel waits for Resume inside the run)."""
+  global _FETCH_RUN
+  _FETCH_RUN = bool(fetch_run)
   try:
     from jetlink.openpilot.models import Models
   except Exception:
@@ -162,3 +160,4 @@ def install() -> bool:
   if not getattr(fetch, "__bogpilot_guard__", False):
     Models.fetch_shipped_model = guard(fetch)
   return True
+
