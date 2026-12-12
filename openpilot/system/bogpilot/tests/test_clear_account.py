@@ -83,8 +83,10 @@ def test_cloud_build_is_a_no_op(params):
   assert (params.root / "PairingEmail").exists()
 
 
-def test_this_tree_is_cloud_free():
-  assert ca.is_cloud_free()
+def test_this_tree_is_a_cloud_build():
+  # bogpilot-tesla-connect carries athena and the comma uploader: the Clear saved comma account row stays hidden and
+  # clearing is a no-op here, so the paired account comma connect uses is never removed from this menu
+  assert not ca.is_cloud_free()
 
 
 def test_unknown_key_is_skipped(params):

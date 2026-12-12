@@ -86,7 +86,8 @@ def make_env(monkeypatch, tmp_path):
     # make any import of it fail, so these tests prove the manager never needs it.
     "openpilot.common.bogpilot_settings": None,
     "openpilot.system.manager.process": _module("openpilot.system.manager.process", PythonProcess=_Proc,
-                                                NativeProcess=_Proc, DaemonProcess=_Proc),
+                                                NativeProcess=_Proc, DaemonProcess=_Proc,
+                                                RestartingPythonProcess=_Proc),
     "openpilot.system.bogpilot.osm.supervisor": _module("openpilot.system.bogpilot.osm.supervisor",
                                                         manager_condition=lambda *a: False),
   }
@@ -249,7 +250,8 @@ def test_manager_imports_and_starts_without_bogpilot_settings(monkeypatch, on):
     "openpilot.common.params": _module("openpilot.common.params", Params=FakeParams),
     "openpilot.common.hardware": _module("openpilot.common.hardware", PC=False, COMMA_HARDWARE=True),
     "openpilot.system.manager.process": _module("openpilot.system.manager.process", PythonProcess=_Proc,
-                                                NativeProcess=_Proc, DaemonProcess=_Proc),
+                                                NativeProcess=_Proc, DaemonProcess=_Proc,
+                                                RestartingPythonProcess=_Proc),
     "openpilot.system.bogpilot.osm.supervisor": _module("openpilot.system.bogpilot.osm.supervisor",
                                                         manager_condition=lambda *a: False),
     "openpilot.common.bogpilot_settings": None,
