@@ -217,8 +217,9 @@ it on a comma 3X that is already on AGNOS 19.9.
 
 ## Jetlink (experimental, off by default)
 
-Jetlink is off by default. Jetlink itself has been tested by its authors on the comma 4 only, and the BogPilot additions
-for it (the Jetlink Model page, the comma download, the early warp) are new. Report problems in GitHub Issues.
+Jetlink is off by default. On BogPilot it works on both the comma 4 and the comma 3X: BogPilot takes its GPS from the
+Tesla's own bus, so a computer or phone on the comma's USB-C port does not cost you GPS. The BogPilot additions for
+Jetlink (the Jetlink Model page, the comma download, the early warp) are new. Report problems in GitHub Issues.
 
 ### What Jetlink is
 
@@ -237,11 +238,50 @@ How it behaves on the road:
   it holds the USB port, so ADB over USB is not available.
 - With Jetlink set to Off, no Jetlink process runs and the car drives exactly as it does without Jetlink.
 
+### Get Jetlink for your computer or phone
+
+The computer and phone side comes from the Jetlink project, not from BogPilot. Get it from the Jetlink site,
+[zoompilot.ai/jetlink](https://zoompilot.ai/jetlink/), which has a setup guide for each one. Those guides give the
+settings of the zoompilot fork; on BogPilot, use the Jetlink row in Developer settings (see
+[Turning Jetlink on](#turning-jetlink-on) below).
+
+| Computer or phone | Download and guide | What it needs (from the Jetlink site) | BogPilot Jetlink mode |
+|---|---|---|---|
+| Mac | [Mac app (DMG) on Releases](https://github.com/zoompilot/jetlink/releases/latest) · [Mac guide](https://zoompilot.ai/wiki/jetlink/macos-app/) | Apple silicon, macOS 15 or later. 16 GB memory recommended | USB computer or Android |
+| Linux PC | [Linux PC guide](https://zoompilot.ai/wiki/jetlink/linux-pc/) (terminal installer below) | NVIDIA GeForce RTX 20 series or newer GPU with driver 580 or newer. Ubuntu 22.04 or 24.04 | USB computer or Android |
+| Jetson | [Jetson guide](https://zoompilot.ai/wiki/jetlink/jetson/) (terminal installer below) | Jetson Orin Nano Super Developer Kit (8 GB), a 64 GB or larger microSD card or NVMe SSD, JetPack 7.2.1, and a 12 V power supply | USB computer or Android |
+| iPhone or iPad (experimental) | [Jetlink beta on TestFlight](https://testflight.apple.com/join/DAsYk5sP) · [iPhone and iPad guide](https://zoompilot.ai/wiki/jetlink/iphone-app/) | A USB-C iPhone or iPad with USB 3 (see below), iOS or iPadOS 26.1 or later | iPhone |
+| Android phone (experimental) | [Android APK on Releases](https://github.com/zoompilot/jetlink/releases/latest) · [Android guide](https://zoompilot.ai/wiki/jetlink/android-app/) | Snapdragon 8 Gen 2 or newer with USB 3, Android 12 or later, and a USB 3 hub with USB-C power pass-through | USB computer or Android |
+
+Linux PC and Jetson installer, run in a terminal on that computer:
+
+```
+curl -fsSL https://raw.githubusercontent.com/zoompilot/jetlink/main/install.sh | bash
+```
+
+**Every setup needs** a USB 3 data cable (USB-C to USB-C for a Mac, iPhone or iPad; USB-A to USB-C for a Linux PC or
+Jetson; charge-only cables do not work) and separate power for the comma and the computer or phone.
+
+**Minimum GPU.** The only GPU minimum Jetlink lists is for a Linux PC: an NVIDIA GeForce RTX 20 series or newer, with
+driver 580 or newer. A Mac needs Apple silicon; the Jetson is the Orin Nano Super (8 GB). For a phone, Jetlink lists the
+phone and chip instead of a GPU, says a compatible phone may still be too slow, and asks you to run the app's
+Benchmark before you drive.
+
+**Which USB-C phones work.** Every link in the chain (phone, cable and any hub) must be USB 3.
+- **iPhone:** iPhone 15 Pro and later Pro models, on iOS 26.1 or later. Other USB-C iPhones and the cable in the iPhone
+  box are USB 2.
+- **iPad:** iPad Pro, iPad Air and iPad mini with USB-C, on iPadOS 26.1 or later. iPad (10th generation) and iPad
+  (A16) are USB 2.
+- **Android:** a phone with a Snapdragon 8 Gen 2 or newer, USB 3 and Android 12 or later, connected through a powered
+  USB 3 hub. Jetlink does not list Android models and says phone performance is not established yet.
+- On an iPhone or iPad, keep the Jetlink app on screen and the phone unlocked; switching apps or locking the phone drops
+  the link. The comma does not charge the phone, so use a powered USB 3 hub to keep it charging.
+
 ### Supported hardware
 
-1. **comma 4 first.** This is where Jetlink has been tested.
-2. **comma 3X next.** It shares the comma 4's kernel and is expected to work, but it is untested. When you test on a
-   comma 3X, use a shielded USB-C cable with ferrite cores on it.
+Jetlink works on both the **comma 4** and the **comma 3X**. BogPilot uses the car's GPS from the Tesla bus, so
+plugging Jetlink into the comma 3X's USB-C port does not cost you GPS. On a comma 3X, a shielded USB-C cable with
+ferrite cores on it is a good choice.
 
 Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
 on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
@@ -262,6 +302,27 @@ comma 4, tap the card to go to the next mode.
 A change made with the car on is saved at once and takes effect after the car restarts; turning Jetlink on or off is refused while
 openpilot is engaged. Anything other than Off counts as on for the status line and the JETLINK
 MODEL page below.
+
+### Jetlink icon on the driving screen
+
+While Jetlink is on, a jet in a round button on the driving screen shows how far Jetlink has got. On the comma 3X it
+sits beside the driver monitor icon; on the comma 4 it is a small button above the no-GPS spot. It is hidden while
+Jetlink is Off, and it is display only.
+
+<p align="center">
+  <img src="docs/media/jetlink_icon_states.png" alt="Jetlink icon states: slate grey jet, waiting for a link; white jet, linked and getting the big model ready; light blue jet, big model ready (Chill); green jet in a green ring, big model driving (Chill); orange-yellow jet, big model ready (Experimental); purple jet in a purple ring, big model driving (Experimental)." width="800">
+</p>
+
+| Icon | Color | Ring | Meaning |
+|---|---|---|---|
+| Slate grey jet | `#647280` | no | Jetlink is on, but no computer or phone is linked yet, or the link was lost. The small model drives. |
+| White jet | `#FFFFFF` | no | The computer or phone is linked and is getting the big model ready. The small model drives. |
+| Light blue jet (Chill) | `#5ACDFF` | no | The big model is ready and openpilot is not engaged. Engage to drive on it. |
+| Green jet (Chill) | `#50EB1E` | green | openpilot is engaged and the big model is driving. |
+| Orange-yellow jet (Experimental) | `#FFC43C` | no | The big model is ready in Experimental Mode and openpilot is not engaged. Engage to drive on it. |
+| Purple jet (Experimental) | `#9664FF` | purple | openpilot is engaged in Experimental Mode and the big model is driving. |
+
+A ring means the big model is driving. With no ring, the small model on the comma drives.
 
 ### The Jetlink Model page and the status line
 
