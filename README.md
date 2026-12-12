@@ -275,16 +275,16 @@ MODEL page below.
     used from the next time the computer loads a model.
   - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
     never checks on its own.
-  - **Comma download** and **Download on cellular:** see below.
+  - **Comma download:** see below.
 
 ### Model download on the comma
 
 When the computer is offline and does not have the picked model, the comma can download it on its own connection and
 hand it to the computer over USB.
-- **Car off only.** A download is refused while the car is on, and stops at once when the car turns on.
-- **Wi-Fi unless you allow cellular.** On a metered connection (cellular or a phone hotspot) it waits until you turn on
-  **Download on cellular** (off by default). Models are about 0.8 to 1.8 GB.
-- **Keeps 6 GB free.** A download that would leave less than 6 GB free is refused or stopped.
+- **Any time, on any network.** It runs while the car is parked or driving, over Wi-Fi or mobile data. Models are about
+  0.8 to 1.8 GB, so use Wi-Fi if your plan is limited. It downloads in pieces over several connections and carries on
+  after a dropped connection.
+- **Needs room.** A download is refused when the comma does not have enough free space for the model.
 - **Cancel and resume.** CANCEL stops the download and holds it, and the button changes to RESUME. RESUME carries on
   from where it stopped instead of starting over. A held download stays held after a restart until you tap RESUME.
 - The download state shows on the Comma download row, the status line and the Now row.

@@ -776,14 +776,11 @@ _add("jetlink_model.refresh", "Model list",
      "Fetches Jetlink's model list from the internet. It is fetched only when you tap Refresh; the page never checks on its own.")
 _add("jetlink_model.download", "Comma download",
      "When the computer is offline and does not have the picked model, the device downloads it on its own connection and "
-     "hands it to the computer over USB. Only with the car off (never while the car is on), on Wi-Fi unless Download on cellular is on, and only while at "
-     "least 6 GB stays free. It carries on where it stopped. Cancel stops it and holds it until Resume.")
+     "hands it to the computer over USB. It runs while the car is parked or driving, over Wi-Fi or mobile data, in pieces over several "
+     "connections, and is refused if there is not enough free space. It carries on where it stopped. Cancel stops it and holds it until Resume.")
 _add("jetlink_model.cancel", "Download",
      "Cancel stops a comma download and holds it; Resume lets it carry on from where it stopped.",
      when="Any time. A cancelled download stays held until you tap Resume.")
-_add("JetlinkDownloadCellular", "Download on cellular",
-     "Lets the device download a big model over a cellular connection. Models are about 0.8 to 1.8 GB.",
-     default="Off")
 _add("JetlinkEarlyWarp", "Jetlink early warp",
      "Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
      "link. Only while Jetlink is on and the big model drives.",

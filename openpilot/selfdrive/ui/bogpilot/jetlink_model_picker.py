@@ -5,7 +5,7 @@ Jetlink's model folder), read when the page opens and after an action, never pol
 only when tapped. A pick is written to JetlinkBigModel after a confirm, with the car on too (onroad_policy REBOOT class: the
 reboot prompt once per visit); the running big model never changes during a drive, so a pick is used from the next time the
 computer loads a model, which is the next car start. Default removes the param so Jetlink runs the computer's pick, else its own default. The comma-side download (the fallback when the computer is offline,
-see openpilot/jetlink_download.py) is shown here with Cancel / Resume and the cellular switch.
+see openpilot/jetlink_download.py) is shown here with Cancel / Resume.
 
 The controller is pure Python (no raylib). The layout factory imports raylib only when the page is built; the comma 4 mirrors
 the page through the BogPilot menu's row model.
@@ -35,7 +35,6 @@ REFRESH_TITLE = "Model list"
 REFRESH_LABEL = "REFRESH"
 DOWNLOAD_TITLE = "Comma download"
 DOWNLOAD_BUTTON_TITLE = "Download"
-CELLULAR_TITLE = "Download on cellular"
 CANCEL_LABEL = "CANCEL"
 RESUME_LABEL = "RESUME"
 
@@ -237,12 +236,11 @@ def create_jetlink_model_layout(controller=None):
   from openpilot.selfdrive.ui.bogpilot.gated_actions import MINUS, PLUS, gated_value_step_item
   from openpilot.selfdrive.ui.bogpilot.nesting import indent_under
   from openpilot.selfdrive.ui.bogpilot.toggle_help import attach_help
-  from openpilot.jetlink_download import CELLULAR_KEY
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.system.ui.lib.multilang import tr
   from openpilot.system.ui.widgets import DialogResult, Widget
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
-  from openpilot.system.ui.widgets.list_view import button_item, text_item, toggle_item
+  from openpilot.system.ui.widgets.list_view import button_item, text_item
   from openpilot.system.ui.widgets.scroller_tici import Scroller
 
   params = Params()
@@ -275,11 +273,8 @@ def create_jetlink_model_layout(controller=None):
       self.download = button_item(lambda: tr(DOWNLOAD_BUTTON_TITLE), lambda: tr(RESUME_LABEL if controller.paused() else CANCEL_LABEL),
                                   callback=self._toggle_download)
       attach_help(self.download, "jetlink_model.cancel")
-      self.cellular = toggle_item(lambda: tr(CELLULAR_TITLE), "", params.get_bool(CELLULAR_KEY),
-                                  callback=lambda on: params.put_bool(CELLULAR_KEY, bool(on)))
-      attach_help(self.cellular, CELLULAR_KEY)
-      indent_under(self.download_state, self.download, self.cellular)
-      self.scroller = Scroller([self.now, self.pick, self.refresh, self.download_state, self.download, self.cellular], line_separator=True, spacing=0)
+      indent_under(self.download_state, self.download)
+      self.scroller = Scroller([self.now, self.pick, self.refresh, self.download_state, self.download], line_separator=True, spacing=0)
 
     def _reread(self):
       self.snap = self.controller.snapshot()
@@ -296,7 +291,7 @@ def create_jetlink_model_layout(controller=None):
         self._reread()
 
       prompt = (f"Use {target.name} on the computer? It is used from the next time the computer loads a model; "
-                "if it is not there yet it is downloaded first, with the car off. With the car on it is used after the car restarts.")
+                "if it is not there yet it is downloaded first. With the car on it is used after the car restarts.")
       gui_app.push_widget(ConfirmDialog(tr(prompt), tr("Confirm"), callback=on_result))
 
     def _refresh(self):
