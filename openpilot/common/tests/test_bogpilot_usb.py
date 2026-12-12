@@ -79,5 +79,5 @@ def test_modeld_and_the_model_selector_use_the_same_check():
   root = Path(B.__file__).resolve().parents[1]
   modeld = (root / "selfdrive/modeld/modeld.py").read_text()
   launcher = (root / "common/bogpilot_models/launcher.py").read_text()
-  assert "chestnut_present() or chestnut_cable()" in modeld and "cable_connected()" not in modeld
-  assert "m.chestnut_present() or m.chestnut_cable()" in launcher and "cable_connected()" not in launcher
+  assert "chestnut_present() or (chestnut_cable() and not jetlink_adapter.link_on())" in modeld and "cable_connected()" not in modeld
+  assert "m.chestnut_present() or (m.chestnut_cable() and not jetlink_mode)" in launcher and "cable_connected()" not in launcher

@@ -146,6 +146,9 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     preapEpasNotSteering @116;  # Pre-AP: engaged with lateral wanted, EPAS not ACTIVE for 2 s (unpatched or refusing EPAS). Warning only
     audioAmpFault @117;  # speaker amplifier setup not done for 120 s (deviceState.audioAmpFault): silent permanent warning, never blocks engaging
     audioAmpFaultEscalated @118;  # still not done after 300 s: the same message again, once, for a few seconds (IC chime where the car has a path)
+    jetlinkOffer @119;        # Jetlink: the big model is ready while openpilot is in control
+    jetlinkLost @120;         # Jetlink: the big model's link dropped while in control; the small model drives on
+    jetlinkReady @121;        # Jetlink: the big model drives and engaging is allowed again
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;

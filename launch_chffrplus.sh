@@ -86,6 +86,12 @@ function launch {
     agnos_init
   fi
 
+  # Jetlink, only with its setting on (an install that never turned it on runs nothing here): cut the comma's draw from the
+  # USB-C port so it never runs off the attached computer's port from boot (the daemon only starts about 20 s later)
+  if [ -f /AGNOS ] && [ -f /data/params/d/JetlinkLink ] && [ "$(< /data/params/d/JetlinkLink)" != "0" ]; then
+    sudo -n bash "$DIR/jetlink/comma/jetlink-root.sh" boot /data/params/d/JetlinkLink &
+  fi
+
   # write tmux scrollback to a file
   tmux capture-pane -pq -S-1000 > /tmp/launch_log
 
