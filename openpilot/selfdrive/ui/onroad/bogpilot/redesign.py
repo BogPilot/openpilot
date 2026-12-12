@@ -21,7 +21,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   cap_height, spaced, rect, rect_lrtb, inflate, intersects, overlap_area, clamp, lerp_color, with_alpha,
 )
 from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import HUMAN_FADE_BLUE   # pure module, no window needed
-from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import ORANGE as EXPERIMENTAL_ORANGE, PURPLE as ARC_PURPLE
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import PURPLE as ARC_PURPLE
 
 CAP_RADIUS = 44
 COL_MAX, COL_SPEED, COL_LIMIT = 140, 370, 612
@@ -681,7 +681,7 @@ JET_SLATE = C(100, 114, 128, 255)   # step 1: slate grey, about 3.8:1 on the but
 JET_PLAIN = C(255, 255, 255, 255)   # step 2: the white jet as drawn (no tint)
 JET_BLUE = C(*HUMAN_FADE_BLUE, 255)  # step 3: the same light blue as the driver-steering arc, about 10.5:1 on the button fill
 JET_GREEN = C(80, 235, 30, 255)     # step 4: a vivid leaf green, the same as its ring
-JET_ORANGE = C(*EXPERIMENTAL_ORANGE, 255)          # step 3 in Experimental Mode: the Experimental Mode orange
+JET_ORANGE = C(255, 196, 60, 255)  # step 3 in Experimental Mode: orange-yellow #FFC43C, the upload stats "growing" colour
 JET_PURPLE = C(*ARC_PURPLE, 255)   # step 4 in Experimental Mode: the steering arc purple (150, 100, 255), the Experimental Mode
                                    # border's original colour before it was dimmed for night; about 5.0:1 on the button fill
 JET_TINTS = {"enabled": JET_SLATE, "linked": JET_PLAIN, "ready": JET_BLUE, "driving": JET_GREEN,

@@ -7,7 +7,7 @@ no-GPS spot. Hidden while Jetlink is off. Four steps, so the driver can see how 
            openpilot not engaged: a blue jet, no ring.
   DRIVING  the big model is driving with openpilot engaged: a green jet inside a green ring.
 In Experimental Mode (selfdriveState.experimentalMode) the two big-model steps have their own look, so Chill and Experimental
-read apart at a glance: READY_EXP an orange jet with no ring (the Experimental Mode orange), DRIVING_EXP a purple jet inside a
+read apart at a glance: READY_EXP an orange-yellow jet with no ring (#FFC43C), DRIVING_EXP a purple jet inside a
 purple ring (the Experimental Mode screen border purple). ENABLED and LINKED are the same in both modes.
 
 Pure logic (no pyray): the painter is redesign.paint_jetlink_icon; the comma 4 spot is c4_layout.jetlink_rect.
