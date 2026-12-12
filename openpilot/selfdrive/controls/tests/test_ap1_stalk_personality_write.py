@@ -421,6 +421,9 @@ def test_selfdrived_params_thread_hold_and_screen_change(monkeypatch):
   from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
   store = Store(RELAXED, lose=True)
   store.get_bool = lambda key, block=False: False
+  personality_get = store.get
+  # params_thread also refreshes the big model (Chestnut) params now; this stand-in only stores the personality
+  store.get = lambda key, block=False, return_default=False: None if key == "ChestnutActive" else personality_get(key, block, return_default)
   sd = object.__new__(SelfdriveD)
   sd.params = store
   sd.CP = NS(openpilotLongitudinalControl=True)
