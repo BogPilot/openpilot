@@ -113,6 +113,37 @@ class TestInstall(Base):
     self.assertIsNone(registry.get_entry("hosted", self.root))
     self.assertEqual(self.leftovers(), [])
 
+  def test_park_gate_allows_off_or_park_and_stops_when_the_car_leaves_park(self):
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy as op
+    from openpilot.selfdrive.ui.bogpilot.bogpilot_model_selector import parked_gate
+    warps = {"driving_warp_1344x760": fx.warp_pickle_bytes("driving_warp_1344x760")}
+    try:
+      op.set_state(op.DriveState(started=lambda: True, parked=lambda: True))          # car on, in Park
+      item, table = catalog_item(warps=warps)
+      self.assertTrue(installer.install(item, parked_gate(), Transport(table), self.root).ok)
+
+      op.set_state(op.DriveState(started=lambda: True, parked=lambda: False))         # driving: refused before any request
+      item2, table2 = catalog_item(model_id="hosted2", name="Hosted 2", warps=warps)
+      t2 = Transport(table2)
+      r = installer.install(item2, parked_gate(), t2, self.root)
+      self.assertFalse(r.ok)
+      self.assertIn("or in Park", r.message)
+      self.assertEqual(t2.calls, [])
+
+      checks = []
+
+      def parked():
+        checks.append(1)
+        return len(checks) < 3                           # in Park for the first checks, then the car is shifted out of Park
+      op.set_state(op.DriveState(started=lambda: True, parked=parked))
+      r = installer.install(item2, parked_gate(), Transport(table2), self.root)
+      self.assertFalse(r.ok)
+      self.assertIn("no longer off or in Park", r.message)
+      self.assertIsNone(registry.get_entry("hosted2", self.root))
+      self.assertEqual(self.leftovers(), [])
+    finally:
+      op.set_state(None)
+
   def test_other_hosts_and_unclear_licenses_are_never_requested(self):
     for item, table in (catalog_item(base="https://huggingface.co/x/y/resolve/main"),
                         catalog_item(base="https://github.com/someone-else/models/releases/download/v1"),

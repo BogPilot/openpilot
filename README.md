@@ -215,6 +215,100 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install
 it on a comma 3X that is already on AGNOS 19.9.
 
+## Jetlink (experimental, off by default)
+
+Jetlink is off by default. Jetlink itself has been tested by its authors on the comma 4 only, and the BogPilot additions
+for it (the Jetlink Model page, the comma download, the early warp) are new. Report problems in GitHub Issues.
+
+### What Jetlink is
+
+openpilot normally drives on the small driving model that runs on the comma itself. With Jetlink, a computer plugged
+into the comma's USB-C port runs openpilot's larger driving model on every camera frame and sends the plan back to the
+comma. The computer can be a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an iPhone or Android phone
+running the Jetlink app. The computer side and its setup guides are in the Jetlink project
+([github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink)).
+
+How it behaves on the road:
+- The big model takes over only while openpilot is not engaged. The comma tells you when it is ready, and a short
+  moment where you cannot engage follows turning Jetlink on.
+- If the link drops or lags while engaged, the comma says **TAKE CONTROL**, stays engaged and carries on with the small
+  model.
+- The comma must be powered by the car (the harness or its own power port), never by the computer. While Jetlink is on
+  it holds the USB port, so ADB over USB is not available.
+- With Jetlink set to Off, no Jetlink process runs and the car drives exactly as it does without Jetlink.
+
+### Supported hardware
+
+1. **comma 4 first.** This is where Jetlink has been tested.
+2. **comma 3X next.** It shares the comma 4's kernel and is expected to work, but it is untested. When you test on a
+   comma 3X, use a shielded USB-C cable with ferrite cores on it.
+
+Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
+on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
+
+### Turning Jetlink on
+
+With the car off and the computer or phone plugged into the comma's USB-C port, open Settings >
+Developer > **Jetlink** and pick the mode that matches what is plugged in. On the comma 3X, step with - and +; on the
+comma 4, tap the card to go to the next mode.
+- **Off:** the default.
+- **USB computer or Android:** a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an Android phone.
+- **iPhone:** an iPhone or iPad. An iPhone app cannot use a raw USB link, so in this mode the comma puts a small
+  network link on the cable for the phone to reach. **iPhone users: pick iPhone.** The USB mode never links with an
+  iPhone.
+- **Wi-Fi:** an iPhone over its Personal Hotspot, for testing. It is set over SSH, so the picker never sets it. If it
+  was set that way, the row shows Wi-Fi, and stepping off it is fine.
+
+A change made with the car on is saved at once and takes effect after the car restarts; turning Jetlink on or off is refused while
+openpilot is engaged. Anything other than Off counts as on for the status line and the JETLINK
+MODEL page below.
+
+### The Jetlink Model page and the status line
+
+- **Status line (comma 3X and comma 4):** under the Jetlink row in Developer settings, a read-only line reads
+  `Big model: <name>, <state>`. It shows only while Jetlink is not Off.
+- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is not Off. The comma 4
+  has the same page.
+  - **Now:** the same text as the status line.
+  - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
+    computer, or else Jetlink's own default. A change is confirmed first, can be made with the car on too (it is used after the car restarts), and is
+    used from the next time the computer loads a model.
+  - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
+    never checks on its own.
+  - **Comma download** and **Download on cellular:** see below.
+
+### Model download on the comma
+
+When the computer is offline and does not have the picked model, the comma can download it on its own connection and
+hand it to the computer over USB.
+- **Car off only.** A download is refused while the car is on, and stops at once when the car turns on.
+- **Wi-Fi unless you allow cellular.** On a metered connection (cellular or a phone hotspot) it waits until you turn on
+  **Download on cellular** (off by default). Models are about 0.8 to 1.8 GB.
+- **Keeps 6 GB free.** A download that would leave less than 6 GB free is refused or stopped.
+- **Cancel and resume.** CANCEL stops the download and holds it, and the button changes to RESUME. RESUME carries on
+  from where it stopped instead of starting over. A held download stays held after a restart until you tap RESUME.
+- The download state shows on the Comma download row, the status line and the Now row.
+
+### Early warp
+
+Settings > Developer > **Jetlink early warp** is **on by default**. It starts preparing each camera
+frame for the big model before the frame is complete, which shortens the delay on the link. It does something only
+while Jetlink is on and the big model is driving, and then it costs some CPU and GPU time on the comma. With Jetlink off
+it costs nothing. Turn it off to compare.
+
+### Jetlink safety
+
+The big model plans within the same limits as every other driving model. It never takes the car above your set speed or
+above a tapped (latched) speed. Only your foot on the gas can take the car above them, and when you let off the car
+settles back to the set speed. A test runs a big-model plan that asks for far more than the set speed
+through the real longitudinal planner and checks that the car never passes it. Jetlink's setup on the comma never touches
+the panda or its safety code.
+
+### Network use with Jetlink on
+
+When the link is set up, the comma fetches Jetlink's model list and the big model's files. The computer side downloads
+models too. Nothing is sent about the car, the driver or your drives. With Jetlink set to Off, none of this happens.
+
 ## Features and defaults
 
 A short list of BogPilot specific behaviour. Every setting has help text on the device.

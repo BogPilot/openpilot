@@ -28,7 +28,8 @@ from msgq.visionipc import VisionIpcClient, VisionBuf
 from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
-from openpilot.common.hardware.usb import cable_connected
+from openpilot import jetlink_adapter
+from openpilot.common.bogpilot_usb import chestnut_cable
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -39,6 +40,7 @@ from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, 
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
+from openpilot.selfdrive.modeld.handback_hold import HandbackHold, bad_output_handback
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 
 SEND_RAW_PRED = os.getenv('SEND_RAW_PRED')
@@ -231,7 +233,10 @@ class ModelState:
 def main(demo=False):
   cloudlog.warning("modeld init")
 
-  CHESTNUT = chestnut_compiled() and (chestnut_present() or cable_connected())
+  HOOKS = jetlink_adapter.hooks()
+  # a phone or other USB device on the USB-C cable is not a chestnut (chestnut_cable), and neither is a computer on the
+  # port for Jetlink: count the cable only while Jetlink is off
+  CHESTNUT = chestnut_compiled() and (chestnut_present() or (chestnut_cable() and not jetlink_adapter.link_on()))
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
@@ -296,6 +301,10 @@ def main(demo=False):
   params.put_bool("ChestnutLoading", False)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
+  # before going realtime: the GPU thread it starts would inherit SCHED_FIFO 54 on core 7
+  if HOOKS.prepare(CHESTNUT):
+    # the joining model drives as small_model until the big model is ready
+    model = HOOKS.attach(model, small_model, vipc_client_main.width, vipc_client_main.height)
   config_realtime_process(7, 54)
 
   # messaging
@@ -313,6 +322,7 @@ def main(demo=False):
   frame_id = 0
   last_vipc_frame_id = 0
   run_count = 0
+  handback_hold = HandbackHold()   # Jetlink hand-back warm-up hold (handback_hold.py)
 
   model_transform_main = np.zeros((3, 3), dtype=np.float32)
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
@@ -399,6 +409,7 @@ def main(demo=False):
     run_count = run_count + 1
 
     frame_drop_ratio = frames_dropped / (1 + frames_dropped)
+    model.frame_drop_ratio = frame_drop_ratio   # before model.run(): Jetlink hands a lagging big model back on it
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
@@ -428,8 +439,18 @@ def main(demo=False):
         chestnut_state.big = False
       run_count = 0
       model_output = None
+      handback_hold.reset()   # the big model failed in modeld: the existing failure path, no hold
     mt2 = time.perf_counter()
     model_execution_time = mt2 - mt1
+
+    if HOOKS.handed_over(model):   # after model.run(): a swap or a hand-back stalls a frame or two
+      run_count = 0
+
+    # Jetlink big -> small hand-back: publish the last good big output (modelV2, drivingModelData and cameraOdometry all
+    # come from it) while the small model warms up from its reset history (handback_hold.py). modelV2.big stays False.
+    if model_output is not None:
+      model_output = handback_hold.update(model_output, bool(model.chestnut), time.monotonic(), v_ego,
+                                          bad_output=(not model.chestnut) and handback_hold.prev_big and bad_output_handback(model))
 
     if model_output is not None:
       modelv2_send = messaging.new_message('modelV2')

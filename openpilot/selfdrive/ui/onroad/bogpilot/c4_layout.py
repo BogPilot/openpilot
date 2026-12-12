@@ -68,6 +68,18 @@ REC_D = 40
 REC_SRC_D = 124                              # style.REC_DIAMETER (wide layout)
 REC_HIT = (456, 168, 536, 240)               # tap target, 80 x 72 to the screen edge (see PERSONALITY_HIT)
 
+# No-GPS icon (no usable GPS fix, onroad): the wide layout's paint_no_gps_indicator at the record button's 40 px, in the
+# lower right of the camera view beside the record button (the personality button's spot, mirrored). Display only.
+NOGPS_CX, NOGPS_CY = VIEW_W - 28, 212
+NOGPS_D = 40
+
+# Jetlink status icon (a jet; hidden while Jetlink is off): the same 40 px button, in the column above the no-GPS spot, in
+# the camera view's lower right beside the record button. Display only. Clear of the record tap zone (starts at y 168) and of
+# the confidence ball, which travels the whole side panel.
+JETLINK_CX, JETLINK_CY = VIEW_W - 28, 148
+JETLINK_D = 40
+JETLINK_GLYPH_FRAC = 0.66                    # glyph size inside the 40 px disc (the 3X uses 0.60)
+
 # Tap vs drag: the stock scroller turns any press that moves more than 12 px (1 mm) into a page swipe. A press that
 # starts in a tap zone must move this far before it counts as a swipe (a swipe across the screen is hundreds of px).
 TAP_DRAG_PX = 40
@@ -168,6 +180,16 @@ def record_ring_recording():
   (rr = d / 2 - 3, stroke 5, square d * 0.35 with radius 7), scaled the same way."""
   k = REC_D / REC_SRC_D
   return REC_D / 2 - 3 * k, 5 * k, REC_D * 0.35, 7 * k
+
+
+def nogps_rect():
+  r = NOGPS_D / 2
+  return (NOGPS_CX - r, NOGPS_CY - r, NOGPS_CX + r, NOGPS_CY + r)
+
+
+def jetlink_rect():
+  r = JETLINK_D / 2
+  return (JETLINK_CX - r, JETLINK_CY - r, JETLINK_CX + r, JETLINK_CY + r)
 
 
 def in_rect(r, x, y) -> bool:

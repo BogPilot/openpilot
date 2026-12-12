@@ -6,6 +6,7 @@ from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car import DT_CTRL
 from opendbc.car.tesla_ap1.blindspot import Ap1Blindspot, frames_from_vl_all
+from opendbc.car.tesla_ap1.car_gps import CarGps
 from opendbc.car.tesla_ap1.brake_level import BRAKE_LEVEL_MAX_AGE_S, DI_BRAKE_STATE_MAX_AGE_S, brake_level, brake_pedal_state
 from opendbc.car.tesla_ap1.cluster import CLUSTER_ADDRS, COUNTER_SIGNALS, MSG_NAMES
 from opendbc.car.tesla_ap1.hso import ap1_driver_input
@@ -100,14 +101,20 @@ class CarState(CarStateBase):
     # AP1 only. Parser time the base map started reading its current value (> 0); 0 = not valid. The guard trusts the
     # base map only after BASE_MAP_VALID_S at one value (speed_limit.py).
     self.base_map_valid_nanos = 0
+    # The car's own GPS (0x3D8 / 0x2F8, car_gps.py) for the map position cross-check. card sends it; nothing here uses it.
+    self.car_gps = CarGps()
     # AP1 only. The dashboard limit published last step, held when the guard ignores a map-only rise.
     self.dash_hold_ms = 0.0
+    # AP1 only. The OpenStreetMap limit for the road in m/s (0 = none / stale), set by card from the planner's Map Data limit each step.
+    # A map-only rise of the held limit is taken when it agrees with this (speed_limit.py OSM_AGREE_TOL_MPH).
+    self.osm_limit_ms = 0.0
     # AP1 only. The dashboard and engage limits are worked out only when a frame they read arrives, a freshness window or the base
     # map settle time runs out, or the held limit changed (_speed_limit_due); otherwise the last result is published again.
     self._sl_parsers = None      # (chassis, cam) parsers the cached result belongs to
     self._sl_dash = 0.0
     self._sl_engage = 0.0
     self._sl_hold_used = None    # dash_hold_ms the cached result was worked out with
+    self._sl_osm_used = None     # osm_limit_ms it was worked out with
     self._sl_stamps = None       # parser times of the last 0x3C8, 0x2F8 and 0x399 frames it was worked out from
     self._sl_now = (0, 0)        # parser times of that step
     self._sl_due = (float("inf"), float("inf"))   # parser times (chassis, cam) from which the result can change without a frame
@@ -354,6 +361,7 @@ class CarState(CarStateBase):
         self._update_speed_limit(cp, cp_cam)
       fp_ret.dashboardSpeedLimit = self._sl_dash
       engage_limit_ms = self._sl_engage
+      self.car_gps.update(cp)      # map position only: a dictionary lookup unless a new 0x3D8 frame arrived
     else:
       engage_limit_ms = 0.0
 
@@ -423,7 +431,7 @@ class CarState(CarStateBase):
     (_update_speed_limit), or when the held limit it was worked out with is no longer the last one published."""
     if self._sl_parsers is None or self._sl_parsers[0] is not cp or self._sl_parsers[1] is not cp_cam:
       return True
-    if self.dash_hold_ms != self._sl_hold_used:
+    if self.dash_hold_ms != self._sl_hold_used or self.osm_limit_ms != self._sl_osm_used:
       return True
     now = (parser_now_nanos(cp), parser_now_nanos(cp_cam))
     if now[0] < self._sl_now[0] or now[1] < self._sl_now[1] or now[0] >= self._sl_due[0] or now[1] >= self._sl_due[1]:
@@ -446,6 +454,7 @@ class CarState(CarStateBase):
     """Dashboard limit and engage limit (m/s) from the frames last received, kept in self._sl_dash / self._sl_engage.
     The same work the step did every time before, run only when _speed_limit_due says an input may have changed."""
     hold_used = self.dash_hold_ms
+    osm_used = self.osm_limit_ms
     fused = cp_cam.vl.get("AutopilotStatus", {}).get("DAS_fusedSpeedLimit")
     ui_map = cp.vl.get("UI_driverAssistMapData", {}).get("UI_mapSpeedLimit")
     gps = cp.vl.get("UI_gpsVehicleSpeed", {})
@@ -482,6 +491,7 @@ class CarState(CarStateBase):
     self._sl_due = (due_cp, fresh_until_nanos(cp_cam, "AutopilotStatus"))
     self._sl_parsers = (cp, cp_cam)
     self._sl_hold_used = hold_used
+    self._sl_osm_used = osm_used
     self._sl_stamps = self._speed_limit_stamps(cp, cp_cam)
     self._sl_now = (now, parser_now_nanos(cp_cam))
 
@@ -595,6 +605,7 @@ class CarState(CarStateBase):
       "vision_phys": vision if self._fresh(cp_cam, "AutopilotStatus") else None,
       "base_map_ms": (self.base_map_ms if settled else 0.0) if fresh else None,
       "hold_ms": self.dash_hold_ms,
+      "osm_ms": self.osm_limit_ms,
       # Car map road class for the residential cap (class mapping inferred, speed_limit.RESIDENTIAL_ROAD_CLASS).
       "road_class": cp.vl.get("UI_driverAssistMapData", {}).get("UI_roadClass") if self._fresh(cp, "UI_driverAssistMapData") else None,
     }
@@ -648,6 +659,8 @@ class CarState(CarStateBase):
       # car without them does not trip canValid (same pattern as cluster RX).
       messages.append(("UI_driverAssistMapData", OPTIONAL))
       messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
+      # The car's own GPS position (car_gps.py, map position cross-check only). Frequency 0, same reason.
+      messages.append(("MCU_locationStatus", OPTIONAL))
       # GTW base-map limit (0x238 mux 3) for the dashboard limit guard. Frequency 0, same reason.
       messages.append(("UI_driverAssistRoadSign", OPTIONAL))
       # EPB EAC allow (0x214) for the EPB revoke fault. Frequency 0, same reason.
@@ -659,6 +672,7 @@ class CarState(CarStateBase):
       # Frequency 0 so missing frames do not trip canValid.
       messages.append(("UI_driverAssistMapData", OPTIONAL))
       messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
+      messages.append(("MCU_locationStatus", OPTIONAL))     # car GPS (car_gps.py), map position cross-check only
       messages.append(("UI_driverAssistRoadSign", OPTIONAL))
       messages.append(("EPB_epasControl", OPTIONAL))
       # 0x208 outside air temperature for regen_aware.py (cold regen ceiling). Frequency 0 (no canValid effect).

@@ -165,14 +165,16 @@ def test_no_hold_constant_left():
 
 def test_closed_loop_map_cap_reaches_map_speed_before_a_curve_vision_cannot_see_yet():
   # straight road for the model; mapd keeps reporting a 12 m/s curve ahead: the planner slows to it (map-only braking,
-  # no vision gate), never below CRUISING_SPEED
+  # no vision gate), never below CRUISING_SPEED. The car then drives on straight past where the curve must be (the
+  # arrival check, test_csc_map_arrival.py), so it is let go afterwards and only eases back up.
   store = Store()
   p = planner(store=store)
   p.curve_speed._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 12.0))
   log = []
   out = drive(p, 25.0, 30.0, road(), 25.0, log=log)
   assert all(row[3] <= 30.0 + 1e-9 for row in log)
-  assert out[-1][1] == pytest.approx(12.0, abs=0.6)
+  assert min(v for _, v in out) == pytest.approx(12.0, abs=0.6)
+  assert p.curve_speed.planner.map_memory.is_ghost(12.0) and out[-1][1] < 14.0
   assert min(v for _, v in out) >= CRUISING_SPEED
   base = drive(planner(store=Store(map_curve=False)), 25.0, 30.0, road(), 25.0)
   assert base[-1][1] > 24.0

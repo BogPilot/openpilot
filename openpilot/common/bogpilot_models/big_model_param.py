@@ -6,8 +6,9 @@ branch later meets the Jetlink branch, is `JetlinkBigModel` (`KEY` below). An em
 model that cannot be named by an ONNX hash) means the param is removed. The host may write a newer choice back with
 the same fields (plus an optional "ref"), so `entry_for_value` maps a value back to an installed model.
 
-Pure functions only: nothing here reads or writes a param, imports a host package, or touches modeld. This branch
-does not write `JetlinkBigModel` yet.
+Pure functions only: nothing here reads or writes a param, imports a host package, or touches modeld. The Driving
+Model selector does not write `JetlinkBigModel`; the Jetlink Model page (selfdrive/ui/bogpilot/jetlink_model_picker.py)
+does, naming Jetlink's own big models by their index ref and ONNX sha256.
 """
 from __future__ import annotations
 

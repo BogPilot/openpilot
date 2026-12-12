@@ -60,3 +60,51 @@ def test_stale_removes_position(tmp_path):
   f.tick(10.0 + STALE_S + 0.1)
   assert mem.get("LastGPSPosition") is None
   f.tick(100.0)          # idempotent
+
+
+def test_qcom_fix_without_accuracy_is_published(tmp_path):
+  # comma 3X: qcomgpsd leaves horizontalAccuracy at 0.0 (QCOM_0); the fix flag and position decide
+  assert validate_fix(0.5, -0.5, True, 0.0, 15.0, 90.0, "qcomdiag") == (0.5, -0.5, 90.0)
+  assert validate_fix(0.5, -0.5, False, 0.0, 15.0, 90.0, "qcomdiag") is None
+  assert validate_fix(0.5, -0.5, True, 0.0, 15.0, 90.0, "ublox") is None
+  assert validate_fix(0.5, -0.5, True, 0.0, 15.0, 90.0) is None
+  mem, f = feed(tmp_path)
+  assert f.update(10.0, 0.6, -0.7, True, 0.0, 12.0, 100.0, "qcomdiag")
+  assert json.loads(mem.get_text("LastGPSPosition")) == {"latitude": 0.6, "longitude": -0.7, "bearing": 100.0}
+  f.tick(10.0 + STALE_S + 0.1)                 # still dropped when the fixes stop
+  assert mem.get("LastGPSPosition") is None
+
+
+# --- car GPS cross-check (car_gps_check.py, bogpilotCarGps)
+
+def _car(t, lat=0.6, lon=-0.7, acc=1.6, heading=0.0, speed=0.0):
+  from types import SimpleNamespace
+  return SimpleNamespace(frameNanos=int(t * 1e9), latitude=lat, longitude=lon, accuracy=acc, heading=heading, speed=speed)
+
+
+def test_car_gps_cross_check_replaces_a_jumping_comma_fix(tmp_path, monkeypatch):
+  from openpilot.system.bogpilot import car_gps_blend
+  from openpilot.system.bogpilot.car_gps_check import CarGpsCheck
+  monkeypatch.setattr(car_gps_blend, "BLEND_CAR_GPS", False)      # exact positions: cross-check only
+  mem = MemParams(tmp_path / "d")
+  f = GpsFeed(mem, CarGpsCheck())
+  assert not f.car(0.0, _car(100.0))                                 # no heading yet: nothing published
+  assert f.update(0.1, 0.6, -0.7, True, 0.0, 12.0, 100.0, "qcomdiag", 100.1)
+  assert json.loads(mem.get_text("LastGPSPosition"))["latitude"] == 0.6
+  assert f.update(0.2, 0.6005, -0.7, True, 0.0, 12.0, 100.0, "qcomdiag", 100.2)   # about 55 m north of the car
+  d = json.loads(mem.get_text("LastGPSPosition"))
+  assert d == {"latitude": 0.6, "longitude": -0.7, "bearing": 100.0}             # the car's position, heading held
+  f.tick(0.2 + STALE_S + 0.1)
+  assert mem.get("LastGPSPosition") is None                         # staleness unchanged
+
+
+def test_car_gps_stale_or_absent_feed_is_unchanged(tmp_path):
+  from openpilot.system.bogpilot.car_gps_check import CAR_GPS_STALE_S, CarGpsCheck
+  mem = MemParams(tmp_path / "d")
+  f = GpsFeed(mem, CarGpsCheck())
+  f.car(0.0, _car(100.0))
+  t = 100.0 + CAR_GPS_STALE_S + 0.5
+  assert f.update(0.1, 0.6005, -0.7, True, 0.0, 12.0, 100.0, "qcomdiag", t)       # car GPS stale: the comma is used
+  assert json.loads(mem.get_text("LastGPSPosition"))["latitude"] == 0.6005
+  assert f.update(0.2, 0.6006, -0.7, True, 0.0, 12.0, 100.0, "qcomdiag")          # no message time: no cross-check
+  assert json.loads(mem.get_text("LastGPSPosition"))["latitude"] == 0.6006

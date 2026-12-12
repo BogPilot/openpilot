@@ -168,4 +168,48 @@ class TestRuntimeTypes(unittest.TestCase):
     frame.full_alert=False;frame.redesign=False;layer.update(frame)
     self.assertIsNone(layer.lead);self.assertIsNone(layer.personality)
 
+
+class TestLowBoxLabels(unittest.TestCase):
+  """A box low on the screen: the speed moves above it and the distance tag stacks above the speed."""
+  view = (30, 30, 2100, 1020)
+  arc = (800, 846, 560, 204)            # steering arc tap area at the bottom centre
+
+  def test_normal_box_keeps_speed_inside_and_distance_below(self):
+    box = (990, 400, 180, 160)
+    speed_rect = (1040, 450, 80, 60)
+    where, speed, tag = m.label_plan(box, speed_rect, 120, 100, self.view, [self.arc])
+    self.assertEqual(where, "box")
+    self.assertEqual(speed, speed_rect)
+    self.assertEqual(tag[1], 400 + 160 + 22)
+
+  def test_close_box_moves_speed_then_distance_above(self):
+    box = (992, 887, 176, 151)          # stopped about 20 ft behind a car: box resting on the bottom edge
+    speed_rect = (1040, 930, 80, 60)    # in-box speed: under the arc's tap area
+    where, speed, tag = m.label_plan(box, speed_rect, 150, 110, self.view, [self.arc])
+    self.assertEqual(where, "above")
+    self.assertTrue(m.clear(speed, self.view, [self.arc, box]))
+    self.assertTrue(m.clear(tag, self.view, [self.arc, box, speed]))
+    self.assertLessEqual(speed[1] + speed[3], self.arc[1] - 8)      # slid up past the arc's tap area
+    self.assertLess(tag[1] + tag[3], speed[1])                       # distance above the speed
+    self.assertLessEqual(box[1] - (speed[1] + speed[3]), m.MAX_LIFT)
+    for r in (speed, tag):
+      self.assertAlmostEqual(r[0] + r[2] / 2, box[0] + box[2] / 2)   # centred on the box
+
+  def test_no_keepouts_speed_sits_just_above_the_box(self):
+    box = (992, 887, 176, 151)
+    where, speed, tag = m.label_plan(box, None, 150, 110, self.view)
+    self.assertEqual(where, "above")
+    self.assertEqual(speed[1] + speed[3], 887 - m.LABEL_GAP)
+    self.assertEqual(tag[1] + tag[3], speed[1] - m.STACK_GAP)
+
+  def test_nothing_clear_nearby_suppresses(self):
+    box = (992, 887, 176, 151)
+    wall = (0, 0, 2160, 880)            # reserved all the way up: labels are dropped, never painted over it
+    where, speed, tag = m.label_plan(box, None, 150, 110, self.view, [wall])
+    self.assertIsNone(where)
+    self.assertIsNone(speed)
+    self.assertIsNone(tag)
+    self.assertIsNone(m.above_slot(887, 1080, float("nan"), 50, self.view))
+    self.assertIsNone(m.above_slot(887, 1080, 5000, 50, self.view))
+
 if __name__ == '__main__': unittest.main()

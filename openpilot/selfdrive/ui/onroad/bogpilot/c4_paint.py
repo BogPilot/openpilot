@@ -7,6 +7,7 @@ import pyray as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4
 from openpilot.selfdrive.ui.onroad.bogpilot.redesign import CSC_AMBER, paint_curve_glyph
+from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (C, W, MUTED, ACTUAL_GREEN, draw_text_in_rect_centred, fill_circle,
                                                            fill_rounded, panel, rect_lrtb, stroke_circle, stroke_rounded,
                                                            text_width)
@@ -221,6 +222,18 @@ def paint_record_button(status: str, pulse: float, ox: float = 0.0, oy: float = 
     elif status == "error":
       rl.draw_ring(rl.Vector2(cx, cy), r * 0.62, r * 0.72, 0, 360, 32, rl.Color(255, 176, 32, 235))
   return {"record button": _o(C4.record_rect(), ox, oy)}
+
+
+def paint_no_gps_indicator(slash_on: bool, ox: float = 0.0, oy: float = 0.0):
+  """comma 4 no-GPS icon: the wide-layout painter at C4.NOGPS_D. Returns its rect."""
+  R.paint_no_gps_indicator(ox + C4.NOGPS_CX, oy + C4.NOGPS_CY, slash_on, C4.NOGPS_D)
+  return {"no-GPS icon": _o(C4.nogps_rect(), ox, oy)}
+
+
+def paint_jetlink_icon(state: str, ox: float = 0.0, oy: float = 0.0):
+  """comma 4 Jetlink icon: the wide-layout painter at C4.JETLINK_D. Returns its rect."""
+  R.paint_jetlink_icon(ox + C4.JETLINK_CX, oy + C4.JETLINK_CY, state, C4.JETLINK_D, C4.JETLINK_GLYPH_FRAC)
+  return {"jetlink icon": _o(C4.jetlink_rect(), ox, oy)}
 
 
 def paint_lead_box(box, color):

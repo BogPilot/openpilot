@@ -18,7 +18,8 @@ import json
 import math
 import time
 
-from openpilot.system.bogpilot.osm.gps_feed import validate_fix
+from openpilot.system.bogpilot.car_gps_check import CarGpsCheck
+from openpilot.system.bogpilot.osm.gps_feed import PositionSource
 from openpilot.system.bogpilot.osm.map_data import NO_DATA, MapData, MapDataReader
 from openpilot.system.bogpilot.osm.mapbox import MapboxFiller
 from openpilot.system.bogpilot.osm.memparams import MemParams
@@ -50,16 +51,21 @@ def time_validated(now_dt: datetime.datetime) -> bool:
 class OwnGps:
   """Position for the Mapbox filler when bogpilot_mapd is not running (no maps selected): the same validated fix
   (gps_feed.validate_fix) from gpsLocation / gpsLocationExternal through a private, non-polling SubMaster that is only
-  created once the filler is really wanted (key present + toggle on). Heading is held from the last trusted one."""
+  created once the filler is really wanted (key present + toggle on). Heading is held from the last trusted one.
+  The same car GPS cross-check as the mapd feed (gps_feed.PositionSource, bogpilotCarGps)."""
 
-  def __init__(self, sm_factory=None, wall=time.time):
+  def __init__(self, sm_factory=None, wall=time.time, check=None):
     self._factory = sm_factory
     self._sm = None
     self._failed = False
     self._wall = wall
-    self.last_bearing = None
+    self.src = PositionSource(check if check is not None else CarGpsCheck())
     self.position = None
     self.t = None
+
+  @property
+  def last_bearing(self):
+    return self.src.last_bearing
 
   def _make(self):
     if self._sm is None and not self._failed:
@@ -68,8 +74,8 @@ class OwnGps:
           self._sm = self._factory()
         else:
           from openpilot.cereal import messaging
-          from openpilot.system.bogpilot.osm.supervisor import GPS_SERVICES
-          self._sm = messaging.SubMaster(list(GPS_SERVICES))
+          from openpilot.system.bogpilot.osm.supervisor import CAR_GPS_SERVICE, GPS_SERVICES
+          self._sm = messaging.SubMaster(list(GPS_SERVICES) + [CAR_GPS_SERVICE])
       except Exception:
         self._failed = True
     return self._sm
@@ -81,22 +87,18 @@ class OwnGps:
     now = self._wall()
     try:
       sm.update(0)
-      from openpilot.system.bogpilot.osm.supervisor import GPS_SERVICES
+      from openpilot.system.bogpilot.osm.supervisor import CAR_GPS_SERVICE, GPS_SERVICES, msg_time
+      if sm.updated.get(CAR_GPS_SERVICE) and sm.valid.get(CAR_GPS_SERVICE):
+        p = self.src.car(sm[CAR_GPS_SERVICE])
+        if p is not None:
+          self.position, self.t = p, now
       for svc in GPS_SERVICES:
         if sm.updated[svc] and sm.valid[svc]:
           g = sm[svc]
-          v = validate_fix(g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg)
-          if v is None:
-            self.position = None
-            continue
-          lat, lon, bearing = v
-          if bearing is not None:
-            self.last_bearing = bearing
-          if self.last_bearing is None:
-            self.position = None
-            continue
-          self.position = {"latitude": lat, "longitude": lon, "bearing": self.last_bearing}
-          self.t = now
+          self.position = self.src.comma(g.latitude, g.longitude, g.hasFix, g.horizontalAccuracy, g.speed, g.bearingDeg,
+                                         getattr(g, "source", None), msg_time(sm, svc))
+          if self.position is not None:
+            self.t = now
     except Exception:
       self.position = None
     if self.t is None or now - self.t > 3.0:

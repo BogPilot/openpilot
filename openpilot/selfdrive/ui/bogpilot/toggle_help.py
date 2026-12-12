@@ -165,6 +165,15 @@ _add("AP1LeadSideCheck", "Tesla AP1: Ignore Radar Cars to the Side (Experimental
           "car is less exact than the radar's, so a short slowdown can come a little earlier or later. Takes effect the next time "
           "the car starts.",
      default="Off")
+_add("AP1StoppedLeadGate", "Tesla AP1: Brake for Stopped Cars the Radar Sees",
+     "When the radar sees a stopped or nearly stopped car in your path and the camera sees something at the same distance, "
+     "openpilot starts slowing before the camera is sure it is a car: gently, at up to about 3.4 mph per second, "
+     "until the camera agrees, then normally. Meant for a stopped car the camera mistakes for a moving one.",
+     when="Keep it on. Turn it off only if it slows you for overhead signs or bridges too often.",
+     note="AP1 Model S, and the AP1 Model X with openpilot longitudinal. Never Pre-AP. Only from 11 mph up, only adds braking and "
+          "never raises your set speed. A short slowdown for an overhead sign or bridge is possible. Takes effect the next time "
+          "the car starts.",
+     default="On")
 _add("RegenComfortBrake", "Tesla AP1: Earlier, Gentler Regen Stops",
      "With this on, openpilot starts slowing gently for a slower car ahead that the radar sees, so it settles at the normal "
      "following distance using all the room available, at no more than about 2 mph per second. If more than that is needed, "
@@ -549,7 +558,8 @@ _add("DecelerationProfile", "Deceleration Profile",
      "so the car coasts more.",
      note="When following a lead car, full braking is always restored, so a gentler profile never weakens braking behind a "
           "lead. " + _GB,
-     default="Eco+ on the AP1 Model S (its profile sets it once); Eco on the AP1 Model X and Pre-AP Model S", range="Standard, Eco or Eco+")
+     default="Eco+ on every legacy Tesla (AP1 Model S, AP1 Model X and Pre-AP Model S), set once on update; a later choice is kept",
+     range="Standard, Eco or Eco+")
 _add("HumanAcceleration", "Human-Like Acceleration",
      "Eases the throttle at low set speeds and as you approach the set speed, instead of accelerating at the full limit.",
      note="Only limits acceleration. Braking is not affected. " + _GB,
@@ -750,6 +760,37 @@ def override_sensitivity_help_key(car_fingerprint=None):
   from opendbc.car.tesla_ap1.values import is_preap
   return "OverrideSensitivityPreAp" if is_preap(car_fingerprint) else "OverrideSensitivity"
 
+# ---------------------------------------------------------------- Jetlink Model
+
+_add("jetlink_model.now", "Now",
+     "The big model Jetlink runs on the attached computer, and what it is doing: the same line as under the Jetlink "
+     "row in Developer settings.")
+_add("jetlink_model.pick", "Big model",
+     "Steps through the models in Jetlink's list with - and +, Default first. Default runs the model picked on the computer, "
+     "else Jetlink's own default. A change is confirmed first and is used from the next time the computer loads a model.",
+     when="Any time, also with the car on: the pick is saved at once and used after the car restarts. The page is shown only "
+          "while Jetlink in Developer settings is not Off.",
+     note="The big model plans within the same limits as every other model: it never drives above the set speed.",
+     default="Default")
+_add("jetlink_model.refresh", "Model list",
+     "Fetches Jetlink's model list from the internet. It is fetched only when you tap Refresh; the page never checks on its own.")
+_add("jetlink_model.download", "Comma download",
+     "When the computer is offline and does not have the picked model, the device downloads it on its own connection and "
+     "hands it to the computer over USB. Only with the car off (never while the car is on), on Wi-Fi unless Download on cellular is on, and only while at "
+     "least 6 GB stays free. It carries on where it stopped. Cancel stops it and holds it until Resume.")
+_add("jetlink_model.cancel", "Download",
+     "Cancel stops a comma download and holds it; Resume lets it carry on from where it stopped.",
+     when="Any time. A cancelled download stays held until you tap Resume.")
+_add("JetlinkDownloadCellular", "Download on cellular",
+     "Lets the device download a big model over a cellular connection. Models are about 0.8 to 1.8 GB.",
+     default="Off")
+_add("JetlinkEarlyWarp", "Jetlink early warp",
+     "Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
+     "link. Only while Jetlink is on and the big model drives.",
+     when="Any time, also with the car on: a change is used the next time the car starts.",
+     note="Costs some CPU and GPU time on the device while the big model drives. Nothing while Jetlink is off.",
+     default="On (test branch)")
+
 # ---------------------------------------------------------------- Driving Model
 
 _add("driving_model.status", "Driving Model",
@@ -765,7 +806,7 @@ _add("driving_model.default", "Default (stock) model",
 _add("driving_model.entry", "Installed model",
      "A model installed on this device. Its file hashes, ONNX hash and compatibility with 0.11.2 are checked before it can "
      "be selected. \"Not usable\" means a check failed and it cannot be selected.",
-     note="A switch can only be made when the car is off, and it takes effect from the next drive. The page will not change "
+     note="A switch can also be made with the car on, and it takes effect from the next drive. The page will not change "
           "the model while driving. It is checked again at start, and the stock model is used if it fails. If the driving "
           "software restarts during a drive, it keeps the model that drive started with.")
 
@@ -778,7 +819,8 @@ _add("driving_model.inline", "Driving Model",
 _add("driving_model.download", "Downloadable model",
      "A model we publish on BogPilot's GitHub releases. Download fetches only from there, checks every file against its "
      "pinned hash, and installs it only if it passes the 0.11.2 compatibility check. It is not selected until you pick it.",
-     note="Downloads only run while the car is off. Only models whose license allows redistribution are offered.")
+     note="Downloads only run with the car off or in Park, and stop if the car leaves Park. Only models whose license allows "
+          "redistribution are offered.")
 
 # ---------------------------------------------------------------- Visuals
 _add("ConfidenceBall", "Confidence Ball",

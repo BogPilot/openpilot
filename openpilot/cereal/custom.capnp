@@ -159,6 +159,10 @@ struct BogPilotCarStateMsg @0xda96579883444c35 {
   ap1RearRpmPerMs @26 :Float32;
   ap1FrontRpmPerMs @27 :Float32;
   ap1RpmPerMsMeasured @28 :Bool;
+  # Legacy Model S / X: card's car GPS freshness test (car_gps_check.fresh on the 0x3D8 / 0x2F8 car fix, as the map
+  # position feed uses it) passed and the map may use the car's position (SUBSTITUTE_CAR_GPS). False on other cars.
+  # Read by the onroad no-GPS icon only.
+  carGpsOk @29 :Bool;
 
   struct ButtonEvent {
     enum Type {
@@ -288,7 +292,16 @@ struct BogPilotUIEvent @0xc7195fc350bd23ea {
   distanceButtonPressed @0 :Bool;
 }
 
-struct CustomReserved11 @0xc2243c65e0340384 {
+# The car's own GPS for the map position cross-check (system/bogpilot/car_gps_check.py): legacy Model S / X 0x3D8
+# MCU_locationStatus with the 0x2F8 heading and speed (opendbc tesla_ap1/car_gps.py). card sends one per new 0x3D8 frame
+# (about 1 Hz). Not logged (services.py): it is a position. Takes the CustomReserved11 id.
+struct BogPilotCarGps @0xc2243c65e0340384 {
+  frameNanos @0 :UInt64;     # parser time of the 0x3D8 frame (logMonoTime clock)
+  latitude @1 :Float64;      # degrees
+  longitude @2 :Float64;     # degrees
+  accuracy @3 :Float32;      # metres, the car's own estimate; 0 = not reported
+  heading @4 :Float32;       # degrees; NaN with no fresh 0x2F8 frame or when the car says its GPS feed is missing
+  speed @5 :Float32;         # m/s GPS speed; NaN likewise
 }
 
 struct CustomReserved12 @0x9ccdc8676701b412 {

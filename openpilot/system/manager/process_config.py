@@ -5,7 +5,8 @@ import platform
 from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.hardware import PC, COMMA_HARDWARE
-from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess
+from openpilot.system.manager.process import PythonProcess, NativeProcess, DaemonProcess, RestartingPythonProcess
+from openpilot import jetlink_adapter
 from openpilot.system.bogpilot.osm.supervisor import manager_condition as bogpilot_mapd_wanted
 from openpilot.system.manager.nologging import no_logging
 
@@ -90,6 +91,8 @@ procs = [
 
   # BogPilot Driving Model selector: stock modeld unless a validated model is selected (falls back to stock on any failure)
   PythonProcess("modeld", "openpilot.common.bogpilot_models.launcher", only_onroad),
+  # Jetlink gadget daemon: runs only while the Jetlink setting is on (should_run reads one file, and is False with it off)
+  RestartingPythonProcess(jetlink_adapter.DAEMON, "openpilot.jetlink_adapter", jetlink_adapter.should_run),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),

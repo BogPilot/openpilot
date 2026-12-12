@@ -20,6 +20,8 @@ from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   fill_circle, stroke_circle, line, polyline, fill_convex, draw_text, draw_text_centred, draw_text_in_rect_centred, text_width,
   cap_height, spaced, rect, rect_lrtb, inflate, intersects, overlap_area, clamp, lerp_color, with_alpha,
 )
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import HUMAN_FADE_BLUE   # pure module, no window needed
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import ORANGE as EXPERIMENTAL_ORANGE, PURPLE as ARC_PURPLE
 
 CAP_RADIUS = 44
 COL_MAX, COL_SPEED, COL_LIMIT = 140, 370, 612
@@ -41,6 +43,7 @@ OFFSET_BADGE_INSET = 4   # keep the badge this far inside the pill's right edge
 
 WHITE_BELOW_V = 3.58   # m/s, 8 mph
 ADJ_SPEED_MIN = 5
+LEAD_BOTTOM_LIFT = 12.0   # primary lock-on box: kept this far above the bottom clamp so its outline stays inside the picture
 ADJ_LABEL_MARGIN = 8
 ADJ_LABEL_OUTSIDE = 26
 ADJ_LABEL_LEADER_MIN = 40
@@ -644,11 +647,11 @@ def _arc_pts(cx: float, cy: float, rx: float, ry: float, a0_deg: float, span_deg
   return pts
 
 
-def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool) -> None:
-  d = REC_DIAMETER
+def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_DIAMETER) -> None:
   u = d / 124.0 * 1.18
-  fill_circle(cx, cy, d / 2 - 2, C(14, 17, 22, 190))
-  stroke_circle(cx, cy, d / 2 - 2, 3, C(255, 255, 255, 60))
+  k = d / REC_DIAMETER
+  fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
+  stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
   white = C(255, 255, 255)
   sx, sy = cx, cy - 4 * u
   rl.draw_rectangle_rec(rect(sx - 12 * u, sy - 12 * u, 24 * u, 24 * u), white)
@@ -667,6 +670,49 @@ def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool) -> None:
     stroke_circle(cx, cy, rr, w, red)
     q = (rr - w / 2) * 0.7071
     line(cx - q, cy - q, cx + q, cy + q, w, red)
+
+
+# ---------------- Jetlink status icon ----------------
+_JET_TEXTURES: dict = {}
+JET_WHITE = "icons/bogpilot/icon_jetlink_white.png"   # the one jet picture; each step tints it
+JET_ASSETS = {"enabled": JET_WHITE, "linked": JET_WHITE, "ready": JET_WHITE, "driving": JET_WHITE,
+              "ready_exp": JET_WHITE, "driving_exp": JET_WHITE}
+JET_SLATE = C(100, 114, 128, 255)   # step 1: slate grey, about 3.8:1 on the button fill and clearly darker than the white of step 2
+JET_PLAIN = C(255, 255, 255, 255)   # step 2: the white jet as drawn (no tint)
+JET_BLUE = C(*HUMAN_FADE_BLUE, 255)  # step 3: the same light blue as the driver-steering arc, about 10.5:1 on the button fill
+JET_GREEN = C(80, 235, 30, 255)     # step 4: a vivid leaf green, the same as its ring
+JET_ORANGE = C(*EXPERIMENTAL_ORANGE, 255)          # step 3 in Experimental Mode: the Experimental Mode orange
+JET_PURPLE = C(*ARC_PURPLE, 255)   # step 4 in Experimental Mode: the steering arc purple (150, 100, 255), the Experimental Mode
+                                   # border's original colour before it was dimmed for night; about 5.0:1 on the button fill
+JET_TINTS = {"enabled": JET_SLATE, "linked": JET_PLAIN, "ready": JET_BLUE, "driving": JET_GREEN,
+             "ready_exp": JET_ORANGE, "driving_exp": JET_PURPLE}
+JET_RING_PX = 5   # the ring's width round the button at 124 px, scaled with it and never under 2 px (so 2 px on the 40 px comma 4 button)
+JET_RING_GREEN = JET_GREEN
+JET_RING_PURPLE = JET_PURPLE
+JET_RINGS = {"enabled": None, "linked": None, "ready": None, "driving": JET_RING_GREEN,
+             "ready_exp": None, "driving_exp": JET_RING_PURPLE}   # a ring only while the big model drives engaged
+
+
+def paint_jetlink_icon(cx: float, cy: float, state: str, d: float = REC_DIAMETER, glyph_frac: float = 0.60) -> None:
+  """The jet in a round button (dark fill, as the record and no-GPS buttons, at 124 px). state is one of the four steps of
+  jetlink_icon: ENABLED (slate jet), LINKED (white jet), READY (blue jet), each with no ring, or DRIVING (green jet inside a
+  green ring). One white jet picture, tinted per step (JET_TINTS); anything else paints nothing."""
+  asset = JET_ASSETS.get(state)
+  if asset is None:
+    return
+  k = d / REC_DIAMETER
+  ring = JET_RINGS[state]
+  fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
+  if ring is not None:
+    w = max(2.0, JET_RING_PX * k)
+    stroke_circle(cx, cy, d / 2 - w / 2, w, ring)
+  g = int(round(d * glyph_frac))
+  key = (asset, g)
+  tex = _JET_TEXTURES.get(key)
+  if tex is None:
+    from openpilot.system.ui.lib.application import gui_app
+    tex = _JET_TEXTURES[key] = gui_app.texture(asset, g, g)
+  rl.draw_texture_ex(tex, rl.Vector2(cx - tex.width / 2, cy - tex.height / 2), 0.0, 1.0, JET_TINTS[state])
 
 
 # ---------------- alert banner ----------------
