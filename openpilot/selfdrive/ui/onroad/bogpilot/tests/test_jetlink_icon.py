@@ -1,7 +1,7 @@
 """Jetlink status icon: states, placement beside the comma 3X driver-monitor icon (personality button on and off, LHD and RHD),
 keepouts, the comma 4 spot, and that a painter failure never touches the rest of the frame (synthetic, headless).
 The four steps (Jetlink on, no link: slate jet; link established: white jet; big model ready: blue jet; big model driving
-engaged: green jet in a green ring), the Experimental Mode looks of steps 3 and 4 (orange jet; purple jet in a purple ring),
+engaged: green jet in a green ring), the Experimental Mode looks of steps 3 and 4 (orange-yellow jet; purple jet in a purple ring),
 and what each of Jetlink's progress records, hand-backs and failures reads as."""
 import unittest
 from types import SimpleNamespace
@@ -215,7 +215,7 @@ class TestPainter(unittest.TestCase):
     return fills, rings, texs
 
   WHITE, GREEN = (255, 255, 255, 255), (80, 235, 30, 255)
-  PURPLE, ORANGE = (150, 100, 255, 255), (255, 115, 0, 255)
+  PURPLE, ORANGE = (150, 100, 255, 255), (255, 196, 60, 255)
   SLATE, BLUE = (100, 114, 128, 255), (90, 205, 255, 255)
   FILL = (14, 17, 22, 190)
   WHITE_JET = "icons/bogpilot/icon_jetlink_white.png"
@@ -262,12 +262,12 @@ class TestPainter(unittest.TestCase):
     self.assertGreater(hp[2], hb[2] * 1.3)                                  # ... only brighter
 
   def test_experimental_step_3_orange_jet_no_ring(self):
-    from openpilot.selfdrive.ui.onroad.bogpilot import steering_arc as ARC
+    from openpilot.selfdrive.ui.onroad.bogpilot import upload_stats_paint as UP
     fills, rings, texs = self.paint("ready_exp")
     self.assertEqual(fills, [(500, 900, 60, self.FILL)])
     self.assertEqual(rings, [])                                              # no ring, as the Chill ready step
     self.assertEqual(texs, [(self.WHITE_JET, self.ORANGE)])
-    self.assertEqual(self.ORANGE[:3], ARC.ORANGE)
+    self.assertEqual(self.ORANGE, (UP.WARN.r, UP.WARN.g, UP.WARN.b, UP.WARN.a))   # the upload stats "growing" orange-yellow
 
   def test_experimental_comma4_size(self):
     fills, rings, texs = self.paint("driving_exp", d=40, frac=0.66)
@@ -302,7 +302,7 @@ class TestPainter(unittest.TestCase):
     self.assertEqual(tint, {"enabled": self.SLATE, "linked": self.WHITE, "ready": self.BLUE, "driving": self.GREEN,
                             "ready_exp": self.ORANGE, "driving_exp": self.PURPLE})
     exp_tints = {st: tint.pop(st) for st in ("ready_exp", "driving_exp")}
-    # Experimental Mode looks: the screen orange, and a brighter shade of the screen border purple, both read on the button
+    # Experimental Mode looks: an orange-yellow, and a brighter shade of the screen border purple, both read on the button
     for st, c in exp_tints.items():
       self.assertGreaterEqual(contrast(c, self.FILL[:3]), 3.5, st)
     self.assertGreaterEqual(contrast(exp_tints["driving_exp"], self.FILL[:3]), 4.5)     # the purple comfortably (about 5.0:1)
