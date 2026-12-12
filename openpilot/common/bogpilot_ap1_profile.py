@@ -244,7 +244,7 @@ def _persistent_fingerprint(params) -> str | None:
     raw = params.get("CarParamsPersistent")
     if not raw:
       return None
-    from openpilot.cereal import car
+    from opendbc.car.structs import car
     with car.CarParams.from_bytes(raw) as cp:
       return str(cp.carFingerprint)
   except Exception:
@@ -562,7 +562,8 @@ def apply_legacy_slc_defaults_once(params=None, bogpilot_dir: Path | None = None
 #   5. "Reset to stock" (AP1StockReset1) suppresses it (bogpilot_startup), and LongitudinalTune=0 keeps the planner off
 #   Known limit (Pre-AP, or an AP1 car whose AP1 profile has not run yet): someone who explicitly picked the registry default
 #   itself cannot be told apart from an untouched device and is moved to the profile value; the one-shot never repeats.
-#   Pre-AP is excluded from the DecelerationProfile write (PS N1); Eco+ is not applied there.
+#   The same Deceleration Profile Eco+ goes to every legacy Tesla, Pre-AP included (the forced one-time write further down
+#   moves a device that already stored another choice).
 # The marker records what was written and what was kept, for audit and for a manual undo.
 LEGACY_TESLA_PLATFORMS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"})
 LEGACY_TESLA_LONG_MARKER_NAME = "LegacyTeslaLongDefaultsApplied1"
@@ -588,19 +589,6 @@ LEGACY_TESLA_LONG_PROFILE: dict[str, dict[str, str]] = {
   },
   _ACK_HUMAN_FOLLOWING: {"HumanFollowing": "1"},
 }
-
-
-def _legacy_long_profile_for(fingerprint: str) -> dict[str, dict[str, str]]:
-  # PS N1: do not write DecelerationProfile on TESLA_PREAP_MODELS (Eco+ would
-  # limit pre-AP regen). AP1 S/X keep LEGACY_TESLA_LONG_PROFILE unchanged from
-  # 92aa9ee1f. Devices that already have '2' set are left as-is (no migration).
-  out: dict[str, dict[str, str]] = {}
-  for ack, profile in LEGACY_TESLA_LONG_PROFILE.items():
-    prof = dict(profile)
-    if fingerprint == "TESLA_PREAP_MODELS":
-      prof.pop("DecelerationProfile", None)
-    out[ack] = prof
-  return out
 
 
 def legacy_tesla_long_marker_path(bogpilot_dir: Path | None = None) -> Path:
@@ -648,8 +636,7 @@ def apply_legacy_tesla_long_defaults_once(params=None, bogpilot_dir: Path | None
     ap1_profile_ran = is_ap1(params) and marker_path(directory).exists()
     written: list[str] = []
     audit: dict = {"written": {}, "kept": {}, "skipped_groups": []}
-    fingerprint = _legacy_slc_fingerprint(params)
-    for ack, profile in _legacy_long_profile_for(fingerprint).items():
+    for ack, profile in LEGACY_TESLA_LONG_PROFILE.items():
       if _adopted_by_owner(params, directory, ack):
         audit["skipped_groups"].append(ack)
         continue
@@ -788,6 +775,76 @@ def apply_legacy_tesla_adaptive_lead_on_once(params=None, bogpilot_dir: Path | N
       return []
     written: list[str] = []
     for key, value in ADAPTIVE_LEAD_FORCED_ON.items():
+      if not values_equal(params.get(key), value):
+        params.put(key, value, block=True)      # persisted before the once-only marker below
+        written.append(key)
+    directory.mkdir(parents=True, exist_ok=True)
+    _write_marker_durable(marker, "1\n")
+    if written and refresh:
+      try:
+        params.invalidate()
+      except Exception:
+        pass
+    return written
+  except Exception:
+    return []
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Deceleration Profile Eco+ on every legacy Tesla (AP1 Model S, AP1 Model X, Pre-AP Model S), forced once.
+#
+# Eco+ is the Deceleration Profile every legacy Tesla starts on (the AP1 profile and LEGACY_TESLA_LONG_PROFILE above write it for
+# a device that still holds the registry default). A device updated from an earlier build may hold another choice (Eco on Pre-AP and
+# older installs, or Standard), so it gets Eco+ written once, whatever it stored. Same rules as Adaptive Accel Near Lead above:
+#   1. only on a legacy Tesla (CarModel, else CarParamsPersistent); no car known yet = nothing written and no marker (later start)
+#   2. written whatever the stored value is, and even when the Longitudinal Tuning page was used (the adoption ACK is ignored)
+#   3. once per device (marker DecelProfileForcedEcoPlus1 in the BogPilot file store). The value is written with block=True before
+#      the marker, so a lost marker only repeats the same write
+#   4. after that the driver's choice stays: a change of Deceleration Profile in Settings (configure()) writes the marker too. The
+#      marker is never cleared by a reset and is not in any settings backup scope
+#   5. "Reset to stock" (AP1StockReset1) suppresses it (bogpilot_startup)
+# It runs once per start in bogpilot_startup (a file existence check when done); nothing runs while driving. Never raises.
+DECEL_PROFILE_ECO_PLUS: dict[str, str] = {"DecelerationProfile": "2"}
+DECEL_PROFILE_MARKER_NAME = "DecelProfileForcedEcoPlus1"
+
+
+def decel_profile_marker_path(bogpilot_dir: Path | None = None) -> Path:
+  return Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR) / DECEL_PROFILE_MARKER_NAME
+
+
+def legacy_tesla_decel_values(params) -> dict[str, str]:
+  """{key: stored text} every legacy Tesla starts on for the Deceleration Profile (Eco+); {} on any other car."""
+  try:
+    return dict(DECEL_PROFILE_ECO_PLUS) if is_legacy_tesla_platform(params) else {}
+  except Exception:
+    return {}
+
+
+def mark_decel_profile_choice(bogpilot_dir: Path | None = None) -> bool:
+  """The driver set the Deceleration Profile: record the one-time Eco+ force as done. True when the marker exists. Never raises."""
+  try:
+    marker = decel_profile_marker_path(bogpilot_dir)
+    if not marker.exists():
+      marker.parent.mkdir(parents=True, exist_ok=True)
+      _write_marker_durable(marker, "1\n")
+    return True
+  except Exception:
+    return False
+
+
+def apply_legacy_tesla_decel_eco_plus_once(params=None, bogpilot_dir: Path | None = None, refresh: bool = True) -> list[str]:
+  """Write DECEL_PROFILE_ECO_PLUS once per legacy Tesla (rules above). Returns the keys written. Never raises."""
+  try:
+    if params is None:
+      params = StoreParams()
+    elif not hasattr(params, "invalidate"):
+      params = StoreParams(_shared_store(params))
+    directory = Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR)
+    marker = decel_profile_marker_path(directory)
+    if marker.exists() or not is_legacy_tesla_platform(params):
+      return []
+    written: list[str] = []
+    for key, value in DECEL_PROFILE_ECO_PLUS.items():
       if not values_equal(params.get(key), value):
         params.put(key, value, block=True)      # persisted before the once-only marker below
         written.append(key)

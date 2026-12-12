@@ -34,9 +34,13 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 > The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
 > the supported device for every car in the table below.
 
-[![BogPilot on a legacy Model S (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster.png)](https://github.com/user-attachments/assets/bd31ac4c-b7e6-4b28-ac7b-2f897dcfb026)
+| comma 3X | comma 4 |
+|---|---|
+| [![BogPilot on the comma 3X at night: a car passes on the right at over 100 mph (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c3x_pass.png)](docs/media/bogpilot_ui_demo_comma3x_regen_bar_github.mp4) | [![BogPilot on the comma 4 in daytime traffic, following a lead car (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c4_pass.png)](docs/media/bogpilot_ui_demo_comma4_regen_bar_github.mp4) |
+| At night, a car passes on the right at over 100 mph. | Daytime traffic, following a lead car. |
 
-*BogPilot on a legacy Model S (replay, signs and plates blurred). Click the picture for the video.*
+*BogPilot on a legacy Model S, shown on the comma 3X and the comma 4 screens, with the new regen bar in the pedal gauge
+(replay, signs and plates blurred). Click a picture for the video.*
 
 ## Supported cars
 
@@ -60,7 +64,9 @@ depend on these numbers.
 
 ### Optional hardware
 - **Comma Pedal (Pre-AP):** needed for openpilot speed control on a Pre-AP car. It must be calibrated while parked
-  (Vehicle Settings). A wired but uncalibrated pedal gives steering only.
+  (Vehicle Settings). A wired but uncalibrated pedal gives steering only. openpilot cancels the car's own cruise only
+  when it is really on, so engaging never sends an extra stalk message that could give a single wipe with the wipers in
+  Auto.
 - **Bosch radar retrofit (Pre-AP):** radar gateway in the panda, donor type and donor VIN settings, Flip Radar, Radar
   Offset, Test Radar and Calibrate Radar. Off by default. Drive tested on Pre-AP cars with the retrofit; final
   confirmation is pending.
@@ -74,30 +80,70 @@ This list covers the work since the last update of this branch, newest first. Fu
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### Latest build
-- **Map curve speed holds through short map data gaps.** When mapd briefly stops reporting a curve (for example when it
-  switches to the next road segment), the curve point is kept for up to 3 s instead of being released at once, so the car
-  no longer speeds up into a curve and then brakes late.
-- **Software update button greyed out while onroad**, on the comma 3X and the comma 4. The updater only runs offroad, so
-  the button now reads "available when offroad" instead of doing nothing.
-- **Steer ratio starting value 14.0 for the AP1 and Pre-AP Model S** (was 15.0), where paramsd settled on real Model S
-  drives. The AP1 Model X stays at 16.8.
-- **Fewer storage writes:**
-  - Learned values and counters now save on the same 10 to 60 s cadence as stock openpilot: curve speed learning every
-    60 s and only when it learned something, Tesla trim refinements at most every 60 s, drive stats every 60 s, speed
-    limit memory at most every 10 s.
-  - The Pre-AP pedal status row reads the car's own message; the pedal heartbeat files are gone.
-  - The stalk Experimental Mode toggle saves without blocking the car process.
-  - Curve speed data is capped at 5,000 entries; the least recently seen entry is dropped first.
-  - Auto Height settings save like a stock toggle (synced to storage), off the UI thread.
-  - Map downloads started while driving are limited to 5 Mbit/s, run at the lowest normal priority and stay on cores
-    0 to 2, away from the driving processes. Automatic map updates wait until the car is off.
-- **Settings writes are never lost.** A setting saved in the background while another save was queued could be dropped;
-  it is now always written.
-- **Logging resync.** loggerd now resyncs with the video encoder when it rotates to a new segment ahead of it.
-- **Pre-AP with the Comma Pedal: no stray wiper sweep.** openpilot cancels the car's own cruise only when it is really on,
-  so engaging no longer sends an extra stalk message that could trigger a single wipe with the wipers in Auto.
-- **AP1 stalk follow distance:** turning the follow distance ring while engaged no longer raises a Communication Issue
-  alert. The personality on screen follows the ring at once and is saved once, 0.3 s after the ring stops.
+- **Faster steering turn-in (AP1 Model S, AP1 Model X and Pre-AP).** Between about 5 and 65 mph the wheel now turns in
+  to a corner faster, for example 44 deg/s at 34 mph and 28 deg/s at 45 mph (both were 15 deg/s), so openpilot follows
+  corners it can take comfortably and asks you to take over less often. It stays inside the stock lateral jerk limit
+  and the panda's limits. At highway speed the wheel returns toward center more gently (about 20 deg/s at 55 mph
+  instead of 40).
+- **Steering comes back sooner after you touch the wheel (AP1 and Pre-AP).** After a pause from your hands on the
+  wheel, steering resumes once the hands-on level drops to 1 with low torque for 0.3 s, which helps in corners. Each
+  steering session starts from the measured wheel angle, so the first command after a pause is no longer refused.
+- **First engage no longer dropped (AP1 Model S and Model X).** A stalk pull at the start of a drive is no longer
+  cancelled by a brief blip; a real refusal still cancels a fraction of a second later.
+- **Cruise stalk taps (AP1 Model S and Model X with openpilot longitudinal, Pre-AP with the Comma Pedal).** The first
+  tap up or down, light or deep, sets your current speed and leaves the Speed Limit Controller. Later taps step
+  normally: a light tap changes the set by 1 (hold it to keep stepping), a deep tap goes to the next or previous 5,
+  and up taps keep stepping from a set you already raised. If Curve Speed Control or a lead car has slowed you below
+  the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
+  pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
+  openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
+- **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal).** A car ahead in
+  your lane, moving at 9 mph or more, that the radar has followed steadily and that you are closing on is used as the
+  lead when the camera misses it or has its distance wrong. It can only add braking, at most 1.5 m/s² until the camera
+  confirms it, and while it closes fast inside about 330 ft the cruise plan stops asking for acceleration. A far
+  camera-only lead that a steady radar track confirms is no longer dropped. The optional radar-only close in-lane lead
+  (off by default) now works when turned on.
+- **Adaptive Accel Near Lead is on by default (AP1 Model S, AP1 Model X and Pre-AP Model S, on the comma 3X and the
+  comma 4).** Close behind a slower car it eases the acceleration so the car does not surge toward it and then brake.
+  This update turns it on once, even if you had it off; if you turn it off again, it stays off.
+- **Smoother stops and set speed changes (AP1 and Pre-AP with openpilot longitudinal).** Stopped behind a car, the
+  brake is no longer let go and re-applied while the car ahead's speed reading jitters, and the launch waits until the
+  car ahead has been moving off for 0.75 s. A down tap or lower set speed that leaves you above the new set stops the
+  acceleration at once; braking still ramps in smoothly. On AP1, no drive torque is carried into a braking plan.
+- **Pre-AP with the Comma Pedal.** A pedal whose readings freeze for more than 1 s counts as not responding, and the
+  panda checks every pedal frame, so a bad frame is never taken as a gas press. Engaging right after you let go of the
+  accelerator no longer regens first: speed control picks up from your press. After the engage ramp, acceleration
+  stays within your driving personality's limit. Curve Speed Control may use full regen, down to your Pedal Regen
+  Limit, when a curve needs it, and the "Brake if needed" alert asks you to brake if regen is not enough. That alert
+  has its own Regen Limit Volume row in the Alert Volume Controller (Pre-AP only).
+- **Engage and disengage chimes play once (AP1 and Pre-AP).** When a stalk pull, stalk cancel, brake or accelerator
+  press would play the same sound twice within 3 s, only the first plays. Disengages and faults openpilot starts
+  itself always keep their sound. With the Alert Volume Controller on, Prompt and Warning alerts never play quieter
+  than the automatic volume.
+- **Map Curve Speed brakes for a bend on time (AP1 and Pre-AP).** When the map lowers the speed for a bend you are
+  already approaching, the car keeps counting down to that bend instead of treating it as a new one further away, so
+  curve braking starts about 1 s sooner.
+- **No more repeating 'cruise control unavailable' popup (AP1 Model S and Model X).** In rain or with a dirty
+  windshield, the car's popup and beeps no longer come back every second while openpilot drives.
+- **Forced stops** show a countdown ("Stopping in 150 ft"), then "Holding at a forced stop" until you press the gas or
+  Resume. **Green Light and Lead Departed** now work at most stops.
+- **comma 4:** the driver camera shows in reverse, as on the comma 3X; the speed pill shows the orange curve speed
+  slot; Custom Log Upload Stats (off by default) can show on the home screen; the steering arc no longer grows tall at
+  large angles; and the personality and screen recorder buttons have bigger tap areas. The installer no longer stops
+  at 10% on a new or freshly flashed comma 4.
+- **comma 3X sidebar:** the MODELD box is removed. The CPU box taps through CPU and GPU, and the onroad middle box
+  through Vehicle, CPU and GPU.
+- **Driver steering arc (comma 3X and comma 4):** the color fade now runs from 120° to the 260° marker, so the yellow
+  is spread out instead of flashing by.
+- **Pre-AP Bosch radar retrofit:** Flip Radar and Radar Offset are kept in the settings backup with the other radar
+  settings.
+- **Installer and boot image:** a stalled download is retried, a failed install shows the reason and returns to setup,
+  and the BogPilot boot image shows from the first boot.
+- **Lighter on the device:** the car, radar, alert and screen processes do less work on the busy cores, settings and
+  learned values are written to storage less often, and a comma with no SIM no longer retries the modem every 1.6 s.
+  Nothing changes in how the car drives.
+- **New panda firmware** (updates itself once on the first start after updating): the unrestricted debug mode is
+  removed.
 
 ### AP1 Model X
 - openpilot longitudinal is on by default on a detected AP1 Model X, with engage from a stop, the Model S comfort
@@ -114,12 +160,16 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### All supported cars
 - **Curve Speed Control:** one planner slows for camera and map curves on AP1 and Pre-AP, starting earlier and easing out.
-  mapd v2 and Map Curve Speed are on by default.
+  mapd v2 and Map Curve Speed are on by default. When mapd briefly stops reporting a curve (for example when it switches
+  to the next road segment), the curve is kept for up to 3 s, so the car no longer speeds up into a curve and then brakes
+  late.
 - **Auto Height (AP1 air suspension, off by default):** asks for your Park height when you shift into Park and your Drive
   height when you shift from Park into Drive. The panda allows it only while stopped, never while moving or engaged.
 - **Drive Summary** after each drive on the comma 3X home screen: percent of the drive with openpilot steering, distance,
   drive time and percent in Experimental Mode.
-- **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps.
+- **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps. A download started while
+  driving is limited to 5 Mbit/s, runs at the lowest priority and stays away from the driving processes. Automatic map
+  updates wait until the car is off.
 - **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
@@ -128,16 +178,27 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   braking only.
 - AP1 Model S and Model X openpilot longitudinal uses a 0.35 s actuator delay; Pre-AP stays at 0.4 s.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
-  resets, downloads and pedal calibration still need Park or the car off.
-- A tap up or down on the cruise stalk always sets your current speed, light or deep, on AP1 Model S and Model X with
-  openpilot Longitudinal and on Pre-AP with the pedal. The tapped speed holds through speed limit changes until a stalk
-  pull hands the speed back to the Speed Limit Controller. While stopped, the first detent changes the set speed by 1
-  and the deep detent steps to the next 5.
+  resets, downloads and pedal calibration still need Park or the car off. A setting saved in the background while
+  another save is waiting is always written, never dropped.
+- **Software updates** run only with the car off. While the car is on, the update button on the comma 3X and the
+  comma 4 is greyed out and reads "available when offroad".
+- On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, the first tap up or down on the
+  cruise stalk sets your current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
+  through speed limit changes until a stalk pull hands the speed back to the Speed Limit Controller. A tapped speed is
+  a ceiling: openpilot does not go above it, only your accelerator can.
+- **Stalk follow distance ring** (AP1 Model S, and Model X with openpilot longitudinal): turning it while engaged no
+  longer raises a Communication Issue alert. The driving personality on screen follows the ring at once and is saved
+  once, 0.3 s after the ring stops.
 - AP1 steering recovers from temporary power steering faults (code 4 at any speed above about 0.7 mph, and a latched
   code 7) without a power cycle.
 - New panda firmware (updates itself on the first start after updating): steering commands are limited to a safe
   cornering force on AP1 and Pre-AP and to ±360° of wheel angle, plus the Auto Height ride height rules above. Pre-AP
   steering requests stay within 20° of where the wheel is.
+- **Storage and logs:** learned values and counters save on the same 10 to 60 s cadence as stock openpilot (curve
+  speed learning, Tesla trim refinements, drive stats and speed limit memory). Curve speed data is capped at 5,000
+  entries, dropping the least recently seen first. The Pre-AP pedal status row reads the car's own message instead of
+  writing heartbeat files, the stalk Experimental Mode switch and Auto Height settings save without holding up the car
+  or the screen, and driving logs stay lined up with the video when a new segment starts.
 
 ## Install
 
@@ -154,6 +215,100 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install
 it on a comma 3X that is already on AGNOS 19.9.
 
+## Jetlink (experimental, off by default)
+
+Jetlink is off by default. Jetlink itself has been tested by its authors on the comma 4 only, and the BogPilot additions
+for it (the Jetlink Model page, the comma download, the early warp) are new. Report problems in GitHub Issues.
+
+### What Jetlink is
+
+openpilot normally drives on the small driving model that runs on the comma itself. With Jetlink, a computer plugged
+into the comma's USB-C port runs openpilot's larger driving model on every camera frame and sends the plan back to the
+comma. The computer can be a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an iPhone or Android phone
+running the Jetlink app. The computer side and its setup guides are in the Jetlink project
+([github.com/zoompilot/jetlink](https://github.com/zoompilot/jetlink)).
+
+How it behaves on the road:
+- The big model takes over only while openpilot is not engaged. The comma tells you when it is ready, and a short
+  moment where you cannot engage follows turning Jetlink on.
+- If the link drops or lags while engaged, the comma says **TAKE CONTROL**, stays engaged and carries on with the small
+  model.
+- The comma must be powered by the car (the harness or its own power port), never by the computer. While Jetlink is on
+  it holds the USB port, so ADB over USB is not available.
+- With Jetlink set to Off, no Jetlink process runs and the car drives exactly as it does without Jetlink.
+
+### Supported hardware
+
+1. **comma 4 first.** This is where Jetlink has been tested.
+2. **comma 3X next.** It shares the comma 4's kernel and is expected to work, but it is untested. When you test on a
+   comma 3X, use a shielded USB-C cable with ferrite cores on it.
+
+Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
+on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
+
+### Turning Jetlink on
+
+With the car off and the computer or phone plugged into the comma's USB-C port, open Settings >
+Developer > **Jetlink** and pick the mode that matches what is plugged in. On the comma 3X, step with - and +; on the
+comma 4, tap the card to go to the next mode.
+- **Off:** the default.
+- **USB computer or Android:** a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an Android phone.
+- **iPhone:** an iPhone or iPad. An iPhone app cannot use a raw USB link, so in this mode the comma puts a small
+  network link on the cable for the phone to reach. **iPhone users: pick iPhone.** The USB mode never links with an
+  iPhone.
+- **Wi-Fi:** an iPhone over its Personal Hotspot, for testing. It is set over SSH, so the picker never sets it. If it
+  was set that way, the row shows Wi-Fi, and stepping off it is fine.
+
+A change made with the car on is saved at once and takes effect after the car restarts; turning Jetlink on or off is refused while
+openpilot is engaged. Anything other than Off counts as on for the status line and the JETLINK
+MODEL page below.
+
+### The Jetlink Model page and the status line
+
+- **Status line (comma 3X and comma 4):** under the Jetlink row in Developer settings, a read-only line reads
+  `Big model: <name>, <state>`. It shows only while Jetlink is not Off.
+- **JETLINK MODEL page:** BogPilot > Driving Controls > **JETLINK MODEL**, shown only while Jetlink is not Off. The comma 4
+  has the same page.
+  - **Now:** the same text as the status line.
+  - **Big model:** steps through Jetlink's models with - and +, Default first. Default runs the model picked on the
+    computer, or else Jetlink's own default. A change is confirmed first, can be made with the car on too (it is used after the car restarts), and is
+    used from the next time the computer loads a model.
+  - **Model list:** REFRESH fetches Jetlink's model list from the internet. It is fetched only when you tap it; the page
+    never checks on its own.
+  - **Comma download** and **Download on cellular:** see below.
+
+### Model download on the comma
+
+When the computer is offline and does not have the picked model, the comma can download it on its own connection and
+hand it to the computer over USB.
+- **Car off only.** A download is refused while the car is on, and stops at once when the car turns on.
+- **Wi-Fi unless you allow cellular.** On a metered connection (cellular or a phone hotspot) it waits until you turn on
+  **Download on cellular** (off by default). Models are about 0.8 to 1.8 GB.
+- **Keeps 6 GB free.** A download that would leave less than 6 GB free is refused or stopped.
+- **Cancel and resume.** CANCEL stops the download and holds it, and the button changes to RESUME. RESUME carries on
+  from where it stopped instead of starting over. A held download stays held after a restart until you tap RESUME.
+- The download state shows on the Comma download row, the status line and the Now row.
+
+### Early warp
+
+Settings > Developer > **Jetlink early warp** is **on by default**. It starts preparing each camera
+frame for the big model before the frame is complete, which shortens the delay on the link. It does something only
+while Jetlink is on and the big model is driving, and then it costs some CPU and GPU time on the comma. With Jetlink off
+it costs nothing. Turn it off to compare.
+
+### Jetlink safety
+
+The big model plans within the same limits as every other driving model. It never takes the car above your set speed or
+above a tapped (latched) speed. Only your foot on the gas can take the car above them, and when you let off the car
+settles back to the set speed. A test runs a big-model plan that asks for far more than the set speed
+through the real longitudinal planner and checks that the car never passes it. Jetlink's setup on the comma never touches
+the panda or its safety code.
+
+### Network use with Jetlink on
+
+When the link is set up, the comma fetches Jetlink's model list and the big model's files. The computer side downloads
+models too. Nothing is sent about the car, the driver or your drives. With Jetlink set to Off, none of this happens.
+
 ## Features and defaults
 
 A short list of BogPilot specific behaviour. Every setting has help text on the device.
@@ -164,12 +319,28 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
   - Those volume settings are used only when **Alert Volume Controller** is on. If the controller is off, every alert follows the automatic volume, which follows how loud the cabin is, and a saved Muted on Engage Volume or Disengage Volume is not applied.
   - If the controller is on and one of those volume rows is Muted, that sound stays silent even when Cruise Engage and Disengage Chimes is on.
 
+- **Lead and adjacent lead speed boxes** (comma 3X and comma 4, with openpilot longitudinal): the driving screen draws
+  a box on the car ahead with its speed. With Adjacent Lead Speed Boxes on (BogPilot > Appearance, default On), it
+  also draws boxes with the speeds of cars the radar sees in the lanes beside you; those need a car with radar, such
+  as the AP1 Model S and Model X. Hide Lead Marker (off by default) hides the boxes. Display only.
 - **comma connect and log upload.** This branch includes comma connect (registration, QR pairing, uploads, the Connect
   link and the live cabin camera view with the car off). Uploads and the Connect link start only once the device is paired
   to a comma account and you allow uploads to that account on the device. It also includes an optional menu to upload sanitized rlogs from the device to BogPilot servers.
   See Privacy below.
 - **Pedal gauge** (Pedals on Screen, default On): three bars for brake, regen and acceleration while openpilot
-  longitudinal is active. Display only.
+  longitudinal is active. The regen bar fills in a straight line up to the car's peak regen (42 kW on a single motor
+  Model S; front plus rear motor on dual motor cars), and flashes light blue when openpilot asks for more regen than
+  the motor can give. Display only.
+
+  | Regen bar, comma 3X (12 s clip) | Regen bar, comma 4 |
+  |---|---|
+  | [![The regen bar on the comma 3X while openpilot slows for a lead car (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c3x_regen.png)](docs/media/bogpilot_ui_regen_clip_comma3x_github.mp4) | [![The regen bar on the comma 4 while openpilot slows in traffic (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster_c4_regen.png)](docs/media/bogpilot_ui_demo_comma4_regen_bar_github.mp4) |
+
+- **Human-Like Acceleration** (BogPilot > Driving Controls > Gas / Brake > Longitudinal Tuning, default On on the AP1
+  Model S, AP1 Model X and Pre-AP Model S with openpilot longitudinal): eases the throttle at low set speeds and as
+  you near the set speed. Turn it off if you want acceleration closer to the stock profile. Braking is not affected.
+- **Adaptive Accel Near Lead** (Gas / Brake > Longitudinal Tuning, default On on AP1 and Pre-AP): eases acceleration
+  close behind a slower car. Braking and following distance are unchanged.
 - **Override Sensitivity** (default 2): how hard you push the wheel to take over steering, 2.5 Nm at level 1 down to
   1.5 Nm at level 5. The power steering hands on flag always counts as a takeover; panda steering limits do not change.
 - **Stalk hold for Experimental Mode** (default 1.23 s): with openpilot longitudinal, a long stalk pull while engaged,
@@ -178,6 +349,8 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
 - **Driver Camera in Reverse** (default On on a fresh install).
 - **Experimental Mode on a fresh install:** the warning counts as accepted and driving starts in Chill. Updating changes
   nothing. Experimental Mode is still alpha.
+- **Driving in Experimental Mode:** it often drives slower than you would on open roads, but it handles most stop
+  signs and red lights well and keeps to safer speeds in neighborhoods.
 - **Longitudinal profiles from 0.9.7** on AP1 and Pre-AP: applied once at start up without overwriting anything you
   changed. Turning Longitudinal Tuning off returns to the stock limits.
 - **Camera View** (default Auto), **Confidence ball** (default On), **Sidebar** temperature, Power and GPU

@@ -24,6 +24,7 @@ from openpilot.common.hardware.usb import CHESTNUT_FW_VERSION, CHESTNUT_USB_PROD
 from openpilot.common.linux import LinuxSystemStats
 from openpilot.system.loggerd.config import get_available_percent
 from openpilot.common.swaglog import cloudlog
+from openpilot import jetlink_adapter
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, PowerSaveWorker, ReadStaleness,
@@ -42,6 +43,7 @@ TEMP_TAU = 5.   # 5s time constant
 DISCONNECT_TIMEOUT = 5.  # wait 5 seconds before going offroad after disconnect so you get an alert
 PANDA_STATES_TIMEOUT = round(1000 / SERVICE_LIST['pandaStates'].frequency * 1.5)  # 1.5x the expected pandaState frequency
 ONROAD_CYCLE_TIME = 1  # seconds to wait offroad after requesting an onroad cycle
+JETLINK_SHUTDOWN_CAP_S = 30.  # Jetlink's SHUTDOWN_TIMEOUT of 25 s plus 5 s, written out so it holds without Jetlink
 FIRST_READ_WAIT_S = 2.  # startup only: how long to wait for the first background reads before the loop starts
 
 class Chestnut:
@@ -277,6 +279,7 @@ def hardware_thread(end_event, hw_queue) -> None:
   pwrsave = False
   cpu_pwrsave: bool | None = None   # the CPU power save state last written (None: not written yet, or the write failed)
   offroad_cycle_count = 0
+  shutdown_since: float | None = None   # Jetlink: when the power-off was first wanted
 
   params = Params()
   power_monitor = PowerMonitoring()
@@ -482,6 +485,15 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     startup_conditions["not_flashing_chestnut"] = not chestnut.flashing
 
+    # Jetlink: the setting read at most once a second (jetlink_adapter.link_on_cached). With it off, none of the Jetlink hooks run
+    jetlink_on = jetlink_adapter.link_on_cached()
+    startup_conditions["not_powering_off"] = not (jetlink_on and shutdown_since is not None)
+    try:
+      reason = jetlink_adapter.hooks().reason() if jetlink_on else None   # why the link the user turned on cannot run
+      set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", reason is not None, extra_text=reason)
+    except Exception:
+      pass   # a libparams_c.so built before this key existed, or Jetlink failing, must never stop deviceState
+
     # never go onroad without at least one real thermal reading
     startup_conditions["thermal_read"] = have_temps
 
@@ -584,7 +596,15 @@ def hardware_thread(end_event, hw_queue) -> None:
     set_amp_offroad_alert(amp_level)
 
     # Check if we need to shut down
-    if power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen):
+    should_shutdown = power_monitor.should_shutdown(onroad_conditions["ignition"], in_car, off_ts, started_seen)
+    if not should_shutdown:
+      shutdown_since = None
+    elif shutdown_since is None:
+      shutdown_since = time.monotonic()
+    capped = shutdown_since is not None and time.monotonic() - shutdown_since > JETLINK_SHUTDOWN_CAP_S
+    # Jetlink powers off an attached computer that is always on, with the comma and never on a reboot. Only asked while the
+    # link is on (with it off this is the stock test), and it says yes on any failure, so it can never keep the comma on
+    if (jetlink_adapter.hooks().shutdown_step(should_shutdown, f"offroad since {off_ts}") if jetlink_on else should_shutdown) or (capped and jetlink_on):
       cloudlog.warning(f"shutting device down, offroad since {off_ts}")
       params.put_bool("DoShutdown", True, block=True)
 

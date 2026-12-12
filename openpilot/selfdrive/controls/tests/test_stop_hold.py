@@ -1,14 +1,19 @@
-"""Stop hold (stop_hold.py): the release of a stop waits for 0.75 s of continuous launch request; it only delays."""
+"""Stop hold (stop_hold.py): the release of a stop waits for 0.45 s of continuous launch request; it only delays."""
 import numpy as np
 
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
 from openpilot.selfdrive.controls.lib.stop_hold import STOP_HOLD_S, StopHold
 
 DT = 0.05
+N = round(STOP_HOLD_S / DT)                 # 9 frames
 
 
 def feed(h, stops, v=0.0):
   return [h.update(v, s) for s in stops]
+
+
+def test_hold_is_0_45_s():
+  assert STOP_HOLD_S == 0.45 and StopHold(DT).frames == N == 9
 
 
 def test_release_waits_for_the_hold_time():
@@ -20,8 +25,9 @@ def test_release_waits_for_the_hold_time():
 
 def test_a_dip_back_to_stop_restarts_the_clock():
   h = StopHold(DT)
-  out = feed(h, [True] * 5 + [False] * 14 + [True] + [False] * 14 + [True] + [False] * 40)
-  assert all(out[:50]) and out.index(False) == 35 + 15
+  out = feed(h, [True] * 5 + [False] * (N - 1) + [True] + [False] * (N - 1) + [True] + [False] * 40)
+  p = 5 + (N - 1) + 1 + (N - 1) + 1
+  assert all(out[:p + N]) and out.index(False) == p + N
 
 
 def test_false_release_runs_shorter_than_the_hold_never_get_through():
@@ -29,7 +35,7 @@ def test_false_release_runs_shorter_than_the_hold_never_get_through():
   rng = np.random.default_rng(1)
   seq = []
   for _ in range(40):
-    seq += [True] * int(rng.integers(1, 6)) + [False] * int(rng.integers(1, 15))
+    seq += [True] * int(rng.integers(1, 6)) + [False] * int(rng.integers(1, N))
   seq += [True]
   assert all(feed(h, seq))
 
@@ -41,7 +47,7 @@ def test_never_holds_a_stop_that_was_not_in_force_or_a_moving_car():
   assert h.update(0.0, True) and not h.update(0.5, False)       # moving again: released at once
   assert not h.update(0.0, False)                               # and no hold is left over
   h = StopHold(DT)
-  assert all(feed(h, [True] * 3)) and feed(h, [False] * 15) == [True] * 15 and not h.update(0.0, False)
+  assert all(feed(h, [True] * 3)) and feed(h, [False] * N) == [True] * N and not h.update(0.0, False)
 
 
 def test_only_adds_stop_never_removes_it():

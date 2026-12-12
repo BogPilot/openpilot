@@ -73,6 +73,13 @@ REC_HIT = (456, 168, 536, 240)               # tap target, 80 x 72 to the screen
 NOGPS_CX, NOGPS_CY = VIEW_W - 28, 212
 NOGPS_D = 40
 
+# Jetlink status icon (a jet; hidden while Jetlink is off): the same 40 px button, in the column above the no-GPS spot, in
+# the camera view's lower right beside the record button. Display only. Clear of the record tap zone (starts at y 168) and of
+# the confidence ball, which travels the whole side panel.
+JETLINK_CX, JETLINK_CY = VIEW_W - 28, 148
+JETLINK_D = 40
+JETLINK_GLYPH_FRAC = 0.66                    # glyph size inside the 40 px disc (the 3X uses 0.60)
+
 # Tap vs drag: the stock scroller turns any press that moves more than 12 px (1 mm) into a page swipe. A press that
 # starts in a tap zone must move this far before it counts as a swipe (a swipe across the screen is hundreds of px).
 TAP_DRAG_PX = 40
@@ -178,6 +185,11 @@ def record_ring_recording():
 def nogps_rect():
   r = NOGPS_D / 2
   return (NOGPS_CX - r, NOGPS_CY - r, NOGPS_CX + r, NOGPS_CY + r)
+
+
+def jetlink_rect():
+  r = JETLINK_D / 2
+  return (JETLINK_CX - r, JETLINK_CY - r, JETLINK_CX + r, JETLINK_CY + r)
 
 
 def in_rect(r, x, y) -> bool:

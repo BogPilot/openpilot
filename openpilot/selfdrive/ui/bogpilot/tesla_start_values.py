@@ -37,8 +37,9 @@ def _registry_default(key):
 
 
 def _profile_value(key, car):
-  """What the car really starts on: the AP1 Model S profile value when it sets one, else the registry default."""
-  if car == CAR.TESLA_AP1_MODELS:
+  """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 Model S, AP1 Model X and
+  Pre-AP Model S), else the registry default."""
+  if key == "DecelerationProfile" or car == CAR.TESLA_AP1_MODELS:
     from openpilot.common.bogpilot_ap1_profile import AP1_PARAM_PROFILE
     if key in AP1_PARAM_PROFILE:
       return int(float(AP1_PARAM_PROFILE[key]))

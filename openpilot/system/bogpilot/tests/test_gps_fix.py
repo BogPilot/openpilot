@@ -58,10 +58,14 @@ def test_real_messages_from_both_receivers():
 
 def test_one_helper_for_the_feed_and_the_icon():
   from openpilot.system.bogpilot.osm import gps_feed
-  from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NG
   assert gps_feed.position_usable is G.position_usable
+  assert gps_feed.MAX_HORIZONTAL_ACCURACY_M == G.MAX_HORIZONTAL_ACCURACY_M == 30.0
+  try:
+    from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NG
+  except ImportError:
+    return                     # branches without the no-GPS icon
   assert NG.position_usable is G.position_usable
-  assert gps_feed.MAX_HORIZONTAL_ACCURACY_M == NG.MAX_HORIZONTAL_ACCURACY_M == G.MAX_HORIZONTAL_ACCURACY_M == 30.0
+  assert NG.MAX_HORIZONTAL_ACCURACY_M == G.MAX_HORIZONTAL_ACCURACY_M
 
 
 def test_pure_module():

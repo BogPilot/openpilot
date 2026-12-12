@@ -25,7 +25,7 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper, PreapPullPolicy, PREAP_FULL_USE_SET_SPEED_LIMIT
 from openpilot.selfdrive.car.ap1_runtime import apply_ap1_volume_defaults
-from openpilot.selfdrive.car.bogpilot_card import CarGpsLive, bogpilot_car_gps_msg, bogpilot_car_state_msg
+from openpilot.selfdrive.car.bogpilot_card import CarGpsLive, bogpilot_car_gps_msg, bogpilot_car_state_msg, update_osm_limit
 
 REPLAY = "REPLAY" in os.environ
 BOGPILOT_CAR_STATE_EVERY = 5  # bogpilotCarState every 5th 100 Hz step = 20 Hz (services.py)
@@ -285,6 +285,7 @@ class Car:
     # Read live device/control state before arming experimental-only gestures.
     self.sm.update(0)
     started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
+    update_osm_limit(self.CI.CS, self.sm)
     if hasattr(self.CI.CS, "stalk_controls_allowed"):
       # Arm detection without ExperimentalModeConfirmed so a completed hold can
       # still raise the "confirm in Settings" alert; apply_experimental_toggle keeps the gate.
@@ -403,10 +404,11 @@ class Car:
       engage_floor = bool(self._cluster_floor is not None and
                           self._cluster_floor.update(enabled, fresh, plan_v, float(CS.vEgo),
                                                      floor_ms=float(CS.cruiseState.speed) if op_long else 0.0, tip=tip))
-      if fresh or engage_floor:
+      if fresh or engage_floor or (not CS.cruiseState.enabled and CS.vCruise >= 254.5):
         CS.vCruiseCluster = float(cluster_set_kph(CS.vCruiseCluster, plan, fresh,
                                                   v_ego_ms=float(CS.vEgo), engage_floor=engage_floor,
-                                                  follow_plan=op_long))
+                                                  follow_plan=op_long,
+                                                  cruise_unset=bool(not CS.cruiseState.enabled and CS.vCruise >= 254.5)))
 
     return CS, RD
 

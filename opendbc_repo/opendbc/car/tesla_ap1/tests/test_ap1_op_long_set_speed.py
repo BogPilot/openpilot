@@ -931,10 +931,10 @@ def test_held_stalk_level_short_press_is_stretched_to_the_minimum_width(lever, p
 def test_planner_hold_repeat_follows_the_physical_hold(phase, press_frames, want_mph):
   """A shallow UP held 0.30 s stays a +1 tip; held 0.45 s it has repeated +1 once (0.35 s); held 0.62 s twice (0.55 s). It never
   upgrades to next 5 from the hold. The planner samples the published level at 20 Hz (every 5th frame, any phase).
-  Stopped (vEgo 0): the step / repeat rules. Moving, the same hold is one travel-speed latch (20 m/s -> 45 mph), never a repeat."""
+  Stopped (vEgo 0): the step / repeat rules. Moving, the same hold is one first tap: the travel speed (20 m/s -> 45 mph) +1, never a repeat."""
   levels = _held_levels(UP_1ST, press_frames, after_frames=20)
   samples = ([False] * phase + levels)[::5]
-  for v_ego, want in ((0.0, want_mph), (20.0, 45)):
+  for v_ego, want in ((0.0, want_mph), (20.0, 46)):
     hold = Ap1RaiseHoldoff()
     base = 50 * CV.MPH_TO_MS
     for _ in range(3):

@@ -20,7 +20,7 @@ Classes
           the non-destructive Data / Utilities actions).
   REBOOT  editable while driving; the first change on the page while the car is on shows the 0.9.7 reboot prompt
           (Steering / Lane Changes = Lateral, Driving Model, Car Selection, Vehicle Controls incl. Disable Longitudinal,
-          Wheel / Stalk Controls), and per row: Tuning Level and the Gas / Brake rows whose consumer reads the param once
+          Wheel / Stalk Controls, Jetlink Model), and per row: Developer > Jetlink with its early warp, Tuning Level and the Gas / Brake rows whose consumer reads the param once
           at start (personalities, Human Following, Lead Detection Threshold). The rest of Gas / Brake (Speed Limit
           Controller and its offsets, profiles, stopping, QOL) is ONROAD: its consumers re-read live.
   PARKED  only with the car off or in Park (downloads, pedal calibration, radar VIN read).
@@ -71,6 +71,8 @@ PAGE_CLASS: dict[str, str] = {
   "steering_tuning": REBOOT,     # 0.9.7 Lateral
   "lane_changes": REBOOT,        # 0.9.7 Lateral (lane change rows sit in lateral_settings.cc)
   "driving_model": REBOOT,       # 0.9.7 Model
+  "jetlink_model": REBOOT,       # Jetlink big model pick: saved while driving, used from the next car start (the comma-side
+                                 # download keeps its own rules in openpilot/jetlink_download.py: held while the car is on)
   "gas_brake": ONROAD,           # 0.9.7 Longitudinal: no lock, no prompt. Rows read once at start are REBOOT in ROW_CLASS
   # Vehicle Settings
   "car_selection": REBOOT,       # 0.9.7 Vehicles: Car Make / Model
@@ -104,6 +106,11 @@ ROW_CLASS: dict[str, str] = {
                          *(f"{p}{s}" for p in ("Aggressive", "Standard", "Relaxed")
                            for s in ("PersonalityProfile", "Follow", "JerkAcceleration", "JerkDeceleration",
                                      "JerkDanger", "JerkSpeedDecrease", "JerkSpeed")))},
+  # Developer > Jetlink (the comma 3X list rows and the comma 4 cards). Saved at once; modeld decides whether the big model joins
+  # once per start, and Jetlink holds a USB / iPhone cable switch until the car is off, so both take effect after a restart.
+  # The Jetlink row also refuses to turn the link on or off while engaged (jetlink_ui.ModeRow).
+  "JetlinkLink": REBOOT,
+  "JetlinkEarlyWarp": REBOOT,
   # Vehicle Controls rows that keep their own (stricter) gate
   "PedalCalibrate": PARKED,      # vehicle_settings.calibrate_allowed (parked / not moving)
   "TeslaRadarReadVin": PARKED,   # read_vin_blocked: car on, in Park, not engaged
@@ -195,7 +202,7 @@ class DriveState:
     try:
       if self._parked is not None:
         return bool(self._parked())
-      from openpilot.cereal import car
+      from opendbc.car.structs import car
       cs = self._ui().sm["carState"]
       return cs.gearShifter == car.CarState.GearShifter.park
     except Exception:

@@ -29,6 +29,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot import fps_counter as FPS
 from openpilot.selfdrive.ui.onroad.bogpilot import overlay_gate as OVG
 from openpilot.selfdrive.ui.onroad.bogpilot import upload_stats_paint as USP
 from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NOGPS
+from openpilot.selfdrive.ui.onroad.bogpilot import jetlink_icon as JETLINK
 from openpilot.selfdrive.ui.bogpilot import upload_stats as US
 from openpilot.selfdrive.ui.onroad.bogpilot.style import record_hit_rect, nogps_center
 from openpilot.selfdrive.ui.onroad.exp_button import ExpButton
@@ -553,6 +554,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self.bp_c4_rec = False           # record button shown (ScreenRecorder toggle, same rule as the wide layout)
     self._bp_c4_nogps_ind = NOGPS.NoGpsIndicator()
     self.bp_c4_nogps = False         # no-GPS icon shown (same source and rule as the wide layout)
+    self.bp_c4_jetlink = JETLINK.HIDDEN   # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / LINKED / READY / DRIVING)
     self._bp_c4_leads = None         # c4_leads.Comma4Leads, made on the first comma 4 frame
     self._bp_c4_lead_policy = None   # hud_compose.PolicyToggles (HideLeadMarker, AdjacentLeadsUI)
     self._bp_c4_arc = None           # steering_arc.ArcState for the comma 4 arc, made on the first comma 4 frame
@@ -573,6 +575,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       except Exception:  # display-only icon must never break the onroad HUD
         cloudlog.exception("comma 4 no-GPS icon inputs failed")
         self.bp_c4_nogps = False
+      self.bp_c4_jetlink = JETLINK.read_state(ui_state)   # never raises: any problem reads as hidden
       try:
         self._bp_c4_update()
       except Exception:
@@ -790,6 +793,12 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
         lay.update(C4P.paint_no_gps_indicator(self._bp_c4_nogps_ind.slash_on(time.monotonic()), ox, oy))
       except Exception:
         cloudlog.exception("comma 4 no-GPS icon failed")
+    jetlink = getattr(self, "bp_c4_jetlink", JETLINK.HIDDEN)
+    if jetlink != JETLINK.HIDDEN:
+      try:
+        lay.update(C4P.paint_jetlink_icon(jetlink, ox, oy))
+      except Exception:
+        cloudlog.exception("comma 4 Jetlink icon failed")
     ti = self._turn_intent
     lay.update(C4P.paint_turn_intent(ti._txt_turn_intent_left, ti._txt_turn_intent_right, ti._turn_intent_direction,
                                      ti._turn_intent_alpha_filter.x, ti._turn_intent_rotation_filter.x, ox, oy))
@@ -836,6 +845,8 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
         keepouts += ([C4.gauge_rect()] if gauge_on else []) + [C4.PILL, C4.DM_ICON]
       if getattr(self, "bp_c4_nogps", False):
         keepouts.append(C4.nogps_rect())
+      if getattr(self, "bp_c4_jetlink", JETLINK.HIDDEN) != JETLINK.HIDDEN:
+        keepouts.append(C4.jetlink_rect())
       ti = self._turn_intent
       if ti._turn_intent_alpha_filter.x > 1e-2:
         keepouts.append(C4.turn_intent_bbox(ti._turn_intent_rotation_filter.x))

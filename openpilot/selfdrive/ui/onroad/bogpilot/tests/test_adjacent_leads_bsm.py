@@ -31,7 +31,7 @@ class R:
   ADJ_SPEED_MIN = 5
 
   def __init__(self):
-    self.locks, self.speeds = [], []
+    self.locks, self.speeds, self.order, self.locks_full = [], [], [], []
 
   def rect(self, x, y, w, h):
     return SimpleNamespace(x=x, y=y, width=w, height=h)
@@ -45,9 +45,12 @@ class R:
 
   def paint_lead_lock(self, box, dist, color, view):
     self.locks.append((round(box.x), color))
+    self.locks_full.append((box, color))
+    self.order.append("lock:" + color[0])
 
   def paint_adjacent_speed(self, box, speed, color, keepout, rhd, view):
     self.speeds.append((speed, rhd, len(keepout)))
+    self.order.append("speed:" + speed)
 
 
 class FakeRenderer:
@@ -152,15 +155,15 @@ class TestAdjacentLeads(unittest.TestCase):
     self.update(engaged=False)                                  # engagement is not a condition
     self.assertEqual([a.side for a in self.lock.adjacent], [0])
 
-  def test_paint_colour_rhd_and_primary_suppression(self):
+  def test_paint_colour_rhd_and_never_suppressed_by_primary_or_keepouts(self):
     self.update()
     sides = self.lock.paint_adjacent(self.r, keepouts=[], label_keepouts=[1, 2], rhd=True, v_ego=27.0)
     self.assertEqual(sides, [0])
     self.assertEqual(self.style.locks[-1][1], ("adj", 30.0, 27.0))                    # leadDistanceColor(dRel, adjacent)
     self.assertEqual(self.style.speeds[-1], ("70", True, 2))
     a = self.lock.adjacent[0]
-    self.assertEqual(self.lock.paint_adjacent(self.r, primary=a.box), [])             # never stacked on the leadOne box
-    self.assertEqual(self.lock.paint_adjacent(self.r, keepouts=[a.box]), [])         # suppressed, not moved
+    self.assertEqual(self.lock.paint_adjacent(self.r, primary=a.box), [0])            # drawn under the leadOne box
+    self.assertEqual(self.lock.paint_adjacent(self.r, keepouts=[a.box]), [0])        # drawn under a reserved rect
 
   def test_layer_draws_adjacent_without_primary_and_returns_none(self):
     self.sm["radarState"].leadOne.present = False
@@ -179,6 +182,118 @@ class TestAdjacentLeads(unittest.TestCase):
     self.assertEqual(self.lock.adjacent_painted, [0])
     frame.adjacent_leads = False
     self.assertFalse(layer.enabled(frame))
+
+
+class TestSideBoxesAreAnUnderLayer(unittest.TestCase):
+  """Side boxes: gated on bogpilotRadarState freshness and their own finite data only, cut by the screen edge like the
+  picture, and always painted first so every other element draws over them."""
+  def setUp(self):
+    p = patch.dict(sys.modules, {"pyray": FAKE_RL})
+    p.start()
+    self.addCleanup(p.stop)
+    self.mod = load("lead_lockon")
+    self.now = 100.0
+    self.style = R()
+    self.lock = self.mod.LeadLockOn(clock=lambda: self.now, style=self.style)
+    self.sm = SM(self.now)
+    self.r = FakeRenderer()
+
+  def update(self, **kw):
+    args = dict(enabled=True, engaged=True, longitudinal=True, adjacent=True, metric=False)
+    args.update(kw)
+    return self.lock.update(self.r, self.sm, 10, **args)
+
+  def frame(self, **kw):
+    f = SimpleNamespace(full_alert=False, mici=False, model_renderer=self.r, sm=self.sm, started_frame=10,
+                        redesign=True, engaged=True, longitudinal=True, hide_lead_marker=False, adjacent_leads=True,
+                        is_metric=False, keepouts=[], label_keepouts=[], rhd=False)
+    f.__dict__.update(kw)
+    return f
+
+  def test_stale_invalid_or_missing_model_car_and_selfdrive_data_never_hides_a_fresh_side_radar(self):
+    self.now += 30.0
+    self.sm.recv_time["bogpilotRadarState"] = self.now           # only the side radar is current
+    for n in ("radarState", "modelV2", "carState", "selfdriveState", "extrinsicsCalibration"):
+      self.sm.valid[n] = self.sm.alive[n] = False
+      self.sm.recv_time[n] = 0.0
+      self.sm.recv_frame[n] = 0
+    self.sm["carState"] = SimpleNamespace()                       # no speed at all
+    self.update()
+    self.assertEqual([a.side for a in self.lock.adjacent], [0])
+    self.sm.recv_time["bogpilotRadarState"] = self.now - 0.6      # the side radar itself going stale still hides it
+    self.update()
+    self.assertEqual(self.lock.adjacent, [])
+
+  def test_negative_or_nonfinite_ego_speed_never_hides_a_side_box(self):
+    for v in (-0.01, -3.0, float("nan"), float("inf")):
+      self.sm["carState"].vEgo = v
+      self.update()
+      self.assertEqual([a.side for a in self.lock.adjacent], [0], v)
+
+  def test_uses_the_last_model_shape_and_calibration_and_skips_when_none_was_ever_received(self):
+    self.sm.valid["modelV2"] = self.sm.valid["extrinsicsCalibration"] = False   # the renderer still holds the last shape
+    self.update()
+    self.assertEqual([a.side for a in self.lock.adjacent], [0])
+    self.r._path.raw_points = np.empty((0, 3))                    # never received
+    self.update()
+    self.assertEqual(self.lock.adjacent, [])
+    self.r = FakeRenderer()
+    self.r._map_to_screen = lambda x, y, z: (_ for _ in ()).throw(TypeError("no clip region yet"))
+    self.update()
+    self.assertEqual(self.lock.adjacent, [])
+
+  def test_box_partly_or_mostly_off_screen_is_drawn_at_its_true_position(self):
+    for y_rel, cx in ((60.0, 1000.0 + 20.0 * -60.0), (-60.0, 1000.0 + 20.0 * 60.0)):   # 200 px past the left / right edge
+      self.sm["bogpilotRadarState"].leadLeft = lead(dRel=30.0, yRel=y_rel, vLead=31.2928)
+      self.update()
+      (a,) = self.lock.adjacent
+      self.assertAlmostEqual(a.box.x + 20, cx)                    # not moved onto the edge, not dropped
+      self.assertEqual(self.lock.paint_adjacent(self.r, rhd=False, v_ego=27.0), [0])
+    far = FakeRenderer()
+    far._map_to_screen = lambda x, y, z: None                     # outside stock's 500 px region: no box, like the chevron
+    self.r = far
+    self.update()
+    self.assertEqual(self.lock.adjacent, [])
+
+  def test_draws_underneath_an_overlapping_primary_box_or_keepout(self):
+    self.sm["bogpilotRadarState"].leadLeft = lead(dRel=50.0, yRel=0.0, vLead=31.2928)   # same spot as the leadOne box
+    layer = self.mod.LeadLockOnLayer()
+    layer.lock = self.lock
+    f = self.frame()
+    f.keepouts = [self.r._rect]
+    f.lead_keepouts = [self.r._rect]
+    f.label_keepouts = [self.r._rect]
+    self.assertTrue(layer.enabled(f))
+    primary = layer.draw(f)
+    self.assertIsNotNone(primary)
+    side = self.lock.adjacent[0].box
+    self.assertEqual((primary.x, primary.y), (side.x, side.y))     # they do overlap exactly
+    self.assertEqual(self.lock.adjacent_painted, [0])
+    self.assertEqual([color[0] for _, color in self.style.locks_full], ["adj", "main"])
+
+  def test_draw_order_side_boxes_and_their_speeds_before_the_primary_box(self):
+    self.sm["bogpilotRadarState"].leadRight = lead(dRel=25.0, yRel=-3.4, vLead=20.0)
+    layer = self.mod.LeadLockOnLayer()
+    layer.lock = self.lock
+    f = self.frame()
+    self.assertTrue(layer.enabled(f))
+    layer.draw(f)
+    self.assertEqual(self.style.order, ["lock:adj", "speed:70", "lock:adj", "speed:45", "lock:main"])
+
+  def test_primary_gap_does_not_touch_side_boxes_and_the_reverse(self):
+    layer = self.mod.LeadLockOnLayer()
+    layer.lock = self.lock
+    self.sm["radarState"].leadOne.present = False                  # no primary: sides alone keep the layer on
+    f = self.frame()
+    self.assertTrue(layer.enabled(f))
+    self.assertIsNone(layer.draw(f))
+    self.assertEqual(self.style.order, ["lock:adj", "speed:70"])
+    self.sm["radarState"].leadOne.present = True
+    self.sm.recv_time["bogpilotRadarState"] = self.now - 0.6       # no side radar: the primary alone
+    self.style.order.clear()
+    self.assertTrue(layer.enabled(f))
+    self.assertIsNotNone(layer.draw(f))
+    self.assertEqual(self.style.order, ["lock:main"])
 
 
 class TestDistanceColour(unittest.TestCase):

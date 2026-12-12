@@ -77,14 +77,13 @@ def test_rolling_no_set_tap_or_engage_latches_whole_mph_vego():
   assert sticky == pytest.approx(22 * MPH)
   assert h.tip_ms == 0.0
 
-  # Already enabled, no existing set, rolling tap: whole-mph vEgo (v6), not 15 mph and not next-5.
+  # Already enabled, no existing set, rolling deep up tap: the next 5 above the whole-mph vEgo (22 -> 25), not 15 mph.
   h = Ap1RaiseHoldoff()
   h.tap_from_zero_ms = TAP_FROM_ZERO_KPH * CV.KPH_TO_MS
   h.update(True, False, False, False, 0.0, v, current_set_ms=0.0, dt=DT)  # enable with no recent stalk
   h.update(True, False, True, False, 0.0, v, current_set_ms=0.0, dt=DT, tip_full=True)
-  assert h.tip_ms == pytest.approx(22 * MPH)
+  assert h.tip_ms == pytest.approx(25 * MPH)
   assert h.tip_ms != pytest.approx(TAP_FROM_ZERO_KPH * CV.KPH_TO_MS)
-  assert h.tip_ms != pytest.approx(next_5_ms(v))
 
 
 def test_standstill_tap_uses_tap_from_zero_setting():

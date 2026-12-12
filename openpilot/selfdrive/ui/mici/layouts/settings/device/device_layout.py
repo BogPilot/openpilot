@@ -9,12 +9,15 @@ from openpilot.selfdrive.ui.mici.layouts.settings.device.prime import PrimeScrol
 from openpilot.system.ui.widgets.scroller import NavRawScrollPanel, NavScroller
 from openpilot.selfdrive.ui.mici.widgets.info import InfoLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigCircleButton
-from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmationDialog
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigDialogBase, BigConfirmationDialog
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
-from openpilot.system.ui.lib.application import gui_app, MousePos
+from openpilot.system.ui.lib.application import gui_app, MousePos, FontWeight, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
+from openpilot.system.bogpilot import clear_account
+from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets.label import UnifiedLabel
 from openpilot.system.ui.widgets.html_render import HtmlRenderer
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.comma_consent_page import ConsentCardMici
@@ -89,6 +92,54 @@ class EngagedConfirmationButton(BigButton):
     self.set_click_callback(lambda: _engaged_confirmation_click(callback, action_text, icon, exit_on_confirm=exit_on_confirm, red=red))
 
 
+CLEAR_ACCOUNT_PROMPT = ("Removes the comma connect account (email and sign-in) saved on this device. " +
+                        "Use it if someone else used this comma. Your settings and drives stay.")
+
+
+class _DialogButton(Widget):
+  """A small rounded button for the Clear / Cancel dialog."""
+  def __init__(self, text: str, callback: Callable[[], None], red: bool = False):
+    super().__init__()
+    self._red = red
+    self._label = UnifiedLabel(text, font_size=34, font_weight=FontWeight.BOLD, text_color=rl.WHITE,
+                               alignment=TextAlignment.CENTER, alignment_vertical=TextAlignmentVertical.MIDDLE)
+    self.set_click_callback(callback)
+
+  def _render(self, _):
+    if self._red:
+      color = rl.Color(190, 45, 45, 255) if not self.is_pressed else rl.Color(140, 30, 30, 255)
+    else:
+      color = rl.Color(255, 255, 255, int(255 * (0.25 if self.is_pressed else 0.15)))
+    rl.draw_rectangle_rounded(self._rect, 0.4, 10, color)
+    self._label.render(self._rect)
+
+
+class ClearAccountDialogMici(BigDialogBase):
+  """Plain-text confirm for Clear saved comma account: the text, then Cancel and Clear."""
+  def __init__(self, confirm_callback: Callable[[], None]):
+    super().__init__()
+    self._confirm_callback = confirm_callback
+    self._text = UnifiedLabel(CLEAR_ACCOUNT_PROMPT, font_size=25, font_weight=FontWeight.MEDIUM,
+                              text_color=rl.Color(255, 255, 255, int(255 * 0.9)), line_height=0.95)
+    self._cancel = self._child(_DialogButton("cancel", self.dismiss))
+    self._clear = self._child(_DialogButton("clear", self._on_clear, red=True))
+    for btn in (self._cancel, self._clear):
+      btn.set_enabled(lambda: self.enabled and not self.is_dismissing)
+
+  def _on_clear(self):
+    self.dismiss(self._confirm_callback)
+
+  def _render(self, _):
+    pad = 24
+    btn_h = 64
+    gap = 16
+    x, y, w, h = self._rect.x, self._rect.y, self._rect.width, self._rect.height
+    self._text.render(rl.Rectangle(x + pad, y + pad, w - 2 * pad, h - 2 * pad - btn_h - gap))
+    btn_w = (w - 2 * pad - gap) / 2
+    self._cancel.render(rl.Rectangle(x + pad, y + h - pad - btn_h, btn_w, btn_h))
+    self._clear.render(rl.Rectangle(x + pad + btn_w + gap, y + h - pad - btn_h, btn_w, btn_h))
+
+
 class DeviceInfoLayoutMici(InfoLayoutMici):
   def __init__(self):
     params = Params()
@@ -150,6 +201,8 @@ class DeviceLayoutMici(NavScroller):
     self._pairing_button = PairBigButton()
     self._comma_uploads_card = ConsentCardMici()   # BogPilot: the comma upload OK, shown while paired
     self._pending_pairing_grow_animation = False
+    # Whether saved comma account info exists. Read from params only when the page is shown or after a clear, never per frame.
+    self._has_account = False
 
     def power_off_callback():
       ui_state.params.put_bool("DoShutdown", True, block=True)
@@ -189,6 +242,10 @@ class DeviceLayoutMici(NavScroller):
     terms_btn = BigButton("terms &\nconditions", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     terms_btn.set_click_callback(lambda: gui_app.push_widget(ReviewTermsPage()))
 
+    self._clear_account_btn = BigButton("clear saved\ncomma account", "", gui_app.texture("icons_mici/settings/device/uninstall.png", 64, 64))
+    self._clear_account_btn.set_click_callback(self._clear_account_prompt)
+    self._clear_account_btn.set_visible(lambda: self._has_account)
+
     self._scroller.add_widgets([
       DeviceInfoLayoutMici(),
       self._pairing_button,
@@ -197,6 +254,7 @@ class DeviceLayoutMici(NavScroller):
       cabin_cam_btn,
       terms_btn,
       regulatory_btn,
+      self._clear_account_btn,
       reset_calibration_btn,
       reboot_btn,
       self._power_off_btn,
@@ -213,6 +271,7 @@ class DeviceLayoutMici(NavScroller):
 
   def show_event(self):
     super().show_event()
+    self._refresh_account_row()
     if not ui_state.prime_state.is_paired():
       self.set_shown_callback(self._pairing_button.trigger_grow_animation)
 
@@ -226,6 +285,16 @@ class DeviceLayoutMici(NavScroller):
     offset = (self._pairing_button.rect.x + self._pairing_button.rect.width / 2) - (self._rect.x + self._rect.width / 2)
     self._scroller.scroll_to(offset, smooth=True, block_interrupt=True, block_widget_interaction=True)
     self._pending_pairing_grow_animation = True
+
+  def _refresh_account_row(self):
+    self._has_account = clear_account.row_visible(ui_state.params)
+
+  def _clear_account_prompt(self):
+    def clear():
+      clear_account.clear_saved_account(ui_state.params)
+      self._refresh_account_row()
+
+    gui_app.push_widget(ClearAccountDialogMici(clear))
 
   def _on_regulatory(self):
     if not self._fcc_dialog:

@@ -14,6 +14,8 @@ from opendbc.car.tesla_ap1.slc_raise import prev_5_ms
 V_CRUISE = 20.0 * 1.0      # m/s planner/DI set while the stalk set is "ours" to compare against
 V_EGO = 20.0
 V_LATCH = 45 * sc.MPH_TO_MS   # v6: a tip / no-stalk engage latches vEgo in whole mph (20 m/s = 44.7 mph -> 45)
+V_UP5 = 50 * sc.MPH_TO_MS     # a first deep up tap at 20 m/s: the next 5 above the travel speed 45
+V_DN5 = 40 * sc.MPH_TO_MS     # a first deep down tap at 20 m/s: the previous 5 below the travel speed 45
 
 
 def frames(seconds):
@@ -66,7 +68,7 @@ class TestSinglePullMode(unittest.TestCase):
     self.engage_pull(ctl, sm, 50 * MPH)
     run(ctl, sm, V_CRUISE, V_EGO, dn=True, spd=8, limit=50 * MPH)
     tip = long_on(ctl, sm, 0.3, 50 * MPH)[-1]
-    self.assertAlmostEqual(tip, V_LATCH, places=3)   # the deep down tap latched the travel speed (was prev 5 of 55 = 50)
+    self.assertAlmostEqual(tip, V_DN5, places=3)   # the deep down tap latched the travel speed -5 (was prev 5 of 55 = 50)
     out = run(ctl, sm, V_CRUISE, V_EGO, rwd=True, limit=50 * MPH)   # pull while engaged: 0.9.7 clears the tip
     self.assertAlmostEqual(out, 55 * MPH, places=3)
 
@@ -153,7 +155,7 @@ class TestDoublePullMode(unittest.TestCase):
     off(ctl, sm, 0.2, 50 * MPH, rwd=True)
     long_on(ctl, sm, 0.5, 50 * MPH, rwd=True)
     run(ctl, sm, V_CRUISE, V_EGO, dn=True, spd=8, limit=50 * MPH, cruise=True, long_active=True)
-    self.assertAlmostEqual(long_on(ctl, sm, 0.3, 50 * MPH)[-1], V_LATCH, places=3)   # tap latch (travel speed) holds
+    self.assertAlmostEqual(long_on(ctl, sm, 0.3, 50 * MPH)[-1], V_DN5, places=3)   # tap latch (travel speed -5) holds
     out = lat_only(ctl, sm, 1.6, 50 * MPH, rwd=True)               # pull 1 of the pair: car drops long, lateral stays
     self.assertAlmostEqual(out[-1], V_CRUISE, places=6)           # after DROP_S the set is not ours
     self.assertFalse(ctl.engage.long_on)
@@ -185,8 +187,8 @@ class TestDoublePullMode(unittest.TestCase):
     long_on(ctl, sm, 0.5, 50 * MPH, rwd=True)
     run(ctl, sm, V_CRUISE, V_EGO, up=True, spd=4, limit=50 * MPH, cruise=True, long_active=True)
     held = long_on(ctl, sm, 0.3, 50 * MPH)[-1]
-    self.assertAlmostEqual(held, V_LATCH, places=3)                # the deep up tap latched the travel speed (was next 5 of 55 = 60)
-    self.assertAlmostEqual(long_on(ctl, sm, 0.5, 25 * MPH)[-1], V_LATCH, places=3)   # holds through a limit drop
+    self.assertAlmostEqual(held, V_UP5, places=3)                  # the deep up tap latched the travel speed +5 (was next 5 of 55 = 60)
+    self.assertAlmostEqual(long_on(ctl, sm, 0.5, 25 * MPH)[-1], V_UP5, places=3)   # holds through a limit drop
 
   def test_brief_longactive_dip_keeps_a_tip(self):
     ctl, sm = make(), Sm()
@@ -275,7 +277,7 @@ class TestEngageStalkAction(unittest.TestCase):
     long_on(ctl, sm, 0.5, 50 * MPH)
     run(ctl, sm, V_CRUISE, V_EGO, dn=True, spd=8, limit=50 * MPH, cruise=True, long_active=True)
     held = long_on(ctl, sm, 0.3, 50 * MPH)[-1]
-    self.assertAlmostEqual(held, V_LATCH, places=3)   # a deep down tap latches the travel speed (was prev 5 of 55 = 50)
+    self.assertAlmostEqual(held, V_DN5, places=3)   # a deep down tap latches the travel speed -5 (was prev 5 of 55 = 50)
     lat_only(ctl, sm, 2.0, 50 * MPH, gas=True)
     self.assertAlmostEqual(long_on(ctl, sm, 0.5, 50 * MPH)[-1], held, places=3)
 
@@ -291,11 +293,11 @@ class TestEngagedSlcTapLatch(unittest.TestCase):
   """Engaged in SLC (after a pull): a tap leaves SLC and latches until the next pull (e.g. a school zone)."""
 
   def slc_then_down_to(self, ctl, sm, limit, target_mph):
-    """Pull into SLC, then one deep down tap while the car travels at target_mph: the set latches target_mph (it was a
+    """Pull into SLC, then one deep down tap while the car travels at target_mph + 5 (target a multiple of 5): the set latches target_mph (it was a
     loop of deep taps stepping 30-25-20-15 from the SLC set). The car is back at V_EGO afterwards; the set holds."""
     off(ctl, sm, 0.1, limit, rwd=True)
     long_on(ctl, sm, 0.5, limit)
-    run(ctl, sm, V_CRUISE, target_mph * MPH, dn=True, spd=8, limit=limit, cruise=True, long_active=True)
+    run(ctl, sm, V_CRUISE, (target_mph + 5) * MPH, dn=True, spd=8, limit=limit, cruise=True, long_active=True)
     return long_on(ctl, sm, 0.1, limit)[-1]
 
   def test_engaged_slc_tap_switches_to_latch(self):
@@ -304,10 +306,10 @@ class TestEngagedSlcTapLatch(unittest.TestCase):
     self.assertAlmostEqual(long_on(ctl, sm, 0.5, 25 * MPH)[-1], 30 * MPH, places=3)   # SLC: 25 + 5
     run(ctl, sm, V_CRUISE, 14 * MPH, dn=True, spd=32, limit=25 * MPH, cruise=True, long_active=True)
     out = long_on(ctl, sm, 0.3, 25 * MPH)[-1]
-    self.assertAlmostEqual(out, 14 * MPH, places=3)   # DN_1ST at 14 mph latches 14 (was -1 from the SLC set: 29)
+    self.assertAlmostEqual(out, 13 * MPH, places=3)   # DN_1ST at 14 mph latches 14 - 1 (was -1 from the SLC set: 29)
     self.assertGreater(ctl.holdoff.tip_ms, 0.0)
     self.assertEqual(ctl.holdoff.engage_kind, "tap")
-    self.assertAlmostEqual(self.slc_then_down_to(make(), Sm(), 25 * MPH, 14), 14 * MPH, places=3)  # DN_2ND at 14: 14 (was 25)
+    self.assertAlmostEqual(self.slc_then_down_to(make(), Sm(), 25 * MPH, 15), 15 * MPH, places=3)  # DN_2ND at 20: previous 5 = 15 (was 25)
 
   def test_latched_limit_increase_never_raises_set(self):
     ctl, sm = make(), Sm()

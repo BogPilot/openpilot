@@ -1,4 +1,7 @@
 from collections.abc import Callable
+
+import pyray as rl
+
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
@@ -6,9 +9,43 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui import jetlink_ui
+from openpilot.selfdrive.ui.bogpilot import onroad_policy
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
 from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.log_upload_page import LogUploadPageMici
 from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import LiveCard
+
+
+class JetlinkModeButton(BigButton):
+  """The Jetlink row on the comma 4: one card whose value is the mode (off, USB computer or Android, iPhone, or Wi-Fi when it was set
+  over SSH). A tap goes to the next mode and Off after iPhone, like the other multi-choice cards; the pills at the right light the
+  mode (none for Wi-Fi). With the car on a tap is saved at once and takes effect after the car restarts; turning the link on or off
+  is refused while engaged (jetlink_ui.ModeRow re-checks at the write)."""
+
+  def __init__(self, row: jetlink_ui.ModeRow):
+    super().__init__("jetlink", row.label.lower())
+    self._row = row
+
+  def _load_images(self):
+    super()._load_images()
+    self._txt_enabled_pill = gui_app.texture("icons_mici/buttons/toggle_pill_enabled.png", 84, 66)
+    self._txt_disabled_pill = gui_app.texture("icons_mici/buttons/toggle_pill_disabled.png", 84, 66)
+
+  def refresh(self) -> None:
+    self._row.refresh()
+    self.set_value(self._row.label.lower())
+
+  def _handle_mouse_release(self, mouse_pos):
+    super()._handle_mouse_release(mouse_pos)
+    self._row.cycle()
+    self.set_value(self._row.label.lower())
+
+  def _draw_content(self, btn_y: float):
+    super()._draw_content(btn_y)
+    x = self._rect.x + self._rect.width - self._txt_enabled_pill.width
+    for i, mode in enumerate(jetlink_ui.PICKABLE):
+      pill = self._txt_enabled_pill if self._row.mode == mode else self._txt_disabled_pill
+      rl.draw_texture_ex(pill, (x, btn_y + 35 * i), 0, 1.0, rl.WHITE)
 
 
 class AlphaLongConfirmPage(NavScroller):
@@ -72,6 +109,23 @@ class DeveloperLayoutMici(NavScroller):
     # ******** Main Scroller ********
     self._adb_toggle = BigCircleParamControl(gui_app.texture("icons_mici/adb_short.png", 82, 82), "AdbEnabled", icon_offset=(0, 12))
     self._ssh_toggle = BigCircleParamControl(gui_app.texture("icons_mici/ssh_short.png", 82, 82), "SshEnabled", icon_offset=(0, 12))
+    # Jetlink (comma 3X and comma 4): the same row, rule and onroad gate in both panels (selfdrive/ui/jetlink_ui.py)
+    self._jetlink = jetlink_ui.ModeRow(ui_state.params, onroad_policy.editor("", "JetlinkLink"),
+                                       engaged=lambda: onroad_policy.state().engaged(),
+                                       on_change=lambda old, new: onroad_policy.row_changed("JetlinkLink", "jetlink_developer"))
+    self._jetlink_mode = JetlinkModeButton(self._jetlink)
+    # "takes effect after restart" card under it while the car is on (or why a tap was refused)
+    self._jetlink_note = GreyBigButton("", "")
+    self._jetlink_note.set_visible(lambda: jetlink_ui.onroad_note(onroad_policy.is_started(), self._jetlink) is not None)
+    # Read-only "big model" card under it (the 3X row's words, jetlink_ui.model_value), shown only while the mode is not off.
+    # Its text is set from the shared once-a-second status read, only while it shows.
+    self._jetlink_model = GreyBigButton(jetlink_ui.MODEL_TITLE.lower(), "")
+    self._jetlink_model.set_visible(lambda: self._jetlink.on)
+    # Early warp switch (JetlinkEarlyWarp, on by default on this test branch), shown only while the mode is not off; with the car on
+    # it is saved at once and applies the next time the car starts
+    self._jetlink_warp = BigToggle(jetlink_ui.WARP_TITLE.lower(), initial_state=jetlink_ui.warp_on(ui_state.params),
+                                   toggle_callback=self._on_jetlink_warp)
+    self._jetlink_warp.set_visible(lambda: self._jetlink.on)
     self._joystick_toggle = BigToggle("joystick debug mode",
                                       initial_state=ui_state.params.get_bool("JoystickDebugMode"),
                                       toggle_callback=self._on_joystick_debug_mode)
@@ -98,6 +152,10 @@ class DeveloperLayoutMici(NavScroller):
       self._adb_toggle,
       self._ssh_toggle,
       self._ssh_keys_btn,
+      self._jetlink_mode,
+      self._jetlink_note,
+      self._jetlink_model,
+      self._jetlink_warp,
       self._joystick_toggle,
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
@@ -142,9 +200,15 @@ class DeveloperLayoutMici(NavScroller):
   def _update_state(self):
     super()._update_state()
     self._ssh_fetcher.update()
+    if self._jetlink_model.is_visible:
+      self._jetlink_model.set_value(jetlink_ui.model_value())
+    note = jetlink_ui.onroad_note(onroad_policy.is_started(), self._jetlink)
+    if note is not None:
+      self._jetlink_note.set_value(note.short.lower() if self._jetlink.refused else "jetlink takes effect after the car restarts")
 
   def show_event(self):
     super().show_event()
+    onroad_policy.new_visit()   # the reboot prompt for a Jetlink change shows once per visit while the car is on
     self._update_toggles()
 
   def _update_toggles(self):
@@ -168,8 +232,14 @@ class DeveloperLayoutMici(NavScroller):
       self._alpha_long_toggle.set_visible(False)
 
     # Refresh toggles from params to mirror external changes
+    self._jetlink_mode.refresh()
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
+    self._jetlink_warp.set_checked(jetlink_ui.warp_on(ui_state.params))   # unset counts as on (the key's default), as on the 3X
+
+  def _on_jetlink_warp(self, on: bool):
+    ui_state.params.put_bool(jetlink_ui.WARP_KEY, bool(on))
+    onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer")
 
   def _on_joystick_debug_mode(self, state: bool):
     ui_state.params.put_bool("JoystickDebugMode", state, block=True)

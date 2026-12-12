@@ -2,7 +2,6 @@ import time
 import pyray as rl
 from enum import IntEnum
 import openpilot.cereal.messaging as messaging
-from openpilot.common.params import Params
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.layouts.sidebar import Sidebar, SIDEBAR_WIDTH
@@ -29,7 +28,6 @@ class MainLayout(Widget):
     super().__init__()
 
     self._pm = messaging.PubMaster(['bookmarkButton', 'userBookmark'])
-    self._params = Params()
 
     self._sidebar = Sidebar()
     self._developer_sidebar = DeveloperSidebar()   # right-hand panel while driving (DeveloperSidebar), display only
@@ -120,9 +118,11 @@ class MainLayout(Widget):
       return
 
     if ui_state.started:
-      # Don't hide sidebar from interactive timeout. Coming onroad (or back from settings) restores the saved choice.
+      # Coming onroad (a drive starts, or back from settings / menus) always lands on the full-width road view. A tap on the
+      # road view opens the sidebar and it stays open until the next tap, or until the driving view is left. An interactive
+      # timeout that finds the driving view already up leaves the sidebar as it is.
       if self._current_mode != MainState.ONROAD:
-        self._sidebar.set_visible(self._saved_sidebar())
+        self._sidebar.set_visible(False)
       self._set_current_layout(MainState.ONROAD)
     else:
       self._set_current_layout(MainState.HOME)
@@ -147,19 +147,10 @@ class MainLayout(Widget):
       msg = messaging.new_message(service, valid=True)
       self._pm.send(service, msg)
 
-  def _saved_sidebar(self) -> bool:
-    try:
-      return bool(self._params.get_bool("Sidebar"))
-    except Exception:
-      return False
-
   def _on_onroad_clicked(self):
-    # A tap on empty screen space shows or hides the sidebar and remembers it (0.9.7 home.cc:124-129).
+    # A tap on empty screen space shows or hides the sidebar (0.9.7 home.cc:124-129). It is not remembered: the next time the road
+    # view comes up (drive start, back from settings) it is full width again.
     self._sidebar.set_visible(not self._sidebar.is_visible)
-    try:
-      self._params.put_bool("Sidebar", self._sidebar.is_visible)
-    except Exception:
-      pass
 
   def _on_body_changed(self):
     self._layouts[MainState.HOME] = self._home_body_layout if ui_state.is_body else self._home_layout

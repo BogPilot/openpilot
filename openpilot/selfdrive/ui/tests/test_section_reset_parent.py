@@ -354,6 +354,19 @@ def test_ap1_s_deceleration_reset_writes_the_profile_value(profile_store, car):
   assert int(float(profile_store.get("AccelerationProfile"))) == 2
 
 
+@pytest.mark.parametrize("car,expect", [("TESLA_PREAP_MODELS", 2), ("TESLA_MODEL_3", 1), (None, 1)])
+def test_deceleration_reset_is_eco_plus_on_pre_ap_and_unchanged_elsewhere(profile_store, car, expect):
+  from openpilot.selfdrive.ui.layouts.settings.phase3_long_accel_settings import SettingsController
+  _set_car(profile_store, car)
+  c = SettingsController("profiles", profile_store, cp=stop_cp())
+  assert c.change("DecelerationProfile", 0)
+  table = _group_table(c)
+  assert table["DecelerationProfile"] == expect
+  sd.reset_section(table, c.reset_write)
+  profile_store.invalidate()
+  assert int(float(profile_store.get("DecelerationProfile"))) == expect
+
+
 @pytest.mark.parametrize("car", AP1_CARS)
 def test_ap1_s_relaxed_follow_reset_writes_the_profile_value(profile_store, car):
   from openpilot.selfdrive.ui.bogpilot import phase3_following as following

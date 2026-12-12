@@ -477,6 +477,27 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("Big Model Loading"),
   },
 
+  # Jetlink (selfdrived's swap events): the big model joins only while nothing is in control, and may leave again
+  EventName.jetlinkOffer: {
+    ET.PERMANENT: NormalPermanentAlert("Jetlink big model ready", "Cancel and engage again to switch to it", duration=3.),
+  },
+
+  EventName.jetlinkLost: {
+    ET.WARNING: Alert(
+      "TAKE CONTROL",
+      "Jetlink link lost, the small model is driving",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.warningSoft, 3.),
+  },
+
+  EventName.jetlinkReady: {
+    ET.PERMANENT: Alert(
+      "Jetlink big model ready",
+      "You can engage now",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.),
+  },
+
   EventName.bigModelFailed: {
     ET.SOFT_DISABLE: soft_disable_alert("Big Model Failed"),
     ET.PERMANENT: NormalPermanentAlert("Big Model Failed ", "Restart the car to retry,\nsmall model is still available", duration=20.),

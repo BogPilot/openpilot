@@ -1,6 +1,6 @@
 """Stop hold through the real LongitudinalPlanner (synthetic messages; needs the native msgq/MPC, so it runs on AGNOS)."""
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
-from openpilot.selfdrive.controls.lib.stop_hold import StopHold
+from openpilot.selfdrive.controls.lib.stop_hold import STOP_HOLD_S, StopHold
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
 
 
@@ -19,8 +19,8 @@ def launch(hold_s, lead_go=(8.0, 6.0), v_cruise=20.0):
 
 def test_launch_waits_the_hold_time_after_the_stock_release_and_changes_nothing_else():
   s0, a0 = launch(0.0)
-  s1, a1 = launch(0.75)
+  s1, a1 = launch(STOP_HOLD_S)
   assert all(s0[:50]) and all(s1[:50])                    # stopped behind the stopped car either way
   r0, r1 = s0.index(False, 50), s1.index(False, 50)
-  assert r0 < 140 and r1 - r0 >= 15                       # the release is later by the hold, never earlier
+  assert r0 < 140 and r1 - r0 >= round(STOP_HOLD_S / 0.05)                      # the release is later by the hold, never earlier
   assert a0 == a1                                         # the planned acceleration itself is untouched

@@ -167,6 +167,7 @@ class TestHudAdapter(unittest.TestCase):
         self._draw_set_speed(rect)
 
     self.env = adapter_namespace("bogpilot_hud", {
+      "JETLINK": load("jetlink_icon"),
       "HudRenderer": Base, "MiciHudRenderer": Base,
       "COLORS": SimpleNamespace(ENGAGED="green", DISENGAGED="grey"),
       "UIStatus": SimpleNamespace(ENGAGED="engaged"), "ui_state": self.state,

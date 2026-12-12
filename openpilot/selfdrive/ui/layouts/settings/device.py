@@ -7,6 +7,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.system.bogpilot import clear_account
 from openpilot.selfdrive.ui.layouts.onboarding import TrainingGuide
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
 from openpilot.selfdrive.ui.bogpilot import comma_consent as comma_consent_ui
@@ -25,7 +26,10 @@ DESCRIPTIONS = {
   'cabin_camera': tr_noop("Preview the cabin camera to ensure that driver monitoring has good visibility. (vehicle must be off)"),
   'reset_calibration': tr_noop("openpilot requires the device to be mounted within 4° left or right and within 5° up or 9° down."),
   'review_guide': tr_noop("Review the rules, features, and limitations of openpilot"),
+  'clear_account': tr_noop("Removes the comma connect account saved on this device. Use it if this comma was used by someone else."),
 }
+CLEAR_ACCOUNT_PROMPT = tr_noop("This removes the comma connect account saved on this device (email and sign-in info). " +
+                               "Use it if this comma was used by someone else. Your settings and drives stay.")
 
 
 class DeviceLayout(Widget):
@@ -36,6 +40,8 @@ class DeviceLayout(Widget):
     self._select_language_dialog: MultiOptionDialog | None = None
     self._fcc_dialog: HtmlModal | None = None
     self._training_guide: TrainingGuide | None = None
+    # Whether saved comma account info exists. Read from params only when the page is shown or after a clear, never per frame.
+    self._has_account = False
 
     items = self._initialize_items()
     self._scroller = Scroller(items, line_separator=True, spacing=0)
@@ -73,6 +79,10 @@ class DeviceLayout(Widget):
     self._power_off_btn = dual_button_item(lambda: tr("Reboot"), lambda: tr("Power Off"),
                                            left_callback=self._reboot_prompt, right_callback=self._power_off_prompt)
 
+    self._clear_account_btn = button_item(lambda: tr("Saved comma account"), lambda: tr("CLEAR"), lambda: tr(DESCRIPTIONS['clear_account']),
+                                          callback=self._clear_account_prompt)
+    self._clear_account_btn.set_visible(lambda: self._has_account)
+
     items = [
       text_item(lambda: tr("Dongle ID"), self._params.get("DongleId") or (lambda: tr("N/A"))),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
@@ -87,6 +97,7 @@ class DeviceLayout(Widget):
                   self._on_review_training_guide, enabled=ui_state.is_offroad),
       button_item(lambda: tr("Regulatory"), lambda: tr("VIEW"), callback=self._on_regulatory, enabled=ui_state.is_offroad),
       button_item(lambda: tr("Change Language"), lambda: tr("CHANGE"), callback=self._show_language_dialog),
+      self._clear_account_btn,
       self._power_off_btn,
     ]
     return items
@@ -96,7 +107,19 @@ class DeviceLayout(Widget):
 
   def show_event(self):
     super().show_event()
+    self._refresh_account_row()
     self._scroller.show_event()
+
+  def _refresh_account_row(self):
+    self._has_account = clear_account.row_visible(self._params)
+
+  def _clear_account_prompt(self):
+    def clear(result: DialogResult):
+      if result == DialogResult.CONFIRM:
+        clear_account.clear_saved_account(self._params)
+        self._refresh_account_row()
+
+    gui_app.push_widget(ConfirmDialog(tr(CLEAR_ACCOUNT_PROMPT), tr("Clear"), callback=clear))
 
   def _render(self, rect):
     self._scroller.render(rect)
