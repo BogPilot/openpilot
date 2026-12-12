@@ -29,9 +29,21 @@ function agnos_init {
         "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
       else
         # AGNOS too old to run the updater screen (no pyray, e.g. AGNOS 10.1): flash with agnos.py
-        # directly (no progress screen), then reboot into the new AGNOS
-        "$AGNOS_PY" --swap "$MANIFEST" && sudo reboot
-        sleep 30
+        # directly, then reboot into the new AGNOS. A progress screen is shown when PyQt5 is available.
+        # The screen only reads agnos.py's log, so the flash runs the same if it fails to start or exits.
+        AGNOS_LOG="/tmp/agnos_update.log"
+        : > "$AGNOS_LOG"
+        PROGRESS_PID=""
+        if python3 -c "import PyQt5.QtWidgets" > /dev/null 2>&1; then
+          python3 "$DIR/openpilot/common/hardware/comma/agnos_progress.py" "$MANIFEST" "$AGNOS_LOG" > /dev/null 2>&1 &
+          PROGRESS_PID=$!
+        fi
+        if PYTHONUNBUFFERED=1 "$AGNOS_PY" --swap "$MANIFEST" > "$AGNOS_LOG" 2>&1; then
+          sudo reboot
+          sleep 30
+        fi
+        [ -n "$PROGRESS_PID" ] && kill "$PROGRESS_PID" > /dev/null 2>&1
+        sleep 10
       fi
     done
   fi
