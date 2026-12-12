@@ -25,7 +25,14 @@ function agnos_init {
       sudo reboot
     fi
     while true; do
-      "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      if python3 -c "import pyray" > /dev/null 2>&1; then
+        "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      else
+        # AGNOS too old to run the updater screen (no pyray, e.g. AGNOS 10.1): flash with agnos.py
+        # directly (no progress screen), then reboot into the new AGNOS
+        "$AGNOS_PY" --swap "$MANIFEST" && sudo reboot
+        sleep 30
+      fi
     done
   fi
 }
