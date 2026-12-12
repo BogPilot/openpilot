@@ -13,9 +13,10 @@ import os
 import sys
 import time
 
-API = 3              # the jetlink.openpilot API this adapter is written to
+API = 4              # the jetlink.openpilot API this adapter is written to (Jetlink 0.10.0 and later)
 DAEMON = 'jetlinkd'   # manager's name for the gadget daemon
 PROVISION = 'jetlink.openpilot.provision'  # Jetlink's provisioning run, started as python -m
+FETCH = 'jetlink.openpilot.fetch'  # Jetlink's fetch run (the comma's own download of the pick), started as python -m
 CAMERA_CONNECT_S = 5.0  # the early warp's camera clients: how long a join waits for camerad
 # Frames after a swap to the big model that a held frame does not count against it (Jetlink's own value is 3). The swap's
 # first frame restarts the phone's history and costs a warm iPhone 50 to 63 ms, which leaves modeld a frame behind the
@@ -35,15 +36,16 @@ def _adapter_class():
     - KEYS.big_model is JetlinkBigModel, the BogPilot menu's Jetlink model page (layouts/settings/bogpilot), so the
       comma's pick is the one Jetlink runs; unset, the attached computer's pick (or Jetlink's default) runs, and a newer
       pick made on the computer is written back here by Jetlink.
-    - the comma-side download (the fallback when the computer is offline) runs under jetlink_download's rules: car off,
-      Wi-Fi preferred, 6 GB kept free, resumable, cancellable and shown.
+    - the comma-side download (the fallback when the computer is offline) is Jetlink's own, with Cancel / Resume and its
+      state shown (jetlink_download), in the provisioning run and in Jetlink's fetch run alike. Jetlink's own fetch record (KEYS.fetch, JetlinkFetch) is not kept: JetlinkDownload already shows the
+      download, and the prebuilt params library has no JetlinkFetch key. Without the key Jetlink writes no record.
     - the early warp (camera_clients): on by default on this test branch, off with the JetlinkEarlyWarp Developer toggle.
       Jetlink asks for the cameras only on a join, which needs the link on, and runs the warp only while the big model
       drives, so it costs nothing with the link off.
     - the settling after a swap (model_face, modeld only): SWAP_CATCH_UP_FRAMES instead of Jetlink's 3, so a phone that
       keeps up is not handed back for the catch-up holds that follow the swap's slow first frame."""
 
-    KEYS = dataclasses.replace(Stock.KEYS, big_model='JetlinkBigModel')
+    KEYS = dataclasses.replace(Stock.KEYS, big_model='JetlinkBigModel', fetch=None)
 
     def model_face(self):
       # modeld alone asks for it, once, when the join is set up and before any big-model frame
@@ -85,16 +87,24 @@ def settle_swap_catch_up() -> bool:
 
 def adapter():
   made = _adapter_class()()
-  if _provisioning():
-    # the comma-side download's rules (jetlink_download), only in the provisioning run, the one process that downloads
+  run = _download_run()
+  if run is not None:
+    # the comma-side download's Cancel / Resume and state (jetlink_download), only in the two runs that download: the provisioning run and,
+    # since Jetlink 0.11.0, the fetch run, which the gadget daemon starts parked or driving
     from openpilot import jetlink_download
-    jetlink_download.install()
+    jetlink_download.install(fetch_run=run == FETCH)
   return made
 
 
-def _provisioning() -> bool:
+def _download_run() -> str | None:
+  """PROVISION or FETCH when this process is that Jetlink run, else None."""
   spec = getattr(sys.modules.get('__main__'), '__spec__', None)
-  return getattr(spec, 'name', None) == PROVISION
+  name = getattr(spec, 'name', None)
+  return name if name in (PROVISION, FETCH) else None
+
+
+def _provisioning() -> bool:
+  return _download_run() == PROVISION
 
 
 def owner_config():
