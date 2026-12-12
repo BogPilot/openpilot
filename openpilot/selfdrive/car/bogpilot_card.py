@@ -7,6 +7,8 @@ shared fields here. isParked is gearShifter == park (bogpilot_card.py:281). AP1-
 """
 from __future__ import annotations
 
+import math
+
 from opendbc.car.tesla_ap1.car_gps import CarGps
 from openpilot.cereal import custom, messaging
 from openpilot.system.bogpilot import car_gps_check as cgc
@@ -68,3 +70,21 @@ def bogpilot_car_state_msg(CS, car_gps_ok: bool = False):
   msg.bogpilotCarState = bogpilot_car_state(CS)
   msg.bogpilotCarState.carGpsOk = bool(car_gps_ok)
   return msg
+
+
+def update_osm_limit(cs, sm) -> None:
+  """AP1 CarState.osm_limit_ms from the planner's Map Data limit (bogpilotPlan.slcMapSpeedLimit, m/s; 0 = none or Speed Limit Controller
+  off). It comes from mapd and the GPS position, never from the dashboard limit, so there is no loop. A stale plan reads as 0 (unknown)."""
+  if not hasattr(cs, "osm_limit_ms"):
+    return
+  fresh = bool(sm.alive["bogpilotPlan"] and sm.valid["bogpilotPlan"])
+  cs.osm_limit_ms = osm_limit_from_plan(sm["bogpilotPlan"] if fresh else None)
+
+
+def osm_limit_from_plan(plan) -> float:
+  """bogpilotPlan.slcMapSpeedLimit (OpenStreetMap current limit, m/s) as a finite value above 0, else 0.0 (unknown)."""
+  try:
+    v = float(plan.slcMapSpeedLimit) if plan is not None else 0.0
+  except (AttributeError, TypeError, ValueError):
+    return 0.0
+  return v if math.isfinite(v) and v > 0.0 else 0.0

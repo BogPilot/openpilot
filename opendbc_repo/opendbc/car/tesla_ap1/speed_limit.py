@@ -157,7 +157,8 @@ VISION_RISE_TOL_KPH = 15.0
 # echoes the GTW map about 0.2 s later (logged drives), so a fused value is no more trustworthy than a map-only one.
 # Logged drive: camera 0, base map 0, fused and GTW map 25 -> 55 on a residential street; SLC went to 55 + offset.
 # A value counts as a map guess when the camera reads no sign and the car's base map either does not know the limit or
-# is more than VISION_RISE_TOL below the value. A guess never raises the held limit; a lower value is taken at once.
+# is more than VISION_RISE_TOL below the value. A guess never raises the held limit, except when OpenStreetMap names the same limit
+# (OSM_AGREE_TOL below); a lower value is taken at once.
 # The base map only counts as known once it has read the same value (> 0) for BASE_MAP_VALID_S (carstate.py): another
 # logged drive had fused jump 15 -> 55 0.4 s before the base map turned valid at 45.
 BASE_MAP_VALID_S = 1.0
@@ -165,6 +166,12 @@ BASE_MAP_VALID_S = 1.0
 # car's map calls the road residential. UI_roadClass (UI_driverAssistMapData 0x3C8, 3|3) has no VAL_ in the DBC; the
 # meaning is INFERRED from logged bench drives matched against OSM highway classes: 1 freeway (UI_controlledAccess 1),
 # 3 ramp / expressway link, 4 primary, 5 secondary / tertiary, 6 residential. Only 6 is used.
+# OpenStreetMap agreement. A map guess that would raise the held limit is taken anyway when the OpenStreetMap limit for the road
+# (mapd, passed in as osm_ms) is within this far of it: two independent maps naming the same limit is not a guess. A wrong car-map
+# jump (25 -> 55 on a residential street) is still held when OpenStreetMap keeps saying 25. 5 mph is the same tolerance the planner
+# uses between the dashboard limit and Map Data (phase3_speed_control LOOKAHEAD_DISAGREE_MPH); 8 km/h is 5 mph rounded to a whole km/h.
+OSM_AGREE_TOL_MPH = 5.0
+OSM_AGREE_TOL_KPH = 8.0
 RESIDENTIAL_ROAD_CLASS = 6
 RESIDENTIAL_CAP_MPH = 30.0
 RESIDENTIAL_CAP_KPH = 50.0
@@ -217,8 +224,22 @@ def _residential(road_class) -> bool:
     return False
 
 
-def _map_guess(candidate, hold_ms, road_class=None, metric=False):
-  """A map guess (camera reads no sign, base map unknown or far below): keep the held limit, take a lower value."""
+def _osm_agrees(candidate, osm_ms, metric=False) -> bool:
+  """True when osm_ms (OpenStreetMap limit, m/s) is a valid limit within OSM_AGREE_TOL of candidate. None, 0, negative, non-finite
+  or a non-number never agrees."""
+  try:
+    osm = float(osm_ms)
+  except (TypeError, ValueError):
+    return False
+  if not math.isfinite(osm) or osm <= 0.0:
+    return False
+  tol = _uom_to_ms(OSM_AGREE_TOL_KPH if metric else OSM_AGREE_TOL_MPH, metric)
+  return abs(candidate - osm) <= tol + 1e-3
+
+
+def _map_guess(candidate, hold_ms, road_class=None, metric=False, osm_ms=None):
+  """A map guess (camera reads no sign, base map unknown or far below): keep the held limit, take a lower value. With osm_ms
+  (OpenStreetMap limit) within OSM_AGREE_TOL of a higher candidate, the candidate is taken: both maps name it."""
   hold = _valid_hold(hold_ms)
   if hold <= 0.0:
     # Nothing held yet: return the candidate, as the previous rule does (dashboard_speed_limit_ms at 5324ed6bf,
@@ -228,11 +249,15 @@ def _map_guess(candidate, hold_ms, road_class=None, metric=False):
     if _residential(road_class):
       return min(candidate, _uom_to_ms(RESIDENTIAL_CAP_KPH if metric else RESIDENTIAL_CAP_MPH, metric))
     return candidate
-  return candidate if candidate < hold - 1e-3 else hold
+  if candidate < hold - 1e-3:
+    return candidate
+  if candidate > hold + 1e-3 and _osm_agrees(candidate, osm_ms, metric):
+    return candidate
+  return hold
 
 
 def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_limit_units,
-                             vision_phys=None, base_map_ms=_UNSET, hold_ms=0.0, road_class=None) -> float:
+                             vision_phys=None, base_map_ms=_UNSET, hold_ms=0.0, road_class=None, osm_ms=None) -> float:
   """Mobileye fused first, then UI map enum, then UI mpp. m/s or 0.
 
   Exception: a fused (camera) limit far above a plausible map limit is treated as a misread
@@ -245,6 +270,9 @@ def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_lim
   - hold_ms: the limit this function last returned for the car (m/s), held when a map guess is ignored.
   - road_class: UI_roadClass (None if stale). A map guess with nothing held is capped at 30 mph / 50 km/h on class 6
     (residential; the class mapping is inferred from logged drives, the DBC has no VAL_ for it).
+  - osm_ms: the OpenStreetMap limit for the road (mapd, m/s), None / 0 when unknown or stale. Only used for a map guess that
+    would raise the held limit while the base map is unknown: a candidate within OSM_AGREE_TOL of it is taken, because two
+    independent maps name it. Without it (None) the rule is unchanged.
   With a valid camera limit:
   - base map unknown: a candidate more than VISION_RISE_TOL above the camera limit returns the camera limit. The
     camera limit is used rather than 0: 0 hands the choice to the planner's SLC fallback setting, and a fallback
@@ -253,7 +281,8 @@ def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_lim
   With no camera limit, the candidate (fused or map / mpp: fused only echoes the map then) is a map guess when the
   base map is unknown or more than VISION_RISE_TOL below it: hold_ms is kept, except that a value below hold_ms is
   returned at once (a lower limit always wins). With nothing held (hold_ms 0 or invalid) the candidate is returned,
-  never 0. A candidate the known base map agrees with (within the tolerance) is returned unchanged.
+  never 0. A candidate the known base map agrees with (within the tolerance) is returned unchanged. When the base map is
+  unknown, a candidate above the held limit is also returned when osm_ms (OpenStreetMap) is within OSM_AGREE_TOL of it.
   """
   candidate, _map_only = _dashboard_candidate(fused_phys, ui_map_code, mpp_phys, ui_map_speed_limit_units)
   if base_map_ms is _UNSET or candidate <= 0.0:
@@ -264,7 +293,8 @@ def dashboard_speed_limit_ms(fused_phys, ui_map_code, mpp_phys, ui_map_speed_lim
   if not base_map_unknown(base_map_ms):
     if vision > 0.0 or candidate - float(base_map_ms) <= tol + 1e-3:
       return candidate
+    # The known base map is far below the candidate: it contradicts it, so OpenStreetMap does not overrule it.
     return _map_guess(candidate, hold_ms, road_class, metric)
   if vision > 0.0:
     return vision if candidate - vision > tol + 1e-3 else candidate
-  return _map_guess(candidate, hold_ms, road_class, metric)
+  return _map_guess(candidate, hold_ms, road_class, metric, osm_ms)
