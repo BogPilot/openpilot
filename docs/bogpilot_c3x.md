@@ -139,7 +139,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 ## Known limits
 
 - Missing menus on a fresh install are often **by design** of the active-only build, not a failed publish
-- Testing is as listed in the README's testing status: AP1 Model S only, and no other driver or car has tested this build
+- Testing is as listed in the README's testing status: the AP1 Model S is the most tested car; the AP1 Model X and the Pre-AP Model S are drive tested on recent builds with drive logs, and some Model X comfort and stop values are still provisional
 - AP1 fingerprint needs the CAN signature (or developer `FINGERPRINT`); empty FW table
 - Drive Stats producer needs extra verification before you rely on it
 - AOL core excluded; only the stock driving model ships; Goat Scream skipped
@@ -151,7 +151,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 1. Confirm Software / branch shows **`bogpilot-tesla`**
 2. Confirm device is on **AGNOS 19.9**
 3. Connect harness + car (or set developer `FINGERPRINT` only if you know why)
-4. Expect Vehicle Controls only after an AP1 Model S or Pre-AP Model S fingerprint
+4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X or Pre-AP Model S fingerprint
 5. Expect the BogPilot menu as above (Alerts and Sounds, Driving Controls, Navigation, System Settings, Appearance, Vehicle Settings); Lane Changes is under Driving Controls > Steering
 
 ## Related docs in this tree

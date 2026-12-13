@@ -319,8 +319,8 @@ Recorded disagreements only where the cited files were read. No speculation.
 
 
 ## Onroad UI: Blind Spot Border alone controls the red blind-spot half-border
-- Platforms: AP1 Model S only, the one car whose carstate fills blind spot data (`bsm_state.has_bsm`); onroad UI
-  only. AP1 Model X and Pre-AP never paint the blind-spot half.
+- Platforms: AP1 Model S and AP1 Model X, the cars whose carstate fills blind spot data from the car's own blind spot
+  signal (`bsm_state.has_bsm`); onroad UI only. Pre-AP and other cars never paint the blind-spot half.
 - Reference behavior: BogPilot 0.9.7 painted the blind-spot half red only when both the parent `BorderMetrics`
   ("Border Metrics") and `BlindSpotMetrics` were on, or `DebugMode` (`frogpilot/common/frogpilot_variables.py:885`,
   `frogpilot/ui/qt/onroad/frogpilot_onroad.cc:24` @ `04d560f3`).
@@ -969,8 +969,9 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 
 ## First install: Driver Camera in Reverse on, Experimental Mode confirmed and starting in Chill
 - Platforms: all. Driver Camera in Reverse is a registered default for every car. The stalk switch that the
-  Experimental Mode confirmation enables works only on the AP1 Model S with openpilot longitudinal; on other cars the
-  confirmation does nothing.
+  Experimental Mode confirmation enables works on the AP1 Model S and the AP1 Model X, both with openpilot
+  longitudinal on (the Model X reuses the Model S stalk signals, which the code notes are not yet checked on a real
+  Model X log); on other cars the confirmation does nothing.
 - Reference behavior: BogPilot 0.9.7 ships `DriverCamera` off, with stock value off, and `ExperimentalModeConfirmed`
   off (the 367e1fe default table, `openpilot/common/tests/fixtures/bogpilot_defaults_367e1fe.json`). In NAP, and in this
   tree before this change, `ExperimentalModeConfirmed` is written only by the Experimental Mode confirmation dialog in
