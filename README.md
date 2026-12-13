@@ -82,9 +82,10 @@ This list covers the work since the last update of this branch, newest first. Fu
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### Latest build
-- **Better lead car detection from the radar and the comma camera together (Tesla AP1 with openpilot
-  longitudinal).** The radar and the comma camera's view of the car ahead are combined more carefully, so a real car
-  ahead is found sooner and held more steadily, and objects that are not a car are less often taken for one.
+- **Better lead car detection from the radar and the comma camera together (Tesla AP1 with openpilot longitudinal, and
+  Pre-AP Model S with the Bosch radar retrofit and Comma Pedal).** The radar and the comma camera's view of the car
+  ahead are combined more carefully, so a real car ahead is found sooner and held more steadily, and objects that are
+  not a car are less often taken for one.
 - **Smarter cruise stalk taps (Tesla AP1 and Pre-AP).** The tap logic was reworked: the first tap moves the set from
   your current speed, later taps step as expected, and taps keep working while you press the accelerator.
 - **Jetlink on every branch (comma 3X and comma 4).** Jetlink is now an option on all BogPilot Tesla branches. It uses
@@ -107,12 +108,12 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
   pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
   openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
-- **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal).** A car ahead in
-  your lane, moving at 9 mph or more, that the radar has followed steadily and that you are closing on is used as the
-  lead when the camera misses it or has its distance wrong. It can only add braking, at most 1.5 m/s² until the camera
-  confirms it, and while it closes fast inside about 330 ft the cruise plan stops asking for acceleration. A far
-  camera-only lead that a steady radar track confirms is no longer dropped. The optional radar-only close in-lane lead
-  (off by default) now works when turned on.
+- **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal, and Pre-AP Model S
+  with the Bosch radar retrofit and Comma Pedal).** A car ahead in your lane, moving at 9 mph or more, that the radar
+  has followed steadily and that you are closing on is used as the lead when the camera misses it or has its distance
+  wrong. It can only add braking, at most 1.5 m/s² until the camera confirms it, and while it closes fast inside about
+  330 ft the cruise plan stops asking for acceleration. A far camera-only lead that a steady radar track confirms is no
+  longer dropped. The optional radar-only close in-lane lead (off by default) now works when turned on.
 - **Adaptive Accel Near Lead is on by default (AP1 Model S, AP1 Model X and Pre-AP Model S, on the comma 3X and the
   comma 4).** Close behind a slower car it eases the acceleration so the car does not surge toward it and then brake.
   This update turns it on once, even if you had it off; if you turn it off again, it stays off.
