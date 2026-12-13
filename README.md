@@ -319,7 +319,7 @@ Jetlink is Off, and it is display only.
 | White jet | `#FFFFFF` | no | The computer or phone is linked and is getting the big model ready. The small model drives. |
 | Light blue jet (Chill) | `#5ACDFF` | no | The big model is ready and openpilot is not engaged. Engage to drive on it. |
 | Green jet (Chill) | `#50EB1E` | green | openpilot is engaged and the big model is driving. |
-| Orange-yellow jet (Experimental) | `#FFC43C` | no | The big model is ready in Experimental Mode and openpilot is not engaged. Engage to drive on it. |
+| Orange-yellow jet (Experimental) | `#FFA000` | no | The big model is ready in Experimental Mode and openpilot is not engaged. Engage to drive on it. |
 | Purple jet (Experimental) | `#9664FF` | purple | openpilot is engaged in Experimental Mode and the big model is driving. |
 
 A ring means the big model is driving. With no ring, the small model on the comma drives.
