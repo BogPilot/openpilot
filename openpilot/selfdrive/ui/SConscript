@@ -16,7 +16,7 @@ if GetOption('extras') and arch == "comma_arm64":
   # BogPilot installers: the git URL is in installer.cc, the branch is set here
   installers = [
     ("bogpilot", "bogpilot-tesla"),
-    ("bogpilot_fix", "bogpilot-tesla-fix"),
+    ("bogpilot_alpha", "bogpilot-tesla-alpha"),
   ]
 
   cont = raylib_env.Command("installer/continue_openpilot.o", "installer/continue_openpilot.sh",

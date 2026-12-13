@@ -32,7 +32,7 @@ Testing branches use the same host:
 | Branch | Install URL |
 |---|---|
 | `bogpilot-tesla` (release) | `installer.bogpilot.app/bogpilot-tesla` |
-| `bogpilot-tesla-fix` (alpha, new fixes land here first) | `installer.bogpilot.app/bogpilot-tesla-fix` |
+| `bogpilot-tesla-alpha` (alpha, new fixes land here first) | `installer.bogpilot.app/bogpilot-tesla-alpha` |
 | `bogpilot-tesla-preap-alpha` (Pre-AP alpha) | `installer.bogpilot.app/bogpilot-tesla-preap-alpha` |
 
 ## If the install stops at 10%
