@@ -88,12 +88,13 @@ static uint32_t tesla_ap1_angle_active_ts = 0U;
 static bool tesla_ap1_gas_onset_open = false;
 static uint32_t tesla_ap1_gas_onset_ts = 0U;
 
-#define TESLA_AP1_CLUSTER_LEN 3
-static uint32_t tesla_ap1_cluster_tx_ts[TESLA_AP1_CLUSTER_LEN] = {0U, 0U, 0U};
-static bool tesla_ap1_cluster_tx_seen[TESLA_AP1_CLUSTER_LEN] = {false, false, false};
+// 0x309 DAS_object (cluster objects, bogpilot-IC-discovery): display only, 33 Hz stock, 100 ms substitution timeout.
+#define TESLA_AP1_CLUSTER_LEN 4
+static uint32_t tesla_ap1_cluster_tx_ts[TESLA_AP1_CLUSTER_LEN] = {0U, 0U, 0U, 0U};
+static bool tesla_ap1_cluster_tx_seen[TESLA_AP1_CLUSTER_LEN] = {false, false, false, false};
 
 static int tesla_ap1_cluster_index(int addr) {
-  const int TESLA_AP1_CLUSTER_ADDRS[TESLA_AP1_CLUSTER_LEN] = {0x399, 0x389, 0x239};
+  const int TESLA_AP1_CLUSTER_ADDRS[TESLA_AP1_CLUSTER_LEN] = {0x399, 0x389, 0x239, 0x309};
   int idx = -1;
   for (int i = 0; i < TESLA_AP1_CLUSTER_LEN; i++) {
     if (TESLA_AP1_CLUSTER_ADDRS[i] == addr) {
@@ -414,6 +415,14 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
     }
   }
 
+  // DAS_object 0x309 (display only): mux 0..3 (object slots) or 5 (headings)
+  if (addr == 0x309) {
+    int das_object_mux = msg->data[0] & 0x07U;
+    if ((das_object_mux == 4) || (das_object_mux > 5)) {
+      violation = true;
+    }
+  }
+
   // Auto Height ride height request 0x308
   if (addr == 0x308) {
     if (!tesla_ap1_ride_height_tx_ok(msg)) {
@@ -462,7 +471,7 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
 static bool tesla_ap1_fwd_hook(int bus_num, int addr) {
   const uint32_t TESLA_AP1_STEER_SUBSTITUTE_TIMEOUT_US = 100000U;  // 100 ms
   const uint32_t TESLA_AP1_LONG_SUBSTITUTE_TIMEOUT_US = 50000U;    // 50 ms
-  const uint32_t TESLA_AP1_CLUSTER_TIMEOUT_US[TESLA_AP1_CLUSTER_LEN] = {750000U, 750000U, 150000U};
+  const uint32_t TESLA_AP1_CLUSTER_TIMEOUT_US[TESLA_AP1_CLUSTER_LEN] = {750000U, 750000U, 150000U, 100000U};
   bool block_msg = false;
 
   if (bus_num == 2) {
@@ -538,6 +547,7 @@ static safety_config tesla_ap1_init_config(uint16_t param) {
     {0x399, 0, 8, .check_relay = true, .disable_static_blocking = true},  // AutopilotStatus
     {0x389, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_status2
     {0x239, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_lanes
+    {0x309, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_object (display only)
     {0x308, 0, 8, .check_relay = false},  // Auto Height ride height request (the touchscreen also sends it on bus 0)
   };
 

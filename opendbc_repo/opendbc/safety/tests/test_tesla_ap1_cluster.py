@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BogPilot AP1 cluster frames (0x399, 0x389, 0x239) and forward substitution."""
+"""BogPilot AP1 cluster frames (0x399, 0x389, 0x239, 0x309) and forward substitution."""
 import unittest
 
 from opendbc.car.structs import CarParams
@@ -8,8 +8,8 @@ from opendbc.safety.tests.libsafety import libsafety_py
 l = libsafety_py.libsafety
 SAFETY_TESLA = int(CarParams.SafetyModel.tesla)
 AP1 = (8 | 1)
-CLUSTER = {0x399: 750000, 0x389: 750000, 0x239: 150000}
-OTHER_DAS = (0x309, 0x3a9, 0x3e9, 0x329, 0x369)
+CLUSTER = {0x399: 750000, 0x389: 750000, 0x239: 150000, 0x309: 100000}
+OTHER_DAS = (0x3a9, 0x3e9, 0x329, 0x369)
 
 
 def pkt(addr, dat, bus=0):
@@ -23,7 +23,7 @@ def status(state):
 
 
 class TestTeslaAp1Cluster(unittest.TestCase):
-  TX_MSGS = [[0x488, 0], [0x45, 0], [0x45, 2], [0x2b9, 0], [0x349, 0], [0x399, 0], [0x389, 0], [0x239, 0]]
+  TX_MSGS = [[0x488, 0], [0x45, 0], [0x45, 2], [0x2b9, 0], [0x349, 0], [0x399, 0], [0x389, 0], [0x239, 0], [0x309, 0]]
   def init(self, param):
     l.set_timer(1000)
     self.assertEqual(l.set_safety_hooks(SAFETY_TESLA, param), 0)
@@ -126,6 +126,24 @@ class TestTeslaAp1Cluster(unittest.TestCase):
     self.assertTrue(self.tx(0x349, bytes(8)))
     self.assertFalse(self.tx(0x349, bytes([2, 0, 0, 0, 0, 0, 0, 0])))
     self.assertEqual(l.safety_fwd_hook(2, 0x349), 0)
+
+
+  def test_das_object_mux_values(self):
+    self.init(AP1)
+    for mux in range(8):
+      self.assertEqual(self.tx(0x309, bytes([mux, 0, 0, 0, 0, 0, 0, 0])), mux in (0, 1, 2, 3, 5), mux)
+
+  def test_das_object_allowed_with_or_without_controls(self):
+    self.init(AP1)
+    for allowed in (False, True):
+      l.set_controls_allowed(allowed)
+      self.assertTrue(self.tx(0x309, bytes([2, 0, 0, 0, 0, 0, 0, 0])))
+      self.assertEqual(l.get_controls_allowed(), allowed)
+
+  def test_rejected_das_object_does_not_start_substitution(self):
+    self.init(AP1)
+    self.assertFalse(self.tx(0x309, bytes([4, 0, 0, 0, 0, 0, 0, 0])))
+    self.assertEqual(l.safety_fwd_hook(2, 0x309), 0)
 
 
 if __name__ == "__main__":

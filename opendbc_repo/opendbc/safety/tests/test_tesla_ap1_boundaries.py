@@ -23,7 +23,7 @@ def acceleration(lo=375, hi=375, aeb=0):
 
 
 class TestTeslaAp1Boundaries(unittest.TestCase):
-  TX_MSGS = [[0x488, 0], [0x45, 0], [0x45, 2], [0x2b9, 0], [0x349, 0], [0x399, 0], [0x389, 0], [0x239, 0]]
+  TX_MSGS = [[0x488, 0], [0x45, 0], [0x45, 2], [0x2b9, 0], [0x349, 0], [0x399, 0], [0x389, 0], [0x239, 0], [0x309, 0]]
   def init(self, param=9):
     self.assertEqual(l.set_safety_hooks(10, param), 0)
     l.init_tests()
@@ -154,7 +154,7 @@ class TestTeslaAp1Boundaries(unittest.TestCase):
 
   def test_exhaustive_standard_id_allowlist(self):
     allowed = {(0x488, 0, 4), (0x45, 0, 8), (0x45, 2, 8), (0x2b9, 0, 8),
-               (0x349, 0, 8), (0x399, 0, 8), (0x389, 0, 8), (0x239, 0, 8)}
+               (0x349, 0, 8), (0x399, 0, 8), (0x389, 0, 8), (0x239, 0, 8), (0x309, 0, 8)}
     self.init()
     l.set_controls_allowed(True)
     for addr in range(0x800):
