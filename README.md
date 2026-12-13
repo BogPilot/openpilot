@@ -171,16 +171,17 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### All supported cars
 - **Curve Speed Control:** one planner slows for camera and map curves on AP1 and Pre-AP, starting earlier and easing out.
-  mapd v2 and Map Curve Speed are on by default. When mapd briefly stops reporting a curve (for example when it switches
-  to the next road segment), the curve is kept for up to 3 s, so the car no longer speeds up into a curve and then brakes
-  late.
+  BogPilot uses mapd v2 for more accurate curve data, and mapd v2 and Map Curve Speed are on by default. When mapd briefly
+  stops reporting a curve (for example when it switches to the next road segment), the curve is kept for up to 3 s, so the
+  car no longer speeds up into a curve and then brakes late.
 - **Auto Height (AP1 air suspension, off by default):** asks for your Park height when you shift into Park and your Drive
   height when you shift from Park into Drive. The panda allows it only while stopped, never while moving or engaged.
 - **Drive Summary** after each drive on the comma 3X home screen: percent of the drive with openpilot steering, distance,
   drive time and percent in Experimental Mode.
-- **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps. A download started while
-  driving is limited to 5 Mbit/s, runs at the lowest priority and stays away from the driving processes. Automatic map
-  updates wait until the car is off.
+- **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps. Download the maps for your
+  region before you drive for the most accurate Curve Speed Control responses. A download started while driving is limited
+  to 5 Mbit/s, runs at the lowest priority and stays away from the driving processes. Automatic map updates wait until the
+  car is off.
 - **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
