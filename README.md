@@ -80,6 +80,14 @@ This list covers the work since the last update of this branch, newest first. Fu
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### Latest build
+- **Better lead car detection from the radar and the comma camera together (Tesla AP1 with openpilot
+  longitudinal).** The radar and the comma camera's view of the car ahead are combined more carefully, so a real car
+  ahead is found sooner and held more steadily, and objects that are not a car are less often taken for one.
+- **Smarter cruise stalk taps (Tesla AP1 and Pre-AP).** The tap logic was reworked: the first tap moves the set from
+  your current speed, later taps step as expected, and taps keep working while you press the accelerator.
+- **Jetlink on every branch (comma 3X and comma 4).** Jetlink is now an option on all BogPilot Tesla branches. It uses
+  the Tesla's own GPS from the car's CAN bus as the primary position source, for a faster lock and better accuracy,
+  and to avoid the known comma 3X GPS interference when Jetlink uses its second USB-C port.
 - **Faster steering turn-in (AP1 Model S, AP1 Model X and Pre-AP).** Between about 5 and 65 mph the wheel now turns in
   to a corner faster, for example 44 deg/s at 34 mph and 28 deg/s at 45 mph (both were 15 deg/s), so openpilot follows
   corners it can take comfortably and asks you to take over less often. It stays inside the stock lateral jerk limit
@@ -282,6 +290,10 @@ Benchmark before you drive.
 Jetlink works on both the **comma 4** and the **comma 3X**. BogPilot uses the car's GPS from the Tesla bus, so
 plugging Jetlink into the comma 3X's USB-C port does not cost you GPS. On a comma 3X, a shielded USB-C cable with
 ferrite cores on it is a good choice.
+
+**Konik A1M:** plug Jetlink into the USB port below the screen, under the removable 3D-printed cover. Do not use the
+side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes
+major errors.
 
 Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
 on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.

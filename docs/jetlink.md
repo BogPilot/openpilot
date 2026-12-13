@@ -27,6 +27,7 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 - The comma must be powered by the car (the harness or its own power port), never by the computer. While the mode is USB computer or Android or iPhone, Jetlink
   holds the USB port, so ADB over USB is not available.
 - Jetlink works on both the comma 4 and the comma 3X. BogPilot takes its GPS from the Tesla's own bus, so a computer or phone on the comma 3X's USB-C port does not cost it GPS.
+- Konik A1M: plug Jetlink into the USB port below the screen, under the removable 3D-printed cover. Do not use the side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes major errors.
 
 ## What BogPilot changed
 
