@@ -472,7 +472,9 @@ log upload on.
 ## Credits
 
 - comma.ai openpilot (MIT).
-- FrogPilot by FrogAi (James) and contributors (MIT); BogPilot forks FrogPilot's work.
+- FrogPilot by FrogAi (James) and contributors (MIT). BogPilot began as a fork of FrogPilot on openpilot 0.9.7
+  (`bogpilot-tesla-0.9.7`); on 0.11.2 it is built directly on stock openpilot 0.11.2 and adapts FrogPilot's features,
+  architecture and toggle/param design, with credit.
 - NotAutopilot (NAP, MIT): Pre-Autopilot support in BogPilot draws on NotAutopilot (NAP) for the Comma Pedal
   controller, Bosch radar gateway and donor VIN design, and Pre-AP engagement reference, alongside Tinkla's legacy Tesla
   work. BogPilot's Pre-AP implementation on openpilot 0.11.2 is maintained independently by BogPilot and drive-tested on
@@ -490,10 +492,13 @@ log upload on.
   Their drive testing and drive logs also guided other Pre-AP fixes. Thank you.
 - Thanks to all the Model X and Pre-AP drivers who tested builds and shared their drive logs.
 
-Lineage: BogPilot is forked from FrogPilot's work (FrogAi and contributors, MIT), which is itself a fork of openpilot (MIT,
-Comma.ai, Inc.), and adds legacy Tesla support. Thank you to the FrogPilot team for their brilliant work. Which legacy
-Tesla files come from NAP or Tinkla / BogGyver, and how, is listed in `docs/bogpilot_c3x_provenance.md`. BogPilot is not
-a comma product and does not use the openpilot trademark as a product name for modified safety builds.
+Lineage: BogPilot started on openpilot 0.9.7 as a fork of FrogPilot (FrogAi and contributors, MIT), which is itself a
+fork of openpilot (MIT, Comma.ai, Inc.). On 0.11.2, BogPilot is built directly on stock openpilot 0.11.2 and adapts
+FrogPilot's features, architecture and toggle/param design, alongside work from Tinkla / BogGyver, NotAutopilot (NAP)
+and Jetlink, and adds legacy Tesla support. FrogPilot-derived code keeps its MIT license and attribution. Thank you to
+the FrogPilot team for their brilliant work. Which legacy Tesla files come from NAP or Tinkla / BogGyver, and how, is
+listed in `docs/bogpilot_c3x_provenance.md`. BogPilot is not a comma product and does not use the openpilot trademark as
+a product name for modified safety builds.
 
 <details>
 <summary>MIT Licensed</summary>
