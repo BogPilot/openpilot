@@ -412,7 +412,7 @@ class RadarD:
       self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, lead_tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False,
                                          lead_threshold=self.lead_threshold, vision_only_gate=self.vision_only_gate, side_check=self.side_check)
       # Human adjacent preference: ONLY leadOne, and only when settings.human (Phase3HumanLaneChangesEnabled
-      # adopted, or on by default on the AP1 Model S). leadTwo keeps the in-lane match (never duplicated).
+      # adopted, or on by default on the AP1 Model S and AP1 Model X). leadTwo keeps the in-lane match (never duplicated).
       if self.lane_change_settings is not None:
         try:
           preferred = human_lane_change_track(

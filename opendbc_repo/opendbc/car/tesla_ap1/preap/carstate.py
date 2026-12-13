@@ -514,7 +514,7 @@ class PreApCarState(CarStateBase):
     fp_ret.preapPedalCalibrated = bool(is_pedal_calibrated())
     # 0x108 motor torque (Nm) and RPM for the onroad pedal gauge's regen bar, raw decoded (SNA stays -1024 Nm / -32768 rpm).
     # Same DI_torque1 frame and signals as AP1 (tesla_ap1_can.dbc BO_ 264); the field names keep their AP1 prefix (no
-    # schema change). Nothing in Pre-AP controls reads them (regen_aware stop shaping is AP1 Model S only).
+    # schema change). Nothing in Pre-AP controls reads them (regen_aware stop shaping is AP1 Model S and AP1 Model X only).
     di_torque1 = cp.vl["DI_torque1"]
     fp_ret.ap1MotorTorqueNm = float(di_torque1["DI_torqueMotor"])
     fp_ret.ap1MotorRpm = float(di_torque1["DI_motorRPM"])

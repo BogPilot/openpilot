@@ -173,7 +173,7 @@ class FollowingEditor:
 
     Following Distance uses the table already in this file (`_P_FOLLOW_DEFAULT`: Aggressive 1.25, Standard 1.45,
     Relaxed 2.0) and the same numbers in bogpilot_defaults.py (AggressiveFollow, StandardFollow, RelaxedFollow),
-    unless this car's reset profile sets the key (AP1 Model S: RelaxedFollow 2.0 s from the AP1 profile).
+    unless this car's reset profile sets the key (AP1 Model S and AP1 Model X: RelaxedFollow 2.0 s from the AP1 profile).
     Jerk rows and Lead Detection use store.default(key), the same source value() already falls back to:
     Aggressive jerks 50 except Danger 100; Standard/Relaxed jerks 100 (bogpilot_defaults.py); Lead Detection 35.
     A missing or non-finite catalog entry is not a default: no hint and no reset for that key.
