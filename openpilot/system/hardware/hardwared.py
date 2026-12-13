@@ -29,7 +29,7 @@ from openpilot import jetlink_adapter
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
 from openpilot.system.hardware.fan_rpm_match import FanRpmMatch
-from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, PowerSaveWorker, ReadStaleness,
+from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, ParamsWriteWorker, PowerSaveWorker, ReadStaleness,
                                                 StaleEntryGate, ThermalStaleness, ZoneThermalReads, fail_hot_thermal_status,
                                                 power_draw_value, stale_thermal_policy)
 from openpilot.system.hardware.chestnut.monitoring import chestnut_state_thread
@@ -174,13 +174,27 @@ def should_cpu_power_save(should_pwrsave: bool, thermal_status,
     return False
   return True
 
+# hardware_thread's Params writer: set, the alert writes below are posted to it and never wait on the Params lock
+params_writer: ParamsWriteWorker | None = None
 
 
 def set_offroad_alert_if_changed(offroad_alert: str, show_alert: bool, extra_text: str | None=None):
   if prev_offroad_states.get(offroad_alert, None) == (show_alert, extra_text):
     return
   prev_offroad_states[offroad_alert] = (show_alert, extra_text)
-  set_offroad_alert(offroad_alert, show_alert, extra_text)
+  if params_writer is None:
+    set_offroad_alert(offroad_alert, show_alert, extra_text)
+  else:
+    params_writer.post(offroad_alert, lambda: set_offroad_alert(offroad_alert, show_alert, extra_text))
+
+def temperature_alert_text(show_alert: bool, have_temps: bool, temp_c: float) -> str | None:
+  """Offroad_TemperatureTooHigh's text: None while the alert is off, else the temperature in whole degrees (or "no reading").
+
+  Whole degrees and None when off, so the alert is only rewritten when what it shows changes (a 0.1 C text changed on
+  about every other loop, and each change was a Params write that takes the Params lock)."""
+  if not show_alert:
+    return None
+  return f"{temp_c:.0f}C" if have_temps else "no reading"
 
 def set_amp_offroad_alert(level: int):
   """Offroad_AudioAmpFailure from level 1 (amplifier setup not done for 120 s); from level 2 (300 s) it says so too."""
@@ -339,6 +353,13 @@ def hardware_thread(end_event, hw_queue) -> None:
 
   params = Params()
   power_monitor = PowerMonitoring()
+  # Params writes that take the Params lock (put block=True, remove) run on their own thread: during a storage stall a
+  # writer stuck in fsync holds that lock for seconds, and the loop (deviceState) must never wait on it.
+  global params_writer
+  writer = ParamsWriteWorker()
+  writer.start(end_event)
+  params_writer = writer
+  network_metered_prev: bool | None = None
 
   uptime_offroad: float = params.get("UptimeOffroad", return_default=True)
   uptime_onroad: float = params.get("UptimeOnroad", return_default=True)
@@ -565,9 +586,9 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # if the temperature enters the danger zone, go offroad to cool down
     onroad_conditions["device_temp_good"] = thermal_status < ThermalStatus.critical
-    extra_text = f"{offroad_comp_temp:.1f}C" if have_temps else "no reading"
     show_alert = (not onroad_conditions["device_temp_good"] or not startup_conditions["device_temp_engageable"]) and onroad_conditions["ignition"]
-    set_offroad_alert_if_changed("Offroad_TemperatureTooHigh", show_alert, extra_text=extra_text)
+    set_offroad_alert_if_changed("Offroad_TemperatureTooHigh", show_alert,
+                                 extra_text=temperature_alert_text(show_alert, have_temps, offroad_comp_temp))
 
     if show_alert:
       msg.deviceState.fanSpeedPercentDesired = 100
@@ -599,13 +620,13 @@ def hardware_thread(end_event, hw_queue) -> None:
     should_start = should_start and cpu_pwrsave is False
 
     if should_start != should_start_prev or (count == 0):
-      params.put_bool("IsEngaged", False, block=True)
+      writer.post("IsEngaged", lambda: params.put_bool("IsEngaged", False, block=True))
       engaged_prev = False
 
     if sm.updated['selfdriveState']:
       engaged = sm['selfdriveState'].enabled
       if engaged != engaged_prev:
-        params.put_bool("IsEngaged", engaged, block=True)
+        writer.post("IsEngaged", lambda v=engaged: params.put_bool("IsEngaged", v, block=True))
         engaged_prev = engaged
 
       try:
@@ -696,12 +717,13 @@ def hardware_thread(end_event, hw_queue) -> None:
 
       # save last one before going onroad
       if rising_edge_started:
-        try:
-          params.put("LastOffroadStatusPacket", dat, block=True)
-        except Exception:
-          cloudlog.exception("failed to save offroad status")
+        writer.post("LastOffroadStatusPacket", lambda d=dat: params.put("LastOffroadStatusPacket", d, block=True))
 
-    params.put_bool("NetworkMetered", msg.deviceState.networkMetered)
+    # only on a change: every write is an fsync on Params' helper thread, and it holds the Params lock while it runs
+    network_metered = bool(msg.deviceState.networkMetered)
+    if network_metered != network_metered_prev:
+      params.put_bool("NetworkMetered", network_metered)
+      network_metered_prev = network_metered
 
     now_ts = time.monotonic()
     if off_ts:
@@ -711,8 +733,8 @@ def hardware_thread(end_event, hw_queue) -> None:
     last_uptime_ts = now_ts
 
     if (count % int(60. / DT_HW)) == 0:
-      params.put("UptimeOffroad", uptime_offroad, block=True)
-      params.put("UptimeOnroad", uptime_onroad, block=True)
+      writer.post("UptimeOffroad", lambda v=uptime_offroad: params.put("UptimeOffroad", v, block=True))
+      writer.post("UptimeOnroad", lambda v=uptime_onroad: params.put("UptimeOnroad", v, block=True))
 
     count += 1
     should_start_prev = should_start
