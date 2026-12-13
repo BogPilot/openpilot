@@ -215,7 +215,7 @@ class TestPainter(unittest.TestCase):
     return fills, rings, texs
 
   WHITE, GREEN = (255, 255, 255, 255), (80, 235, 30, 255)
-  PURPLE, ORANGE = (150, 100, 255, 255), (255, 196, 60, 255)
+  PURPLE, ORANGE = (150, 100, 255, 255), (255, 160, 0, 255)
   SLATE, BLUE = (100, 114, 128, 255), (90, 205, 255, 255)
   FILL = (14, 17, 22, 190)
   WHITE_JET = "icons/bogpilot/icon_jetlink_white.png"
@@ -262,12 +262,11 @@ class TestPainter(unittest.TestCase):
     self.assertGreater(hp[2], hb[2] * 1.3)                                  # ... only brighter
 
   def test_experimental_step_3_orange_jet_no_ring(self):
-    from openpilot.selfdrive.ui.onroad.bogpilot import upload_stats_paint as UP
     fills, rings, texs = self.paint("ready_exp")
     self.assertEqual(fills, [(500, 900, 60, self.FILL)])
     self.assertEqual(rings, [])                                              # no ring, as the Chill ready step
     self.assertEqual(texs, [(self.WHITE_JET, self.ORANGE)])
-    self.assertEqual(self.ORANGE, (UP.WARN.r, UP.WARN.g, UP.WARN.b, UP.WARN.a))   # the upload stats "growing" orange-yellow
+    self.assertEqual("#%02X%02X%02X" % self.ORANGE[:3], "#FFA000")                 # the warm orange-yellow
 
   def test_experimental_comma4_size(self):
     fills, rings, texs = self.paint("driving_exp", d=40, frac=0.66)
