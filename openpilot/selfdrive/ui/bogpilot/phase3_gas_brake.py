@@ -6,7 +6,7 @@ Composes the two consumer-backed Gas / Brake lanes under ONE page:
   Longitudinal Tuning            Acceleration / Deceleration profile, Human-Like Acceleration, Human-Like Following,
                                  Human Lane Changes, Lead Detection Confidence Threshold
   Quality of Life                Force Stop, Increase Stopped Distance, manual weather offsets
-  Speed Limit Controller         the Speed Limit Controller on AP1 Model S and on Pre-AP with the pedal (fallback,
+  Speed Limit Controller         the Speed Limit Controller on AP1 Model S, AP1 Model X with openpilot longitudinal and Pre-AP with the pedal (fallback,
                                  override, offsets, confirmation, visuals)
 
 Every row writes through the shared ParamStore with a BLOCKING Params write and a read-back before its
@@ -149,7 +149,8 @@ def set_csc(store, on, can_edit=None, long_on=None, key=CSC_KEY) -> bool:
 
 
 def tap_from_zero_visible(store, cp=None) -> bool:
-  """Show the AP1 standstill tap-speed row under Gas / Brake (hidden on a known non-AP1 car)."""
+  """Show the AP1 standstill tap-speed row under Gas / Brake: AP1 Model S, and AP1 Model X with openpilot longitudinal
+  (hidden on any other known car)."""
   if not store.honoured(TAP_FROM_ZERO_KEY):
     return False
   return mounts.slc_supported(cp) is not False
@@ -375,7 +376,7 @@ def create_gas_brake_layout(store=None, cp_source=None, can_edit=None):
           curve_done = True
       if not curve_done:
         add_curve_rows()
-      # AP1 Model S only (mounts.slc_supported(cp) is not False), with the same no-car rule as the Speed Limit Controller
+      # AP1 Model S, and AP1 Model X with openpilot longitudinal (mounts.slc_supported(cp) is not False), with the same no-car rule as the Speed Limit Controller
       # entry above: with no CarParams yet the rows show greyed, hidden only on a known non-AP1 car. The buttons are gated (gated_actions.py).
       # One value row [-] [value] [+] (was a text row plus a button row) and its own section reset row: same two rows,
       # same gates. As on the old rows, the row itself stays enabled (its help still opens); its buttons and the reset
