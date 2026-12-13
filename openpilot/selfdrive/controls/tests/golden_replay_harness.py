@@ -329,8 +329,9 @@ def _scenarios():
 
 
 def _ap1_shipped_long_params():
-  from openpilot.common.bogpilot_ap1_profile import _legacy_long_profile_for
-  return tuple((k, v) for group in _legacy_long_profile_for(CARS["S"]).values() for k, v in group.items())
+  # One legacy Tesla long profile since the Eco+ default change (no per-car helper any more); the AP1 Model S values are the same.
+  from openpilot.common.bogpilot_ap1_profile import LEGACY_TESLA_LONG_PROFILE
+  return tuple((k, v) for group in LEGACY_TESLA_LONG_PROFILE.values() for k, v in group.items())
 
 
 SCENARIOS = _scenarios()
