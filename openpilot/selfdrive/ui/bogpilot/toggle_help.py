@@ -154,7 +154,7 @@ _add("EnableICIntegration", "Tesla AP1: Dash Cluster Integration",
      "Shows openpilot information on the Tesla instrument cluster. Turning it off stops all cluster messages, so the cluster stays "
      "completely stock.",
      when="Turn it off if you want the dash to look exactly as Tesla made it.",
-     note="Takes effect immediately. Model S only. " + _OFFROAD,
+     note="Takes effect immediately. On by default for both the AP1 Model S and the AP1 Model X. " + _OFFROAD,
      default="On")
 _add("AP1LeadSideCheck", "Tesla AP1: Ignore Radar Cars to the Side (Experimental)",
      "At 34 mph and up, a radar car more than about 8 ft (2.5 m) to the side of the car the camera sees ahead is not used as "
