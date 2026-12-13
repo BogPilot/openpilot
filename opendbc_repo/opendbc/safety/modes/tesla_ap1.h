@@ -275,6 +275,17 @@ static const AngleSteeringParams TESLA_LEGACY_LAT_ACCEL_PARAMS = {
   .wheelbase = 2.959,
 };
 
+// 0x309 DAS_object object slot: only types with their own cluster icon (1 truck, 2 car,
+// 3 motorcycle, 5 pedestrian). Type 0 only as the empty slot (Dx raw 255). 4 (bicycle) and 6
+// draw a car on the AP1 cluster, so openpilot never sends them (bicycles go out as 3).
+static bool tesla_ap1_das_object_slot_ok(int obj_type, int dx_raw) {
+  bool ok = (obj_type == 1) || (obj_type == 2) || (obj_type == 3) || (obj_type == 5);
+  if ((obj_type == 0) && (dx_raw == 255)) {
+    ok = true;
+  }
+  return ok;
+}
+
 static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
   bool violation = false;
@@ -420,6 +431,23 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
     int das_object_mux = msg->data[0] & 0x07U;
     if ((das_object_mux == 4) || (das_object_mux > 5)) {
       violation = true;
+    } else if (das_object_mux <= 3) {
+      // object 1: Type bits 3-5, Dx byte 1
+      int obj1_type = (msg->data[0] >> 3) & 0x07U;
+      int obj1_dx = msg->data[1];
+      if (!tesla_ap1_das_object_slot_ok(obj1_type, obj1_dx)) {
+        violation = true;
+      }
+      // object 2 (not in the cut-in list): Type bits 34-36, Dx bits 39-46
+      if (das_object_mux != 3) {
+        int obj2_type = (msg->data[4] >> 2) & 0x07U;
+        int obj2_dx = ((msg->data[4] >> 7) & 0x01U) | ((msg->data[5] & 0x7FU) << 1);
+        if (!tesla_ap1_das_object_slot_ok(obj2_type, obj2_dx)) {
+          violation = true;
+        }
+      }
+    } else {
+      // mux 5 headings: no object types
     }
   }
 

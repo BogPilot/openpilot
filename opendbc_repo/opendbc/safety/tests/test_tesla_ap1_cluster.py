@@ -22,6 +22,20 @@ def status(state):
   return dat
 
 
+def das_obj(mux, t1=0, dx1=255, t2=0, dx2=255):
+  """0x309 frame. Defaults are the empty "no object" slots (Dx raw 255, VxRel 15, Id 127 / 0)."""
+  word = mux & 0x7
+  word |= (t1 & 0x7) << 3 | (dx1 & 0xFF) << 8 | 15 << 16 | 127 << 27
+  if mux != 3:
+    word |= (t2 & 0x7) << 34 | (dx2 & 0xFF) << 39 | 15 << 47
+  return word.to_bytes(8, "little")
+
+
+def ok_frame(addr):
+  """A frame each cluster address accepts while not engaged."""
+  return das_obj(2, 2, 40) if addr == 0x309 else status(2)
+
+
 class TestTeslaAp1Cluster(unittest.TestCase):
   TX_MSGS = [[0x488, 0], [0x45, 0], [0x45, 2], [0x2b9, 0], [0x349, 0], [0x399, 0], [0x389, 0], [0x239, 0], [0x309, 0]]
   def init(self, param):
@@ -36,10 +50,10 @@ class TestTeslaAp1Cluster(unittest.TestCase):
     for param in (0, 1):
       self.init(param)
       for addr in CLUSTER:
-        self.assertFalse(self.tx(addr, status(2)), (param, hex(addr)))
+        self.assertFalse(self.tx(addr, ok_frame(addr)), (param, hex(addr)))
     self.init(AP1)
     for addr in CLUSTER:
-      self.assertTrue(self.tx(addr, status(2)), hex(addr))
+      self.assertTrue(self.tx(addr, ok_frame(addr)), hex(addr))
 
   def test_cluster_tx_wrong_bus_or_length_rejected(self):
     self.init(AP1)
@@ -82,14 +96,14 @@ class TestTeslaAp1Cluster(unittest.TestCase):
       self.init(AP1)
       t = 5_000_000
       l.set_timer(t)
-      self.assertTrue(self.tx(addr, status(2)))
+      self.assertTrue(self.tx(addr, ok_frame(addr)))
       self.assertEqual(l.safety_fwd_hook(2, addr), -1, hex(addr))
       l.set_timer(t + timeout - 1)
       self.assertEqual(l.safety_fwd_hook(2, addr), -1, hex(addr))
       l.set_timer(t + timeout)
       self.assertEqual(l.safety_fwd_hook(2, addr), 0, hex(addr))
       l.set_timer(t)
-      self.tx(addr, status(2))
+      self.tx(addr, ok_frame(addr))
       for other in CLUSTER:
         if other != addr:
           self.assertEqual(l.safety_fwd_hook(2, other), 0, (hex(addr), hex(other)))
@@ -104,7 +118,7 @@ class TestTeslaAp1Cluster(unittest.TestCase):
   def test_no_drop_without_ap1_even_after_tx_attempt(self):
     self.init(1)
     for addr in CLUSTER:
-      self.assertFalse(self.tx(addr, status(2)))
+      self.assertFalse(self.tx(addr, ok_frame(addr)))
       self.assertEqual(l.safety_fwd_hook(2, addr), 0)
 
   def test_init_clears_substitution(self):
@@ -131,20 +145,46 @@ class TestTeslaAp1Cluster(unittest.TestCase):
   def test_das_object_mux_values(self):
     self.init(AP1)
     for mux in range(8):
-      self.assertEqual(self.tx(0x309, bytes([mux, 0, 0, 0, 0, 0, 0, 0])), mux in (0, 1, 2, 3, 5), mux)
+      self.assertEqual(self.tx(0x309, das_obj(mux)), mux in (0, 1, 2, 3, 5), mux)
 
   def test_das_object_allowed_with_or_without_controls(self):
     self.init(AP1)
     for allowed in (False, True):
       l.set_controls_allowed(allowed)
-      self.assertTrue(self.tx(0x309, bytes([2, 0, 0, 0, 0, 0, 0, 0])))
+      self.assertTrue(self.tx(0x309, das_obj(2, 2, 40)))
       self.assertEqual(l.get_controls_allowed(), allowed)
 
   def test_rejected_das_object_does_not_start_substitution(self):
     self.init(AP1)
-    self.assertFalse(self.tx(0x309, bytes([4, 0, 0, 0, 0, 0, 0, 0])))
+    self.assertFalse(self.tx(0x309, das_obj(4)))
+    self.assertFalse(self.tx(0x309, das_obj(0, 4, 40)))
     self.assertEqual(l.safety_fwd_hook(2, 0x309), 0)
 
+  def test_das_object_types(self):
+    # only 1 truck, 2 car, 3 motorcycle, 5 pedestrian; 4 (bicycle) and 6 draw a car, never sent
+    self.init(AP1)
+    for mux in (0, 1, 2, 3):
+      for t in range(8):
+        ok = t in (1, 2, 3, 5)
+        self.assertEqual(self.tx(0x309, das_obj(mux, t1=t, dx1=40)), ok, (mux, t))
+        if mux != 3:
+          self.assertEqual(self.tx(0x309, das_obj(mux, t2=t, dx2=40)), ok, (mux, t))
+          self.assertEqual(self.tx(0x309, das_obj(mux, 5, 20, t, 80)), ok, (mux, t))
+
+  def test_das_object_type_0_only_as_empty_slot(self):
+    self.init(AP1)
+    for mux in (0, 1, 2):
+      self.assertTrue(self.tx(0x309, das_obj(mux)))
+      for dx in (0, 40, 254):
+        self.assertFalse(self.tx(0x309, das_obj(mux, 0, dx)), (mux, dx))
+        self.assertFalse(self.tx(0x309, das_obj(mux, 2, 40, 0, dx)), (mux, dx))
+    # cut-in list has one object; its second half is not an object slot
+    self.assertTrue(self.tx(0x309, das_obj(3)))
+    self.assertFalse(self.tx(0x309, das_obj(3, 0, 40)))
+
+  def test_das_object_headings_frame_allowed(self):
+    self.init(AP1)
+    self.assertTrue(self.tx(0x309, bytes([5, 128, 128, 128, 128, 128, 128, 128])))
 
 if __name__ == "__main__":
   unittest.main()
