@@ -103,3 +103,59 @@ def test_out_of_range_not_drawn():
     if "obj1" in f:
       assert f["obj1"]["Type"] == 0
 
+
+
+def raw_slots(dat):
+  word = int.from_bytes(bytes(dat), "little")
+  mux = ic._get(word, ic.MUX_FIELD)
+  if mux not in (ic.MUX_LEAD, ic.MUX_LEFT, ic.MUX_RIGHT, ic.MUX_CUTIN):
+    return mux, []
+  slots = [{k: ic._get(word, f) for k, f in ic.OBJ1.items()}]
+  if mux != ic.MUX_CUTIN:
+    slots.append({k: ic._get(word, f) for k, f in ic.OBJ2.items()})
+  return mux, slots
+
+
+def test_bicycle_sent_as_motorcycle():
+  # on its own in the lead lane
+  frames = run(on(), 3, radar=rs(), dets=[det(3, ic.TYPE_BICYCLE, 15.0, 0.0)])
+  assert ic.decode_frame(frames[0][1])["obj1"]["Type"] == ic.TYPE_MOTORCYCLE
+  # sitting on a radar point (relabel)
+  frames = run(on(), 3, radar=rs(leadOne=lead(15.0, 0.0, tid=2)), dets=[det(3, ic.TYPE_BICYCLE, 15.5, 0.2)])
+  f = ic.decode_frame(frames[0][1])
+  assert f["obj1"]["Type"] == ic.TYPE_MOTORCYCLE and f["obj2"]["Type"] == 0
+  assert ic.display_type(ic.TYPE_BICYCLE) == ic.TYPE_MOTORCYCLE
+
+
+def test_types_4_and_6_never_sent():
+  for t in range(8):
+    assert ic.slot_raws(ic.IcObject("k", t, 20.0, 0.0), 1)["Type"] in ic.DRAWN_TYPES, t
+  dets = [det(i, t, 10.0 + 6 * i, y) for i, (t, y) in enumerate(
+    [(0, 0.0), (1, 0.0), (2, 3.0), (3, -3.0), (4, 0.5), (5, 3.5), (6, -3.5), (7, 0.0), (4, -3.0), (4, 3.0)])]
+  radar = rs(leadOne=lead(12.0, 0.0, tid=1), leadTwo=lead(40.0, 0.0, tid=2),
+             leadLeft=lead(25.0, 3.5, tid=3), leadRight=lead(30.0, -3.5, tid=4))
+  frames = run(on(), 60, radar=radar, dets=dets)
+  seen = set()
+  for _, d in frames:
+    _, slots = raw_slots(d)
+    for sl in slots:
+      if sl["Dx"] == 255:
+        assert sl["Type"] == 0 and sl["Relevant"] == 0
+      else:
+        assert sl["Type"] in ic.DRAWN_TYPES, sl
+        seen.add(sl["Type"])
+  assert ic.TYPE_BICYCLE not in seen and 6 not in seen and ic.TYPE_MOTORCYCLE in seen
+
+
+def test_empty_slots_are_no_object_value():
+  for mux in (ic.MUX_LEAD, ic.MUX_LEFT, ic.MUX_RIGHT, ic.MUX_CUTIN):
+    _, slots = raw_slots(ic.build_frame(mux))
+    assert slots[0] == {"Type": 0, "Relevant": 0, "Dx": 255, "VxRel": 15, "Dy": 0, "Id": 127}, mux
+    if mux != ic.MUX_CUTIN:
+      assert slots[1] == {"Type": 0, "Relevant": 0, "Dx": 255, "VxRel": 15, "Dy": 0, "Id": 0}, mux
+  # a frame with one object leaves the second slot empty, never type 0 at a real distance
+  raws = ic.slot_raws(ic.IcObject("k", ic.TYPE_CAR, 30.0, 0.0), 4)
+  _, slots = raw_slots(ic.build_frame(ic.MUX_LEAD, raws))
+  assert slots[0]["Type"] == ic.TYPE_CAR and slots[1]["Dx"] == 255 and slots[1]["Type"] == 0
+  # a real object never uses the no-object distance
+  assert ic.slot_raws(ic.IcObject("k", ic.TYPE_CAR, 500.0, 0.0), 4)["Dx"] == 254

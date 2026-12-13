@@ -21,6 +21,12 @@ discovery test on this project; signal bit positions are little-endian):
   object 2 (not in cut-in): Type 34|3, Relevant 38|1, Dx 39|8, VxRel 47|4,
             Dy 51|7, Id 58|6
   types: 0 none, 1 truck, 2 car, 3 motorcycle, 4 bicycle, 5 pedestrian
+Checked on the AP1 cluster (parked type-cycling video): 1 truck, 2 car,
+3 motorcycle and 5 pedestrian have their own icons; 0, 4 and 6 all draw a car.
+So only 1, 2, 3 and 5 are ever sent for a real object, a detected bicycle is
+sent as 3 (motorcycle, the other two-wheeler icon), and an empty slot is always
+the "no object" value (Dx raw 255, VxRel 15, Id 127; object 2 Id 0), never
+type 0 with a real distance. The panda checks the same rule.
 No counter and no checksum. Stock rate is about 33 Hz, one mux per frame.
 """
 
@@ -33,6 +39,8 @@ IC_OBJECTS_BUS = 0
 TYPE_NONE, TYPE_TRUCK, TYPE_CAR, TYPE_MOTORCYCLE, TYPE_BICYCLE, TYPE_PEDESTRIAN = range(6)
 # Detector classes openpilot's model does not draw on its own.
 DETECTOR_ONLY_TYPES = (TYPE_MOTORCYCLE, TYPE_BICYCLE, TYPE_PEDESTRIAN)
+# Types the AP1 cluster draws with their own icon. 0, 4 and 6 all draw a car.
+DRAWN_TYPES = (TYPE_TRUCK, TYPE_CAR, TYPE_MOTORCYCLE, TYPE_PEDESTRIAN)
 
 MUX_LEAD, MUX_LEFT, MUX_RIGHT, MUX_CUTIN, MUX_HEADINGS = 0, 1, 2, 3, 5
 MUX_ORDER = (MUX_LEAD, MUX_LEFT, MUX_RIGHT, MUX_CUTIN, MUX_HEADINGS)
@@ -94,8 +102,17 @@ def _get(word: int, f: Field) -> int:
   return (word >> f.start) & ((1 << f.size) - 1)
 
 
+def display_type(das_type: int) -> int:
+  """Type actually sent for a real object: bicycle -> motorcycle (two-wheeler icon);
+  anything without its own icon (0, 6, 7) -> car, which is what the cluster draws for it."""
+  t = int(das_type)
+  if t == TYPE_BICYCLE:
+    return TYPE_MOTORCYCLE
+  return t if t in DRAWN_TYPES else TYPE_CAR
+
+
 def slot_raws(obj: IcObject, obj_id: int) -> dict:
-  return {"Type": int(obj.das_type) & 0x7, "Relevant": 1,
+  return {"Type": display_type(obj.das_type), "Relevant": 1,
           "Dx": min(to_raw(OBJ1["Dx"], obj.dx_m), 254), "VxRel": to_raw(OBJ1["VxRel"], obj.vx_rel_ms),
           "Dy": to_raw(OBJ1["Dy"], obj.dy_right_m), "Id": int(obj_id) & ID_MAX}
 
@@ -167,7 +184,7 @@ def detector_objects(dets) -> list[IcObject]:
   for d in dets or ():
     if int(d.dasType) not in DETECTOR_ONLY_TYPES:
       continue
-    out.append(IcObject(f"det:{int(d.trackId)}", int(d.dasType), float(d.dRel), -float(d.yRel), float(getattr(d, "vRel", 0.0))))
+    out.append(IcObject(f"det:{int(d.trackId)}", display_type(d.dasType), float(d.dRel), -float(d.yRel), float(getattr(d, "vRel", 0.0))))
   return out
 
 
