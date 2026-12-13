@@ -1,5 +1,6 @@
-"""AP1 radar lead guards (AP1 Model S, and the AP1 Model X with openpilot longitudinal; the cars the AP1 lead glitch filter
-runs on). Every other car keeps the stock leads.
+"""Radar lead guards (AP1 Model S, and the AP1 Model X with openpilot longitudinal; the cars the AP1 lead glitch filter
+runs on; and the Pre-AP Model S with the Bosch radar retrofit and openpilot longitudinal). Every other car keeps the stock leads.
+On Pre-AP the stock low-speed radar lead rule is already off, so the ghost guard only matters for a second-lead match there.
 
 StoppedGhostFilter: a radar object that first appears while the car is stopped, very close in front, with the camera not
 seeing a car, is a reflection, not a car. Its track is left out of the lead pick (get_lead), so it neither holds the stop

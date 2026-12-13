@@ -1,5 +1,6 @@
 """Stopped lead gate: brake for a stopped car in our lane that the radar sees and the camera confirms by distance only
-(AP1 Model S, and the AP1 Model X with openpilot longitudinal). On by default; the AP1StoppedLeadGate setting turns it off.
+(AP1 Model S, the AP1 Model X with openpilot longitudinal, and the Pre-AP Model S with openpilot longitudinal and the Bosch radar
+retrofit on). On by default; the AP1StoppedLeadGate setting turns it off.
 
 Why: the camera often sees a stopped car far ahead but reads it as moving at 30+ mph. Stock radard then throws away the
 radar's correct "stopped" reading (the speed sanity check in match_vision_to_track) and the planner follows a "moving"
@@ -26,6 +27,8 @@ there was none. Nothing here touches the set speed, the tap latch or any cruise 
 """
 import math
 from collections import deque
+
+from openpilot.selfdrive.controls.lib.preap_radar_fusion import fusion_rules_platform
 
 MIN_EGO_MS = 11 * 0.44704      # 11 mph
 RANGE_MIN_M = 15.0             # 49 ft
@@ -89,11 +92,11 @@ def path_offset(d_rel: float, y_rel: float, path_x, path_y) -> float:
   return y_rel + path_y[-1] + s * (x - path_x[-1])
 
 
-def stopped_lead_gate_enabled(fingerprint, op_long: bool, path: str = STOPPED_LEAD_GATE_PATH) -> bool:
-  """AP1 Model S, and the AP1 Model X with openpilot longitudinal. On unless the file holds "0" (or "false"/"off").
-  Never Pre-AP. Read once when radard starts (the next car start)."""
-  fp = str(fingerprint)
-  if not (fp == "TESLA_AP1_MODELS" or fp == "TESLA_AP1_MODELX") or not op_long:
+def stopped_lead_gate_enabled(fingerprint, op_long: bool, path: str = STOPPED_LEAD_GATE_PATH, preap_radar: bool = False) -> bool:
+  """AP1 Model S, and the AP1 Model X with openpilot longitudinal; the Pre-AP Model S only with openpilot longitudinal and the
+  Bosch radar retrofit on (preap_radar, from preap_radar_fusion.preap_radar_fusion_platform). On unless the file holds "0"
+  (or "false"/"off"). Read once when radard starts (the next car start)."""
+  if not fusion_rules_platform(fingerprint, op_long, preap_radar):
     return False
   try:
     with open(path) as f:

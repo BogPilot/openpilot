@@ -2,7 +2,8 @@
 
 Both only ever add braking: the gate replaces leadOne only by a closer (or the same, camera-only) stopped radar car in our path
 that the camera lines up with by distance, marked so the planner caps its braking at 1.5 m/s2 and adds no cruise
-acceleration; the lock only keeps an already camera-matched radar lead that has slowed below 3 m/s. Pre-AP never runs either.
+acceleration; the lock only keeps an already camera-matched radar lead that has slowed below 3 m/s. Pre-AP runs them only with the
+Bosch radar retrofit and openpilot longitudinal (test_preap_radar_fusion.py).
 The planner side is in test_stopped_lead_gate_planner.py."""
 import math
 from types import SimpleNamespace as NS
