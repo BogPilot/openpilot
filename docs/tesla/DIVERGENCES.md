@@ -65,7 +65,8 @@ Recorded disagreements only where the cited files were read. No speculation.
   still painted leadTwo.
 - Our behavior: the stock chevron is never painted, for any model, any setting, engaged or not, and under
   alerts (`openpilot/selfdrive/ui/onroad/model_renderer.py`, `mici/onroad/model_renderer.py`, and
-  `onroad/bogpilot/bogpilot_model.py`). The lock-on and adjacent-lead boxes are unchanged.
+  `onroad/bogpilot/bogpilot_model.py`). The lock-on and adjacent-lead boxes are unchanged. The second car ahead
+  (leadTwo) gets its own BogPilot box instead of the stock triangle (entry below).
 - Why: a leftover stock triangle could still sit under the lock-on box (leadTwo was always kept, and leadOne
   was still painted when the redesign was off or the lock-on layer was not armed).
 - Safety-relevant: minor. Display only; not a warning; stock warnings are not hidden.
@@ -91,6 +92,49 @@ Recorded disagreements only where the cited files were read. No speculation.
 - Tests: `openpilot/selfdrive/ui/onroad/bogpilot/tests/test_lead_lockon.py`, `test_adjacent_leads_bsm.py`,
   `test_hud_compose.py`; `openpilot/selfdrive/ui/tests/test_bogpilot_labels.py`.
 - Credits: BogPilot (drawLead gating and order).
+
+## Onroad UI: the lead marker is never hidden by a failure (fail visible)
+- Platforms: all (onroad UI only; comma 3X wide and narrow road view, RedesignUI on or off, and comma 4).
+- Reference behavior: stock openpilot 0.11.2 draws its lead chevron from radarState alone, with no setting read and
+  no per-drive switch-off. The earlier 0.11.2 port failed closed: a settings read error reported Hide Lead Marker as
+  on, a painter error turned the lead box off until the next drive, the box was skipped on a road view narrower than
+  1800 px (left sidebar and Developer Sidebar both open), and RedesignUI off drew no lead marker at all.
+- Our behavior: a settings read error keeps Hide Lead Marker at its last value read successfully, or off when there
+  is none (`PolicyToggles` in `openpilot/selfdrive/ui/onroad/bogpilot/hud_compose.py`; the comma 4 path in
+  `bogpilot_hud.py` and the lead layer in `lead_lockon.py` also treat a missing value as off). A lead box error
+  skips only that frame and the box is tried again on the next one (the log is rate-limited to one line per 5 s).
+  The lead box draws at any road-view width, and with RedesignUI off it is drawn (box only, no labels) right after the
+  stock model layer. The optional extras (personality pill, side boxes, labels) still fail closed.
+- Why: rc8 safety review item D4 / validation_rc8 4.7: the lead marker must fail visible, never hidden.
+- Safety-relevant: yes (display). The driver keeps the lead marker through storage stalls and painter faults.
+- Tests: `openpilot/selfdrive/ui/onroad/bogpilot/tests/test_lead_marker_fixes.py`, `test_hud_compose.py`.
+
+## Onroad UI: second car ahead (leadTwo) drawn as a BogPilot box
+- Platforms: all (onroad UI only; comma 3X and comma 4).
+- Reference behavior: stock openpilot 0.11.2 draws a second chevron for radarState.leadTwo under the same conditions as
+  leadOne (openpilot longitudinal, valid radarState, lead present, model and calibration from this drive, projection
+  inside the clip region). The earlier 0.11.2 port drew nothing for leadTwo.
+- Our behavior: leadTwo gets a muted BogPilot lock box (side-box colour) with its absolute speed (mph, or km/h on a
+  metric device; number only, hidden below 5), on the same conditions as stock, independently of leadOne. It is
+  painted after the side boxes and before the main box, so the main box always draws on top, and it is left out when
+  it would sit on or within 12 px of the main box (radard often reports the same car twice). On comma 4 it is the
+  `second` entry between the side boxes and the main box.
+- Why: maintainer request: a stock-parity second lead marker in BogPilot's lead box style.
+- Safety-relevant: minor. Display only; nothing in controls reads it.
+- Tests: `openpilot/selfdrive/ui/onroad/bogpilot/tests/test_lead_marker_fixes.py`.
+
+## Offroad screensaver: one-time reset to off
+- Platforms: comma 3X (offroad / parked screen only).
+- Reference behavior: BogPilot 0.9.7 shipped the offroad idle face (OffroadScreensaver) on, and a user's saved value
+  was never changed by an update. The November 7 port contract said the comma 3X migration would not be hooked up.
+- Our behavior: on the first boot after the update, `openpilot/system/manager/bogpilot_startup.py` runs
+  `bogpilot_toggles.migrate_screensaver_default_off` once (marker file `ScreensaverDefaultOff1`): an inherited
+  OffroadScreensaver = on is set to off. The new default is off. A deliberate on saved after the marker exists is
+  never overridden, and the stock screen timeout is untouched.
+- Why: intentional, confirmed by the maintainer: the inherited screensaver kept the parked screen from sleeping properly,
+  so the normal screen-sleep timer now applies.
+- Safety-relevant: no. Parked screen only.
+- Tests: `openpilot/common/tests/test_bogpilot_screensaver.py`, `openpilot/system/manager/test/test_bogpilot_startup.py`.
 
 ## Panda safety (Pre-AP): stalk message 0x45 (STW_ACTN_RQ) is cancel-only on TX
 - Platforms: Pre-AP Model S (`TESLA_FLAG_PREAP` on SAFETY_TESLA, `opendbc_repo/opendbc/safety/modes/tesla_preap.h`).

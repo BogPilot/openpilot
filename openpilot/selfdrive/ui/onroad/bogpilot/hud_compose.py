@@ -18,7 +18,10 @@ driver monitor after it) is then drawn by render_tail() after the status border 
 the last thing in the frame. render_tail() works from per-frame counters, so it draws exactly one alert even when
 render() raised early. Callers that never arm a frame get the order above unchanged.
 A stock element is skipped only while its replacing layer is enabled and actually paints in that frame. If a layer
-raises, the stock element is painted in the same frame and the layer stays off until the next drive.
+raises, the stock element is painted in the same frame and the layer stays off until the next drive. The lead box is
+the exception: the stock lead chevron is never painted, so a lead box error skips only that one frame and the box is
+tried again on the next frame (the lead marker is never hidden for the rest of a drive). With RedesignUI OFF the lead
+box (box only, no labels) is drawn right after the stock model layer, so that path has a lead marker too.
 """
 from __future__ import annotations
 
@@ -88,15 +91,17 @@ class PolicyToggles:
     (and a Pre-AP Model S started with the Bosch radar on), otherwise after its row is adopted, and
     C3X has no reachable developer-widget panel, so the UI gate is the user's AdjacentLeadsUI setting
     alone (BogPilot Visuals panel). radard still computes the leads (BSMFlameTracks); the UI decides visibility.
-  The longitudinal term is applied by the caller from the real CarParams. A read failure fails closed: the lead
-  marker is reported hidden (so no lock-on box is drawn) and there is no personality pill."""
+  The longitudinal term is applied by the caller from the real CarParams. A read failure never hides the lead marker
+  (fail visible, rc8 safety D4): Hide Lead Marker keeps its last value read successfully this process, or OFF when
+  there is none. The optional extras (personality pill, side boxes) fail closed."""
 
-  CLOSED = {"hide_lead_marker": True, "onroad_distance_button": False, "adjacent_leads": False}
+  CLOSED = {"hide_lead_marker": False, "onroad_distance_button": False, "adjacent_leads": False}
 
   def __init__(self, store=None, clock=time.monotonic, ttl=2.0):
     self._store, self.clock, self.ttl = store, clock, ttl
     self._next = -1.0
     self._value = dict(self.CLOSED)
+    self._last_hide = False      # last Hide Lead Marker value read successfully (OFF until one is read)
 
   def get(self) -> dict:
     now = self.clock()
@@ -118,9 +123,10 @@ class PolicyToggles:
           adj = bool(t.has_radar and (s.toggle_bool("AdjacentLeadsUI", level) or debug))
         except Exception:
           adj = False   # fail closed: no adjacent boxes
+        self._last_hide = hide
         self._value = {"hide_lead_marker": hide, "onroad_distance_button": odb, "adjacent_leads": adj}
       except Exception:
-        self._value = dict(self.CLOSED)
+        self._value = dict(self.CLOSED, hide_lead_marker=bool(self._last_hide))
     return self._value
 
 
@@ -195,6 +201,7 @@ class HudFrame:
   dm_shift: float = 0.0          # px the stock DM moved toward the centre to free its corner for the button
   jetlink_state: str = "hidden"  # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / LINKED / READY / DRIVING)
   jetlink_rect: object = None    # its screen rect, beside the DM icon; None while hidden
+  stock_lead: bool = False       # RedesignUI OFF frame: only the lead box is drawn from the BogPilot layers
 
 
 def load_peer_layers(loader=importlib.import_module, mici=False):
@@ -282,11 +289,23 @@ class HudComposer:
       for name, layer in self.layers.items():
         self._call(name, layer.reset)
 
+  # Layers that are never switched off for the drive: an error skips only that frame (the lead marker must stay visible).
+  RETRY_EVERY_FRAME = frozenset({"lead_lockon"})
+  RETRY_LOG_INTERVAL = 5.0       # s between repeated error logs for a layer that is retried every frame
+
   def _call(self, name, fn, *args):
     try:
       return True, fn(*args)
     except Exception:
-      cloudlog.exception(f"hud_compose: {name} failed; stock element kept until the next drive")
+      if name in self.RETRY_EVERY_FRAME:
+        now = time.monotonic()
+        last = getattr(self, "_retry_logged", {})
+        if now - last.get(name, -1e9) >= self.RETRY_LOG_INTERVAL:
+          last[name] = now
+          self._retry_logged = last
+          cloudlog.exception(f"hud_compose: {name} failed; this frame skipped, retried next frame")
+        return False, None
+      cloudlog.exception(f"hud_compose: {name} failed; layer off until the next drive")
       self.disabled.add(name)
       return False, None
 
@@ -320,7 +339,7 @@ class HudComposer:
       is_metric=bool(st.is_metric), longitudinal=longitudinal,
       engaged=bool(ss_ok and sm["selfdriveState"].enabled),
       rhd=bool(dm_ok and sm["driverMonitoringState"].isRHD),
-      hide_lead_marker=bool(longitudinal and pol["hide_lead_marker"]),
+      hide_lead_marker=bool(longitudinal and pol.get("hide_lead_marker", False)),
       onroad_distance_button=bool(longitudinal and pol["onroad_distance_button"]),
       adjacent_leads=bool(longitudinal and pol.get("adjacent_leads", False)),
       # Daily 04d560f3e drawLead(): with the redesign the lead labels are always drawn (LeadInfo only drives the
@@ -494,7 +513,7 @@ class HudComposer:
     self.tick_button(now)
     self._redesign_frame = bool(self.toggle_get("RedesignUI"))
     if not self._redesign_frame:
-      self._stock(rect)
+      self._stock(rect, now)
       return
     f = self.frame = self.build_frame(rect, now)
 
@@ -517,6 +536,8 @@ class HudComposer:
         box = box if (ok and box is not None and box is not False) else None
     if lead is not None and getattr(getattr(lead, "lock", None), "adjacent_painted", None):
       self.order.append("adjacent_leads")
+    if lead is not None and getattr(getattr(lead, "lock", None), "second_painted", False):
+      self.order.append("second_lead")
     if box is not None:
       self.order.append("lead_lockon")
     # The stock lead chevron is never painted (leadOne or leadTwo), including on the
@@ -564,21 +585,43 @@ class HudComposer:
     AlertRenderer._render(self.alert, rect)
     self.order.append("stock_alert")
 
-  def _stock(self, rect):
+  def _stock(self, rect, now=None):
     self.model.bp_pending_primary = None
     self.model.bp_defer_primary_lead = False
     self.model.bp_traffic_red = False
     self.model.render(rect)
+    lead_drawn = self._stock_lead(rect, self.clock() if now is None else now)
     self.hud.render(rect)
+    base = ["model", "lead_lockon"] if lead_drawn else ["model"]
     if self._defer:
-      self.order = ["model", "hud"]   # alert, then the stock driver monitor: render_tail(), stock order
+      self.order = base + ["hud"]   # alert, then the stock driver monitor: render_tail(), stock order
       return
     self._alert_draws += 1
     self.alert.render(rect)
     self._dm_drawn = True
     self.dm.render(rect)
-    self.order = ["model", "hud", "alert", "stock_dm"]
+    self.order = base + ["hud", "alert", "stock_dm"]
     self._draw_jetlink(rect, None)
+
+  def _stock_lead(self, rect, now) -> bool:
+    """RedesignUI OFF: the stock lead chevron is never painted, so the BogPilot lead box (side boxes, the second car
+    ahead and the main box; no labels) is drawn here on the frames stock draws its chevron. Same gates as the redesign
+    path (openpilot longitudinal, Hide Lead Marker). Any error skips only this frame."""
+    lead = self.layers.get("lead_lockon")
+    if lead is None:
+      return False
+    try:
+      f = self.build_frame(rect, now)
+      f.stock_lead = True
+      f.redesign = False
+    except Exception:
+      cloudlog.exception("hud_compose: lead frame (RedesignUI off) failed; this frame skipped")
+      return False
+    ok, on = self._call("lead_lockon", lead.enabled, f)
+    if not (ok and on):
+      return False
+    ok, box = self._call("lead_lockon", lead.draw, f)
+    return bool(ok and box is not None and box is not False)
 
   @staticmethod
   def dm_rect(rect, f):

@@ -165,14 +165,16 @@ class Base(unittest.TestCase):
 
 
 class TestOrder(Base):
-  def test_redesign_off_is_exact_stock(self):
+  def test_redesign_off_is_stock_plus_lead_box(self):
+    # RedesignUI OFF: stock order, plus the lead box right after the model (the stock chevron is never painted, so
+    # the lead box is the lead marker on this path too).
     self.toggles["RedesignUI"] = False
     lead = Layer(self.calls, "lead_lockon", {"lead_chevron"})
     c = self.composer({"lead_lockon": lead})
     c.render(self.rect)
-    self.assertEqual(list(self.calls), ["model", "hud", "alert", "stock_dm"])
+    self.assertEqual(list(self.calls), ["model", "lead_lockon", "hud", "alert", "stock_dm"])
     self.assertFalse(self.model.defer_seen)
-    self.assertEqual(lead.frames, [])
+    self.assertEqual(c.order[:2], ["model", "lead_lockon"])
 
   def test_redesign_no_peers_keeps_stock_elements_alert_last(self):
     c = self.composer()
@@ -243,18 +245,19 @@ class TestStockFallback(Base):
     self.assertTrue(self.log.errors)
 
   def test_failed_layer_off_until_next_drive_then_reset(self):
-    lead = Layer(self.calls, "lead_lockon", {"lead_chevron"}, raises="draw")
-    c = self.composer({"lead_lockon": lead})
+    # Optional layers (labels) stay off for the drive after an error; the lead box never does (test_lead_marker_fixes).
+    lead = Layer(self.calls, "lead_labels", raises="draw")
+    c = self.composer({"lead_labels": lead})
     c.render(self.rect)
-    self.assertIn("lead_lockon", c.disabled)
+    self.assertIn("lead_labels", c.disabled)
     lead.raises = None
     self.calls.clear()
     c.render(self.rect)
-    self.assertNotIn("lead_lockon", self.calls)       # still off this drive
+    self.assertNotIn("lead_labels", self.calls)       # still off this drive
     self.state.started_frame = 99                      # new drive
     self.calls.clear()
     c.render(self.rect)
-    self.assertIn("lead_lockon", self.calls)
+    self.assertIn("lead_labels", self.calls)
     self.assertEqual(lead.resets, 2)                   # first frame + new drive
     self.assertEqual(c.drive_start, 100.0)
 
@@ -416,9 +419,10 @@ class TestPolicy(unittest.TestCase):
       v = P(self.Store(**vals), clock=lambda: 0.0).get()
       self.assertEqual((v["hide_lead_marker"], v["onroad_distance_button"]), (hide, odb), vals)
 
-  def test_failure_closed(self):
+  def test_failure_keeps_lead_marker_visible(self):
+    # rc8 safety D4 (fail visible): a read failure never hides the lead marker; the optional extras fail closed.
     v = self.ns()["PolicyToggles"](self.Store(QOLVisuals=KeyError("x")), clock=lambda: 0.0).get()
-    self.assertEqual(v, {"hide_lead_marker": True, "onroad_distance_button": False, "adjacent_leads": False})
+    self.assertEqual(v, {"hide_lead_marker": False, "onroad_distance_button": False, "adjacent_leads": False})
 
 
 class TestTrafficAndLoader(unittest.TestCase):

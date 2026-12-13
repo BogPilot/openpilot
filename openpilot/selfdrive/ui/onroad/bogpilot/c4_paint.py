@@ -276,7 +276,10 @@ def paint_leads(leads, v_ego, keepouts=(), alert_zone=None, side_mode=False, ox=
     adjacent = ld.key != "primary"
     color = Comma4LeadStyle.lead_distance_color(ld.d_rel, adjacent, v_ego)
     paint_lead_box(ld.box, color)
-    name = f"lead box (adjacent {ld.key})" if adjacent else "lead box (primary)"
+    if ld.key == "second":
+      name = "lead box (second car ahead)"
+    else:
+      name = f"lead box (adjacent {ld.key})" if adjacent else "lead box (primary)"
     out[name] = tuple(ld.box)
     if not ld.speed:
       continue

@@ -843,7 +843,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       leads, v_ego = self._bp_c4_leads.update(model_renderer, ui_state.sm, ui_state.started_frame,
                                               longitudinal=longitudinal,
                                               adjacent=bool(longitudinal and pol.get("adjacent_leads", False)),
-                                              hide_marker=bool(pol.get("hide_lead_marker", True)),
+                                              hide_marker=bool(pol.get("hide_lead_marker", False)),   # missing: shown (fail visible)
                                               metric=bool(ui_state.is_metric), gauge=gauge)
       keepouts = []
       if not alert_shown:
