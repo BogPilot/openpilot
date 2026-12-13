@@ -4,6 +4,51 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null && pwd )"
 
 source "$DIR/launch_env.sh"
 
+# BogPilot first-boot / build status screen (openpilot/system/ui/bogpilot_status.py).
+# Cosmetic and fail-open: every call returns 0, nothing here can stop the install, the build or the
+# manager. The screen only reads $BP_STATUS_FILE and is stopped before manager.py so the UI gets the display.
+BP_STATUS_FILE="/tmp/bogpilot_status.json"
+BP_STATUS_PID=""
+BP_STATUS_STARTED=""
+BP_FIRST_BOOT_MARKER="/data/params_bogpilot/.first_boot_done"
+function bp_status {
+  local now
+  now="$(date +%s)"
+  [ -z "$BP_STATUS_STARTED" ] && BP_STATUS_STARTED="$now"
+  printf '{"stage": "%s", "detail": "%s", "percent": %s, "started": %s, "updated": %s}\n' \
+    "$1" "$2" "${3:-null}" "$BP_STATUS_STARTED" "$now" > "${BP_STATUS_FILE}.tmp" 2> /dev/null && \
+    mv -f "${BP_STATUS_FILE}.tmp" "$BP_STATUS_FILE" 2> /dev/null
+  return 0
+}
+function bp_status_start {
+  [ -f /AGNOS ] || return 0
+  [ -f /data/params_bogpilot/DisableStatusScreen ] && return 0
+  python3 -c "import pyray" > /dev/null 2>&1 || return 0
+  [ -f "$DIR/openpilot/system/ui/bogpilot_status.py" ] || return 0
+  bp_status "$1" "$2"
+  ( cd "$DIR/openpilot/system/ui" && exec nice -n 5 timeout 3600 python3 ./bogpilot_status.py ) < /dev/null > /dev/null 2>&1 &
+  BP_STATUS_PID=$!
+  export BOGPILOT_STATUS_PID="$BP_STATUS_PID" BOGPILOT_STATUS_FILE="$BP_STATUS_FILE"
+  return 0
+}
+function bp_status_stop {
+  [ -n "$BP_STATUS_PID" ] || return 0
+  bp_status "done" ""
+  local i
+  for i in $(seq 1 30); do
+    kill -0 "$BP_STATUS_PID" 2> /dev/null || break
+    sleep 0.1
+  done
+  kill -TERM "$BP_STATUS_PID" 2> /dev/null
+  sleep 0.3
+  kill -KILL "$BP_STATUS_PID" 2> /dev/null
+  wait "$BP_STATUS_PID" 2> /dev/null
+  BP_STATUS_PID=""
+  unset BOGPILOT_STATUS_PID
+  rm -f "$BP_STATUS_FILE" "${BP_STATUS_FILE}.tmp" 2> /dev/null
+  return 0
+}
+
 function agnos_init {
   # TODO: move this to agnos
   sudo rm -f /data/etc/NetworkManager/system-connections/*.nmmeta
@@ -115,11 +160,21 @@ function launch {
   # write tmux scrollback to a file
   tmux capture-pane -pq -S-1000 > /tmp/launch_log
 
+  # status screen from here to manager start: always while building from source, and on the first boot after an install
+  if [ ! -f "$DIR/prebuilt" ]; then
+    bp_status_start "Preparing build environment..." "First-time build of BogPilot from source"
+  elif [ ! -f "$BP_FIRST_BOOT_MARKER" ]; then
+    bp_status_start "Starting BogPilot..." "Finishing first-time setup"
+  fi
+
   # start manager
   cd openpilot/system/manager
   if [ ! -f "$DIR/prebuilt" ]; then
     ./build.py
   fi
+  bp_status "Starting BogPilot..." "Almost done" 100
+  bp_status_stop
+  mkdir -p "$(dirname "$BP_FIRST_BOOT_MARKER")" 2> /dev/null && touch "$BP_FIRST_BOOT_MARKER" 2> /dev/null
   ./manager.py
 
   # if broken, keep on screen error
