@@ -1,4 +1,5 @@
-"""Radar priority for a steady, moving, in-lane track (AP1 family with openpilot longitudinal).
+"""Radar priority for a steady, moving, in-lane track (AP1 family with openpilot longitudinal; the Pre-AP Model S with the Bosch
+radar retrofit and openpilot longitudinal).
 
 The camera lead can be missing or far wrong while a car ahead in our lane slows down: no camera lead, a camera lead whose range
 is off by more than the 25% / 5 m radar association gate, or a camera-only lead dropped by the vision-only gate. A steady radar
@@ -27,7 +28,7 @@ radar tracks per radard frame, and a 21 sample history only for tracks that are 
 import math
 from collections import deque
 
-from opendbc.car.tesla_ap1.values import is_ap1_family
+from openpilot.selfdrive.controls.lib.preap_radar_fusion import fusion_rules_platform
 from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB
 
 LANE_Y_M = 1.3            # median |yRel| of the last 5 samples
@@ -55,6 +56,8 @@ RP_URGENT_TTC_S = 3.0
 RP_URGENT_CAP = 3.5           # m/s^2: stock ACCEL_MIN (panda active floor -3.52)
 RP_URGENT_RAMP = 8.0          # m/s^3
 RP_URGENT_RELEASE = 2.0       # m/s^3
+# Pre-AP (regen only): the pedal is clipped at the Pedal Regen Limit (1.5 m/s^2 at most), so this raise changes the plan, not the car:
+# the pedal still asks for its regen floor, and a plan past 1.2 m/s^2 shows the existing "Brake if needed" regen-limit alert.
 INHIBIT_CLOSING_MS = 5.0
 INHIBIT_RANGE_M = 100.0
 
@@ -265,9 +268,10 @@ class RadarPriority:
     return c
 
 
-def radar_priority_enabled(fingerprint, op_long: bool, path: str = RADAR_PRIORITY_PATH) -> bool:
-  """AP1 family with openpilot longitudinal. On unless the file holds "0". Read once at start."""
-  if not (is_ap1_family(fingerprint) and op_long):
+def radar_priority_enabled(fingerprint, op_long: bool, path: str = RADAR_PRIORITY_PATH, preap_radar: bool = False) -> bool:
+  """AP1 family with openpilot longitudinal; the Pre-AP Model S only with openpilot longitudinal and the Bosch radar retrofit on
+  (preap_radar). On unless the file holds "0". Read once at start."""
+  if not fusion_rules_platform(fingerprint, op_long, preap_radar):
     return False
   try:
     with open(path) as f:

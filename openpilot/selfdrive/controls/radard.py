@@ -16,6 +16,7 @@ from opendbc.car.tesla_ap1.lead_filter import Ap1LeadGlitchFilter
 from opendbc.car.tesla_ap1.preap_radar_filters import StuckTrackFilter
 from opendbc.car.tesla_ap1.lead_side_check import SIDE_CHECK_MIN_SPEED_MS, side_check_active, track_within_side_limit
 from opendbc.car.tesla_ap1.values import AP1_RADARTRACKS_MIN_FREQ_HZ, is_ap1_family, is_preap
+from openpilot.selfdrive.controls.lib.preap_radar_fusion import fusion_rules_platform, preap_radar_fusion_platform
 from openpilot.selfdrive.controls.lib.radar_lead_guards import FarLeadHold, StoppedGhostFilter
 from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
 from openpilot.selfdrive.controls.lib.radar_priority import RadarPriority, lead_dict, radar_priority_enabled, required_decel, vision_corroborated
@@ -62,7 +63,8 @@ def vision_only_gate_platform(car_fingerprint, op_long: bool = False) -> bool:
   return fp == "TESLA_AP1_MODELS" or is_preap(car_fingerprint) or (fp == "TESLA_AP1_MODELX" and bool(op_long))
 
 
-# BogPilot AP1 radar lead lock (AP1 Model S, and the AP1 Model X with openpilot longitudinal; never Pre-AP).
+# BogPilot radar lead lock (AP1 Model S, the AP1 Model X with openpilot longitudinal, and the Pre-AP Model S with the Bosch radar
+# retrofit and openpilot longitudinal).
 # Stock match_vision_to_track drops a radar match when the camera's speed and the radar's speed differ by 10 m/s or more
 # and the radar track is slower than 3 m/s (6.7 mph). That is meant for stationary clutter. But when the car ahead we are
 # already locked on slows to a stop, the camera often still reads it as moving at 30+ mph, so stock throws away the radar's
@@ -99,9 +101,10 @@ def ap1_lead_filter_platform(car_fingerprint, op_long: bool = False) -> bool:
   return fp == "TESLA_AP1_MODELS" or (fp == "TESLA_AP1_MODELX" and bool(op_long))
 
 
-def radar_lead_lock_enabled(fingerprint, op_long: bool, path: str = LEAD_LOCK_PATH) -> bool:
-  """AP1 Model S, and the AP1 Model X with openpilot longitudinal. On unless the file holds "0". Read once at start."""
-  if not ap1_lead_filter_platform(fingerprint, op_long) or not op_long:
+def radar_lead_lock_enabled(fingerprint, op_long: bool, path: str = LEAD_LOCK_PATH, preap_radar: bool = False) -> bool:
+  """AP1 Model S, and the AP1 Model X with openpilot longitudinal; the Pre-AP Model S only with openpilot longitudinal and the
+  Bosch radar retrofit on (preap_radar). On unless the file holds "0". Read once at start."""
+  if not (ap1_lead_filter_platform(fingerprint, op_long) or fusion_rules_platform(fingerprint, op_long, preap_radar)) or not op_long:
     return False
   try:
     with open(path) as f:
@@ -289,13 +292,14 @@ class RadarD:
   def __init__(self, delay: float = 0.0, ap1_lead_filter: bool = False, stopping_runtime=None, lane_change_settings=None,
                lead_threshold: float = .5, preap: bool = False, vision_only_gate: bool = False, side_check: bool = False,
                radar_only_lead: bool = False, radar_priority: bool = False, lead_lock: bool = False,
-               stopped_lead_gate: bool = False):
+               stopped_lead_gate: bool = False, radar_guards: bool = False):
     self.lead_threshold = lead_threshold
-    # AP1 radar lead lock (lead_lock_track) and stopped lead gate (stopped_lead_gate.py): AP1 Model S / X with op long only
+    # Radar lead lock (lead_lock_track) and stopped lead gate (stopped_lead_gate.py): AP1 Model S / X with op long, and the Pre-AP
+    # Model S with the Bosch radar retrofit and op long
     self.lead_lock = bool(lead_lock)
     self.lead_lock_id = -1
     self.stopped_gate = StoppedLeadGate(DT_MDL, enabled=True) if stopped_lead_gate else None
-    self.radar_priority = RadarPriority(DT_MDL, enabled=True) if radar_priority else None  # AP1 family with op long (radar_priority.py)
+    self.radar_priority = RadarPriority(DT_MDL, enabled=True) if radar_priority else None  # AP1 family and Pre-AP radar retrofit with op long (radar_priority.py)
     self.side_check = side_check  # AP1LeadSideCheck: AP1 Model S / X with op long, user opt-in (default off); else False (stock)
     # Opt-in (default off): radar-only lead for a close, closing, moving in-lane car the camera has not confirmed
     self.radar_only = RadarOnlyLeadGate(DT_MDL, enabled=radar_only_lead)
@@ -307,9 +311,10 @@ class RadarD:
     self.stopping_runtime = stopping_runtime
     self.lane_change_settings = lane_change_settings
     self.ap1_lead_filters = [Ap1LeadGlitchFilter(DT_MDL) for _ in range(2)] if ap1_lead_filter else None
-    # AP1 radar lead guards (radar_lead_guards.py), same cars as the glitch filter; None everywhere else (stock)
-    self.ghost_filter = StoppedGhostFilter() if ap1_lead_filter else None
-    self.far_hold = FarLeadHold(DT_MDL) if ap1_lead_filter else None
+    # Radar lead guards (radar_lead_guards.py): the cars the glitch filter runs on, and the Pre-AP Model S with the Bosch radar
+    # retrofit and openpilot longitudinal (radar_guards). None everywhere else (stock). The glitch filter itself stays AP1 only.
+    self.ghost_filter = StoppedGhostFilter() if (ap1_lead_filter or radar_guards) else None
+    self.far_hold = FarLeadHold(DT_MDL) if (ap1_lead_filter or radar_guards) else None
     self.tracks: dict[int, Track] = {}
     self.kalman_params = KalmanParams(DT_MDL)
     self.lead_prob_filters = [FirstOrderFilter(0.0, 0.2, DT_MDL) for _ in range(2)]
@@ -518,9 +523,10 @@ class RadarD:
 RADAR_ONLY_LEAD_PATH = "/data/params_bogpilot/RadarOnlyCloseLead"
 
 
-def radar_only_lead_enabled(fingerprint, op_long: bool, path: str = RADAR_ONLY_LEAD_PATH) -> bool:
-  """AP1 Model S/X with openpilot long only, and only when the file holds "1" (absent = off). Read once at start."""
-  if not (is_ap1_family(fingerprint) and op_long):
+def radar_only_lead_enabled(fingerprint, op_long: bool, path: str = RADAR_ONLY_LEAD_PATH, preap_radar: bool = False) -> bool:
+  """AP1 Model S/X with openpilot long, or the Pre-AP Model S with openpilot long and the Bosch radar retrofit on (preap_radar),
+  and only when the file holds "1" (absent = off). Read once at start."""
+  if not ((is_ap1_family(fingerprint) and op_long) or fusion_rules_platform(fingerprint, op_long, preap_radar)):
     return False
   try:
     with open(path) as f:
@@ -573,28 +579,35 @@ def main() -> None:
     cloudlog.exception("radard: lane change settings unavailable; stock behaviour")
     lane_settings = None
   op_long = bool(CP.openpilotLongitudinalControl)
+  # Pre-AP Model S with the Bosch radar retrofit on (radarUnavailable False) AND openpilot longitudinal (Comma Pedal): the only Pre-AP
+  # car the radar lead-fusion rules run on. Camera-only Pre-AP and steering-only Pre-AP keep their lead selection unchanged.
+  try:
+    preap_radar = preap_radar_fusion_platform(CP.carFingerprint, op_long, bool(CP.radarUnavailable))
+  except Exception:
+    cloudlog.exception("radard: Pre-AP radar fusion platform unreadable; off")
+    preap_radar = False
   try:  # read once at start; any failure = off (stock match)
     side_check = side_check_active(CP.carFingerprint, op_long)
   except Exception:
     cloudlog.exception("radard: lead side check setting unreadable; off")
     side_check = False
   try:
-    radar_only_lead = radar_only_lead_enabled(CP.carFingerprint, op_long)
+    radar_only_lead = radar_only_lead_enabled(CP.carFingerprint, op_long, preap_radar=preap_radar)
   except Exception:
     cloudlog.exception("radard: radar-only lead setting unreadable; off")
     radar_only_lead = False
   try:
-    radar_priority = radar_priority_enabled(CP.carFingerprint, op_long)
+    radar_priority = radar_priority_enabled(CP.carFingerprint, op_long, preap_radar=preap_radar)
   except Exception:
     cloudlog.exception("radard: radar priority setting unreadable; off")
     radar_priority = False
   try:
-    lead_lock = radar_lead_lock_enabled(CP.carFingerprint, op_long)
+    lead_lock = radar_lead_lock_enabled(CP.carFingerprint, op_long, preap_radar=preap_radar)
   except Exception:
     cloudlog.exception("radard: radar lead lock setting unreadable; off")
     lead_lock = False
   try:
-    stopped_gate = stopped_lead_gate_enabled(CP.carFingerprint, op_long)
+    stopped_gate = stopped_lead_gate_enabled(CP.carFingerprint, op_long, preap_radar=preap_radar)
   except Exception:
     cloudlog.exception("radard: stopped lead gate setting unreadable; off")
     stopped_gate = False
@@ -602,7 +615,7 @@ def main() -> None:
               lane_change_settings=lane_settings, lead_threshold=lead_threshold, preap=is_preap(CP.carFingerprint),
               vision_only_gate=vision_only_gate_platform(CP.carFingerprint, op_long),
               side_check=side_check, radar_only_lead=radar_only_lead, radar_priority=radar_priority,
-              lead_lock=lead_lock, stopped_lead_gate=stopped_gate)
+              lead_lock=lead_lock, stopped_lead_gate=stopped_gate, radar_guards=preap_radar)
   BP = BogPilotRadar(CP)
 
   config_realtime_process(7, Priority.CTRL_LOW)  # core 5 is the UI (first drive: UI 83% + plannerd + radard saturated it, radarState <16 Hz); not core 6 = camerad (SCHED_OTHER on an isolated core): modeld (FIFO 54) preempts us here, we never preempt camerad

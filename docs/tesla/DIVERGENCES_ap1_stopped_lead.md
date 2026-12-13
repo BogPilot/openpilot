@@ -1,7 +1,8 @@
 # AP1 stopped cars: radar lead lock and stopped lead gate
 
 Two radard additions for a stopped or nearly stopped car ahead that the camera reads as still moving. Both run only on the
-AP1 Model S, and the AP1 Model X with openpilot longitudinal. Pre-AP and every other car: never. Both only ever add braking;
+AP1 Model S, the AP1 Model X with openpilot longitudinal, and the Pre-AP Model S with the Bosch radar retrofit and openpilot
+longitudinal (docs/tesla/DIVERGENCES_preap_radar_fusion.md). Every other car: never. Both only ever add braking;
 neither touches the set speed, the tap-latch speed, the planner's speed limits, or panda safety.
 
 ## 1. Radar lead lock (always on; hidden kill switch `/data/params_bogpilot/RadarLeadLock` = `0`)
