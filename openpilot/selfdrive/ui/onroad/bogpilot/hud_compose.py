@@ -83,7 +83,8 @@ class PolicyToggles:
   onroad_distance_button (:1110) = longitudinal and ((QOLVisuals and OnroadDistanceButton) or DebugMode)
   adjacent_leads = has_radar and (AdjacentLeadsUI or DebugMode). Daily (367e1fe :908) also required the DeveloperUI /
     DeveloperWidgets parents and drew when human_lane_changes made radard compute the leads. C3X has the human
-    lane-change logic, but it only acts after its row is adopted on an AP1 Model S with openpilot longitudinal, and
+    lane-change logic, but it only acts with openpilot longitudinal: on by default on the AP1 Model S and AP1 Model X
+    (and a Pre-AP Model S started with the Bosch radar on), otherwise after its row is adopted, and
     C3X has no reachable developer-widget panel, so the UI gate is the user's AdjacentLeadsUI setting
     alone (BogPilot Visuals panel). radard still computes the leads (BSMFlameTracks); the UI decides visibility.
   The longitudinal term is applied by the caller from the real CarParams. A read failure fails closed: the lead

@@ -2,8 +2,8 @@
 
 v2 (current): the setting turns on the add-only comfort layer in
 openpilot/selfdrive/controls/lib/comfort_regen.py for AP1 Model S, Pre-AP and
-the AP1 Model X. The layer only runs with openpilot longitudinal (on the X:
-the AP1XOpenpilotLong opt-in), so with stock cruise the X is unchanged.
+the AP1 Model X. The layer only runs with openpilot longitudinal (on both AP1 cars, Disable
+openpilot Longitudinal Control off), so with stock cruise either car is unchanged.
 That layer runs after the stock planner and can only ask for more braking
 (final = min(stock, comfort)), gently (at most about 0.9 m/s^2), for a
 radar-confirmed closing lead. Stock COMFORT_BRAKE (2.5 m/s^2), the stock lead
