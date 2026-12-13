@@ -130,9 +130,13 @@ class Car:
       from openpilot.selfdrive.car import preap_aol
       preap_aol.install(self.CP)   # Pre-AP double pull rides AOL only while the AOL lane says it may; nothing is enabled here
     self.ap1_model = None
+    self.ap1_ic = None
     if self.CP.brand == "tesla_ap1" and self.CP.carFingerprint != "TESLA_PREAP_MODELS" and self.CI.CC is not None:
       self.ap1_model = messaging.SubMaster(["modelV2"])
       self.CI.CC.model_v2_provider = lambda: self.ap1_model["modelV2"] if self.ap1_model.all_checks() else None
+      # bogpilot-IC-discovery: radarState for the cluster objects (display only). Detector boxes are not wired yet.
+      self.ap1_ic = messaging.SubMaster(["radarState"])
+      self.CI.CC.ic_objects_provider = lambda: (self.ap1_ic["radarState"], self.ap1_ic.logMonoTime["radarState"] * 1e-9, None, None)
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -281,6 +285,8 @@ class Car:
 
     if self.ap1_model is not None:
       self.ap1_model.update(0)
+    if self.ap1_ic is not None:
+      self.ap1_ic.update(0)
 
     # Read live device/control state before arming experimental-only gestures.
     self.sm.update(0)

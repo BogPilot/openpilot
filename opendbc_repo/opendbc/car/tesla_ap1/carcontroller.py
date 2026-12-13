@@ -20,6 +20,7 @@ from opendbc.car.tesla_ap1.cluster import (
 from opendbc.car.tesla_ap1.engage_ramp import Ap1EngageSteerRamp
 from opendbc.car.tesla_ap1.epas_gate import EAC_BLOCKING_STATUS, ERR4_EPB_FRESH_FRAMES, EpasGate, EpasTmpFaultRecovery
 from opendbc.car.tesla_ap1.ic_lanes import IcLanes
+from opendbc.car.tesla_ap1.ic_objects import IC_OBJECTS_BUS, IcObjects
 from opendbc.car.tesla_ap1.hso import AP1_HANDS_ON_LEVEL, Ap1DriverYield, ap1_lat_active, ap1_steering_pressed
 from opendbc.car.tesla_ap1.override import DriverOverrideDetector, read_sensitivity_level
 from opendbc.car.tesla_ap1.long_smooth import Ap1AccelSmoother, Ap1BrakeLatencyGuard, Ap1JerkLimit, ap1_brake_urgent, ap1_fcw
@@ -59,6 +60,10 @@ class CarController(CarControllerBase):
     # (or None). Unset or failing: build_das_lanes falls back to actuator
     # curvature + 50 m, exactly like the 0.9.7 messaging-unavailable path.
     self.model_v2_provider = None
+    # bogpilot-IC-discovery: cluster objects (0x309) from openpilot's detections. Display only.
+    # card sets ic_objects_provider to a callable returning (radarState, radar_t_s, detections, det_t_s).
+    self.ic_objects_provider = None
+    self.ic_objects = IcObjects() if is_ap1_family(CP.carFingerprint) else None
     # AP1 Model S and Model X. ICLanes (ic_lanes.py): engaged 0x239 path from the near lane
     # lines in cluster units. Default on; /data/params_bogpilot/ICLanes = 0/false/off
     # restores the shipped mapping. None after any failure (shipped mapping again).
@@ -111,6 +116,20 @@ class CarController(CarControllerBase):
                       (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl)))
     self.ap1_standstill = (standstill_car and len(configs) > 0 and
                            bool(int(getattr(configs[0], "safetyParam", 0)) & TeslaAp1SafetyFlags.STANDSTILL))
+
+  def ic_object_frames(self, now_nanos):
+    """0x309 cluster objects. Display only; never read by the actuator plan. A failure turns them off for the
+    drive, and the panda passes the car camera's own 0x309 again after 100 ms."""
+    try:
+      if not (self.ic_on and self.ic_objects.poll()) or self.ic_objects_provider is None:
+        self.ic_objects.update(now_nanos * 1e-9, None, None)
+        return []
+      radar, radar_t, dets, dets_t = self.ic_objects_provider()
+      frames = self.ic_objects.update(now_nanos * 1e-9, radar, radar_t, dets, dets_t)
+      return [CanData(addr, dat, IC_OBJECTS_BUS) for addr, dat in frames]
+    except Exception:
+      self.ic_objects = None
+      return []
 
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
@@ -317,6 +336,8 @@ class CarController(CarControllerBase):
     # never read by the actuator plan above.
     if self.cluster is not None:
       can_sends.extend(self.cluster_frames(CC, CS, now_nanos))
+    if self.ic_objects is not None:
+      can_sends.extend(self.ic_object_frames(now_nanos))
 
     new_actuators = actuators.as_builder()
     new_actuators.steeringAngleDeg = float(self.apply_angle_last)
