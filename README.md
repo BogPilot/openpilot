@@ -11,8 +11,10 @@ openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot 
 
 </div>
 
-BogPilot is a community fork of FrogPilot, which is a fork of openpilot. It is not a comma product. You are always
-responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready to take over at any time.
+BogPilot is an independent community fork of openpilot 0.11.2 for legacy Tesla Model S and Model X, combining openpilot
+with elements from FrogPilot, Tinkla, NotAutopilot (NAP), and Jetlink. It is alpha-quality research software—not a
+product, with no warranty, and not affiliated with comma or Tesla. You are always responsible for driving: keep your
+hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
 > [!IMPORTANT]
 > **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
@@ -49,7 +51,7 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 | none | no | no | **Not supported.** An AP2 car is never treated as AP1 |
+| Model S and Model X, Autopilot 2 | none | no | no | **Not supported yet.** An AP2 car is never treated as AP1. AP2 support is planned once we have AP2 drive logs—if you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -445,9 +447,13 @@ BogPilot does not register with comma servers and does not upload driving data t
 
 - comma.ai openpilot (MIT).
 - FrogPilot by FrogAi (James) and contributors (MIT); BogPilot forks FrogPilot's work.
-- NotAutopilot (NAP, MIT): the Pre-AP pedal longitudinal controller (VirtualDAS, pedal feedback and authority, the
-  feedforward table), the radar donor VIN and the Pre-AP Bosch radar gateway are derived from NAP, some files copied with
-  small changes and others adapted. NAP is also the reference for Pre-AP engagement and panda safety.
+- NotAutopilot (NAP, MIT): Pre-Autopilot support in BogPilot draws on NotAutopilot (NAP) for the Comma Pedal
+  controller, Bosch radar gateway and donor VIN design, and Pre-AP engagement reference, alongside Tinkla's legacy Tesla
+  work. BogPilot's Pre-AP implementation on openpilot 0.11.2 is maintained independently by BogPilot and drive-tested on
+  several Pre-AP cars; NAP is not affiliated with or actively developing BogPilot. In detail: the Pre-AP pedal
+  longitudinal controller (VirtualDAS, pedal feedback and authority, the feedforward table), the radar donor VIN and the
+  Pre-AP Bosch radar gateway are derived from NAP, some files copied with small changes and others adapted. NAP is also
+  the reference for panda safety.
 - Tinkla / BogGyver openpilot (MIT): CAN definitions, Model X fingerprints and rate tables, a few CAN helpers adapted
   in form, and the reference for the AP1 cluster, pedal calibration and radar behavior.
 - BogPilot 0.9.7 (`bogpilot-tesla-0.9.7`): Pre-AP CAN definitions and the first Pre-AP port.
