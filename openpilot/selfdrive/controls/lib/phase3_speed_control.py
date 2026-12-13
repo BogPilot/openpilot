@@ -28,7 +28,7 @@ Units: m/s internally; Offset params are stored in the device's display unit (mp
 
 gasFollowSpeed additions:
   * ACTIVATION (default_on, ACTIVATION_POLICY below). The registry default of SpeedLimitController is "1" (0.9.7 shipped
-    it ON for AP1) and slc_adopted() is True under default_on, so the consumer runs on AP1 Model S and on Pre-AP with the
+    it ON for AP1) and slc_adopted() is True under default_on, so the consumer runs on AP1 Model S, AP1 Model X with openpilot longitudinal and on Pre-AP with the
     pedal whenever the toggle reads on; the switch in the Speed Limit Controller panel turns it off. Saved values are never
     rewritten and nothing here writes defaults. configure() still writes the SLC_ACK marker, which only the "adoption"
     policy reads.

@@ -51,13 +51,13 @@ DESCRIPTIONS = {
   "MinimumLaneChangeSpeed": "Lowest lane-change speed. The runtime retains a minimum safety floor of 20 mph (32.2 km/h).",
   "LaneDetectionWidth": "Prevent automatic lane changes into lanes narrower than the set width. Zero disables this additional width check.",
   "OneLaneChange": "Limit lane changes to one per turn-signal activation.",
-  "HumanLaneChanges": "Anticipate and track adjacent vehicles during lane changes. Requires radar and openpilot longitudinal control. On by default on an AP1 Model S and on a Pre-AP Model S that started with the Bosch radar on; on other cars, off until you change this row.",
+  "HumanLaneChanges": "Anticipate and track adjacent vehicles during lane changes. Requires radar and openpilot longitudinal control. On by default on an AP1 Model S, an AP1 Model X and a Pre-AP Model S that started with the Bosch radar on; on other cars, off until you change this row.",
 }
 
 
 def display_bool(store, key: str, CP=None) -> bool:
   """Panel display: dormant groups show OFF so saved ON prefs are not implied active. CP: the car, for the
-  groups that are on by default on one car type (Human-Like Lane Changes on the AP1 Model S)."""
+  groups that are on by default on some cars (Human-Like Lane Changes on the AP1 Model S and AP1 Model X)."""
   if key == "LaneChanges" and not lane_change_adopted(store):
     return True  # stock torque LC remains available
   if key in LANE_CHANGE_KEYS and not lane_change_adopted(store):

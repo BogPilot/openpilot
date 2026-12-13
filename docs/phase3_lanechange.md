@@ -71,8 +71,8 @@ Saved preferences (e.g. NudgelessLaneChange=1) never activate on first boot. Exc
 | Marker | Clears on sysUtilities reset |
 |---|---|
 | Phase3LaneChangeEnabled | Lane Changes panel (nudgeless/delay/width/one-per-signal/master) |
-| Phase3HumanLaneChangesEnabled | Human-Like Lane Changes (Gas/Brake); not needed on the AP1 Model S, where it is on by default |
+| Phase3HumanLaneChangesEnabled | Human-Like Lane Changes (Gas/Brake); not needed on the AP1 Model S or AP1 Model X, where it is on by default |
 | Phase3TurnDesiresEnabled | Turn Desires (Lateral Tuning) |
 
 BSM: Ap1Blindspot treats SNA/stale/invalid as OCCUPIED (see `opendbc_repo/opendbc/car/tesla_ap1/blindspot.py`).
-Human radard substitution: leadOne only, and only when valid and Human is on (marker adopted, or the AP1 Model S default).
+Human radard substitution: leadOne only, and only when valid and Human is on (marker adopted, or the AP1 Model S / AP1 Model X default).

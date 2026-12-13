@@ -290,7 +290,7 @@ class VehicleSettings:
     if key == CLUSTER:
       return not is_preap(cp)          # AP1 cluster frames: Pre-AP never sends them
     if key == REGEN:
-      return bool(cp.openpilotLongitudinalControl)   # AP1 Model S and Pre-AP (comfort regen v2)
+      return bool(cp.openpilotLongitudinalControl)   # AP1 Model S and Pre-AP (comfort regen v2); the AP1 Model X is handled above
     if key == DOUBLE_PULL:
       # Hidden (never an inert switch) while Always On Lateral is unavailable. The saved TeslaPreApDoublePull value is kept
       # and not applied; NAP-style double pull is always on (opendbc tesla_ap1/preap/engagement.py).
