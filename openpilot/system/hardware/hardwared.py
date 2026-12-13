@@ -27,6 +27,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot import jetlink_adapter
 from openpilot.system.hardware.power_monitoring import PowerMonitoring
 from openpilot.system.hardware.fan_controller import FanController
+from openpilot.system.hardware.fan_rpm_match import FanRpmMatch
 from openpilot.system.hardware.bg_reads import (BackgroundReads, LoopStepTimer, PowerSaveWorker, ReadStaleness,
                                                 StaleEntryGate, ThermalStaleness, ZoneThermalReads, fail_hot_thermal_status,
                                                 power_draw_value, stale_thermal_policy)
@@ -324,6 +325,8 @@ def hardware_thread(end_event, hw_queue) -> None:
   chestnut_status = ChestnutStatus()
   branch = get_short_branch()
   device_type = HARDWARE.get_device_type()  # constant; reading it every tick was a sysfs read on the loop
+  # 3X clones with a high-speed fan: trim the duty so the measured RPM tracks a stock 3X fan (never on a stock fan)
+  fan_rpm_match = FanRpmMatch(int(1./DT_HW), enabled=device_type == "tizi")
   # read once at start, never in the loop: "strict" goes overheated as soon as temperatures are stale, "nap" only if warm or 60 s more.
   # Per car (bg_reads.stale_thermal_policy): nap on Pre-AP and AP1, strict on any other car and an unknown car.
   strict_stale = stale_thermal_policy(params) == "strict"
@@ -438,7 +441,12 @@ def hardware_thread(end_event, hw_queue) -> None:
     all_comp_temp = all_temp_filter.update(max(temp_sources)) if have_temps else all_temp_filter.x
     msg.deviceState.maxTempC = all_comp_temp
 
-    msg.deviceState.fanSpeedPercentDesired = fan_controller.update(all_comp_temp, onroad_conditions["ignition"])
+    fan_percent = fan_controller.update(all_comp_temp, onroad_conditions["ignition"])
+    fan_rpm = peripheralState.fanSpeedRpm if sm.alive['peripheralState'] else None
+    fan_match_was_detected = fan_rpm_match.detected
+    msg.deviceState.fanSpeedPercentDesired = fan_rpm_match.update(fan_percent, fan_rpm)
+    if fan_rpm_match.detected and not fan_match_was_detected:
+      cloudlog.event("hardwared high-speed fan: matching stock 3X fan RPM", rpm=fan_rpm, percent=fan_percent)
     if thermal_age.stale or not have_temps:
       # no fresh temperatures: assume the worst for cooling
       msg.deviceState.fanSpeedPercentDesired = 100
