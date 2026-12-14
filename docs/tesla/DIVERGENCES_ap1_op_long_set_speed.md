@@ -129,13 +129,22 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   7.9 kph) (`test_ap1_op_long_set_speed.py`).
 - Credits: Tinkla/BogGyver (vEgo latch).
 
-### AP1 and Pre-AP: stalk set-speed tips (moving: travel-speed latch; stopped: deep 5 mph, shallow ±1)
-- Driver rule (2026-12): while moving, every engaged tap, up or down, light or deep, latches the current travel speed in
-  a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the engage latch), whatever controls the set (SLC,
-  CSC, a lead, Experimental, plain cruise with SLC off). AP1 Model S / X use it in `Ap1RaiseHoldoff._latch_tap`, Pre-AP
-  with pedal in `VCruiseHelper._update_v_cruise_tesla_detent`; Pre-AP Auto Speed adopts that car-layer set in the planner
-  instead of stepping it again. No held repeats and no deep step while moving. The latch holds through lower and higher
-  posted limits until a pull re-arms SLC. After a latch, no controller may command a target or set above it (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart or resume, the cluster display, the pedal or AP1 openpilot-long path). CSC and a lead may still go below. Pressing the gas after a latch does not raise the set; only another tap does. A tap with the gas pressed latches the pressed speed. A planner forced stop may
+### AP1 and Pre-AP: stalk set-speed tips (moving: first tap is travel speed ±1 / next or previous 5; stopped: deep 5 mph, shallow ±1)
+- Driver rule (2026-12): while moving, the first engaged tap, up or down, leaves SLC and sets the current travel speed in
+  a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the engage latch) moved in the tap's direction:
+  light +1 / -1; deep to the next multiple of 5 above (up) or the previous multiple of 5 below (down), as stock openpilot
+  and Tesla TACC (50 to 54 up -> 55, 50 down -> 45, 52 down -> 50; km/h multiples of 5 in metric) (`slc_raise.first_tap_set_ms`), whatever controls the set (SLC, CSC, a lead, Experimental,
+  plain cruise with SLC off). Up is capped at the cruise maximum (145 km/h); down never goes below 1 mph and never above
+  the travel speed. A light first tap that reaches the deep detent while held becomes that multiple of 5 once; a held first tap does not
+  repeat. A tap with the gas pressed (first or later) sets the pressed travel speed with no step. AP1 Model S / X use it
+  in `Ap1RaiseHoldoff._latch_tap`, Pre-AP with pedal in `VCruiseHelper._update_v_cruise_tesla_detent` (Pre-AP's own floor
+  is `V_CRUISE_MIN`, 8 km/h); Pre-AP Auto Speed adopts that car-layer set in the planner instead of stepping it again.
+  Later taps use the standard steps from that set (light +-1, +-1 repeating while held, deep to the next / previous 5).
+  When Curve Speed Control or a lead has already slowed the car below that set and the standard step of a later DOWN tap
+  would stay above the travel speed, the tap sets the travel speed -1 (light) or the previous multiple of 5 below it (deep) instead, so every deep tap lands on a multiple of 5 (acknowledged travel
+  speed rule as before). A later UP tap always steps up from its set and never lowers it, so slowing behind a lead cannot
+  ratchet the set down with each up tap (`slc_raise.UP_TAP_MAY_PULL_DOWN_TO_TRAVEL`, False; True makes it travel +1 / the next 5).
+  The set holds through lower and higher posted limits until a pull re-arms SLC. After a latch, no controller may command a target or set above it (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart or resume, the cluster display, the pedal or AP1 openpilot-long path). CSC and a lead may still go below. Pressing the gas after a latch does not raise the set; only another tap does. A planner forced stop may
   still slow the car (an up tap cancels it), and forceDecel is applied after the stalk set. Device independent (comma 3X
   and comma 4). Tests: `test_tap_latch_travel_speed.py`.
 - Stopped (vEgo < 0.1 m/s), the older rules below stay.
