@@ -699,7 +699,7 @@ _add("SteerDelay", "Actuator Delay (steering)",
 _add("SteerRatio", "Steer Ratio",
      "The ratio of steering wheel angle to road wheel angle. Reset returns to the auto-learned value.",
      note=_ST,
-     default="Auto-learned. Starts at 15.0 on the AP1 Model S, 16.8 on the AP1 Model X, 15.0 on the Pre-AP Model S", range="0.5 to 1.5 times the car's own value, in 0.01 steps")
+     default="Auto-learned. Starts at 14.0 on the AP1 Model S, 16.8 on the AP1 Model X, 14.0 on the Pre-AP Model S", range="0.5 to 1.5 times the car's own value, in 0.01 steps")
 _add("SteerFriction", "Friction",
      "Torque-controlled cars only. Compensates for steering friction.",
      note="Needs Force Auto-Tune Off on cars that have live tuning. " + _ST,
