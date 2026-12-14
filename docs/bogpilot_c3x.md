@@ -37,8 +37,8 @@ installer.bogpilot.app/bogpilot-tesla
 
 - Device: **comma 3X**
 - OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`)
-- Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested (see the README's testing status)
-- Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
+- Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
+- Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested with drive logs; only one tester drive with openpilot longitudinal is logged so far (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
 - Tesla **Model S / X AP2**: not supported yet, planned for a future release once we have AP2 rlogs. Today there is no second-panda / powertrain safety path, and Tinkla's AP2 Model X fingerprint is an identical copy of the AP1 Model X fingerprint
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
@@ -139,7 +139,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 ## Known limits
 
 - Missing menus on a fresh install are often **by design** of the active-only build, not a failed publish
-- Testing is as listed in the README's testing status: the AP1 Model S is the most tested car; the AP1 Model X and the Pre-AP Model S are drive tested on recent builds with drive logs, and some Model X comfort and stop values are still provisional
+- Testing is as listed in the README's testing status: the AP1 Model S is the most tested car; the Pre-AP Model S is drive tested on recent builds with drive logs; the AP1 Model X is drive tested with drive logs, but only one tester drive with openpilot longitudinal is logged so far, and some Model X comfort and stop values are still provisional
 - AP1 fingerprint needs the CAN signature (or developer `FINGERPRINT`); empty FW table
 - Drive Stats producer needs extra verification before you rely on it
 - AOL core excluded; only the stock driving model ships; Goat Scream skipped

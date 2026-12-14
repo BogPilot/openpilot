@@ -49,7 +49,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 | Car | Platform | Steering | Speed control | Road testing so far |
 |---|---|---|---|---|
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
-| Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
+| Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested with drive logs, with openpilot steering and with openpilot longitudinal; only one tester drive with openpilot longitudinal is logged so far |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
 | Model S and Model X, Autopilot 2 | none | no | no | **Not supported yet.** An AP2 car is never treated as AP1. AP2 support is planned once we have AP2 drive logs—if you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
@@ -108,6 +108,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
   pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
   openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
+  On the Model X these taps use the Model S stalk signals, which are not yet confirmed on a real Model X drive log (the one tester drive did not use the up and down taps), so Model X taps are provisional.
 - **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal, and Pre-AP Model S
   with the Bosch radar retrofit and Comma Pedal).** A car ahead in your lane, moving at 9 mph or more, that the radar
   has followed steadily and that you are closing on is used as the lead when the camera misses it or has its distance
@@ -160,6 +161,11 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - openpilot longitudinal is on by default on a detected AP1 Model X, with engage from a stop, the Model S comfort
   features, stalk follow distance, stalk personality sync, Stalk Controls and single pull Speed Limit Control.
   Disable openpilot Longitudinal Control is the single row to go back to stock TACC with openpilot steering.
+- With openpilot longitudinal on, the AP1 Model X also gets the Speed Limit Controller page and the standstill tap speed row
+  under Gas / Brake, and the Standby Brake Limit, Standby Jerk Down and Standby Jerk Up rows under Tesla Tuning, as on the
+  AP1 Model S. These rows were hidden on the Model X before; the car already used them at their default values, and no
+  default changed. Human-Like Lane Changes is on by default on the Model X as on the Model S (it needs the radar and
+  openpilot longitudinal; a saved Off is kept).
 - Every default setting matches the AP1 Model S. Only the measured steering values, the Model X regen stop numbers and
   the Very Low height below are specific to the Model X.
 - Blind spot monitoring as on the Model S: border, lane fill, the passing car effect and Loud Blindspot Alert, and lane
@@ -220,6 +226,8 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
    `installer.bogpilot.app/bogpilot-tesla`
 
    Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
+
+   comma Connect branch: `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers). The `bogpilot-tesla` branch has no comma Connect, does not register with comma servers and does not upload driving data to comma by default (see Privacy).
 2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
@@ -433,13 +441,13 @@ A short list of BogPilot specific behaviour. Every setting has help text on the 
 Read this before you drive.
 - **AP1 Model S:** the most tested car. The maintainer drives it on this build line and reports the latest build working
   well.
-- **AP1 Model X:** drive tested on recent builds with drive logs, with openpilot steering and with openpilot
-  longitudinal. Some Model X comfort and stop values are still provisional.
+- **AP1 Model X:** drive tested with drive logs, with openpilot steering and with openpilot longitudinal. Only one tester
+  drive with openpilot longitudinal is logged so far, so some Model X comfort and stop values are still provisional.
 - **Pre-AP Model S:** drive tested on several Pre-AP cars with drive logs, with and without the Comma Pedal. The Bosch
   radar retrofit is drive tested on Pre-AP cars that have it; final confirmation is pending.
 - **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
-- Each build is checked with the openpilot and opendbc test suites, including all 48 panda safety test files, before
-  release.
+- Each build is checked with the openpilot and opendbc test suites, including the panda safety test suite (52 test files, 28
+  of them for Tesla), before release.
 
 ## Privacy
 

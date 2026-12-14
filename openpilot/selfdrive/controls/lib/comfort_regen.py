@@ -1,6 +1,6 @@
 """Comfort regen braking v2 for legacy Tesla (AP1 Model S, AP1 Model X and Pre-AP), setting RegenComfortBrake.
 
-Only with openpilot longitudinal. On the AP1 Model X that is the AP1XOpenpilotLong opt-in; with stock cruise the X is unchanged.
+Only with openpilot longitudinal. On the AP1 Model X that is openpilot longitudinal on (Disable openpilot Longitudinal Control off); with stock cruise the X is unchanged.
 
 The stock 0.11.2 lead MPC, its desired gap and its constraints stay unmodified. This layer runs after the planner has picked
 its acceleration and can only ask for more braking: final = min(stock, comfort).
