@@ -27,7 +27,7 @@ class FakeModeld(types.SimpleNamespace):
     m.main_calls = 0
     m.chestnut_compiled = lambda: chestnut
     m.chestnut_present = lambda: chestnut
-    m.cable_connected = lambda: chestnut
+    m.chestnut_cable = lambda: chestnut
     m.modeld_pkl_path = lambda c: STOCK_DIR / ("big_" if c else "") / "driving_tinygrad.pkl"
 
     class ModelState:
@@ -244,7 +244,7 @@ class TestRealModeldContract(unittest.TestCase):
     for needle in ("from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path",
                    "class ModelState:", "def warmup(self)", "def run(self, bufs", "jits = load_oob(modeld_pkl_path(chestnut), chestnut)",
                    "MODELS_DIR / f'{\"big_\" if chestnut else \"\"}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl'",
-                   "ModelState(vipc_client_main.width, vipc_client_main.height, False)", "cable_connected", "def main(demo=False):"):
+                   "ModelState(vipc_client_main.width, vipc_client_main.height, False)", "chestnut_cable", "def main(demo=False):"):
       self.assertIn(needle, src)
 
   def test_real_modeld_hook_installs_when_importable(self):
