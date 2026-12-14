@@ -22,8 +22,8 @@ a logged drive: regen torque fell from -113 Nm at 10.5 mph to -43 Nm at
 
 References: Tinkla/Unity PCC_module.py hard-codes REGEN_DECEL_V; this replaces
 the constant with a power-based estimate. File toggle (default on for AP1 Model S
-and AP1 Model X; it only runs with openpilot longitudinal, on the X that is the
-AP1XOpenpilotLong opt-in):
+and AP1 Model X; it only runs with openpilot longitudinal, which on both cars is
+Disable openpilot Longitudinal Control off):
   echo 0 > /data/params_bogpilot/RegenAwareStop   # off
 
 Per-car physics (RegenCar below). The module-level constants are the AP1 Model S

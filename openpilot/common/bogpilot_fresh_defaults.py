@@ -28,7 +28,7 @@ Driver Camera in Reverse is not written here: its registered default is "1" (par
 default loop applies to any unset key.
 
 Longitudinal availability is not touched here: the stalk switch still needs experimental_supported(cp)
-(AP1 Model S with openpilot longitudinal), and selfdrived drops ExperimentalMode without openpilot longitudinal.
+(AP1 Model S or AP1 Model X with openpilot longitudinal), and selfdrived drops ExperimentalMode without openpilot longitudinal.
 """
 from __future__ import annotations
 
