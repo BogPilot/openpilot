@@ -15,6 +15,11 @@ from openpilot.selfdrive.ui.tests.test_bogpilot_menu_097 import MenuCase, Native
 HEADLESS = unittest.skipUnless(os.getenv("RAYLIB_BACKEND") == "headless", "requires authorized native headless render")
 
 
+# The Gas / Brake page on an AP1 car with openpilot longitudinal and no Conditional Experimental Mode, top to bottom.
+GAS_BRAKE_ROWS = ["Advanced Longitudinal Tuning", "Driving Personalities", "Longitudinal Tuning", "Curve Speed Control", "Map Curve Speed",
+                  "Quality of Life", "Speed Limit Controller", "Standstill Tap Speed", "Reset section to defaults"]
+
+
 def cp(fingerprint="TESLA_AP1_MODELS", long_on=True, dashcam=False):
   return SimpleNamespace(carFingerprint=fingerprint, openpilotLongitudinalControl=long_on, dashcamOnly=dashcam,
                          alphaLongitudinalAvailable=False, passive=False)
@@ -417,7 +422,7 @@ class TestSettingsSidebarFlow(NativeCase):
       self.tap(self.settings._back_btn_rect)             # Back leaves the page, one level up
       self.assertEqual(self.nav.path, ("vehicle_settings",))
 
-  def test_the_home_page_says_when_settings_are_locked_while_driving(self):
+  def test_the_home_page_has_no_lock_note_because_tuning_level_is_editable_while_driving(self):
     from openpilot.selfdrive.ui.ui_state import ui_state
     self.open_bogpilot()
     first = self.nav.current._items[0]                     # the Tuning Level row
@@ -425,11 +430,11 @@ class TestSettingsSidebarFlow(NativeCase):
       self.assertEqual(first.subtitle(), "")
       self.draw()
     with mock.patch.object(ui_state, "is_offroad", lambda: False):
-      self.assertEqual(first.subtitle(), "Locked while the car is on")
+      self.assertEqual(first.subtitle(), "")      # Tuning Level is a reboot-class control (onroad_policy.MENU_CLASS), editable with the car on
       self.draw()
       self.assertEqual(self.nav.path, ())
       others = [i.subtitle for i in self.nav.current._items[1:]]
-      self.assertEqual(others, [None] * len(others))        # one note, on the first row
+      self.assertEqual(others, [None] * len(others))        # no other row carries a note
 
   def test_back_on_a_single_page_pill_goes_straight_to_the_top(self):
     self.open_bogpilot()
@@ -550,7 +555,7 @@ class TestLockNotesNative(NativeCase):
     self.assertEqual(lock.title, "Locked: needs longitudinal control")
     self.assertEqual(lock.action_item.text, "No car detected")
     self.assertTrue(lock.description_visible)
-    self.assertEqual(len(groups), 7)   # 5 groups (no Conditional Experimental Mode) + the 2 AP1 tap-speed rows (greyed, like SLC)
+    self.assertEqual([r.title for r in groups], GAS_BRAKE_ROWS)   # 5 groups (no Conditional Experimental Mode), the 2 curve rows, the AP1 tap-speed row and Reset (all greyed, like SLC)
     for row in groups:
       self.assertFalse(row.action_item.enabled, row.title)   # not un-greyed: the explanation is added, the gate stays
     # opening the page and rendering it wrote nothing
@@ -622,7 +627,7 @@ class TestLockNotesNative(NativeCase):
     layout = self.gas_brake()
     self.draw(layout)
     rows = self.rows(layout)
-    self.assertEqual(len(rows), 7)
+    self.assertEqual([r.title for r in rows], GAS_BRAKE_ROWS)
     self.assertNotIn("Locked", " ".join(r.title for r in rows))
     for row in rows:
       self.assertTrue(row.action_item.enabled, row.title)
@@ -634,7 +639,7 @@ class TestLockNotesNative(NativeCase):
     self.car["cp"] = cp()
     layout.lock.refresh()
     self.draw(layout)
-    self.assertEqual(len(self.rows(layout)), 7)
+    self.assertEqual([r.title for r in self.rows(layout)], GAS_BRAKE_ROWS)
 
   def test_gas_brake_back_closes_an_open_group_and_reports_its_title(self):
     self.car["cp"] = cp()
@@ -684,10 +689,16 @@ class TestLockNotesNative(NativeCase):
       self.assertEqual(len(visible), 1, factory.__name__)
       self.assertEqual(visible[0].action_item.text, "No car detected")
       self.assertTrue(visible[0].description_visible)
-    for factory in (create_vehicle_settings_layout, create_stalk_controls_layout):
-      layout = self.note_page(factory, cp("TESLA_AP1_MODELX", long_on=False))
-      visible = [i for i in layout.scroller._items if i.is_visible]
-      self.assertEqual([i.action_item.text for i in visible], ["Model X: steering only"], factory.__name__)
+    # Model X with openpilot longitudinal off: Wheel Controls has only the note. Vehicle Controls has the note plus the rows
+    # that still apply (the Disable openpilot Longitudinal Control switch is how the driver turns speed control back on).
+    layout = self.note_page(create_stalk_controls_layout, cp("TESLA_AP1_MODELX", long_on=False))
+    visible = [i for i in layout.scroller._items if i.is_visible]
+    self.assertEqual([i.action_item.text for i in visible], ["Model X: steering only"])
+    layout = self.note_page(create_vehicle_settings_layout, cp("TESLA_AP1_MODELX", long_on=False))
+    visible = [i for i in layout.scroller._items if i.is_visible]
+    self.assertEqual(visible[0].action_item.text, "Model X: steering only")
+    self.assertEqual([i.title for i in visible[1:]], ["Detected", "Trim", "Disable openpilot Longitudinal Control",
+                                                      "Tesla AP1: Dash Cluster Integration"])
 
   def test_a_fully_available_page_shows_no_note(self):
     from openpilot.selfdrive.ui.bogpilot.phase3_stalk_controls import create_stalk_controls_layout
