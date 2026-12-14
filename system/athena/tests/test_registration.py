@@ -1,74 +1,32 @@
-import json
-from Crypto.PublicKey import RSA
-from pathlib import Path
-
 from openpilot.common.params import Params
-from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
-from openpilot.system.athena.tests.helpers import MockResponse
-from openpilot.system.hardware.hw import Paths
+from openpilot.system.athena import registration
+from openpilot.system.athena.registration import register, is_registered_device, UNREGISTERED_DONGLE_ID
 
 
 class TestRegistration:
+  """BogPilot: registration is offline only. It must never touch the network."""
 
   def setup_method(self):
-    # clear params and setup key paths
     self.params = Params()
     self.params.clear_all()
 
-    persist_dir = Path(Paths.persist_root()) / "comma"
-    persist_dir.mkdir(parents=True, exist_ok=True)
+  def test_no_network_module(self):
+    # the module must not import the comma API client or the spinner at all
+    assert not hasattr(registration, "api_get")
+    assert not hasattr(registration, "Spinner")
 
-    self.priv_key = persist_dir / "id_rsa"
-    self.pub_key = persist_dir / "id_rsa.pub"
+  def test_always_unregistered(self):
+    assert register() == UNREGISTERED_DONGLE_ID
+    assert self.params.get("DongleId", encoding='utf-8') == UNREGISTERED_DONGLE_ID
+    assert not is_registered_device()
 
-  def _generate_keys(self):
-    self.pub_key.touch()
-    k = RSA.generate(2048)
-    with open(self.priv_key, "wb") as f:
-      f.write(k.export_key())
-    with open(self.pub_key, "wb") as f:
-      f.write(k.publickey().export_key())
+  def test_existing_dongle_id_is_replaced(self):
+    # a dongle id left by another branch is replaced, so athenad and the uploader can never start
+    self.params.put("DongleId", "DONGLE_ID_123")
+    assert register(show_spinner=True, register_konik=True) == UNREGISTERED_DONGLE_ID
+    assert self.params.get("DongleId", encoding='utf-8') == UNREGISTERED_DONGLE_ID
 
-  def test_valid_cache(self, mocker):
-    # if all params are written, return the cached dongle id
-    self.params.put("IMEI", "imei")
-    self.params.put("HardwareSerial", "serial")
-    self._generate_keys()
-
-    m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True)
-    dongle = "DONGLE_ID_123"
-    self.params.put("DongleId", dongle)
-    assert register() == dongle
-    assert not m.called
-
-  def test_no_keys(self, mocker):
-    # missing pubkey
-    m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True)
-    dongle = register()
-    assert m.call_count == 0
-    assert dongle == UNREGISTERED_DONGLE_ID
-    assert self.params.get("DongleId", encoding='utf-8') == dongle
-
-  def test_missing_cache(self, mocker):
-    # keys exist but no dongle id
-    self._generate_keys()
-    m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True)
-    dongle = "DONGLE_ID_123"
-    m.return_value = MockResponse(json.dumps({'dongle_id': dongle}), 200)
-    assert register() == dongle
-    assert m.call_count == 1
-
-    # call again, shouldn't hit the API this time
-    assert register() == dongle
-    assert m.call_count == 1
-    assert self.params.get("DongleId", encoding='utf-8') == dongle
-
-  def test_unregistered(self, mocker):
-    # keys exist, but unregistered
-    self._generate_keys()
-    m = mocker.patch("openpilot.system.athena.registration.api_get", autospec=True)
-    m.return_value = MockResponse(None, 402)
-    dongle = register()
-    assert m.call_count == 1
-    assert dongle == UNREGISTERED_DONGLE_ID
-    assert self.params.get("DongleId", encoding='utf-8') == dongle
+  def test_no_spinner_or_modem_wait(self, mocker):
+    imei = mocker.patch("openpilot.system.athena.registration.HARDWARE.get_imei", autospec=True)
+    register(show_spinner=True)
+    assert imei.call_count == 0

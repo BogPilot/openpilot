@@ -14,7 +14,7 @@ from openpilot.system.hardware import HARDWARE, PC
 from openpilot.system.manager.helpers import unblock_stdout, write_onroad_params, save_bootlog
 from openpilot.system.manager.process import ensure_running
 from openpilot.system.manager.process_config import managed_processes
-from openpilot.system.athena.registration import register, UNREGISTERED_DONGLE_ID
+from openpilot.system.athena.registration import register
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.system.version import get_build_metadata, terms_version, training_version
 
@@ -70,6 +70,10 @@ def manager_init() -> None:
 
   if params.get_bool("RecordFrontLock"):
     params.put_bool("RecordFront", True)
+  elif params.get("CompletedTrainingVersion", encoding='utf8') != training_version:
+    # BogPilot: the first-boot "Improve Driver Monitoring" question was removed from the training guide.
+    # Until training is finished, answer it as No so the driver camera is never recorded for sharing.
+    params.put_bool("RecordFront", False)
 
   # BogPilot: replace the old FrogPilot startup alert text if it was stored by an earlier install
   migrate_startup_messages(params, params_cache, "/data/params_backup")
@@ -175,8 +179,9 @@ def manager_thread() -> None:
   params = Params()
 
   ignore: list[str] = []
-  if params.get("DongleId", encoding='utf8') in (None, UNREGISTERED_DONGLE_ID):
-    ignore += ["manage_athenad", "uploader"]
+  # BogPilot: never run the comma/Konik connection (athenad) or the log uploader, registered or not.
+  # (Both are also disabled in process_config.py; this keeps the list correct if one is turned back on.)
+  ignore += ["manage_athenad", "uploader"]
   if os.getenv("NOBOARD") is not None:
     ignore.append("pandad")
   ignore += [x for x in os.getenv("BLOCK", "").split(",") if len(x) > 0]

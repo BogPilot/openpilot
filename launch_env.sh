@@ -11,3 +11,8 @@ if [ -z "$AGNOS_VERSION" ]; then
 fi
 
 export STAGING_ROOT="/data/safe_staging"
+
+# BogPilot: belt and braces against comma/Konik phone-home. Any code that still reads these
+# (including older prebuilt binaries) gets an empty address instead of api.commadotai.com / athena.comma.ai.
+export API_HOST=""
+export ATHENA_HOST=""
