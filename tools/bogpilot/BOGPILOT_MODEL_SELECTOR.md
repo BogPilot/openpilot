@@ -95,5 +95,5 @@ Anything else is "Not usable: <reason>" on the page and can never be selected.
 - `bogpilot_models/big_model_param.py` turns the choice into `{"sha256": <onnx_sha256>, "displayName": <name>}`, or no
   value for Default, which is the shape a large-model host such as Jetlink (MIT) reads from the `JetlinkBigModel`
   param. It also maps a value written back (sha256, optional ref) to the one installed model with that ONNX hash. It
-  is pure: it reads and writes no param and imports no host package. This branch does not write `JetlinkBigModel`
-  yet; that hook is for the later merge with the Jetlink branch.
+  is pure: it reads and writes no param and imports no host package. The Driving Model selector does not write
+  `JetlinkBigModel`; on the Jetlink branch the Jetlink Model page does, with Jetlink's own big models (docs/jetlink.md).
