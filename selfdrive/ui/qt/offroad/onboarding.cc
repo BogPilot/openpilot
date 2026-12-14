@@ -35,11 +35,12 @@ void TrainingGuide::mouseReleaseEvent(QMouseEvent *e) {
   };
 
   if (contains(boundingRect[currentIndex], e->pos())) {
-    if (currentIndex == 9) {
-      const QRect yes = QRect(707, 804, 531, 164);
-      Params().putBool("RecordFront", contains(yes, e->pos()));
-    }
     currentIndex += 1;
+    // BogPilot: skip step 9 ("Improve Driver Monitoring", the driver-camera data sharing question). BogPilot shares
+    // no data, so the question is never asked; manager.py answers it as No on first boot until training is finished.
+    if (currentIndex == 9) {
+      currentIndex = 10;
+    }
   } else if (currentIndex == (boundingRect.size() - 2) && contains(boundingRect.last(), e->pos())) {
     currentIndex = 0;
   }
