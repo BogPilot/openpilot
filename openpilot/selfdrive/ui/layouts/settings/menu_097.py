@@ -449,7 +449,7 @@ def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None,
                               selected=self.level, enabled=self._can_edit)
       tuning = attach_help(MenuRow(lambda: tr("Tuning Level"), icon_path("menu_tuning.png"), action_item=segmented),
                            "menu.tuning_level")
-      # The home page has no header: the Tuning Level stays offroad only, so say so under its row while the car is on.
+      # The home page has no header: if the Tuning Level is ever not editable (can_edit False), say so under its row. It is a reboot-class control, so with the car on it is editable and this stays empty.
       tuning.subtitle = lambda: "" if self._can_edit() else tr(LOCKED_WHILE_DRIVING)
       items = [tuning]
       for section in nav.sections:
