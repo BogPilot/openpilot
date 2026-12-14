@@ -39,10 +39,12 @@ bool check_connected(const std::vector<Panda *> &pandas) {
   return all_connected;
 }
 
-// Only H7 pandas are used as a second panda: they are the ones pandad.py can flash and check
+// A second panda is an external H7 panda or, for the AP2 and AP2.5 powertrain bus, a black panda (STM32F4: USB full
+// speed, classic CAN only). Like any second panda it is used only when it runs the firmware this tree ships.
 static bool is_supported_extra_panda(cereal::PandaState::PandaType hw_type) {
   return hw_type == cereal::PandaState::PandaType::RED_PANDA || hw_type == cereal::PandaState::PandaType::RED_PANDA_V2 ||
-         hw_type == cereal::PandaState::PandaType::TRES || hw_type == cereal::PandaState::PandaType::CUATRO;
+         hw_type == cereal::PandaState::PandaType::TRES || hw_type == cereal::PandaState::PandaType::CUATRO ||
+         hw_type == cereal::PandaState::PandaType::BLACK_PANDA;
 }
 
 Panda *connect(std::string serial, uint32_t bus_offset = 0) {
@@ -59,14 +61,22 @@ Panda *connect(std::string serial, uint32_t bus_offset = 0) {
     return nullptr;
   }
 
+  // A black panda is never the main panda: the internal panda owns buses 0-3, ignition, fan and IR
+  if (bus_offset == 0 && panda->hw_type == cereal::PandaState::PandaType::BLACK_PANDA) {
+    LOGE("panda %s is a black panda, which is only used as the second panda, not using it", serial.c_str());
+    return nullptr;
+  }
+
   // common panda config
   if (getenv("BOARDD_LOOPBACK")) {
     panda->set_loopback(true);
   }
   //panda->enable_deepsleep();
 
+  // bxCAN on the black panda is classic CAN only, so CAN FD auto-detection stays off there
+  const bool can_fd_auto = panda->hw_type != cereal::PandaState::PandaType::BLACK_PANDA;
   for (int i = 0; i < PANDA_CAN_CNT; i++) {
-    panda->set_can_fd_auto(i, true);
+    panda->set_can_fd_auto(i, can_fd_auto);
   }
 
   if (!panda->up_to_date() && !getenv("BOARDD_SKIP_FW_CHECK")) {
@@ -497,9 +507,9 @@ void pandad_main_thread(std::string serial) {
     pandas.push_back(panda);
   }
 
-  // Any further pandas are tried once. One that is not a supported H7, or whose firmware is not the shipped
-  // image, is left alone: pandad.py only checks and flashes the internal panda, and a panda that is not
-  // used leaves no traffic on its buses, which keeps the longitudinal control that needs it off.
+  // Any further pandas are tried once. One that is not a supported type (an external H7 or a black panda), or
+  // whose firmware is not the shipped image, is left alone: pandad.py reports it and shows an alert, and a panda
+  // that is not used leaves no traffic on its buses, which keeps the longitudinal control that needs it off.
   for (size_t i = 1; i < serials.size() && !do_exit; i++) {
     if (pandas.size() >= MAX_PANDAS) {
       LOGE("more than %d pandas found, not using panda: %s", MAX_PANDAS, serials[i].c_str());
