@@ -716,6 +716,7 @@ class TestMenuNative(NativeCase):
     "Advanced Longitudinal Tuning": "AdvancedLongitudinalTune", "Conditional Experimental Mode": "ConditionalExperimental",
     "Driving Personalities": "CustomPersonalities", "Longitudinal Tuning": "LongitudinalTune",
     "Quality of Life": "QOLLongitudinal", "Speed Limit Controller": "SpeedLimitController",
+    "Curve Speed Control": "CurveSpeedController",   # 0.9.7 section icon, mapped in section_icons.SECTION_ICONS
   }
 
   def page_rows(self):

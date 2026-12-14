@@ -135,7 +135,7 @@ def model(**kw):
   d = {
     'laneLines': [line(y) for y in (-5.4, -1.8, 1.8, 5.4)],
     'roadEdges': [line(-7.0), line(7.0)],
-    'position': NS(x=[0.0, 20.0, 80.0]),
+    'position': NS(x=[0.0, 20.0, 80.0], y=[0.0, 0.0, 0.0]),   # radard reads the model path (x and y) for the radar lead lock
     'meta': NS(laneChangeState=LCS.laneChangeStarting, laneChangeDirection=LCD.left),
   }
   return NS(**(d | kw))
@@ -617,6 +617,11 @@ class ConsumerReplayTests(unittest.TestCase):
       # __new__ skips RadarD.__init__; assign lead_threshold as __init__ does, from its own default.
       rd.lead_threshold = inspect.signature(self.radar['RadarD'].__init__).parameters['lead_threshold'].default
       rd.vision_only_gate = inspect.signature(self.radar['RadarD'].__init__).parameters['vision_only_gate'].default
+      # The radar lead guards and filters added to RadarD.__init__ after this test was written: all off, as on a car without them
+      # (their own tests are test_radar_lead_guards.py, test_stopped_lead_gate.py and test_preap_radar_fusion.py).
+      rd.ghost_filter = rd.far_hold = rd.stuck_filter = rd.radar_priority = rd.stopped_gate = None
+      rd.lead_lock, rd.lead_lock_id, rd.side_check, rd.low_speed_override = False, -1, False, True
+      rd.radar_only = NS(enabled=False)
       return rd
 
     rd = make(False)
