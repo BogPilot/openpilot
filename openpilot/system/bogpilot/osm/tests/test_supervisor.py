@@ -376,3 +376,50 @@ def test_main_restarts_run_after_an_exception(monkeypatch):
     S.main()
   assert len(calls) == 2
   assert calls[0]["resumer"]._gap is not None                    # v1 gaps go through cell_fetch, never OSMDownloadBounds
+
+
+def test_feed_step_takes_qcom_fix_without_accuracy(tmp_path):
+  # QCOM_0: the comma 3X gpsLocation carries source qcomdiag and horizontalAccuracy 0.0
+  mem = MemParams(tmp_path / "d")
+  feed = GpsFeed(mem)
+  g = gps(acc=0.0)
+  g.source = "qcomdiag"
+  sm = FakeSM([g])
+  sm.update(0)
+  S.feed_step(sm, feed, 1.0)
+  assert json.loads(mem.get_text("LastGPSPosition"))["latitude"] == 0.5
+  u = gps(acc=0.0, lat=0.75)
+  u.source = "ublox"
+  sm = FakeSM([u], svc="gpsLocationExternal")
+  sm.update(0)
+  S.feed_step(sm, feed, 1.5)
+  assert mem.get("LastGPSPosition") is None     # u-blox 0.0 is still a bad fix: fail-closed, as before
+
+
+def test_feed_step_cross_checks_against_the_car_gps(tmp_path, monkeypatch):
+  from openpilot.system.bogpilot import car_gps_blend
+  from openpilot.system.bogpilot.car_gps_check import CarGpsCheck
+  monkeypatch.setattr(car_gps_blend, "BLEND_CAR_GPS", False)      # exact positions: cross-check only
+  mem = MemParams(tmp_path / "d")
+  feed = GpsFeed(mem, CarGpsCheck())
+  car = SimpleNamespace(frameNanos=100 * 10**9, latitude=0.5, longitude=-0.5, accuracy=1.6, heading=90.0, speed=0.0)
+  g = gps(lat=0.5, acc=0.0)
+  g.source = "qcomdiag"
+
+  class CarSM:
+    updated = {"gpsLocation": True, "gpsLocationExternal": False, S.CAR_GPS_SERVICE: True}
+    valid = {"gpsLocation": True, "gpsLocationExternal": True, S.CAR_GPS_SERVICE: True}
+    logMonoTime = {"gpsLocation": int(100.2 * 10**9), S.CAR_GPS_SERVICE: 100 * 10**9}
+
+    def __getitem__(self, k):
+      return car if k == S.CAR_GPS_SERVICE else g
+
+  sm = CarSM()
+  S.feed_step(sm, feed, 1.0)                                        # agrees: the comma fix (and its heading)
+  assert json.loads(mem.get_text("LastGPSPosition"))["latitude"] == 0.5
+  g.latitude = 0.5005                                               # about 55 m off the car's position
+  sm.logMonoTime["gpsLocation"] = int(100.4 * 10**9)
+  sm.updated[S.CAR_GPS_SERVICE] = False
+  S.feed_step(sm, feed, 1.2)
+  assert json.loads(mem.get_text("LastGPSPosition")) == {"latitude": 0.5, "longitude": -0.5, "bearing": 90.0}
+  assert S.msg_time(SimpleNamespace(), "gpsLocation") is None
