@@ -133,6 +133,68 @@ def distance_tag(box, width, view, keepouts=()):
   return None
 
 
+SPEED_ABOVE_H = 50     # speed pill moved above the box (number 36 px + unit), a little taller than the 46 px distance tag
+LABEL_GAP = 22         # box top to the first label: bracket thickness + spacing, as daily paintLeadLabels
+STACK_GAP = 10         # between the speed pill and the distance tag when both sit above the box
+MAX_LIFT = 240         # never slide labels more than this far above the box
+
+
+def above_slot(top, cx, width, height, view, keepouts=(), gap=LABEL_GAP, max_lift=MAX_LIFT):
+  """Rect (x, y, w, h) centred on cx just above `top`; when it would touch a keepout (the steering arc's tap area,
+  the cluster), slide up so it sits just above that keepout. None when nothing clear is found close to the box."""
+  try:
+    vx, vy, vw, vh = _tuple(view)
+    if not all(math.isfinite(a) for a in (top, cx, width, height)) or width <= 0 or width > vw - 16:
+      return None
+    x = min(max(cx - width / 2, vx + 8), vx + vw - 8 - width)
+    y = top - gap - height
+    for _ in range(6):
+      candidate = (x, y, width, height)
+      if top - (y + height) > max_lift:
+        return None
+      if clear(candidate, view, keepouts):
+        return candidate
+      hits = []
+      for k in keepouts:
+        kx, ky, kw, kh = _tuple(k)
+        if x < kx + kw + 8 and x + width > kx - 8 and y < ky + kh + 8 and y + height > ky - 8:
+          hits.append(ky)
+      if not hits:
+        return None          # outside the view, not under a keepout
+      y = min(hits) - 8 - height
+    return None
+  except (TypeError, ValueError, AttributeError):
+    return None
+
+
+def label_plan(box, speed_rect, speed_w, dist_w, view, keepouts=()):
+  """Where the primary lead's labels go. Normally the speed sits inside the box and the distance tag below it (above
+  when below is blocked), as before. When the box is in the lower part of the screen and its in-box speed would be
+  covered (steering arc's tap area, bottom edge), the speed moves above the box and the distance tag stacks above the
+  speed, like the daily 0.9.7 build flipping its labels above close leads.
+  Returns (speed_place, speed_rect, dist_rect): speed_place is "box", "above" or None."""
+  if speed_rect is not None and clear(speed_rect, view, keepouts):
+    tag = distance_tag(box, dist_w, view, keepouts) if dist_w else None
+    return "box", speed_rect, tag
+  x, y, w, h = _tuple(box)
+  blocked = (*keepouts, box)
+  top = y
+  speed = None
+  if speed_w:
+    speed = above_slot(top, x + w / 2, speed_w, SPEED_ABOVE_H, view, blocked)
+    if speed is not None:
+      top = speed[1]
+  tag = None
+  if dist_w:
+    if speed is None:
+      tag = distance_tag(box, dist_w, view, keepouts)
+      if tag is None:
+        tag = above_slot(top, x + w / 2, dist_w, 46, view, blocked)
+    else:
+      tag = above_slot(top, x + w / 2, dist_w, 46, view, (*blocked, speed), gap=STACK_GAP)
+  return ("above" if speed is not None else None), speed, tag
+
+
 def paint_labels(box, data, view, keepouts=()):
   """Connect existing painters; caller supplies the lead lock-on's CURRENT box, never stale anchors.
 
@@ -145,14 +207,19 @@ def paint_labels(box, data, view, keepouts=()):
     return
   accent = C(255,0,0) if data.accent == "red" else C(255,188,0) if data.accent == "amber" else None
   speed_rect, _ = r._in_box_pill(box, data.speed)
-  if speed_rect is not None and clear(speed_rect, view, keepouts):
+  speed_unit = "km/h" if data.dist_unit == "m" else "mph"
+  speed_w = (text_width(data.speed, 36, W.BOLD) + text_width(" " + speed_unit, 22, W.DEMI) + 36) if data.speed else 0
+  dist_w = (text_width(data.dist,30,W.BOLD) + text_width(" "+data.dist_unit,22,W.DEMI) + 36) if data.dist else 0
+  where, speed, tag = label_plan(box, speed_rect, speed_w, dist_w, view, keepouts)
+  if where == "box":
     r.paint_lead_speed_in_box(box, data.speed, data.vision_only, accent)
-  if data.dist:
-    width = text_width(data.dist,30,W.BOLD) + text_width(" "+data.dist_unit,22,W.DEMI) + 36
-    tag = distance_tag(box, width, view, keepouts)
-    if tag is not None:
-      x,y,w,h = tag
-      r._label_pill(x+w/2,y+h/2,h,18,data.dist,30,C(255,255,255),data.dist_unit,22,view)
+  elif where == "above":
+    x,y,w,h = speed
+    r._label_pill(x+w/2,y+h/2,h,18,data.speed,36,C(255,255,255,230) if data.vision_only else C(255,255,255),
+                  speed_unit,22,view,accent)
+  if tag is not None:
+    x,y,w,h = tag
+    r._label_pill(x+w/2,y+h/2,h,18,data.dist,30,C(255,255,255),data.dist_unit,22,view)
 
 
 class LabelLayer:

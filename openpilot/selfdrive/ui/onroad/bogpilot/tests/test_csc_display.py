@@ -22,6 +22,7 @@ class Store:
 
 def hud_env():
   return adapter_namespace("bogpilot_hud", {
+    "JETLINK": load("jetlink_icon"),
     "HudRenderer": object, "MiciHudRenderer": object, "COLORS": SimpleNamespace(ENGAGED=1, DISENGAGED=0),
     "UIStatus": SimpleNamespace(ENGAGED=1), "ui_state": SimpleNamespace(is_metric=False, status=1),
     "R": SimpleNamespace(SpeedRowInputs=lambda **kw: kw), "toggles": SimpleNamespace(get=lambda k: True),
