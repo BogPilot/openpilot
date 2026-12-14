@@ -79,8 +79,10 @@ class CarInterface(CarInterfaceBase):
       long_on = len(safety_params) == 2 and not ret.dashcamOnly and not disable_openpilot_long()
       if not long_on:
         safety_params = (safety_params[0] & ~int(TeslaAp1SafetyFlags.LONG_CONTROL),)
-      # No radar capture exists for the AP2 harness: vision-only lead until one does.
-      ret.radarUnavailable = True
+      # Radar: the AP1 Bosch radar path, unchanged (radarUnavailable stays False, bus 1, tesla_radar_bosch_generated, the same
+      # track messages and TeslaRadarSguInfo checks, the same missing and faulted radar handling). This follows Tinkla's code,
+      # which treats the AP2 Model S radar exactly like AP1. Not verified on an AP2 or AP2.5 car log, and whether AP2.5 sends
+      # the same radar messages is unconfirmed.
     else:
       # Model X: Tinkla's X long path also sends AP2-style DAS_control on powertrain bus 4, which needs a second panda this tree does
       # not have. This tree uses the Model S chassis-only path on the X too. Both cars use the same single setting,

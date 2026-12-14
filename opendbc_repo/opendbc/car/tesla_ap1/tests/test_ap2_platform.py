@@ -118,7 +118,7 @@ def test_params_lateral_only_without_second_panda():
     assert cp.steerControlType == structs.CarParams.SteerControlType.angle
     assert cp.steerActuatorDelay == pytest.approx(0.25)
     assert cp.steerLimitTimer == pytest.approx(1.0)
-    assert cp.radarUnavailable is True
+    assert cp.radarUnavailable is False
 
 
 def test_params_longitudinal_with_second_panda():
@@ -266,3 +266,36 @@ def test_controller_frames_pass_each_panda_safety_mode():
   # The powertrain panda refuses the chassis group and the chassis panda refuses the powertrain frame.
   assert not any(send(pt_param, chassis, 0).values())
   assert not any(send(chassis_param, powertrain, CANBUS.powertrain).values())
+
+
+def test_ap2_radar_is_the_ap1_radar_on_the_ap1_radar_bus():
+  # From Tinkla's code only (AP2 Model S radar handled like AP1); not verified on an AP2 or AP2.5 car log.
+  from opendbc.car import Bus
+  from opendbc.car.tesla_ap1.radar_interface import RadarInterface, get_radar_can_parser
+  from opendbc.car.tesla_ap1.values import DBC
+  for candidate, bus0 in ((S2, TINKLA_AP2_MODELS), (X2, TINKLA_AP1_MODELX)):
+    for with_pt in (False, True):
+      cp = _params(candidate, _fp(bus0, with_pt=with_pt))
+      assert cp.radarUnavailable is False
+      assert DBC[candidate][Bus.radar] == DBC[S1][Bus.radar] == "tesla_radar_bosch_generated"
+      parser = get_radar_can_parser(cp)
+      assert parser is not None and parser.bus == CANBUS.radar == 1
+      ri = RadarInterface(cp)
+      assert ri.preap is False
+
+
+def test_ap1_and_preap_radar_unchanged(monkeypatch, tmp_path):
+  from pathlib import Path
+  from opendbc.car.tesla_ap1.preap import params as pp
+  from opendbc.car.tesla_ap1.radar_interface import get_radar_can_parser
+  from opendbc.car.tesla_ap1.values import AP1_CHASSIS_SIGNATURE
+  ap1_s_fp = {0: dict(AP1_CHASSIS_SIGNATURE), 2: dict(MOBILEYE)}
+  for candidate, fp in ((S1, ap1_s_fp), (X1, _fp(TINKLA_AP1_MODELX, with_pt=False))):
+    cp = _params(candidate, fp)
+    assert cp.radarUnavailable is False
+    assert get_radar_can_parser(cp).bus == CANBUS.radar
+  # Pre-AP: radar only with the Bosch radar retrofit setting, off by default.
+  monkeypatch.setattr(pp, "_params_dir", Path(tmp_path))
+  cp = _params(CAR.TESLA_PREAP_MODELS, {})
+  assert cp.radarUnavailable is True
+  assert get_radar_can_parser(cp) is None
