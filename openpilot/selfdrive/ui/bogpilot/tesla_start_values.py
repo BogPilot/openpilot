@@ -37,8 +37,9 @@ def _registry_default(key):
 
 
 def _profile_value(key, car):
-  """What the car really starts on: the AP1 Model S profile value when it sets one, else the registry default."""
-  if car == CAR.TESLA_AP1_MODELS:
+  """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 Model S, AP1 Model X and
+  Pre-AP Model S), else the registry default."""
+  if key == "DecelerationProfile" or car == CAR.TESLA_AP1_MODELS:
     from openpilot.common.bogpilot_ap1_profile import AP1_PARAM_PROFILE
     if key in AP1_PARAM_PROFILE:
       return int(float(AP1_PARAM_PROFILE[key]))
@@ -96,7 +97,7 @@ _TUNING_NOTES = {
   "AP1RiseJerk": "Model S and Model X (with openpilot longitudinal on). The panda does not limit jerk.",
   "AP1BrakeHardAccel": "Requests at or below this still pass through at once, so hard braking is never slowed. Closer to -2.0 is the shipped behavior.",
   "AP1BrakeOnsetJerk": "Braking above 8.0 m/s^3 is never held back: the jerk limit sent to the car is always 8.0 for deep braking.",
-  "AP1StandbyAccelMin": "Model S only. The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
+  "AP1StandbyAccelMin": "Model S and Model X (with openpilot longitudinal on). The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
   "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range. Pre-AP pedal cars may use the Pedal Regen Limit unless this is gentler.",

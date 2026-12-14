@@ -129,9 +129,17 @@ def test_speed_limit_controller_page_on_preap_with_the_pedal_only(store):
     return [k for k, _, _ in GB.root_entries(store, cp)]
   assert "slc" in keys(make_cp(fingerprint=PREAP))                        # Pre-AP with the pedal: openpilot longitudinal
   assert "slc" not in keys(make_cp(long=False, fingerprint=PREAP))        # Pre-AP on stock cruise: the consumer does not run
-  assert "slc" not in keys(make_cp(long=False, fingerprint="TESLA_AP1_MODELX"))
+  assert "slc" not in keys(make_cp(long=False, fingerprint="TESLA_AP1_MODELX"))   # AP1 Model X on stock cruise: no consumer
+  assert "slc" in keys(make_cp(fingerprint="TESLA_AP1_MODELX"))                    # AP1 Model X with openpilot longitudinal
   assert "slc" in keys(make_cp(long=False))                               # AP1 Model S unchanged (listed, greyed)
-  assert not GB.tap_from_zero_visible(store, make_cp(fingerprint=PREAP))  # the standstill tap row stays AP1 Model S only
+  assert not GB.tap_from_zero_visible(store, make_cp(fingerprint=PREAP))  # the standstill tap row: never Pre-AP
+
+
+def test_standstill_tap_row_on_the_ap1_model_s_and_the_model_x_with_openpilot_longitudinal(store):
+  assert GB.tap_from_zero_visible(store, make_cp()) == store.honoured(GB.TAP_FROM_ZERO_KEY)
+  assert GB.tap_from_zero_visible(store, make_cp(fingerprint="TESLA_AP1_MODELX")) == store.honoured(GB.TAP_FROM_ZERO_KEY)
+  assert not GB.tap_from_zero_visible(store, make_cp(long=False, fingerprint="TESLA_AP1_MODELX"))
+  assert not GB.tap_from_zero_visible(store, make_cp(fingerprint="TESLA_MODEL_3"))
 
 def test_tuning_level_hides_rows_like_the_stock_menu(store):
   store.put("TuningLevel", 0, block=True)
