@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""BogPilot status screen for the 0.9.7 line (comma 3X and comma 3).
+"""BogPilot status drawing for the 0.9.7 line (comma 3X and comma 3).
 
-On this branch it covers the AGNOS change that 0.9.7 needs: when a device running a newer AGNOS
-(for example 19.9 from the 0.11.2 branches) boots 0.9.7, launch_chffrplus.sh shows this screen while
-it checks the other slot, downloads and writes the AGNOS version pinned in launch_env.sh, switches
-slots and reboots. The download and flash itself is the stock agnos.py with the stock manifest; this
-file only draws.
+On this branch it draws the AGNOS change that 0.9.7 needs: system/ui/bogpilot_agnos_updater.py uses
+StatusScreen for the BogPilot Install prompt (above AGNOS's own Install and Connect to Wi-Fi buttons)
+and for the progress screen after Install is tapped. The download and flash itself is the stock
+agnos.py with the stock manifest; this file only draws. It can also run on its own as a status window
+that follows $BOGPILOT_STATUS_FILE, and "--snapshot" draws review previews off-device.
 
 Rules this file keeps:
 - Imports only the standard library and pyray from the AGNOS system venv. Nothing here needs
@@ -183,6 +183,43 @@ class StatusScreen:
     note = str(status.get("note") or (NOTE_SMALL if self.small else NOTE))
     self.text("note", note, w / 2, h - self.fonts["note_size"] * 1.8, MUTED, center=True, max_w=w - 2 * margin * 0.6)
 
+  def wrap(self, key, s, max_w):
+    rl = self.rl
+    font, size = self.fonts[key], self.fonts[key + "_size"]
+    lines, cur = [], ""
+    for word in s.split():
+      t = (cur + " " + word).strip()
+      if cur and rl.measure_text_ex(font, t, size, 0).x > max_w:
+        lines.append(cur)
+        cur = word
+      else:
+        cur = t
+    if cur:
+      lines.append(cur)
+    return lines
+
+  def draw_prompt(self, title, body, bottom):
+    """BogPilot logo, title and body above the stock Install / Connect to Wi-Fi buttons (which start at y=bottom)."""
+    rl, w, h = self.rl, self.w, self.h
+    rl.clear_background(rl.Color(*BG))
+    band_h = bottom * 0.36
+    if self.logo is not None:
+      lw, lh = self.logo.width, self.logo.height
+      scale = min(1.0, band_h * 0.85 / lw, band_h * 0.85 / lh)
+      dw, dh = lw * scale, lh * scale
+      rl.draw_texture_pro(self.logo, rl.Rectangle(0, 0, lw, lh), rl.Rectangle((w - dw) / 2, (band_h - dh) / 2 + bottom * 0.03, dw, dh),
+                          rl.Vector2(0, 0), 0, rl.WHITE)
+    margin = w * 0.08
+    y = band_h + bottom * 0.05
+    m = self.text("title", title, w / 2, y, FG, center=True, max_w=w - 2 * margin)
+    y += m.y + bottom * 0.04
+    line_h = self.fonts["body_size"] * 1.25
+    for line in self.wrap("body", body, w - 2 * margin):
+      if y + line_h > bottom - 10:
+        break
+      self.text("body", line, w / 2, y, MUTED, center=True)
+      y += line_h
+
   def unload(self):
     rl = self.rl
     try:
@@ -204,7 +241,21 @@ def snapshot(out_path, status, width, height):
   scr = StatusScreen(rl, width, height)
   target = rl.load_render_texture(width, height)
   rl.begin_texture_mode(target)
-  scr.draw(status, float(status.get("_now", time.time())))
+  if status.get("_prompt"):
+    # buttons here are a drawn approximation for previews; on the device they are AGNOS's own Install / Wi-Fi buttons
+    margin, bh = 50, 160
+    top = height - margin - bh
+    scr.draw_prompt(status.get("stage", ""), status.get("detail", ""), top - 20)
+    bw = (width - margin * 3) // 2
+    for i, (label, col) in enumerate((("Connect to Wi-Fi", (51, 51, 51, 255)), ("Install", (70, 91, 234, 255)))):
+      x = margin + i * (bw + margin)
+      rl.draw_rectangle_rounded(rl.Rectangle(x, top, bw, bh), 0.25, 10, rl.Color(*col))
+      scr.text("mono", label, x + bw / 2, top + (bh - scr.fonts["mono_size"]) / 2, FG, center=True)
+  else:
+    scr.draw(status, float(status.get("_now", time.time())))
+    if status.get("_reboot"):  # drawn approximation of AGNOS's own Reboot button, previews only
+      rl.draw_rectangle_rounded(rl.Rectangle(150, height - 210, 400, 160), 0.25, 10, rl.Color(51, 51, 51, 255))
+      scr.text("mono", "Reboot", 350, height - 210 + (160 - scr.fonts["mono_size"]) / 2, FG, center=True)
   rl.end_texture_mode()
   img = rl.load_image_from_texture(target.texture)
   rl.image_flip_vertical(img)
