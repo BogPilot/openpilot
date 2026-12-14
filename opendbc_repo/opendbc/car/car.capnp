@@ -820,4 +820,7 @@ struct BogPilotCarState {
   # Blind spot startup presence check (tesla_ap1/blindspot.py): the car reads blind spot data but no checksum-OK 0x399 frame
   # has been seen on bus 2 since start. left/rightBlindspot are False and mean unknown, not clear. False on every other car.
   bsmWaiting @50 :Bool;
+  # AP1 steering handover (tesla_ap1/steer_handover.py): quiet-hands wait, measured-angle soft-start or engage ramp,
+  # plus 0.5 s. controlsd does not count steer saturation while it is true. False on every other car.
+  ap1SteerHandover @51 :Bool;
 }
