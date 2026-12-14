@@ -1,3 +1,4 @@
+import errno
 import os
 import cffi
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ GL_TEXTURE_EXTERNAL_OES = 0x8D65
 
 # DRM Format for NV12
 DRM_FORMAT_NV12 = 842094158
+
+
+class StaleFrameFd(Exception):
+  """The frame's dma-buf fd is closed (EBADF): the VisionIPC buffer it came from is gone."""
 
 
 @dataclass
@@ -132,6 +137,10 @@ def create_egl_image(width: int, height: int, stride: int, fd: int, uv_offset: i
     # Duplicate fd since EGL needs it
     dup_fd = os.dup(fd)
   except OSError as e:
+    if e.errno == errno.EBADF:
+      # The buffer ring this frame came from is stale (for example camerad restarted); let the caller reconnect
+      cloudlog.warning(f"Failed to duplicate frame fd when creating EGL image: {e}")
+      raise StaleFrameFd(str(e)) from e
     cloudlog.exception(f"Failed to duplicate frame fd when creating EGL image: {e}")
     return None
 
