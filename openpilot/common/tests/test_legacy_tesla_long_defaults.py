@@ -79,7 +79,7 @@ def test_fresh_device_gets_the_whole_profile_once(model, tmp_path):
 
 def test_persistent_fingerprint_is_enough_when_car_model_is_unset(tmp_path, monkeypatch):
   monkeypatch.setattr(P, "_persistent_fingerprint", lambda params: "TESLA_PREAP_MODELS")
-  assert set(run(FakeParams(), tmp_path)) == set(ALL_KEYS) - {"DecelerationProfile"}
+  assert set(run(FakeParams(), tmp_path)) == set(ALL_KEYS)
 
 
 @pytest.mark.parametrize("model", ["TESLA_AP2_MODELS", "TOYOTA_COROLLA_TSS2", "", None])
@@ -103,8 +103,8 @@ def test_custom_values_are_never_overwritten(tmp_path):
   for key, value in dict(AccelerationProfile="3", RelaxedFollow="1.9", AggressiveJerkAcceleration="70", HumanAcceleration="0",
                          LongitudinalTune="0", StandardFollow="1.6").items():
     assert p.vals[key] == value and key not in written
-  assert "DecelerationProfile" not in p.vals or p.vals.get("DecelerationProfile") != "2"
-  assert p.vals["CustomPersonalities"] == "1"       # the untouched rest is filled (DecelerationProfile is not, PS N1)
+  assert p.vals["DecelerationProfile"] == "2"       # Pre-AP gets Eco+ like the other legacy Teslas
+  assert p.vals["CustomPersonalities"] == "1"       # the untouched rest is filled
   kept = json.loads(P.legacy_tesla_long_marker_path(tmp_path).read_text())["kept"]
   assert kept["AccelerationProfile"] == "3" and kept["RelaxedFollow"] == "1.9" and kept["LongitudinalTune"] == "0"
 
@@ -131,19 +131,24 @@ def test_default_equal_value_is_treated_as_unmodified_on_model_x_documented_limi
   assert p.vals["DecelerationProfile"] == "2"
 
 
-def test_preap_first_boot_leaves_deceleration_profile_at_one_or_unset(tmp_path):
+def test_preap_first_boot_gets_eco_plus_like_the_other_legacy_teslas(tmp_path):
   p = FakeParams(CarModel="TESLA_PREAP_MODELS")
   written = run(p, tmp_path)
-  assert "DecelerationProfile" not in written
-  assert p.vals.get("DecelerationProfile") in (None, "1")
-  assert p.vals.get("DecelerationProfile") != "2"
-  assert set(written) == set(ALL_KEYS) - {"DecelerationProfile"}
+  assert "DecelerationProfile" in written and p.vals["DecelerationProfile"] == "2"
+  assert set(written) == set(ALL_KEYS)
 
 
-def test_preap_with_deceleration_already_one_is_not_moved_to_eco_plus(tmp_path):
-  p = FakeParams(CarModel="TESLA_PREAP_MODELS", DecelerationProfile="1")
+def test_preap_with_deceleration_still_at_the_registry_default_moves_to_eco_plus(tmp_path):
+  p = FakeParams(CarModel="TESLA_PREAP_MODELS", DecelerationProfile="1")        # registry default (Eco)
   run(p, tmp_path)
-  assert p.vals["DecelerationProfile"] == "1"
+  assert p.vals["DecelerationProfile"] == "2"
+
+
+def test_preap_with_a_deliberate_standard_choice_is_kept_by_this_default_rule(tmp_path):
+  # this rule never overwrites a value that differs from the registry default (the separate one-time force does, once)
+  p = FakeParams(CarModel="TESLA_PREAP_MODELS", DecelerationProfile="0")
+  written = run(p, tmp_path)
+  assert p.vals["DecelerationProfile"] == "0" and "DecelerationProfile" not in written
 
 
 def test_preap_already_set_to_eco_plus_is_left_alone(tmp_path):
@@ -191,13 +196,12 @@ def test_boot_hook_runs_it_and_stock_reset_suppresses_it(tmp_path):
   assert "ap1:suppressed-stock-reset" in r2.events and not (set(q.puts) & set(ALL_KEYS))
 
 
-def test_preap_boot_hook_does_not_write_deceleration_profile(tmp_path):
+def test_preap_boot_hook_writes_eco_plus(tmp_path):
   from openpilot.system.manager.bogpilot_startup import after_defaults
   p = FakeParams(CarModel="TESLA_PREAP_MODELS")
   r = after_defaults(p, file_root=tmp_path)
   assert any(e.startswith("legacy-tesla-long:") and e != "legacy-tesla-long:0" for e in r.events), r.events
-  assert p.vals.get("DecelerationProfile") in (None, "1")
-  assert p.vals.get("DecelerationProfile") != "2"
+  assert p.vals["DecelerationProfile"] == "2"
 
 
 def test_ap1_profile_behaviour_equals_92aa9ee1f(tmp_path):
@@ -214,14 +218,9 @@ def test_ap1_profile_behaviour_equals_92aa9ee1f(tmp_path):
   assert P.LEGACY_TESLA_LONG_PROFILE[P._ACK_PROFILES]["DecelerationProfile"] == "2"
 
 
-def test_mutant_readding_preap_decel_rule_is_caught(tmp_path, monkeypatch):
-  monkeypatch.setattr(P, "_legacy_long_profile_for",
-                      lambda fp: {ack: dict(prof) for ack, prof in P.LEGACY_TESLA_LONG_PROFILE.items()})
-  p = FakeParams(CarModel="TESLA_PREAP_MODELS")
-  run(p, tmp_path)
-  assert p.vals.get("DecelerationProfile") == "2", (
-      "re-adding the pre-AP DecelerationProfile='2' write must be visible; production never writes it"
-  )
+def test_no_platform_is_left_out_of_the_deceleration_default():
+  assert not hasattr(P, "_legacy_long_profile_for")        # the Pre-AP exclusion is gone: one profile for every legacy Tesla
+  assert P.LEGACY_TESLA_LONG_PROFILE[P._ACK_PROFILES]["DecelerationProfile"] == "2"
 
 
 def test_never_raises(tmp_path):

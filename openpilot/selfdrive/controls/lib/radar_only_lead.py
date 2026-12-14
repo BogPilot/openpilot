@@ -2,6 +2,9 @@
 confirmed yet (for example an unlit car at night). Stock radard only promotes a radar track to a lead when the vision model's
 lead matches it, so such a car is ignored until the camera sees it.
 
+Runs on the AP1 Model S / X with openpilot longitudinal and on the Pre-AP Model S with the Bosch radar retrofit and openpilot
+longitudinal, only when the file switch is on.
+
 Gating comes from a false-positive review of logged AP1 drives (private notes, radar_only_lead_fp_20261122). Without the
 moving-target gate about 85% of radar-only in-lane candidates were overhead signs/bridges or stationary roadside clutter;
 with it the rate fell to about 7 per hour of driving with about 1 in 5 still adjacent-lane cars, so the defaults stay strict:
