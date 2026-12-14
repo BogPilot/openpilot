@@ -1,4 +1,4 @@
-"""Download, verify and install a hosted driving model, offroad only. Never touches the stock models.
+"""Download, verify and install a hosted driving model, only with the car off or in Park. Never touches the stock models.
 
 A catalog item (source.CATALOG) looks like the installed manifest plus a `url` per file:
 
@@ -9,7 +9,7 @@ A catalog item (source.CATALOG) looks like the installed manifest plus a `url` p
               "url": "https://github.com/BogPilot/<repo>/releases/download/<tag>/driving_tinygrad.pkl"}, ...]}
 
 Steps, all of which must pass before anything appears in the models directory:
-  1. offroad (`is_offroad()` must return exactly True), license redistributable, every URL on our GitHub releases;
+  1. the car is off or in Park (the gate passed as `is_offroad` must return exactly True), license redistributable, every URL on our GitHub releases;
   2. each file is fetched through source.fetch_bytes (allowlist on every hop, sha256 checked) and its size checked;
   3. files and a manifest.json are written to a hidden staging directory (`.staging-<id>-<pid>`) under the models
      directory, then the staged model goes through registry.validate_entry (hashes + fits the 0.11.2 driving code);
@@ -89,7 +89,7 @@ def install(item: dict, is_offroad, transport=None, root: Path | None = None, ca
   staging = None
   try:
     if not _offroad(is_offroad):
-      return InstallResult(False, "Driving models can only be downloaded while the car is off (offroad).", mid)
+      return InstallResult(False, "Driving models can only be downloaded while the car is off (offroad) or in Park.", mid)
     why = screen(item)
     if why:
       return InstallResult(False, f"Not downloaded: {why}.", mid)
@@ -103,7 +103,7 @@ def install(item: dict, is_offroad, transport=None, root: Path | None = None, ca
     files = item["files"]
     for i, f in enumerate(files):
       if not _offroad(is_offroad):
-        return InstallResult(False, "Download stopped: the car is no longer off.", mid)
+        return InstallResult(False, "Download stopped: the car is no longer off or in Park.", mid)
       data = source.fetch_bytes(f["url"], f["sha256"], transport)
       if len(data) != f["size"]:
         return InstallResult(False, f"Not installed: {f['name']} has the wrong size.", mid)
@@ -124,7 +124,7 @@ def install(item: dict, is_offroad, transport=None, root: Path | None = None, ca
     if not v.ok:
       return InstallResult(False, f"Not installed: {v.reason}.", mid)
     if not _offroad(is_offroad):
-      return InstallResult(False, "Not installed: the car is no longer off.", mid)
+      return InstallResult(False, "Not installed: the car is no longer off or in Park.", mid)
     final, old = root / mid, root / f".old-{mid}-{os.getpid()}"
     if old.exists():
       shutil.rmtree(old)
