@@ -1,7 +1,7 @@
 """BogPilot 88 mph flame tire tracks (port of bogpilot/ui/qt/onroad/bsm_flame_tracks.h).
 
-When the red blind-spot lane fill on a side turns off and that side's adjacent radar lead is faster than 88 mph within
-BSM_FLAME_WINDOW_MS (2222 ms), two burning tire tracks run down that lane for 3 s. Display only. Toggle: /data/params_bogpilot/BSMFlameTracks
+When the red blind-spot lane fill on a side turns off and that side's adjacent radar lead is going 88 mph or faster within
+a window that depends on the car speed (flame_window_ms: 2.2 s up to 5 s), two burning tire tracks run down that lane for 3 s. Display only. Toggle: /data/params_bogpilot/BSMFlameTracks
 (default on). Needs an adjacent-lane lead source (bogpilotRadarState); without it this never fires.
 
 The tracks start at the passing car: they ignite at the lead's projected screen point and run down the lane to the
@@ -20,6 +20,8 @@ from openpilot.selfdrive.ui.onroad.bogpilot.flame_tracks_logic import (
   DURATION_MS,
   FLAME_HEIGHT_SCALE,
   BSM_FLAME_WINDOW_MS,
+  BSM_FLAME_WINDOW_MAX_MS,
+  flame_window_ms,
   MPH_TO_MS,
   TOGGLE_DEFAULT,
   TOGGLE_KEY,
@@ -34,6 +36,8 @@ __all__ = [
   "DURATION_MS",
   "FLAME_HEIGHT_SCALE",
   "BSM_FLAME_WINDOW_MS",
+  "BSM_FLAME_WINDOW_MAX_MS",
+  "flame_window_ms",
   "MPH_TO_MS",
   "TOGGLE_DEFAULT",
   "TOGGLE_KEY",
@@ -295,6 +299,7 @@ class FlameTracks:
   def __init__(self):
     self.trigger = FlameTrigger()
     self.targets = [None, None]          # per side: adjacent lead screen point, set by the model renderer each frame
+    self.ego_v = None                    # own speed in m/s, set by the model renderer each frame (None = unknown)
     self.view = None                     # (x, y, w, h) of the road view, set by the model renderer each frame
     self.ignition_point = [None, None]   # per side: car screen point captured when the current burn started
     self._burn_start_ms = [-1.0, -1.0]
@@ -302,7 +307,7 @@ class FlameTracks:
   def update_and_paint(self, inputs: list[FlameSideInput], lanes: list[np.ndarray], now_ms: float | None = None) -> None:
     now = time.monotonic() * 1000 if now_ms is None else now_ms
     enabled = toggles.get(TOGGLE_KEY)
-    self.trigger.update(now, enabled, inputs)
+    self.trigger.update(now, enabled, inputs, self.ego_v)
     if not enabled:
       return
     for i in range(2):

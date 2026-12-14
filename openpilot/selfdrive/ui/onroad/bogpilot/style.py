@@ -127,6 +127,15 @@ def record_hit_rect(content: rl.Rectangle, scale: float, widget_w: float, rhd: b
                       REC_HIT * scale, REC_HIT * scale)
 
 
+def nogps_center(content: rl.Rectangle, scale: float, widget_w: float, rhd: bool) -> tuple[float, float]:
+  """Screen centre of the no-GPS icon: the record button's row, NOGPS_CX - REC_CX (156 design px) further in from
+  the driver-side edge (mirrored for RHD). A fixed spot that does not depend on the record button being on."""
+  rx = record_center_x(scale, rhd, widget_w)
+  x = rx - (NOGPS_CX - REC_CX) if rhd else rx + (NOGPS_CX - REC_CX)
+  y = record_center_y(scale, content.height)
+  return content.x + x * scale, content.y + y * scale
+
+
 def speed_row_top(swap: bool) -> int:
   return SWAP_SPEED_ROW_TOP if swap else SPEED_ROW_TOP
 

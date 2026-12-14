@@ -151,7 +151,8 @@ def _finite(x, default=0.0):
   return x if math.isfinite(x) else default
 
 
-def inputs_from_messages(sm, started_frame: int, is_metric: bool, cp=None, now=None) -> HudInputs | None:
+def inputs_from_messages(sm, started_frame: int, is_metric: bool, cp=None, now=None,
+                        gps_service: str = "gpsLocationExternal") -> HudInputs | None:
   """Build HudInputs from a SubMaster-like object, or None while carState is not fresh for this drive.
 
   Optional sources (radar, controls, vehicle parameters, carControl, GPS, deviceState) degrade to "-" on their own;
@@ -184,8 +185,8 @@ def inputs_from_messages(sm, started_frame: int, is_metric: bool, cp=None, now=N
       pass
   if fresh("vehicleParameters"):
     kw["roll"] = _finite(sm["vehicleParameters"].roll)
-  if fresh("gpsLocationExternal"):
-    gps = sm["gpsLocationExternal"]
+  if fresh(gps_service):
+    gps = sm[gps_service]
     if bool(gps.hasFix):
       kw.update(gps_valid=True, altitude=_finite(gps.altitude))
   if fresh("deviceState"):
