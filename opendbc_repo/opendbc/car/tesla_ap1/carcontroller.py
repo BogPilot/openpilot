@@ -24,6 +24,7 @@ from opendbc.car.tesla_ap1.hso import AP1_HANDS_ON_LEVEL, Ap1DriverYield, ap1_la
 from opendbc.car.tesla_ap1.override import DriverOverrideDetector, read_sensitivity_level
 from opendbc.car.tesla_ap1.long_smooth import Ap1AccelSmoother, Ap1BrakeLatencyGuard, Ap1JerkLimit, ap1_brake_urgent, ap1_fcw
 from opendbc.car.tesla_ap1.steer_counter import Ap1SteerCounterSync
+from opendbc.car.tesla_ap1.steer_handover import Ap1SteerHandover
 from opendbc.car.tesla_ap1.steer_resync import Ap1SteerResync
 from opendbc.car.tesla_ap1.teslacan import TeslaCAN
 from opendbc.car.tesla_ap1 import ride_height
@@ -91,6 +92,8 @@ class CarController(CarControllerBase):
     self.ap1_cancel_hold = Ap1CancelHold() if is_ap1_family(CP.carFingerprint) else None
     # Structural AP1 (Model S and Model X): engage blend from the measured wheel.
     self.ap1_steer_ramp = Ap1EngageSteerRamp() if is_ap1_family(CP.carFingerprint) else None
+    # Structural AP1: quiet-hands wait, soft-start and engage ramp (+0.5 s), for controlsd's saturation check only.
+    self.ap1_steer_handover = Ap1SteerHandover() if is_ap1_family(CP.carFingerprint) else None
     # Structural AP1: 0x488 phase and counter follow the stock DAS (steer_counter.py).
     self.ap1_steer_sync = Ap1SteerCounterSync() if is_ap1_family(CP.carFingerprint) else None
     # Structural AP1: after a card stall or a 0x488 gap (the panda forwarded the stock DAS), send nothing until the
@@ -190,6 +193,9 @@ class CarController(CarControllerBase):
       path_active = (steer_session and lat_active and not hands_on_fault and not hands_pause and
                      not bool(CS.eac_fault) and not held)
       requested_angle = self.ap1_steer_ramp.update(path_active, CS.out.steeringAngleDeg, actuators.steeringAngleDeg)
+    if self.ap1_steer_handover is not None:
+      ramp_active = self.ap1_steer_ramp is not None and self.ap1_steer_ramp.active
+      self.ap1_steer_handover.update(steer_session, driver_yield, soft_start, ramp_active)
     accel = actuators.accel
     jerk_limits = {}
     if self.ap1_accel_smoother is not None:
