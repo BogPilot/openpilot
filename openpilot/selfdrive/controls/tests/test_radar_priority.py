@@ -45,15 +45,21 @@ def test_moving_in_lane_closing_track_qualifies_after_0_6_s():
   assert all(seen[seen.index(True):])
 
 
+def slow_lead(v_lead):
+  return lambda k: {1: NS(dRel=80.0 - (V - v_lead) * k * DT, yRel=0.0, vRel=v_lead - V, vLead=v_lead, identifier=1)}
+
+
 def test_stationary_and_slow_targets_never_qualify():
   p = rp.RadarPriority(DT, enabled=True)
   assert run(p, lambda k: {1: tr(80.0 - 20.0 * k * DT, vrel=-V)}, 25) is None            # overhead sign, lead speed 0
-  p = rp.RadarPriority(DT, enabled=True)
-  assert run(p, lambda k: {1: tr(80.0 - 17.5 * k * DT, vrel=-17.5)}, 25) is None         # lead speed 2.5 m/s
-  p = rp.RadarPriority(DT, enabled=True)
-  assert run(p, lambda k: {1: tr(80.0 - 16.2 * k * DT, vrel=-16.2)}, 25) is None         # lead speed 3.8 m/s, below the 4 m/s floor
-  p = rp.RadarPriority(DT, enabled=True)
-  assert run(p, lambda k: {1: tr(80.0 - 15.8 * k * DT, vrel=-15.8)}, 25) is not None     # lead speed 4.2 m/s
+  assert run(rp.RadarPriority(DT, enabled=True), slow_lead(1.0), 25) is None             # lead speed 2.2 mph
+
+
+def test_floor_is_4_mph():
+  assert rp.MIN_LEAD_SPEED_MS == 4.0 * 0.44704
+  assert run(rp.RadarPriority(DT, enabled=True), slow_lead(4.0 * 0.44704), 25) is not None   # 4 mph: taken
+  assert run(rp.RadarPriority(DT, enabled=True), slow_lead(3.5 * 0.44704), 25) is None       # 3.5 mph: left to the camera
+  assert run(rp.RadarPriority(DT, enabled=True), slow_lead(2.5), 25) is not None             # 5.6 mph: taken
 
 
 def test_not_closing_out_of_range_or_out_of_lane_never_qualifies():
