@@ -4,12 +4,14 @@ This branch (`bogpilot-tesla-c3`) is maintained on its own for the comma 3 (devi
 Shared files are edited in place, support for the comma 3X (tizi) and comma 4 (mici) is dropped on this branch, and
 anything that is not a comma 3 must fail closed. The comma 3X and comma 4 branches are not changed by anything here.
 
-Synced with bogpilot-tesla-fix at: `25049c50aaede6f0fce12a89d485650562fe40b7`
+Synced with bogpilot-tesla-fix at: `e3685bed1fa6c239ddd3abe42dc9716eb72511e4`
 
-The commit above is the tip of `bogpilot-tesla` (= `bogpilot-tesla-fix` at `4a68a686a3cc` plus one README commit).
-Ported from `41b7570` to it: all commits except three, which are left out on purpose: `861e4421b6fa` (native
-processes rebuilt for the newer AGNOS), `4a68a686a3cc` (H7 panda firmware and libpanda), `25049c50aaed` (README and
-comma 3X / comma 4 media). See "Upstream commits left out on the comma 3".
+The commit above is the tip of `bogpilot-tesla`. The line keeps its old wording because the report tool reads it; the
+upstream `bogpilot-tesla-fix` branch has since been renamed `bogpilot-tesla-alpha`. Ported from `41b7570` to
+`25049c50aaed`: all commits except three, which are left out on purpose: `861e4421b6fa` (native processes rebuilt for
+the newer AGNOS), `4a68a686a3cc` (H7 panda firmware and libpanda), `25049c50aaed` (README and comma 3X / comma 4
+media). See "Upstream commits left out on the comma 3". Ported from `25049c50aaed` to the commit above: every change,
+except the parts listed in "Upstream sync to e3685be: parts left out on the comma 3".
 
 References:
 - BogPilot `bogpilot-tesla` at the commit above: the base. Every entry below is a difference from it.
@@ -804,3 +806,23 @@ ION builds. Release-artifact gate: pending.
 - Why: the public-code hygiene rules do not allow identifiers that look like ticket numbers in tracked files.
 - Safety-relevant: no.
 - Tests: the two files above.
+
+## Upstream sync to e3685be: parts left out on the comma 3
+- Platforms: comma 3 only. The comma 3X and comma 4 branches take these changes unchanged.
+- Reference behaviour: `bogpilot-tesla` from `25049c50aaed` to `e3685bed1fa6` also (1) rebuilds
+  `openpilot/common/libparams_c.so` for the Jetlink keys (`f0657be`, `a31be7c`); (2) rewrites `README.md` for the
+  comma 3X and comma 4 with a Jetlink section; (3) renames the second installer in `openpilot/selfdrive/ui/SConscript`
+  to `bogpilot-tesla-alpha` (`9525dd2`); (4) in `launch_chffrplus.sh`, flashes AGNOS straight with `agnos.py --swap`
+  and reboots when the AGNOS in use has no pyray, with an optional PyQt5 progress screen
+  (`openpilot/common/hardware/comma/agnos_progress.py`, `08badf7`, `1718a71`).
+- Our behaviour: (1) `libparams_c.so` stays the AGNOS 18.4 build; `openpilot/common/params_keys.h` has the new keys and
+  the library is rebuilt for AGNOS 18.4 from it. Until then a read of a new key raises on a device, so this tree is not
+  for a device before that rebuild. (2) The README keeps its comma 3 section. (3) The comma 3 installer list is kept.
+  (4) The AGNOS update keeps the bounded comma 3 path ("Bounded AGNOS updater loop at first boot"): every flash goes
+  through the comma 3 checks and the updater wrapper, which picks the weston updater on AGNOS 12.8, so the direct
+  `agnos.py --swap` path is not taken; `agnos_progress.py` is in the tree but not called. The first-boot status screen
+  and the Jetlink boot hook from the same file are taken, after the comma 3 device check.
+- Why: the newer-AGNOS library does not run on AGNOS 18.4; a direct swap would skip the comma 3 flash checks that pin
+  the 12.8 abl and boot.
+- Safety-relevant: no change to control. The skipped launch path is flash safety.
+- Tests: `tools/bogpilot/tests/test_c3_divergence_report.py`, the comma 3 launch tests (`test_c3_*`).
