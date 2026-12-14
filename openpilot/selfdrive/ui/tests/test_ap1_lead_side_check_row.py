@@ -29,9 +29,16 @@ def test_registered_with_text_and_help():
 @pytest.mark.parametrize("car,shown", [(cp("TESLA_AP1_MODELS"), True), (cp("TESLA_AP1_MODELS", long=False), False),
                                        (cp("TESLA_AP1_MODELX"), True), (cp("TESLA_AP1_MODELX", long=False), False),
                                        (cp("TESLA_PREAP_MODELS"), False), (cp("TESLA_AP1_MODELS", dashcam=True), False),
-                                       (cp("TESLA_MODEL_3"), False), (None, False)])
+                                       (cp("TESLA_MODEL_3"), False), (None, False),
+                                       (cp("TESLA_AP2_MODELS"), True), (cp("TESLA_AP2_MODELS", long=False), False),
+                                       (cp("TESLA_AP2_MODELX"), True), (cp("TESLA_AP2_MODELX", long=False), False),
+                                       (cp("TESLA_AP2_MODELS", dashcam=True), False)])
 def test_visibility(tmp_path, car, shown):
   assert model(car, tmp_path).visible(KEY) is shown
+
+
+def test_stopped_gate_row_stays_ap1_only(tmp_path):
+  assert model(cp("TESLA_AP2_MODELS"), tmp_path).visible(pv.STOPPED_GATE) is False
 
 
 def test_default_off_and_write(tmp_path):
