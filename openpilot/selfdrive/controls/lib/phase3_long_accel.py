@@ -67,6 +67,13 @@ def configure(store, key, value):
           mark_adaptive_lead_choice()
         except Exception:
           pass
+      if key == "DecelerationProfile":
+        # The driver chose a Deceleration Profile: the one-time forced Eco+ (bogpilot_ap1_profile) must never override it later.
+        try:
+          from openpilot.common.bogpilot_ap1_profile import mark_decel_profile_choice
+          mark_decel_profile_choice()
+        except Exception:
+          pass
       return
   raise ValueError(key)
 
