@@ -167,3 +167,73 @@ def test_the_alert_shows_once_the_threshold_passes(env, monkeypatch):
   pandad.main()
   assert ev["alerts"] == [True, False] and ev["run"] == 1
   assert shown_at[0] - 100.0 == pytest.approx(pandad.ALERT_AFTER_S)
+
+
+def _power_up_at(env, monkeypatch, power_at_s):
+  """The panda gets power power_at_s after start: before that it neither answers nor enters DFU (cold start on USB power)."""
+  ev, _script, _state, clock = env
+  t_power = clock.t + power_at_s
+  dfu = {"tries": 0, "reflash": 0}
+
+  def wait_for_panda(serial, timeout):
+    ev["waits"].append(timeout)
+    if clock.t + timeout < t_power:
+      clock.t += timeout
+      return False
+    clock.t = max(clock.t, t_power) + 0.2
+    return True
+
+  def flash():
+    dfu["tries"] += 1
+    clock.t += 5.0                                    # wait_for_dfu timeout
+    if clock.t < t_power:
+      raise pandad.PandaNotPowered("panda didn't enter DFU")
+    dfu["reflash"] += 1
+
+  monkeypatch.setattr(pandad.Panda, "wait_for_panda", staticmethod(wait_for_panda))
+  monkeypatch.setattr(pandad, "flash_panda", flash)
+  return dfu, t_power
+
+
+def test_unpowered_panda_is_waited_for_after_one_dfu_probe(env, monkeypatch):
+  ev, _script, _state, clock = env
+  dfu, t_power = _power_up_at(env, monkeypatch, 95.0)
+  pandad.main()
+  assert ev["run"] == 1 and dfu["reflash"] == 0
+  # one DFU probe at the third miss, then one more NO_POWER_DFU_RETRY_S later, never a reflash of a healthy panda
+  assert dfu["tries"] == 2
+  assert clock.t - t_power < pandad.RETRY_WAIT_S + max(pandad.RETRY_BACKOFF_S) + 1.0, "found within one look of power"
+  assert "no_power" in [kw["step"] for _n, kw in ev["timing"]]
+
+
+def test_without_the_hold_every_miss_after_the_third_tries_dfu(env, monkeypatch):
+  """The loop before the hold (NO_POWER_DFU_RETRY_S = 0): a DFU probe on every look while the panda has no power."""
+  ev, _script, _state, _clock = env
+  monkeypatch.setattr(pandad, "NO_POWER_DFU_RETRY_S", 0.0)
+  dfu, _t_power = _power_up_at(env, monkeypatch, 95.0)
+  pandad.main()
+  assert ev["run"] == 1 and dfu["tries"] >= 6
+
+
+def test_present_panda_that_will_not_enter_dfu_still_fails_loudly(env, monkeypatch):
+  ev, _script, state, _clock = env
+  state["bootstub"] = True
+  calls = {"n": 0}
+
+  def flash():
+    calls["n"] += 1
+    if calls["n"] == 1:
+      raise pandad.PandaNotPowered("panda didn't enter DFU")
+    state["bootstub"] = False
+
+  monkeypatch.setattr(pandad, "flash_panda", flash)
+  pandad.main()
+  assert calls["n"] == 2 and ev["run"] == 1, "a panda in its bootstub is reflashed again on the next look, no hold"
+
+
+def test_dfu_hold_only_applies_to_a_missing_panda():
+  assert pandad.next_action(pandad.MISSING, pandad.MISSING_BEFORE_RECOVER, dfu_hold=True) == "retry"
+  for s in pandad.NEEDS_FLASH:
+    assert pandad.next_action(s, 0, dfu_hold=True) == "flash"
+  assert pandad.next_action(pandad.READY, 0, dfu_hold=True) == "run"
+  assert issubclass(pandad.PandaNotPowered, AssertionError)
