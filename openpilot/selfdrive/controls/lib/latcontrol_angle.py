@@ -7,6 +7,14 @@ from openpilot.selfdrive.controls.lib.latcontrol import LatControl
 STEER_ANGLE_SATURATION_THRESHOLD = 2.5  # Degrees
 
 
+def angle_steer_limited_by_safety(requested_deg, output_deg, handover=False):
+  """carOutput differs from the planned angle by more than the threshold. Never true during an AP1 steering handover
+  (carState.bogpilot.ap1SteerHandover), when the car controller holds the wheel on purpose while the driver hands back."""
+  if handover:
+    return False
+  return abs(requested_deg - output_deg) > STEER_ANGLE_SATURATION_THRESHOLD
+
+
 class LatControlAngle(LatControl):
   def __init__(self, CP, CI, dt):
     super().__init__(CP, CI, dt)
