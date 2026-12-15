@@ -1,5 +1,5 @@
-"""pandad.py and the second panda (AP2/AP2.5 powertrain bus): black panda acceptance, the off-by-default flash switch,
-the "not used" alert, and that a setup with only the internal panda is untouched. No panda: everything is a fake."""
+"""pandad.py and the second panda (AP2/AP2.5 powertrain bus): black panda acceptance, flashing gated on a development
+bootstub, the "not used" alert, and that a setup with only the internal panda is untouched. No panda: everything is a fake."""
 import json
 import os
 
@@ -27,6 +27,8 @@ class FakePanda:
   up_to_date_serials: set = set()
   bootstub_serials: set = set()
   bootstub_version = "DEV-cafe0001-DEBUG"
+  app_version = "DEV-0000000-c-00000000-DEBUG"
+  flash_raises = False
   ignition = False
   log: list = []
 
@@ -49,7 +51,7 @@ class FakePanda:
     return McuType.F4 if TYPES[self.serial] == b"\x03" else McuType.H7
 
   def get_version(self):
-    return FakePanda.bootstub_version if self.bootstub else "DEV-0000000-c-00000000-DEBUG"
+    return FakePanda.bootstub_version if self.bootstub else FakePanda.app_version
 
   def up_to_date(self): return self.serial in FakePanda.up_to_date_serials
   def health(self): return {"ignition_line": FakePanda.ignition, "ignition_can": False}
@@ -65,6 +67,9 @@ class FakePanda:
   def flash(self):
     FakePanda.log.append(("flash", self.serial))
     assert self.bootstub
+    assert is_dev_bootstub_now(), "never written over a release bootstub"
+    if FakePanda.flash_raises:
+      raise IOError("usb write failed")
     FakePanda.bootstub_serials.discard(self.serial)
     FakePanda.up_to_date_serials.add(self.serial)
 
@@ -77,6 +82,10 @@ class FakePanda:
   def usb_list(cls): return list(cls.usb)
 
 
+def is_dev_bootstub_now():
+  return FakePanda.bootstub_version.endswith("-DEBUG")
+
+
 class NoDFU:
   def __init__(self, *a, **k):
     raise AssertionError("DFU must never be used for a second panda")
@@ -87,6 +96,7 @@ def fake(monkeypatch):
   FakePanda.usb, FakePanda.spi = [], [INTERNAL]
   FakePanda.up_to_date_serials, FakePanda.bootstub_serials = {INTERNAL}, set()
   FakePanda.bootstub_version, FakePanda.ignition, FakePanda.log = "DEV-cafe0001-DEBUG", False, []
+  FakePanda.app_version, FakePanda.flash_raises = "DEV-0000000-c-00000000-DEBUG", False
   alerts = []
   monkeypatch.setattr(pandad, "Panda", FakePanda)
   monkeypatch.setattr(pandad, "PandaDFU", NoDFU)
@@ -104,8 +114,8 @@ def flashed():
   return [e for e in FakePanda.log if e[0] == "flash"]
 
 
-def test_the_flash_switch_is_off_by_default():
-  assert pandad.BLACK_PANDA_AUTO_FLASH is False
+def test_flashing_is_on_with_one_try_per_start():
+  assert pandad.BLACK_PANDA_AUTO_FLASH is True
   assert pandad.BLACK_PANDA_FLASH_TRIES == 1
 
 
@@ -135,13 +145,80 @@ def test_up_to_date_black_panda_is_used_without_alert(fake):
   assert flashed() == [] and fake[-1][0] is False
 
 
-def test_out_of_date_black_panda_is_reported_never_flashed_by_default(fake):
+def test_out_of_date_black_panda_is_never_flashed_with_the_switch_off(fake):
   FakePanda.usb = [BLACK]
-  statuses, tries = pandad.check_second_pandas(1)
+  statuses, tries = pandad.check_second_pandas(1, auto_flash=False)
   assert statuses[0]["state"] == pandad.SP_OUT_OF_DATE and statuses[0]["action"] == "alert"
   assert flashed() == [] and tries == 1
   assert not any(e[0] == "reset" for e in FakePanda.log)
   assert fake[-1] == (True, pandad.SECOND_PANDA_REASONS[pandad.SP_OUT_OF_DATE])
+
+
+def test_dev_bootstub_and_wrong_firmware_flashes_once_by_default(fake):
+  FakePanda.usb = [BLACK]
+  statuses, tries = pandad.check_second_pandas(pandad.BLACK_PANDA_FLASH_TRIES)
+  assert flashed() == [("flash", BLACK)] and tries == 0
+  assert statuses[0]["action"] == "use" and statuses[0]["bootstub_kind"] == pandad.BS_DEVELOPMENT
+  assert not any(e[0] == "reset" and e[3] for e in FakePanda.log)          # never the ST bootloader / DFU
+  # the same start never tries again, even if the panda were out of date again
+  FakePanda.up_to_date_serials.discard(BLACK)
+  statuses, tries = pandad.check_second_pandas(tries)
+  assert flashed() == [("flash", BLACK)] and statuses[0]["action"] == "alert"
+
+
+def test_retail_release_bootstub_is_never_flashed_and_alert_says_why(fake):
+  FakePanda.usb = [BLACK]
+  FakePanda.app_version = "v1.7.3-abcdef12-RELEASE"
+  FakePanda.bootstub_version = "v1.7.3-abcdef12-RELEASE"
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [] and tries == 1
+  assert not any(e[0] == "reset" for e in FakePanda.log)                   # decided read only: not even a reset
+  assert statuses[0]["state"] == pandad.SP_NEEDS_DEV_BOOTSTUB and statuses[0]["action"] == "alert"
+  assert fake[-1] == (True, pandad.SECOND_PANDA_REASONS[pandad.SP_NEEDS_DEV_BOOTSTUB])
+  assert "development bootloader" in fake[-1][1]
+
+
+def test_bootstub_only_retail_panda_is_never_flashed(fake):
+  FakePanda.usb = [BLACK]
+  FakePanda.bootstub_serials = {BLACK}
+  FakePanda.bootstub_version = "v1.7.3-abcdef12-RELEASE"
+  statuses, _ = pandad.check_second_pandas(1)
+  assert flashed() == [] and statuses[0]["state"] == pandad.SP_NEEDS_DEV_BOOTSTUB
+
+
+def test_unknown_app_version_counts_as_not_development(fake):
+  FakePanda.usb = [BLACK]
+  FakePanda.app_version = "weird"
+  statuses, _ = pandad.check_second_pandas(1)
+  assert flashed() == [] and statuses[0]["bootstub_kind"] == pandad.BS_UNKNOWN
+  assert statuses[0]["state"] == pandad.SP_NEEDS_DEV_BOOTSTUB
+
+
+def test_matching_firmware_is_never_flashed(fake):
+  FakePanda.usb = [BLACK]
+  FakePanda.up_to_date_serials.add(BLACK)
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [] and tries == 1 and statuses[0]["action"] == "use"
+  assert not any(e[0] == "reset" for e in FakePanda.log)
+
+
+def test_flash_failure_shows_alert_and_car_keeps_its_cruise(fake):
+  FakePanda.usb = [BLACK]
+  FakePanda.flash_raises = True
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [("flash", BLACK)] and tries == 0
+  assert statuses[0]["state"] == pandad.SP_FLASH_FAILED and statuses[0]["action"] == "alert"
+  assert fake[-1] == (True, pandad.SECOND_PANDA_REASONS[pandad.SP_FLASH_FAILED])
+
+
+def test_bootstub_recheck_stops_a_write_even_if_the_app_said_debug(fake):
+  # a running -DEBUG app with a bootstub that, read directly, is not -DEBUG: nothing is written
+  FakePanda.usb = [BLACK]
+  FakePanda.bootstub_version = "v1.7.3-abcdef12-RELEASE"
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [] and tries == 0
+  assert ("reset", BLACK, False, False) in FakePanda.log
+  assert statuses[0]["state"] == pandad.SP_NEEDS_DEV_BOOTSTUB
 
 
 def test_switch_on_flashes_through_the_development_bootstub_only(fake):
@@ -149,15 +226,6 @@ def test_switch_on_flashes_through_the_development_bootstub_only(fake):
   statuses, tries = pandad.check_second_pandas(1, auto_flash=True)
   assert flashed() == [("flash", BLACK)] and tries == 0
   assert statuses[0]["action"] == "use" and fake[-1][0] is False
-
-
-def test_switch_on_never_flashes_over_a_release_bootstub(fake):
-  FakePanda.usb = [BLACK]
-  FakePanda.bootstub_version = "v1.7.3-abcdef12-RELEASE"
-  statuses, _ = pandad.check_second_pandas(1, auto_flash=True)
-  assert flashed() == []
-  assert ("reset", BLACK, False, False) in FakePanda.log     # sent back to its app, nothing written
-  assert statuses[0]["action"] == "alert" and fake[-1][0] is True
 
 
 @pytest.mark.parametrize("ignition", [True, None])
@@ -174,10 +242,17 @@ def test_switch_on_tries_are_limited(fake):
   assert flashed() == [] and statuses[0]["action"] == "alert" and tries == 0
 
 
-def test_bootstub_only_black_panda(fake):
+def test_bootstub_only_black_panda_with_development_bootstub_gets_its_app(fake):
   FakePanda.usb = [BLACK]
   FakePanda.bootstub_serials = {BLACK}
   statuses, _ = pandad.check_second_pandas(1)
+  assert flashed() == [("flash", BLACK)] and statuses[0]["action"] == "use"
+
+
+def test_bootstub_only_black_panda_with_the_switch_off(fake):
+  FakePanda.usb = [BLACK]
+  FakePanda.bootstub_serials = {BLACK}
+  statuses, _ = pandad.check_second_pandas(1, auto_flash=False)
   assert statuses[0]["state"] == pandad.SP_BOOTSTUB and statuses[0]["action"] == "alert" and flashed() == []
 
 

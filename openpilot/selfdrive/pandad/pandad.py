@@ -222,18 +222,24 @@ def flash_panda() -> None:
 
 # ---- Second panda (AP2 and AP2.5 powertrain bus) ----
 # A second panda is used by ./pandad only when it runs the firmware this tree ships. A black panda (STM32F4) is the
-# usual one on AP2 cars; external H7 pandas are accepted too but are never flashed here. It is not decided yet how a
-# black panda gets its firmware (automatically, from a settings button, or by hand) or whether a retail panda's
-# release bootstub may be replaced, so automatic flashing is built but switched off: with BLACK_PANDA_AUTO_FLASH
-# False (the default) pandad never flashes a black panda. Whatever the setting, the bootstub is never touched: the
-# app is written through the panda's own bootstub (sector 0 is never erased) and DFU recovery is never used for it.
-# A second panda that is not used is logged, shown as an offroad alert, and the car keeps its own cruise control.
-BLACK_PANDA_AUTO_FLASH = False
-BLACK_PANDA_FLASH_TRIES = 1            # per pandad.py start, only when BLACK_PANDA_AUTO_FLASH is True
+# usual one on AP2 cars; external H7 pandas are accepted too but are never flashed here.
+# A black panda is flashed automatically ONLY when it has a development (-DEBUG) bootstub, the only kind that accepts
+# BogPilot's debug-signed app. That is decided read-only first (second_panda_status: a bootstub reporting -DEBUG, or a
+# running -DEBUG app, which that panda's bootstub must have accepted at boot), and checked again from the bootstub
+# itself right before writing. Every one of these is also needed: the ignition known off, the F4 app file present,
+# and a try left (BLACK_PANDA_FLASH_TRIES per pandad.py start). Only the app is written, through the panda's own
+# bootstub (sector 0 is never erased); the bootstub is never erased or replaced and DFU recovery is never used.
+# A panda with a retail (release) or unconfirmed bootstub is never flashed: it is logged, shown as an offroad alert
+# saying it needs a development bootloader, and the car keeps its own cruise control, as does any panda not used.
+BLACK_PANDA_AUTO_FLASH = True
+BLACK_PANDA_FLASH_TRIES = 1            # per pandad.py start
 SECOND_PANDA_ALERT = "Offroad_SecondPandaFirmware"
 
 SP_READY, SP_OUT_OF_DATE, SP_BOOTSTUB, SP_NO_FIRMWARE, SP_UNSUPPORTED, SP_UNREADABLE = (
   "ready", "out_of_date", "bootstub", "no_firmware_file", "unsupported", "unreadable")
+SP_NEEDS_DEV_BOOTSTUB = "needs_development_bootstub"
+SP_FLASH_FAILED = "flash_failed"
+BS_DEVELOPMENT, BS_RELEASE, BS_UNKNOWN = "development", "release", "unknown"
 
 SECOND_PANDA_REASONS = {
   SP_OUT_OF_DATE: "its firmware does not match this BogPilot version",
@@ -241,6 +247,9 @@ SECOND_PANDA_REASONS = {
   SP_NO_FIRMWARE: "this BogPilot version has no firmware file for it",
   SP_UNSUPPORTED: "this panda type is not supported as a second panda",
   SP_UNREADABLE: "it could not be read",
+  SP_NEEDS_DEV_BOOTSTUB: ("its firmware does not match and it needs a development bootloader to be updated "
+                          "automatically (a retail panda's release bootloader is never replaced)"),
+  SP_FLASH_FAILED: "updating its firmware failed",
 }
 
 _second_alert_shown = False
@@ -250,6 +259,17 @@ def is_development_bootstub(version: str) -> bool:
   """comma's panda SConscript (and ours) ends every build's version with -DEBUG or -RELEASE. Only a -DEBUG bootstub accepts
   the debug-signed app BogPilot builds; anything else (a release bootstub or an old, unknown format) is treated as release."""
   return isinstance(version, str) and version.strip().endswith("-DEBUG")
+
+
+def bootstub_kind(version: str, in_bootstub: bool) -> str:
+  """Read only. In the bootstub the version is the bootstub's own. A running -DEBUG app is debug-signed, and the
+  bootstub only starts an app whose signature it accepts, so that bootstub is a development one. A running -RELEASE or
+  unknown app says nothing for sure about the bootstub; it is treated as not development (most are retail pandas)."""
+  if is_development_bootstub(version):
+    return BS_DEVELOPMENT
+  if in_bootstub or (isinstance(version, str) and version.strip().endswith("-RELEASE")):
+    return BS_RELEASE
+  return BS_UNKNOWN
 
 
 def show_second_panda_alert(show: bool, reason: str = "") -> None:
@@ -280,13 +300,15 @@ def internal_ignition_on() -> bool | None:
 
 def second_panda_status(serial: str) -> dict:
   """Read only: type, firmware state and version of one external panda."""
-  st = {"serial": serial, "hw_type": "", "version": "", "state": SP_UNREADABLE, "black_panda": False}
+  st = {"serial": serial, "hw_type": "", "version": "", "state": SP_UNREADABLE, "black_panda": False,
+        "bootstub_kind": BS_UNKNOWN}
   try:
     with Panda(serial, cli=False) as p:
       hw_type = p.get_type()
       st["hw_type"] = hw_type.hex() if isinstance(hw_type, (bytes, bytearray)) else str(hw_type)
       st["black_panda"] = hw_type == Panda.HW_TYPE_BLACK
       st["version"] = str(p.get_version())
+      st["bootstub_kind"] = bootstub_kind(st["version"], bool(p.bootstub))
       if hw_type not in Panda.SUPPORTED_DEVICES or hw_type in Panda.INTERNAL_DEVICES:
         st["state"] = SP_UNSUPPORTED
       elif not os.path.isfile(os.path.join(FW_PATH, p.get_mcu_type().config.app_fn)):
@@ -297,18 +319,20 @@ def second_panda_status(serial: str) -> dict:
         st["state"] = SP_OUT_OF_DATE
       else:
         st["state"] = SP_READY
+      if st["black_panda"] and st["state"] in (SP_OUT_OF_DATE, SP_BOOTSTUB) and st["bootstub_kind"] != BS_DEVELOPMENT:
+        st["state"] = SP_NEEDS_DEV_BOOTSTUB
   except Exception:
     cloudlog.exception("pandad.second_panda_read_failed")
   return st
 
 
 def second_panda_action(st: dict, auto_flash: bool, tries_left: int, ignition_on: bool | None) -> str:
-  """'use', 'flash' or 'alert'. Flashing needs every one of: the switch on, a black panda, a firmware file, tries left
-  and the ignition known to be off."""
+  """'use', 'flash' or 'alert'. Flashing needs every one of: the switch on, a black panda, a development bootstub
+  (read only, see bootstub_kind), a firmware file, tries left and the ignition known to be off."""
   if st["state"] == SP_READY:
     return "use"
-  if (st["state"] in (SP_OUT_OF_DATE, SP_BOOTSTUB) and st["black_panda"] and auto_flash and tries_left > 0
-      and ignition_on is False):
+  if (st["state"] in (SP_OUT_OF_DATE, SP_BOOTSTUB) and st["black_panda"] and st.get("bootstub_kind") == BS_DEVELOPMENT
+      and auto_flash and tries_left > 0 and ignition_on is False):
     return "flash"
   return "alert"
 
@@ -349,12 +373,15 @@ def check_second_pandas(tries_left: int = 0, auto_flash: bool | None = None) -> 
     action = second_panda_action(st, auto_flash, tries_left, ignition_on)
     if action == "flash":
       tries_left -= 1
+      wrote = None
       try:
-        flash_black_panda(s)
+        wrote = flash_black_panda(s)
       except Exception:
         cloudlog.exception("pandad.second_panda_flash_failed")
       st = second_panda_status(s)
       action = "use" if st["state"] == SP_READY else "alert"
+      if action == "alert" and st["state"] in (SP_OUT_OF_DATE, SP_BOOTSTUB, SP_UNREADABLE):
+        st["state"] = SP_NEEDS_DEV_BOOTSTUB if wrote is False else SP_FLASH_FAILED
     st["action"] = action
     cloudlog.event("pandad.second_panda", serial=s, hw_type=st["hw_type"], version=st["version"], state=st["state"],
                    action=action, auto_flash=auto_flash)
