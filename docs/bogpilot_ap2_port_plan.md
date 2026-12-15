@@ -7,7 +7,7 @@ Stock openpilot v0.11.2 has no AP2 or AP2.5 Model S/X platform. Its Tesla suppor
 ## What Tinkla does for AP2
 
 - Steering is the same as AP1: DAS_steeringControl (0x488) angle request on chassis bus 0, steer ratio 15, Model S wheelbase 2.959 m, Model X 2.964 m. One code path serves AP1 and AP2, S and X.
-- Longitudinal is different. DAS_control goes out on the powertrain bus (host bus 4, id 0x2bf) through a second panda that runs its own safety config. The same frame is also sent on chassis 0x2b9.
+- Longitudinal is different. DAS_control goes out on the powertrain bus (host bus 4, id 0x2bf) through a second panda that runs its own safety config. It is sent on the powertrain bus only, once per 25 Hz stock period, with our own counter (up by one, mod 8, seeded from the stock counter on host bus 6 plus one); the stock chassis 0x2b9 is all zeros on AP2, so it is not sent.
 - With one panda the car is steering only.
 - Tinkla's AP2 Model X CAN fingerprint is identical to its AP1 Model X one, so single-panda bus-0 CAN alone cannot tell them apart. AP2 Model S has bus-0 addresses AP1 Model S lacks, from a single capture.
 - Tinkla's Model X vehicle values are marked as unverified in its own source.
@@ -57,7 +57,7 @@ Still unverified on a real car:
 - Whether comma 3X and comma four accept and power a second USB panda next to the internal one.
 - Whether powertrain traffic is visible on host buses 4 and 6 during fingerprinting.
 - Whether the AP2 radar, and above all the AP2.5 radar, sends the AP1 radar messages on bus 1 as Tinkla's code assumes.
-- AP2 steer-fault thresholds, and whether chassis 0x2b9 does anything on AP2.
+- AP2 steer-fault thresholds, and whether the drive unit accepts our own-counter 0x2bf frames and what accState it needs while engaged (needs an engaged drive).
 - Whether the AP2 computer sends the exact cluster frames (0x399 / 0x389 / 0x239) and GTW map/GPS/ambient frames the AP1 dash takeover, blind spot, IC lanes, speed limit, and outside-temp features read (all are registered with frequency 0 so missing frames never trip canValid).
 - The pandad USB transport has been compiled and its bus mapping unit-tested, but never run against a second panda.
 

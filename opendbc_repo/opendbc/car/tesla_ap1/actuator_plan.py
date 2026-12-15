@@ -282,8 +282,8 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
   and counter. None keeps the old cadence and counter.
 
   powertrain_das (AP2 and AP2.5 with the second panda) plans DAS_control on the
-  powertrain bus as well as the chassis. Steering and every other branch is
-  unchanged by it.
+  powertrain bus ONLY (the stock chassis copy is all zeros on AP2, so none is sent).
+  Steering and every other branch is unchanged by it.
   """
 
   lkas_enabled = lat_active and not hands_on_fault
@@ -354,7 +354,10 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
     while len(das_counters) > 0:
       longitudinal.append(LongCommand(acc_state, target_speed, min_accel, max_accel, das_counters.popleft()))
     if longitudinal:
-      if chassis_das_only and not powertrain_das:
+      if powertrain_das:
+        # AP2 / AP2.5: the stock chassis copy is all zeros, so only the powertrain frame is sent
+        longitudinal_addrs = (DAS_CONTROL_POWERTRAIN,)
+      elif chassis_das_only:
         longitudinal_addrs = (DAS_CONTROL_CHASSIS,)
       else:
         longitudinal_addrs = (DAS_CONTROL_CHASSIS, DAS_CONTROL_POWERTRAIN)

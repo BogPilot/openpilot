@@ -57,6 +57,8 @@ def test_nap_fingerprints_are_the_legacy_tesla_platforms():
   from opendbc.car.tesla_ap1.values import CAR
   assert bg.NAP_FINGERPRINTS == {str(CAR.TESLA_PREAP_MODELS), str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX),
                                  str(CAR.TESLA_AP2_MODELS), str(CAR.TESLA_AP2_MODELX)}
+
+
 @pytest.mark.parametrize("model", ["TESLA_AP2_MODELS", "TESLA_AP2_MODELX"])
 def test_ap2_gets_the_same_nap_rule_as_ap1(model):
   # AP2 used to get "strict": overheated (soft disable) about 10 s after the thermal reads went stale, against about 70 s on AP1.

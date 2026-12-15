@@ -71,6 +71,11 @@ class CarState(CarStateBase):
     # seen within STOCK_WARNING_MAX_AGE_S, None when there is none (never seen, or silent). Read-only; gates the hold clear.
     self.stock_resume_prompt = None
     self.das_control_counters = deque(maxlen=32)
+    # AP2 / AP2.5: the real stock DAS_control is 0x2BF on the Autopilot-side powertrain bus (host bus 6); the chassis copy is all
+    # zeros. Read from there: state, stock AEB and the last counter (ap2_das_counter.py seeds from it).
+    self.stock_acc_state = 0
+    self.ap2_stock_counter = None
+    self.ap2_stock_age = None
     # DTR_Dist_Rq decision. Python only; cereal was not extended.
     self.spd_ctrl_lvr = 0
     self.stalk_follow = None
@@ -294,7 +299,9 @@ class CarState(CarStateBase):
       fp_ret.bsmWaiting = self.ap1_bsm.waiting
 
     # AEB
-    ret.stockAeb = (cp_cam.vl["DAS_control"]["DAS_aebEvent"] == 1)
+    cp_pt = can_parsers.get(Bus.pt) if is_ap2(self.CP.carFingerprint) else None
+    stock_das = cp_pt.vl["DAS_control"] if cp_pt is not None else cp_cam.vl["DAS_control"]
+    ret.stockAeb = (stock_das["DAS_aebEvent"] == 1)
 
     # AP1 tip detent: raw SpdCtrlLvr_Stat (UP_2ND=4 / DN_2ND=8 vs 1ST).
     try:
@@ -335,6 +342,14 @@ class CarState(CarStateBase):
     # Messages needed by carcontroller
     self.msg_stw_actn_req = copy.copy(cp.vl["STW_ACTN_RQ"])
     self.acc_state = cp_cam.vl["DAS_control"]["DAS_accState"]
+    self.stock_acc_state = stock_das["DAS_accState"]
+    if cp_pt is not None:
+      stock_counters = cp_pt.vl_all["DAS_control"]["DAS_controlCounter"]
+      if len(stock_counters):
+        self.ap2_stock_counter = int(stock_counters[-1])
+        self.ap2_stock_age = 0
+      elif self.ap2_stock_age is not None:
+        self.ap2_stock_age += 1
     if ap1 and frame_fresh(cp_cam, "DAS_warningMatrix3", STOCK_WARNING_MAX_AGE_S):
       self.stock_resume_prompt = bool(cp_cam.vl["DAS_warningMatrix3"]["DAS_w194_accDriverResumeRqrd"])
     else:
@@ -682,7 +697,12 @@ class CarState(CarStateBase):
         cam_messages.append((MSG_NAMES[addr], OPTIONAL))
       cam_messages.append(("DAS_steeringControl", OPTIONAL))
 
-    return {
+    parsers = {
       Bus.chassis: CANParser(DBC[CP.carFingerprint][Bus.chassis], messages, CANBUS.chassis),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.chassis], cam_messages, CANBUS.autopilot_chassis),
     }
+    if is_ap2(CP.carFingerprint):
+      # AP2 and AP2.5: the stock DAS_control on the Autopilot-side powertrain bus (host bus 6, second panda). Frequency 0 (optional),
+      # so a missing bus or frame never changes canValid or the bus timeout; without it the values stay 0, as the zero chassis copy did.
+      parsers[Bus.pt] = CANParser(DBC[CP.carFingerprint][Bus.pt], [("DAS_control", OPTIONAL)], CANBUS.autopilot_powertrain)
+    return parsers
