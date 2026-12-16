@@ -7,7 +7,7 @@ deliberately no uploads, streaming, custom planner imports or unknown Params dep
 """
 import math
 import time
-import pyray as rl
+import raylib_nb as rl
 from openpilot.cereal import messaging
 from openpilot.common.swaglog import cloudlog
 from openpilot.cereal.services import SERVICE_LIST
@@ -37,6 +37,7 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.onroad.bogpilot.file_toggles import toggles
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
 
 WIDE_MIN_W = 1800.0    # hud_compose.WIDE_MIN_W: the arc, pedals and record button are wide-layout only
 GRAPH_HZ = 20          # AccelGraph(hz=20, seconds=10): one sample per 50 ms regardless of the UI frame rate
@@ -378,7 +379,7 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
         co = sm["carOutput"] if _fresh(sm, "carOutput") else None
         cp = ui_state.CP
         max_lat = float(cp.maxLateralAccel) if cp is not None else ARC.DEFAULT_MAX_LAT_ACCEL
-        exp = bool(_fresh(sm, "selfdriveState") and sm["selfdriveState"].experimentalMode)
+        exp = bool(_fresh(sm, "selfdriveState") and experimental_mode(sm["selfdriveState"]))
         self.bp_arc.update(ARC.inputs_from_messages(sm["controlsState"], sm["carState"], sm["carControl"], co, vp, max_lat,
                                                     ui_state.status.value, exp, self._bp_arc_cmd_fn(cp)))
         self.bp_arc_live = True
@@ -609,7 +610,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       co = sm["carOutput"] if _fresh(sm, "carOutput") else None
       cp = ui_state.CP
       max_lat = float(cp.maxLateralAccel) if cp is not None else ARC.DEFAULT_MAX_LAT_ACCEL
-      exp = bool(_fresh(sm, "selfdriveState") and sm["selfdriveState"].experimentalMode)
+      exp = bool(_fresh(sm, "selfdriveState") and experimental_mode(sm["selfdriveState"]))
       self._bp_c4_arc.update(ARC.inputs_from_messages(sm["controlsState"], sm["carState"], sm["carControl"], co, vp,
                                                       max_lat, ui_state.status.value, exp, self._bp_arc_cmd_fn(cp)))
       self.bp_c4_arc_ok = True
@@ -764,7 +765,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     except Exception:
       regen = False
     try:
-      experimental = bool(ui_state.sm["selfdriveState"].experimentalMode)   # same source as the steering arc
+      experimental = bool(experimental_mode(ui_state.sm["selfdriveState"]))   # same source as the steering arc
     except Exception:
       experimental = False
     colour = C4A.border_colour(ui_state.status.value, (bool(traffic) and bool(self._engaged) and longitudinal) or regen, experimental)

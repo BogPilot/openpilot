@@ -21,6 +21,7 @@ Inputs are reads the UI already makes, nothing new is polled:
     Jetlink is joined and running; False while the link is joining, handed back or dropped)
 """
 from __future__ import annotations
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode as _ss_experimental
 
 HIDDEN, ENABLED, LINKED, READY, DRIVING = "hidden", "enabled", "linked", "ready", "driving"
 READY_EXP, DRIVING_EXP = "ready_exp", "driving_exp"   # READY / DRIVING in Experimental Mode
@@ -82,7 +83,7 @@ def experimental_mode(ui_state) -> bool:
   """selfdriveState.experimentalMode from the UI's SubMaster (the same source as the steering arc and the purple border).
   Anything odd reads as Chill."""
   try:
-    return bool(ui_state.sm["selfdriveState"].experimentalMode)
+    return _ss_experimental(ui_state.sm["selfdriveState"])
   except Exception:
     return False
 

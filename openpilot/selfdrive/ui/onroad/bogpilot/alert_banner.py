@@ -4,10 +4,11 @@ HUD composition (hud_compose.py) owns where this is called. Contract: render it 
 HUD/graph/lead/personality and driver-monitor), so a safety alert is never painted over. See alert_banner_logic.
 """
 from __future__ import annotations
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.alert_renderer import (
   AlertRenderer, ALERT_COLORS, AlertStatus, ALERT_STARTUP_PENDING, ALERT_CRITICAL_TIMEOUT, ALERT_CRITICAL_REBOOT)
+from openpilot.selfdrive.ui.onroad.alert_renderer import get_alert as _native_get_alert
 from openpilot.selfdrive.ui.onroad.bogpilot import alert_banner_logic as L
 from openpilot.selfdrive.ui.onroad.bogpilot.redesign import paint_alert_banner
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -34,6 +35,10 @@ class BogPilotAlertRenderer(AlertRenderer):
     self._redesign_fn = redesign_fn
     self._compact = compact
     self.plan = L.AlertPlan(L.MODE_NONE, None, None)
+
+  def get_alert(self, sm):
+    """The native alert source. openpilot 1.0 made it a module function; the HUD composer and tests call it here."""
+    return _native_get_alert(sm)
 
   def current_plan(self, rect: rl.Rectangle) -> L.AlertPlan:
     sm = ui_state.sm

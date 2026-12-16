@@ -1,5 +1,5 @@
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 from openpilot.cereal import log
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.selfdrive.ui import UI_BORDER_SIZE
@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_model import BogPilotModelR
 from openpilot.selfdrive.ui.onroad.bogpilot.hud_compose import HudComposer, make_alert_renderer
 from openpilot.selfdrive.ui.onroad.bogpilot.confidence_ball import ConfidenceBallRenderer
 from openpilot.selfdrive.ui.bogpilot import camera_view
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
 
 OpState = log.SelfdriveState.OpenpilotState
 CALIBRATED = log.ExtrinsicsCalibration.Status.calibrated
@@ -188,7 +189,7 @@ class AugmentedRoadView(CameraView):
       if self.stream_type != target:
         self.switch_stream(target)
       return
-    if sm['selfdriveState'].experimentalMode and WIDE_CAM in self.available_streams:
+    if experimental_mode(sm['selfdriveState']) and WIDE_CAM in self.available_streams:
       v_ego = sm['carState'].vEgo
       if v_ego < WIDE_CAM_MAX_SPEED:
         target = WIDE_CAM

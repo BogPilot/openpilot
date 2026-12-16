@@ -6,11 +6,13 @@ size N match Qt's InterFont(N) glyphs. Qt draws text from a baseline, so the hel
 from __future__ import annotations
 import math
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import gui_app, FontWeight, FONT_SCALE
-from openpilot.system.ui.lib.shader_polygon import Gradient, triangulate
+from openpilot.system.ui.lib.polygon import Gradient, draw_polygon
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+
+_NO_RECT = rl.Rectangle(0, 0, 0, 0)   # draw_polygon reads its rectangle only for gradients
 
 
 def C(r: int, g: int, b: int, a: int = 255) -> rl.Color:
@@ -216,7 +218,7 @@ def _draw_special(ch: str, x: float, baseline: float, size: int, color: rl.Color
     cx, top, bot = x + w / 2, baseline - cap, baseline
     head = cap * 0.5
     t = max(2.0, size * 0.11)
-    rl.draw_triangle(rl.Vector2(cx, top), rl.Vector2(cx - w * 0.42, top + head), rl.Vector2(cx + w * 0.42, top + head), color)
+    draw_polygon(_NO_RECT, np.array([(cx, top), (cx - w * 0.42, top + head), (cx + w * 0.42, top + head)], np.float32), color=color)
     rl.draw_rectangle_rec(rl.Rectangle(cx - t / 2, top + head - 1, t, bot - top - head + 1), color)
   return w
 
@@ -331,26 +333,14 @@ def fill_convex(pts: list[tuple[float, float]], color: rl.Color) -> None:
   rl.draw_triangle_fan(fan, len(fan), color)
 
 
-_RIBBON_CACHE: dict = {}
-_RIBBON_CACHE_MAX = 32
 
 
 def fill_ribbon(points, color: rl.Color) -> None:
-  """Solid-colour ribbon polygon: the same triangle strip shader_polygon.draw_polygon(color=...) draws, and the same pixels
-  (that shader's solid branch writes the colour uniform, which is what raylib's default shader writes for a vertex
-  colour; neither antialiases), but drawn in the shared batch: no shader switch, so no GPU batch flush per polygon.
-  The strip is cached per distinct point set, so an unchanged shape is not re-triangulated every frame."""
+  """Solid-colour ribbon polygon, filled on the CPU by openpilot 1.0's polygon fill (the same fill its model
+  renderer uses for a solid colour)."""
   if len(points) < 3 or color.a == 0:   # alpha 0 leaves the framebuffer unchanged either way
     return
-  pts = np.ascontiguousarray(points, dtype=np.float32)
-  key = pts.tobytes()
-  strip = _RIBBON_CACHE.get(key)
-  if strip is None:
-    strip = triangulate(pts)
-    if len(_RIBBON_CACHE) >= _RIBBON_CACHE_MAX:
-      _RIBBON_CACHE.pop(next(iter(_RIBBON_CACHE)))
-    _RIBBON_CACHE[key] = strip
-  rl.draw_triangle_strip(strip, len(strip), color)
+  draw_polygon(_NO_RECT, np.ascontiguousarray(points, dtype=np.float32), color=color)
 
 
 def rect(x: float, y: float, w: float, h: float) -> rl.Rectangle:

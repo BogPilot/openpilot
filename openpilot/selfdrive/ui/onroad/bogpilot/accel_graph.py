@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from collections import deque
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   C, W, MUTED, TEXT, ACTUAL_GREEN, panel, line, polyline, fill_circle, draw_text, text_width, cap_height, clamp,

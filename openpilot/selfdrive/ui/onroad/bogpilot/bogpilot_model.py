@@ -4,7 +4,7 @@ Projection and all stock paths/leads remain upstream-owned. Flame geometry and
 edge-trigger logic are reused from the 19.9 port at 23f47f903.
 """
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 from openpilot.selfdrive.ui.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer as MiciModelRenderer
 from openpilot.selfdrive.ui.onroad.bogpilot.file_toggles import toggles
@@ -13,7 +13,7 @@ import time
 from openpilot.selfdrive.ui.onroad.bogpilot.bsm_state import adjacent_leads, blindspots, BsmPolicy
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.onroad.bogpilot.style import TRAFFIC_PATH_GRADIENT
-from openpilot.system.ui.lib.shader_polygon import draw_polygon
+from openpilot.system.ui.lib.polygon import draw_polygon
 
 
 class BlindspotOverlay:

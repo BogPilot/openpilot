@@ -1,6 +1,6 @@
 import colorsys
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 from openpilot.cereal import messaging
 from opendbc.car.structs import car
 from dataclasses import dataclass, field
@@ -9,8 +9,9 @@ from openpilot.common.params import Params
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
-from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
+from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
 
 CLIP_MARGIN = 500
 MIN_DRAW_DISTANCE = 10.0
@@ -108,7 +109,7 @@ class ModelRenderer(Widget):
     )
 
     # Update state
-    self._experimental_mode = sm['selfdriveState'].experimentalMode
+    self._experimental_mode = experimental_mode(sm['selfdriveState'])
 
     extrinsics_calibration = sm['extrinsicsCalibration']
     self._path_offset_z = extrinsics_calibration.height[0] if extrinsics_calibration.height else HEIGHT_INIT[0]

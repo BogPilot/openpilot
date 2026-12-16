@@ -57,7 +57,7 @@ class FpsTracker:
 
 def paint(text: str, rect) -> None:
   """Centered on the bottom edge of `rect` (a raylib Rectangle)."""
-  import pyray as rl  # noqa: F401  (kept local: the logic above imports without raylib)
+  import raylib_nb as rl  # noqa: F401  (kept local: the logic above imports without raylib)
   from openpilot.selfdrive.ui.onroad.bogpilot.style import C, W, draw_text, text_width
   width = text_width(text, FONT_PX, W.DEMI)
   draw_text(text, rect.x + (rect.width - width) / 2, rect.y + rect.height - BOTTOM_GAP, FONT_PX, C(255, 255, 255), W.DEMI)

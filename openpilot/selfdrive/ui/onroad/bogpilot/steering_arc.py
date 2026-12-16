@@ -277,9 +277,9 @@ def geometry(state: ArcState, rect):
 
 def paint(state: ArcState, rect) -> None:
   import numpy as np
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.mici.onroad.torque_bar import arc_bar_pts
-  from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
+  from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
   from openpilot.selfdrive.ui.onroad.bogpilot.style import fill_ribbon   # solid halo/track: same pixels, no shader flush
 
   g = geometry(state, rect)

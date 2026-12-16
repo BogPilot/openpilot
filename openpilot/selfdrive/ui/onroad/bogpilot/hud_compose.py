@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 import importlib
 import time
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.cereal import log, messaging
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.swaglog import cloudlog
@@ -39,6 +39,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot.file_toggles import toggles
 from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import EXPERIMENTAL_BORDER_PURPLE as EXP_BORDER_RGB
 from openpilot.selfdrive.ui.onroad.bogpilot.style import PILL_LABEL_SPACE, CLUSTER_GAP, TRAFFIC_RED
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
 
 DESIGN_W, DESIGN_H = 2160.0, 1080.0
 WIDE_MIN_W = 1800.0          # redesign.alert_banner_rect's wide-layout breakpoint (content-rect pixels)
@@ -726,7 +727,7 @@ class HudComposer:
     """Experimental Mode active (selfdriveState.experimentalMode, the same source as the steering arc) while engaged
     (UIStatus.ENGAGED): the border takes the dimmed experimental purple. Override and disengaged keep their colours."""
     try:
-      return bool(ui_state.status == UIStatus.ENGAGED and ui_state.sm["selfdriveState"].experimentalMode)
+      return bool(ui_state.status == UIStatus.ENGAGED and experimental_mode(ui_state.sm["selfdriveState"]))
     except Exception:
       return False
 

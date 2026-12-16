@@ -41,7 +41,7 @@ class DriverMonitorLayer:
     self.enabled(frame)  # restore current bounds after a new-drive reset
 
   def draw(self, frame):
-    import pyray as rl
+    import raylib_nb as rl
     if self.bounds is None:
       return
     renderer = self._renderer
@@ -52,13 +52,17 @@ class DriverMonitorLayer:
     b = self.bounds
     # Native drawing centred on its own anchor. Transform the complete face,
     # texture, arcs and line widths together to daily's 150/192 cluster size.
-    centre = rl.Vector2(b.x + 75, b.y + 75)
-    camera = rl.Camera2D(centre, rl.Vector2(renderer.position_x, renderer.position_y), 0, 150 / 192)
-    rl.begin_mode_2d(camera)
+    # openpilot 1.0's raylib has no 2D camera: the same transform (the renderer's anchor moved to the box centre,
+    # scaled 150/192 about it) on the matrix stack, which 1.0's own UI scaling also uses.
+    s = 150 / 192
+    rl.rl_push_matrix()
     try:
+      rl.rl_translatef(b.x + 75, b.y + 75, 0.0)
+      rl.rl_scalef(s, s, 1.0)
+      rl.rl_translatef(-renderer.position_x, -renderer.position_y, 0.0)
       renderer._render(frame.rect)
     finally:
-      rl.end_mode_2d()
+      rl.rl_pop_matrix()
 
   def reset(self):
     # Discard temporal smoothing, camera handedness and previous-drive pose.

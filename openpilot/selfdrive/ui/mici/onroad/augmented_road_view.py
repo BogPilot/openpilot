@@ -1,6 +1,6 @@
 import math
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.cereal.visionipc import VisionStreamType
@@ -20,6 +20,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_hud import BogPilotMiciHudR
 from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_model import BogPilotMiciModelRenderer
 from openpilot.selfdrive.ui.onroad.bogpilot.c4_layout import TAP_DRAG_PX
 from enum import IntEnum
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
 
 OpState = log.SelfdriveState.OpenpilotState
 CALIBRATED = log.ExtrinsicsCalibration.Status.calibrated
@@ -301,7 +302,7 @@ class AugmentedRoadView(CameraView):
     self._bookmark_icon.render(self.rect)
 
   def _switch_stream_if_needed(self, sm):
-    if sm['selfdriveState'].experimentalMode and WIDE_CAM in self.available_streams:
+    if experimental_mode(sm['selfdriveState']) and WIDE_CAM in self.available_streams:
       v_ego = sm['carState'].vEgo
       if v_ego < WIDE_CAM_MAX_SPEED:
         target = WIDE_CAM

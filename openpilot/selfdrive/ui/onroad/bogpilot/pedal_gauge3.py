@@ -524,7 +524,7 @@ def paint_gauge3(rect, g: Gauge3, scale: float = 1.0, millis=None) -> None:
   """Draw the gauge in rect = (x, y, w, h) screen px. scale: the HUD design scale (for the fill inset only). millis: clock
   for the near-max regen flash (None = monotonic now)."""
   import time
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.onroad.bogpilot.style import fill_convex
 
   if millis is None:

@@ -84,9 +84,9 @@ def bg_alpha(state):
 
 def paint(state, rect, raise_px=C4.ARC_RAISE_PX):
   import numpy as np
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.mici.onroad.torque_bar import arc_bar_pts
-  from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
+  from openpilot.system.ui.lib.polygon import draw_polygon, Gradient
   from openpilot.selfdrive.ui.onroad.bogpilot.style import fill_ribbon   # solid halo/track: same pixels, no shader flush
 
   g = geometry(state, rect, raise_px)
@@ -149,7 +149,7 @@ def bsm_halves(left: bool, right: bool, has_bsm: bool, enabled: bool, full_alert
 def paint_border(rect, colour, bsm):
   """Status border BORDER_W px inside the camera view edge, then the BSM halves and edge bars. rect = the view
   (the caller's scissor). Returns the rects drawn."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.onroad.bogpilot.style import C, stroke_rounded, rect_lrtb
   out = {}
   w = C4.BORDER_W

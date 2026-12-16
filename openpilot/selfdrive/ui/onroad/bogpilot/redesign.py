@@ -9,7 +9,7 @@ import math
 from dataclasses import dataclass, field
 
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   C, W, EDGE, SPEED_ROW_HEIGHT, SPEED_ROW_MIN_RIGHT, SPEED_PANEL, PANEL_DARK, MUTED, TEXT, STROKE, BADGE_GREEN, TRAFFIC_RED,

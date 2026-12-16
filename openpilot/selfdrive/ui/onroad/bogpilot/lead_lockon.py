@@ -215,7 +215,7 @@ class LeadLockOn:
       return None
     R = self.style
     # Explicit scissor: painter restores its parent after per-corner scissors.
-    import pyray as rl
+    import raylib_nb as rl
     view = target.view
     rl.begin_scissor_mode(int(view.x), int(view.y), int(view.width), int(view.height))
     try:
@@ -236,7 +236,7 @@ class LeadLockOn:
     R = self.style
     view = renderer._rect
     blocked = []
-    import pyray as rl
+    import raylib_nb as rl
     for a in self.adjacent:
       fp = R.rect(a.box.x - 24, a.box.y - 24, a.box.width + 48, a.box.height + 48)
       if any(_overlaps(fp, k) for k in blocked):

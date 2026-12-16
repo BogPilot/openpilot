@@ -4,7 +4,7 @@ Pure data and thresholds live in developer_hud_logic. Display only: the panel ne
 """
 from __future__ import annotations
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot import developer_hud_logic as L
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (

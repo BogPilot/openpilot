@@ -13,7 +13,7 @@ import math
 import time
 
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot.file_toggles import toggles
 from openpilot.selfdrive.ui.onroad.bogpilot.flame_tracks_logic import (

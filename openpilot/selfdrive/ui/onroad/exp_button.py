@@ -1,8 +1,9 @@
 import time
-import pyray as rl
+import raylib_nb as rl
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
+from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
 
 
 class ExpButton(Widget):
@@ -34,7 +35,7 @@ class ExpButton(Widget):
 
   def _update_state(self) -> None:
     selfdrive_state = ui_state.sm["selfdriveState"]
-    self._experimental_mode = selfdrive_state.experimentalMode
+    self._experimental_mode = experimental_mode(selfdrive_state)
     self._engageable = selfdrive_state.engageable or selfdrive_state.enabled
 
   def _handle_mouse_release(self, _):

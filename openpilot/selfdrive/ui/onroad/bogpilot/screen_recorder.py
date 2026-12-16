@@ -645,16 +645,14 @@ class ScreenRecorder:
     n = self.engine.frames_due()
     if n <= 0 or self.engine.backlogged():
       return
-    import pyray as rl
-    img = rl.load_image_from_screen()
-    try:
-      w, h = img.width, img.height
-      data = rl.ffi.buffer(img.data, w * h * 4)
-    except Exception:
-      rl.unload_image(img)
-      raise
-    # no copy here on the UI thread: the worker shrinks straight from the readback and frees it (UnloadImage is a free())
-    self.engine.submit_frame(data, w, h, n, release=lambda: rl.unload_image(img))
+    import numpy as np
+    import raylib_nb as rl
+    # openpilot 1.0 draws on the CPU: rl.cpu.screen() is the live RGBA framebuffer with its rows bottom up. The next
+    # frame overwrites it, so this takes one flipped (top-down) copy, which the worker then owns.
+    screen = rl.cpu.screen()
+    h, w = screen.shape[0], screen.shape[1]
+    data = np.ascontiguousarray(screen[::-1, :, :4])
+    self.engine.submit_frame(data, w, h, n)
 
 
 _recorder: ScreenRecorder | None = None

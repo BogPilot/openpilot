@@ -6,7 +6,7 @@ keepouts the HUD collects). Nothing is drawn when there is no View: toggle off, 
 """
 from __future__ import annotations
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.bogpilot.upload_stats import TONE_GOOD, TONE_WARN, View
 from openpilot.selfdrive.ui.onroad.bogpilot.style import C, PANEL, W, draw_text, text_width

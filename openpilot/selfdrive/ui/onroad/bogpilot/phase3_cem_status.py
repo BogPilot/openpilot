@@ -46,7 +46,7 @@ def paint_status(view, rect):
   """Actual pyray badge, design coordinates supplied by existing HUD matrix."""
   if not view.visible:
     return
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app, FontWeight
   background = rl.Color(130, 95, 20, 220) if view.active else rl.Color(30, 30, 30, 200)
   rl.draw_rectangle_rounded(rect, .3, 12, background)
