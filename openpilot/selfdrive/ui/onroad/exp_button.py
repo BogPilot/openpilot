@@ -1,6 +1,7 @@
 import time
 import raylib_nb as rl
 from openpilot.common.params import Params
+from openpilot.common.bogpilot_autospeed import automatic_speed
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
@@ -63,6 +64,9 @@ class ExpButton(Widget):
     return self._experimental_mode
 
   def _is_toggle_allowed(self):
+    # Automatic speed (common/bogpilot_autospeed.py): there is no mode to switch, so a tap writes nothing.
+    if automatic_speed(ui_state.CP):
+      return False
     if not self._params.get_bool("ExperimentalModeConfirmed"):
       return False
 

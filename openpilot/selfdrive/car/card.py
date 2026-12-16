@@ -9,6 +9,7 @@ from openpilot.cereal import log
 from opendbc.car.structs import car
 
 from openpilot.common.params import Params
+from openpilot.common.bogpilot_autospeed import automatic_speed
 from openpilot.common.traffic_mode_hold import TrafficModeHold
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
 from openpilot.selfdrive.car.preap_card_step import PREAP_ENGAGE_SET_REFRESH_S
@@ -296,7 +297,9 @@ class Car:
     CS = self.CI.update(can_list)
 
     # Flip from the mode in use, not a param read that may still hold the old value while a write waits on the disk.
-    mode = apply_experimental_toggle(self.params, self.CP, CS, started, current=self.experimental_mode)
+    # Automatic speed: the hold switches nothing and saves nothing (common/bogpilot_autospeed.py); the handler stays.
+    mode = apply_experimental_toggle(self.params, self.CP, CS, started, current=self.experimental_mode,
+                                     automatic=automatic_speed(self.CP))
     if mode is not None:
       pending = getattr(self, "experimental_pending", None)
       if pending is not None:

@@ -850,6 +850,9 @@ struct SelfdriveState {
 
   # configurable driving settings
   personality @11 :LongitudinalPersonality;
+  # BogPilot: kept as a normal field (openpilot 1.0 moved it to the deprecated group). Same number, same wire format.
+  # True while automatic speed (model-driven speed) is the mode, see common/bogpilot_autospeed.py.
+  experimentalMode @10 :Bool;
 
   enum AudibleAlert {
     none @0;
@@ -893,7 +896,6 @@ struct SelfdriveState {
 
   deprecated :group {
     alertSound @8 :Car.CarControl.HUDControl.AudibleAlert;
-    experimentalMode @10 :Bool;
   }
 }
 

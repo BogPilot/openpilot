@@ -20,6 +20,7 @@ from openpilot.selfdrive.controls.lib.ap1_planning import (
   Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE, AP1, AP1_X, PREAP,
 )
 from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
+from openpilot.common.bogpilot_autospeed import automatic_speed
 from openpilot.selfdrive.controls.lib.comfort_regen import ComfortRegen
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import CurveArbiter, ModelClock
 try:  # optional Gas/Brake consumers: import/init failure falls back to the stock planner
@@ -118,7 +119,8 @@ class LongitudinalPlanner:
     except Exception:
       cloudlog.exception("BogPilot comfort regen unavailable at init; stock planner behaviour")
       self.comfort_regen = ComfortRegen(None, dt, enabled=False)
-    self.experimental = False
+    self.automatic_speed = automatic_speed(CP)
+    self.experimental = self.automatic_speed
     self.allow_throttle = True
     # AP1 allowThrottle smoothing (tesla_ap1/throttle_gate.py): Model S, and Model X with openpilot longitudinal; None otherwise.
     self.throttle_cut = 0.0
@@ -197,9 +199,13 @@ class LongitudinalPlanner:
       if self.long_accel is not None:  # init failure was already logged once
         cloudlog.exception("BogPilot Gas/Brake settings unavailable; stock acceleration behaviour")
       conditional, profile_limits, action_delay = False, None, self.CP.longitudinalActuatorDelay
-    # Fallback Speed = Experimental Mode: the SLC-derived flag REPLACES the manual flag (0.9.7 controlsd.py:811-812);
-    # no override -> the manual flag unchanged (stock path). CEM (conditional) still ORs in as in 0.9.7.
-    experimental = self.speed_control.resolve_experimental(sm['selfdriveState'].experimentalMode) or conditional
+    # Automatic speed (common/bogpilot_autospeed.py): the model always adds its candidate, with or without the Speed Limit
+    # Controller, so an SLC fallback cannot switch it off. With the switch off: the SLC fallback flag replaces the published
+    # flag (0.9.7 controlsd.py:811-812), no override leaves it unchanged, and CEM (conditional) still ORs in as in 0.9.7.
+    if self.automatic_speed:
+      experimental = True
+    else:
+      experimental = self.speed_control.resolve_experimental(sm['selfdriveState'].experimentalMode) or conditional
     self.experimental = bool(experimental)
 
     # Curve speed control (AP1, Pre-AP pedal in FULL): one curve candidate (a_curve) plus a cap on positive cruise accel.

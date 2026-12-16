@@ -59,6 +59,11 @@ class SlowParams:
     self.put_bool(key, value, block)
 
 
+# These tests cover the manual Chill / Experimental switch, i.e. automatic speed switched off
+# (common/bogpilot_autospeed.py AUTOMATIC_SPEED = False). The automatic-speed tests at the end pass the real function.
+AUTOMATIC_SPEED_OFF = lambda CP: False  # noqa: E731
+
+
 def car_params(fp=AP1, long=True):
   return NS(carFingerprint=fp, dashcamOnly=False, passive=False, openpilotLongitudinalControl=long, brand="tesla_ap1")
 
@@ -103,9 +108,9 @@ class SM:
 
 class Selfdrived:
   """The real selfdrived ap1_stalk_experimental / params_thread on a fake self."""
-  def __init__(self, clock, params, cp=None, started=True):
+  def __init__(self, clock, params, cp=None, started=True, auto=AUTOMATIC_SPEED_OFF):
     fake_time = NS(sleep=lambda s: None, monotonic=clock)
-    scope = {"time": fake_time}
+    scope = {"time": fake_time, "automatic_speed": auto}
     self.flip = compile_method("selfdrived/selfdrived.py", "SelfdriveD", "ap1_stalk_experimental", dict(scope))
     self.thread = compile_method("selfdrived/selfdrived.py", "SelfdriveD", "params_thread", dict(scope))
     self.obj = NS(CP=cp or car_params(), params=params, sm=SM(started), CS_prev=car_state(),
@@ -142,13 +147,13 @@ def card_stalk_statements(scope):
 
 class Card:
   """The real card stalk lines of state_update and params_thread on a fake self."""
-  def __init__(self, clock, params, cp=None, started=True):
+  def __init__(self, clock, params, cp=None, started=True, auto=AUTOMATIC_SPEED_OFF):
     fake_time = NS(sleep=lambda s: None, monotonic=clock)
     self.started = started
     self.obj = NS(CP=cp or car_params(), params=params, experimental_mode=params.get_bool("ExperimentalMode"),
                   experimental_pending=PendingExperimental(clock=clock), is_metric=True, onroad_distance_button=False,
                   preap_engage_set_limit=None, trim_persist=None, CS_prev=None)
-    scope = {"apply_experimental_toggle": apply_experimental_toggle, "time": fake_time,
+    scope = {"apply_experimental_toggle": apply_experimental_toggle, "time": fake_time, "automatic_speed": auto,
              "use_10hz_distance_button": lambda fp: False, "PREAP_ENGAGE_SET_REFRESH_S": 1.0}
     self.update = card_stalk_statements(dict(scope))
     self.thread = compile_method("car/card.py", "Car", "params_thread", dict(scope))
@@ -349,3 +354,23 @@ def test_engaged_long_pull_flips_once_mid_hold_and_release_does_nothing():
   assert out[pulse - 1][:2] == (False, False) and out[pulse][:2] == (True, True)
   assert all(out[f][:2] == (True, True) for f in range(pulse, 500))      # release at frame 350 changes nothing
   assert len(params.writes) == 1
+
+
+@pytest.mark.parametrize("long", [True, False])
+def test_automatic_speed_hold_switches_nothing(long):
+  """Automatic speed (common/bogpilot_autospeed.py): with openpilot longitudinal the published mode is always on and an
+  engaged long pull neither flips it nor saves anything; without openpilot longitudinal nothing changes either."""
+  from openpilot.common.bogpilot_autospeed import automatic_speed
+  spd = [0] * 50 + [2] * 300 + [0] * 150
+  engaged = [True] * 500
+  pulses = hold_pulses(spd, engaged)
+  assert len(pulses) == 1
+  clock = Clock()
+  params = SlowParams(clock)
+  cp = car_params(long=long)
+  sd = Selfdrived(clock, params, cp=cp, auto=automatic_speed)
+  card = Card(clock, params, cp=cp, auto=automatic_speed)
+  out = run(clock, [sd, card], 500, pulses=pulses)
+  assert all(out[f][0] is long for f in range(0, 500, 10))   # selfdrived publishes automatic speed after each params read
+  assert params.writes == []                                 # the hold saves nothing
+  assert all(v[1] is False for v in out.values())            # card's own (unused) copy never flips

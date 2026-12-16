@@ -13,6 +13,7 @@ from msgq.visionipc import VisionIpcClient
 
 
 from openpilot.common.params import Params
+from openpilot.common.bogpilot_autospeed import automatic_speed
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper, DT_CTRL
 from openpilot.common.swaglog import cloudlog
 from openpilot import jetlink_adapter
@@ -199,7 +200,7 @@ class SelfdriveD:
     self.events_prev = []
     self.logged_comm_issue = None
     self.not_running_prev = None
-    self.experimental_mode = False
+    self.experimental_mode = automatic_speed(self.CP)
     # AP1 stalk hold: published at once on the hold's frame, kept against params_thread re-reads until the saved value matches.
     self.experimental_pending = PendingExperimental()
     self.personality = self.params.get("LongitudinalPersonality", return_default=True)
@@ -603,7 +604,9 @@ class SelfdriveD:
         self.events.add(EventName.personalityChanged)
 
     # AP1 long pull/push: keep the confirmed-mode gate, but say why a hold did nothing.
-    if self.CP.brand == "tesla_ap1" and (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle):
+    # Automatic speed: the hold has no mode to switch, so it raises nothing (common/bogpilot_autospeed.py).
+    if (self.CP.brand == "tesla_ap1" and not automatic_speed(self.CP) and
+        (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle)):
       # The hold bits are the first gate of experimental_hold_unconfirmed; checking them here skips the import and the
       # deviceState lookups on the 100 Hz frames where no hold completed.
       from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_unconfirmed
@@ -739,6 +742,8 @@ class SelfdriveD:
     """
     if self.CP.brand != "tesla_ap1" or CS is self.CS_prev:
       return
+    if automatic_speed(self.CP):
+      return    # automatic speed: the model always drives speed, the hold switches nothing (common/bogpilot_autospeed.py)
     if not (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle):
       return    # first gate of experimental_hold_flips, ahead of the import and the deviceState lookups
     from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_flips
@@ -774,7 +779,9 @@ class SelfdriveD:
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
-      saved_experimental = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
+      # Automatic speed: always on with openpilot longitudinal; the saved ExperimentalMode only counts with it switched off.
+      saved_experimental = automatic_speed(self.CP) or (self.params.get_bool("ExperimentalMode") and
+                                                        self.CP.openpilotLongitudinalControl)
       pending = getattr(self, "experimental_pending", None)
       if pending is None:
         self.experimental_mode = saved_experimental

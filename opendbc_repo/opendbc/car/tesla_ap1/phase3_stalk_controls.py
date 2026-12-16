@@ -319,7 +319,7 @@ def experimental_hold_flips(params, cp, cs, started):
     return False
 
 
-def apply_experimental_toggle(params, cp, cs, started, current=None):
+def apply_experimental_toggle(params, cp, cs, started, current=None, automatic=False):
   """Actual card-side permission and persistence; never forces longitudinal.
 
   When Conditional Experimental Mode is on, the hold flips the CEStatus override
@@ -332,8 +332,13 @@ def apply_experimental_toggle(params, cp, cs, started, current=None):
   current: the caller's in-memory mode (card passes its own value). The saved param can still hold the old
   value while an earlier non blocking write is waiting on the disk, so a second hold inside that window must
   flip from what is shown, not from the file. None reads the param (older callers).
+
+  automatic: the model always drives speed (openpilot common/bogpilot_autospeed.py), so there is no mode to switch: the
+  hold writes nothing (no ExperimentalMode, no CEStatus) and returns None.
   """
   if not (getattr(cs.bogpilot, "ap1StalkPullToggle", False) or getattr(cs.bogpilot, "ap1StalkFwdToggle", False)):
+    return None
+  if automatic:
     return None
   if not (started and experimental_supported(cp) and cs.canValid
           and params.get_bool("ExperimentalModeConfirmed")):
