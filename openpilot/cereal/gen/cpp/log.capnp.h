@@ -113,10 +113,10 @@ enum class EventName_91f1992a1f77fb03: uint16_t {
   STEER_TIME_LIMIT,
   VEHICLE_SENSORS_INVALID,
   LOCATIOND_TEMPORARY_ERROR,
-  LOCATIOND_PERMANENT_ERROR,
+  LOCATIOND_PERMANENT_ERROR_D_E_P_R_E_C_A_T_E_D,
   PARAMSD_TEMPORARY_ERROR,
-  PARAMSD_PERMANENT_ERROR,
-  ACTUATORS_API_UNAVAILABLE,
+  PARAMSD_PERMANENT_ERROR_D_E_P_R_E_C_A_T_E_D,
+  ACTUATORS_API_UNAVAILABLE_D_E_P_R_E_C_A_T_E_D,
   ESP_ACTIVE,
   PERSONALITY_CHANGED,
   AEB,
@@ -132,6 +132,8 @@ enum class EventName_91f1992a1f77fb03: uint16_t {
   BIG_MODEL_FAILED,
   CAR_NOT_READY,
   USER_BOOKMARK_NOT_PAIRED,
+  STARTUP_CRUISE_CANCELED,
+  SLEEP_WARNING,
 };
 CAPNP_DECLARE_ENUM(EventName, 91f1992a1f77fb03);
 CAPNP_DECLARE_SCHEMA(d692e23d1a247d99);
@@ -291,24 +293,28 @@ enum class FaultType_cd55c07f69249798: uint16_t {
   INTERRUPT_RATE_GMLAN_D_E_P_R_E_C_A_T_E_D,
   INTERRUPT_RATE_INTERRUPTS,
   INTERRUPT_RATE_SPI_DMA,
-  INTERRUPT_RATE_SPI_CS,
-  INTERRUPT_RATE_UART1,
-  INTERRUPT_RATE_UART2,
-  INTERRUPT_RATE_UART3,
-  INTERRUPT_RATE_UART5,
-  INTERRUPT_RATE_UART_DMA,
+  SELF_TEST_CPU,
+  SELF_TEST_RAM,
+  SELF_TEST_FLASH,
+  ECC,
+  OUTPUT_READBACK,
+  DMA,
   INTERRUPT_RATE_USB,
-  INTERRUPT_RATE_TIM1,
-  INTERRUPT_RATE_TIM3,
+  CLOCK,
+  INTERRUPT_MISSING,
   REGISTER_DIVERGENT,
   INTERRUPT_RATE_KLINE_INIT,
   INTERRUPT_RATE_CLOCK_SOURCE,
   INTERRUPT_RATE_TICK,
   INTERRUPT_RATE_EXTI,
   INTERRUPT_RATE_SPI,
-  INTERRUPT_RATE_UART7,
+  ADC,
   SIREN_MALFUNCTION,
   HEARTBEAT_LOOP_WATCHDOG,
+  INTERRUPT_RATE_SOUND_DMA,
+  MPU,
+  TIMER,
+  SAFETY_REDUNDANCY,
 };
 CAPNP_DECLARE_ENUM(FaultType, cd55c07f69249798);
 CAPNP_DECLARE_SCHEMA(8a58adf93e5b3751);
@@ -381,12 +387,13 @@ enum class AudibleAlert_e9e600c8b9e6b62d: uint16_t {
   DISENGAGE,
   REFUSE,
   WARNING_SOFT,
-  WARNING_IMMEDIATE,
+  WARNING_IMMEDIATE_SYSTEM,
   PROMPT,
   PROMPT_REPEAT,
   PROMPT_DISTRACTED,
   PRE_ALERT,
   COMPLETE,
+  WARNING_IMMEDIATE_USER,
 };
 CAPNP_DECLARE_ENUM(AudibleAlert, e9e600c8b9e6b62d);
 CAPNP_DECLARE_SCHEMA(dbe58b96d2d1ac61);
@@ -620,6 +627,7 @@ enum class MonitoringPolicy_fc59c1779c0b5d25: uint16_t {
 };
 CAPNP_DECLARE_ENUM(MonitoringPolicy, fc59c1779c0b5d25);
 CAPNP_DECLARE_SCHEMA(e00d55cd16ef95ac);
+CAPNP_DECLARE_SCHEMA(82aa055a81ecaf04);
 CAPNP_DECLARE_SCHEMA(fea3f4cb7265dd75);
 CAPNP_DECLARE_SCHEMA(d33df88c8626ec40);
 CAPNP_DECLARE_SCHEMA(f35f5f0c8b6ed5fc);
@@ -2672,11 +2680,27 @@ struct DriverMonitoringState::VisionPolicyState {
   class Reader;
   class Builder;
   class Pipeline;
+  struct AlwaysOnSleep;
   struct DistractedTypes;
   struct Pose;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(e00d55cd16ef95ac, 1, 2)
+    CAPNP_DECLARE_STRUCT_HEADER(e00d55cd16ef95ac, 1, 3)
+    #if !CAPNP_LITE
+    static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
+    #endif  // !CAPNP_LITE
+  };
+};
+
+struct DriverMonitoringState::VisionPolicyState::AlwaysOnSleep {
+  AlwaysOnSleep() = delete;
+
+  class Reader;
+  class Builder;
+  class Pipeline;
+
+  struct _capnpPrivate {
+    CAPNP_DECLARE_STRUCT_HEADER(82aa055a81ecaf04, 2, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -3266,8 +3290,8 @@ struct Event {
     UPLOADER_STATE_D_E_P_R_E_C_A_T_E_D,
     PERIPHERAL_STATE,
     PANDA_STATES,
-    NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D,
-    NAV_ROUTE_D_E_P_R_E_C_A_T_E_D,
+    NAV_INSTRUCTION,
+    NAV_ROUTE,
     NAV_THUMBNAIL_D_E_P_R_E_C_A_T_E_D,
     ERROR_LOG_MESSAGE,
     NARROW_ROAD_ENCODE_DATA,
@@ -8189,8 +8213,6 @@ public:
 
   inline bool getEngageable() const;
 
-  inline bool getExperimentalMode() const;
-
   inline  ::cereal::LongitudinalPersonality getPersonality() const;
 
   inline  ::cereal::CarControl::HUDControl::VisualAlert getAlertHudVisual() const;
@@ -8267,9 +8289,6 @@ public:
   inline bool getEngageable();
   inline void setEngageable(bool value);
 
-  inline bool getExperimentalMode();
-  inline void setExperimentalMode(bool value);
-
   inline  ::cereal::LongitudinalPersonality getPersonality();
   inline void setPersonality( ::cereal::LongitudinalPersonality value);
 
@@ -8325,6 +8344,8 @@ public:
 
   inline  ::cereal::CarControl::HUDControl::AudibleAlert getAlertSound() const;
 
+  inline bool getExperimentalMode() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -8355,6 +8376,9 @@ public:
 
   inline  ::cereal::CarControl::HUDControl::AudibleAlert getAlertSound();
   inline void setAlertSound( ::cereal::CarControl::HUDControl::AudibleAlert value);
+
+  inline bool getExperimentalMode();
+  inline void setExperimentalMode(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -11840,8 +11864,6 @@ public:
 
   inline bool getAllowBrake() const;
 
-  inline float getAccelBoost() const;
-
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -11926,9 +11948,6 @@ public:
 
   inline bool getAllowBrake();
   inline void setAllowBrake(bool value);
-
-  inline float getAccelBoost();
-  inline void setAccelBoost(float value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -12030,6 +12049,8 @@ public:
   inline bool getCommIssue() const;
 
   inline  ::cereal::LongitudinalPersonality getPersonality() const;
+
+  inline float getAccelBoost() const;
 
 private:
   ::capnp::_::StructReader _reader;
@@ -12152,6 +12173,9 @@ public:
 
   inline  ::cereal::LongitudinalPersonality getPersonality();
   inline void setPersonality( ::cereal::LongitudinalPersonality value);
+
+  inline float getAccelBoost();
+  inline void setAccelBoost(float value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -19201,6 +19225,10 @@ public:
 
   inline  ::int8_t getLockoutCount() const;
 
+  inline bool getLockoutUntilRestart() const;
+
+  inline  ::int8_t getSleepAlert1Count() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -19286,6 +19314,12 @@ public:
   inline  ::int8_t getLockoutCount();
   inline void setLockoutCount( ::int8_t value);
 
+  inline bool getLockoutUntilRestart();
+  inline void setLockoutUntilRestart(bool value);
+
+  inline  ::int8_t getSleepAlert1Count();
+  inline void setSleepAlert1Count( ::int8_t value);
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -19351,6 +19385,9 @@ public:
 
   inline  ::int8_t getUncertainOffroadAlertPercent() const;
 
+  inline bool hasAlwaysOnSleep() const;
+  inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader getAlwaysOnSleep() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -19411,6 +19448,13 @@ public:
   inline  ::int8_t getUncertainOffroadAlertPercent();
   inline void setUncertainOffroadAlertPercent( ::int8_t value);
 
+  inline bool hasAlwaysOnSleep();
+  inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder getAlwaysOnSleep();
+  inline void setAlwaysOnSleep( ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader value);
+  inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder initAlwaysOnSleep();
+  inline void adoptAlwaysOnSleep(::capnp::Orphan< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>&& value);
+  inline ::capnp::Orphan< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep> disownAlwaysOnSleep();
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -19431,6 +19475,93 @@ public:
 
   inline  ::cereal::DriverMonitoringState::VisionPolicyState::DistractedTypes::Pipeline getDistractedTypes();
   inline  ::cereal::DriverMonitoringState::VisionPolicyState::Pose::Pipeline getPose();
+  inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Pipeline getAlwaysOnSleep();
+private:
+  ::capnp::AnyPointer::Pipeline _typeless;
+  friend class ::capnp::PipelineHook;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+};
+#endif  // !CAPNP_LITE
+
+class DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader {
+public:
+  typedef AlwaysOnSleep Reads;
+
+  Reader() = default;
+  inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
+
+  inline ::capnp::MessageSize totalSize() const {
+    return _reader.totalSize().asPublic();
+  }
+
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const {
+    return ::capnp::_::structString(_reader, *_capnpPrivate::brand());
+  }
+#endif  // !CAPNP_LITE
+
+  inline bool getWarning() const;
+
+  inline  ::uint32_t getValidCount() const;
+
+  inline  ::uint32_t getCooldownCount() const;
+
+private:
+  ::capnp::_::StructReader _reader;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::List;
+  friend class ::capnp::MessageBuilder;
+  friend class ::capnp::Orphanage;
+};
+
+class DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder {
+public:
+  typedef AlwaysOnSleep Builds;
+
+  Builder() = delete;  // Deleted to discourage incorrect usage.
+                       // You can explicitly initialize to nullptr instead.
+  inline Builder(decltype(nullptr)) {}
+  inline explicit Builder(::capnp::_::StructBuilder base): _builder(base) {}
+  inline operator Reader() const { return Reader(_builder.asReader()); }
+  inline Reader asReader() const { return *this; }
+
+  inline ::capnp::MessageSize totalSize() const { return asReader().totalSize(); }
+#if !CAPNP_LITE
+  inline ::kj::StringTree toString() const { return asReader().toString(); }
+#endif  // !CAPNP_LITE
+
+  inline bool getWarning();
+  inline void setWarning(bool value);
+
+  inline  ::uint32_t getValidCount();
+  inline void setValidCount( ::uint32_t value);
+
+  inline  ::uint32_t getCooldownCount();
+  inline void setCooldownCount( ::uint32_t value);
+
+private:
+  ::capnp::_::StructBuilder _builder;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::ToDynamic_;
+  friend class ::capnp::Orphanage;
+  template <typename, ::capnp::Kind>
+  friend struct ::capnp::_::PointerHelpers;
+};
+
+#if !CAPNP_LITE
+class DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Pipeline {
+public:
+  typedef AlwaysOnSleep Pipelines;
+
+  inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
+  inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
+      : _typeless(kj::mv(typeless)) {}
+
 private:
   ::capnp::AnyPointer::Pipeline _typeless;
   friend class ::capnp::PipelineHook;
@@ -19461,6 +19592,8 @@ public:
   inline bool getEye() const;
 
   inline bool getPhone() const;
+
+  inline bool getSleep() const;
 
 private:
   ::capnp::_::StructReader _reader;
@@ -19498,6 +19631,9 @@ public:
 
   inline bool getPhone();
   inline void setPhone(bool value);
+
+  inline bool getSleep();
+  inline void setSleep(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -23096,13 +23232,13 @@ public:
   inline bool hasPandaStates() const;
   inline  ::capnp::List< ::cereal::PandaState,  ::capnp::Kind::STRUCT>::Reader getPandaStates() const;
 
-  inline bool isNavInstructionDEPRECATED() const;
-  inline bool hasNavInstructionDEPRECATED() const;
-  inline  ::cereal::NavInstruction::Reader getNavInstructionDEPRECATED() const;
+  inline bool isNavInstruction() const;
+  inline bool hasNavInstruction() const;
+  inline  ::cereal::NavInstruction::Reader getNavInstruction() const;
 
-  inline bool isNavRouteDEPRECATED() const;
-  inline bool hasNavRouteDEPRECATED() const;
-  inline  ::cereal::NavRoute::Reader getNavRouteDEPRECATED() const;
+  inline bool isNavRoute() const;
+  inline bool hasNavRoute() const;
+  inline  ::cereal::NavRoute::Reader getNavRoute() const;
 
   inline bool isNavThumbnailDEPRECATED() const;
   inline bool hasNavThumbnailDEPRECATED() const;
@@ -24059,21 +24195,21 @@ public:
   inline void adoptPandaStates(::capnp::Orphan< ::capnp::List< ::cereal::PandaState,  ::capnp::Kind::STRUCT>>&& value);
   inline ::capnp::Orphan< ::capnp::List< ::cereal::PandaState,  ::capnp::Kind::STRUCT>> disownPandaStates();
 
-  inline bool isNavInstructionDEPRECATED();
-  inline bool hasNavInstructionDEPRECATED();
-  inline  ::cereal::NavInstruction::Builder getNavInstructionDEPRECATED();
-  inline void setNavInstructionDEPRECATED( ::cereal::NavInstruction::Reader value);
-  inline  ::cereal::NavInstruction::Builder initNavInstructionDEPRECATED();
-  inline void adoptNavInstructionDEPRECATED(::capnp::Orphan< ::cereal::NavInstruction>&& value);
-  inline ::capnp::Orphan< ::cereal::NavInstruction> disownNavInstructionDEPRECATED();
+  inline bool isNavInstruction();
+  inline bool hasNavInstruction();
+  inline  ::cereal::NavInstruction::Builder getNavInstruction();
+  inline void setNavInstruction( ::cereal::NavInstruction::Reader value);
+  inline  ::cereal::NavInstruction::Builder initNavInstruction();
+  inline void adoptNavInstruction(::capnp::Orphan< ::cereal::NavInstruction>&& value);
+  inline ::capnp::Orphan< ::cereal::NavInstruction> disownNavInstruction();
 
-  inline bool isNavRouteDEPRECATED();
-  inline bool hasNavRouteDEPRECATED();
-  inline  ::cereal::NavRoute::Builder getNavRouteDEPRECATED();
-  inline void setNavRouteDEPRECATED( ::cereal::NavRoute::Reader value);
-  inline  ::cereal::NavRoute::Builder initNavRouteDEPRECATED();
-  inline void adoptNavRouteDEPRECATED(::capnp::Orphan< ::cereal::NavRoute>&& value);
-  inline ::capnp::Orphan< ::cereal::NavRoute> disownNavRouteDEPRECATED();
+  inline bool isNavRoute();
+  inline bool hasNavRoute();
+  inline  ::cereal::NavRoute::Builder getNavRoute();
+  inline void setNavRoute( ::cereal::NavRoute::Reader value);
+  inline  ::cereal::NavRoute::Builder initNavRoute();
+  inline void adoptNavRoute(::capnp::Orphan< ::cereal::NavRoute>&& value);
+  inline ::capnp::Orphan< ::cereal::NavRoute> disownNavRoute();
 
   inline bool isNavThumbnailDEPRECATED();
   inline bool hasNavThumbnailDEPRECATED();
@@ -31702,6 +31838,7 @@ inline typename SelfdriveState::Deprecated::Pipeline SelfdriveState::Pipeline::g
 }
 #endif  // !CAPNP_LITE
 inline typename SelfdriveState::Deprecated::Builder SelfdriveState::Builder::initDeprecated() {
+  _builder.setDataField<bool>(::capnp::bounded<19>() * ::capnp::ELEMENTS, 0);
   _builder.setDataField< ::uint16_t>(::capnp::bounded<4>() * ::capnp::ELEMENTS, 0);
   return typename SelfdriveState::Deprecated::Builder(_builder);
 }
@@ -31717,20 +31854,6 @@ inline bool SelfdriveState::Builder::getEngageable() {
 inline void SelfdriveState::Builder::setEngageable(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<18>() * ::capnp::ELEMENTS, value);
-}
-
-inline bool SelfdriveState::Reader::getExperimentalMode() const {
-  return _reader.getDataField<bool>(
-      ::capnp::bounded<19>() * ::capnp::ELEMENTS);
-}
-
-inline bool SelfdriveState::Builder::getExperimentalMode() {
-  return _builder.getDataField<bool>(
-      ::capnp::bounded<19>() * ::capnp::ELEMENTS);
-}
-inline void SelfdriveState::Builder::setExperimentalMode(bool value) {
-  _builder.setDataField<bool>(
-      ::capnp::bounded<19>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::cereal::LongitudinalPersonality SelfdriveState::Reader::getPersonality() const {
@@ -31787,6 +31910,20 @@ inline  ::cereal::CarControl::HUDControl::AudibleAlert SelfdriveState::Deprecate
 inline void SelfdriveState::Deprecated::Builder::setAlertSound( ::cereal::CarControl::HUDControl::AudibleAlert value) {
   _builder.setDataField< ::cereal::CarControl::HUDControl::AudibleAlert>(
       ::capnp::bounded<4>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool SelfdriveState::Deprecated::Reader::getExperimentalMode() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<19>() * ::capnp::ELEMENTS);
+}
+
+inline bool SelfdriveState::Deprecated::Builder::getExperimentalMode() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<19>() * ::capnp::ELEMENTS);
+}
+inline void SelfdriveState::Deprecated::Builder::setExperimentalMode(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<19>() * ::capnp::ELEMENTS, value);
 }
 
 inline typename ControlsState::Deprecated::Reader ControlsState::Reader::getDeprecated() const {
@@ -36868,6 +37005,7 @@ inline typename LongitudinalPlan::Deprecated::Builder LongitudinalPlan::Builder:
   _builder.setDataField< ::uint32_t>(::capnp::bounded<16>() * ::capnp::ELEMENTS, 0);
   _builder.setDataField< ::uint32_t>(::capnp::bounded<17>() * ::capnp::ELEMENTS, 0);
   _builder.setDataField< ::uint16_t>(::capnp::bounded<40>() * ::capnp::ELEMENTS, 0);
+  _builder.setDataField< ::uint32_t>(::capnp::bounded<21>() * ::capnp::ELEMENTS, 0);
   _builder.getPointerField(::capnp::bounded<0>() * ::capnp::POINTERS).clear();
   _builder.getPointerField(::capnp::bounded<1>() * ::capnp::POINTERS).clear();
   _builder.getPointerField(::capnp::bounded<2>() * ::capnp::POINTERS).clear();
@@ -37125,20 +37263,6 @@ inline bool LongitudinalPlan::Builder::getAllowBrake() {
 inline void LongitudinalPlan::Builder::setAllowBrake(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<14>() * ::capnp::ELEMENTS, value);
-}
-
-inline float LongitudinalPlan::Reader::getAccelBoost() const {
-  return _reader.getDataField<float>(
-      ::capnp::bounded<21>() * ::capnp::ELEMENTS);
-}
-
-inline float LongitudinalPlan::Builder::getAccelBoost() {
-  return _builder.getDataField<float>(
-      ::capnp::bounded<21>() * ::capnp::ELEMENTS);
-}
-inline void LongitudinalPlan::Builder::setAccelBoost(float value) {
-  _builder.setDataField<float>(
-      ::capnp::bounded<21>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool LongitudinalPlan::Deprecated::Reader::getLateralValid() const {
@@ -37586,6 +37710,20 @@ inline  ::cereal::LongitudinalPersonality LongitudinalPlan::Deprecated::Builder:
 inline void LongitudinalPlan::Deprecated::Builder::setPersonality( ::cereal::LongitudinalPersonality value) {
   _builder.setDataField< ::cereal::LongitudinalPersonality>(
       ::capnp::bounded<40>() * ::capnp::ELEMENTS, value);
+}
+
+inline float LongitudinalPlan::Deprecated::Reader::getAccelBoost() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<21>() * ::capnp::ELEMENTS);
+}
+
+inline float LongitudinalPlan::Deprecated::Builder::getAccelBoost() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<21>() * ::capnp::ELEMENTS);
+}
+inline void LongitudinalPlan::Deprecated::Builder::setAccelBoost(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<21>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool UiPlan::Reader::hasPosition() const {
@@ -48344,6 +48482,34 @@ inline void DriverMonitoringState::Builder::setLockoutCount( ::int8_t value) {
       ::capnp::bounded<10>() * ::capnp::ELEMENTS, value);
 }
 
+inline bool DriverMonitoringState::Reader::getLockoutUntilRestart() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline bool DriverMonitoringState::Builder::getLockoutUntilRestart() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::Builder::setLockoutUntilRestart(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::int8_t DriverMonitoringState::Reader::getSleepAlert1Count() const {
+  return _reader.getDataField< ::int8_t>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+
+inline  ::int8_t DriverMonitoringState::Builder::getSleepAlert1Count() {
+  return _builder.getDataField< ::int8_t>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::Builder::setSleepAlert1Count( ::int8_t value) {
+  _builder.setDataField< ::int8_t>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS, value);
+}
+
 inline  ::int8_t DriverMonitoringState::VisionPolicyState::Reader::getAwarenessPercent() const {
   return _reader.getDataField< ::int8_t>(
       ::capnp::bounded<0>() * ::capnp::ELEMENTS);
@@ -48506,6 +48672,87 @@ inline void DriverMonitoringState::VisionPolicyState::Builder::setUncertainOffro
       ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
 }
 
+inline bool DriverMonitoringState::VisionPolicyState::Reader::hasAlwaysOnSleep() const {
+  return !_reader.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS).isNull();
+}
+inline bool DriverMonitoringState::VisionPolicyState::Builder::hasAlwaysOnSleep() {
+  return !_builder.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS).isNull();
+}
+inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader DriverMonitoringState::VisionPolicyState::Reader::getAlwaysOnSleep() const {
+  return ::capnp::_::PointerHelpers< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>::get(_reader.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS));
+}
+inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder DriverMonitoringState::VisionPolicyState::Builder::getAlwaysOnSleep() {
+  return ::capnp::_::PointerHelpers< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>::get(_builder.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS));
+}
+#if !CAPNP_LITE
+inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Pipeline DriverMonitoringState::VisionPolicyState::Pipeline::getAlwaysOnSleep() {
+  return  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Pipeline(_typeless.getPointerField(2));
+}
+#endif  // !CAPNP_LITE
+inline void DriverMonitoringState::VisionPolicyState::Builder::setAlwaysOnSleep( ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader value) {
+  ::capnp::_::PointerHelpers< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>::set(_builder.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS), value);
+}
+inline  ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder DriverMonitoringState::VisionPolicyState::Builder::initAlwaysOnSleep() {
+  return ::capnp::_::PointerHelpers< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>::init(_builder.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS));
+}
+inline void DriverMonitoringState::VisionPolicyState::Builder::adoptAlwaysOnSleep(
+    ::capnp::Orphan< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>&& value) {
+  ::capnp::_::PointerHelpers< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>::adopt(_builder.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS), kj::mv(value));
+}
+inline ::capnp::Orphan< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep> DriverMonitoringState::VisionPolicyState::Builder::disownAlwaysOnSleep() {
+  return ::capnp::_::PointerHelpers< ::cereal::DriverMonitoringState::VisionPolicyState::AlwaysOnSleep>::disown(_builder.getPointerField(
+      ::capnp::bounded<2>() * ::capnp::POINTERS));
+}
+
+inline bool DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader::getWarning() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline bool DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder::getWarning() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder::setWarning(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint32_t DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader::getValidCount() const {
+  return _reader.getDataField< ::uint32_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint32_t DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder::getValidCount() {
+  return _builder.getDataField< ::uint32_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder::setValidCount( ::uint32_t value) {
+  _builder.setDataField< ::uint32_t>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint32_t DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Reader::getCooldownCount() const {
+  return _reader.getDataField< ::uint32_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint32_t DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder::getCooldownCount() {
+  return _builder.getDataField< ::uint32_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::VisionPolicyState::AlwaysOnSleep::Builder::setCooldownCount( ::uint32_t value) {
+  _builder.setDataField< ::uint32_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
 inline bool DriverMonitoringState::VisionPolicyState::DistractedTypes::Reader::getPose() const {
   return _reader.getDataField<bool>(
       ::capnp::bounded<0>() * ::capnp::ELEMENTS);
@@ -48546,6 +48793,20 @@ inline bool DriverMonitoringState::VisionPolicyState::DistractedTypes::Builder::
 inline void DriverMonitoringState::VisionPolicyState::DistractedTypes::Builder::setPhone(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool DriverMonitoringState::VisionPolicyState::DistractedTypes::Reader::getSleep() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+
+inline bool DriverMonitoringState::VisionPolicyState::DistractedTypes::Builder::getSleep() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::VisionPolicyState::DistractedTypes::Builder::setSleep(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
 }
 
 inline float DriverMonitoringState::VisionPolicyState::Pose::Reader::getPitch() const {
@@ -56088,109 +56349,109 @@ inline ::capnp::Orphan< ::capnp::List< ::cereal::PandaState,  ::capnp::Kind::STR
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
-inline bool Event::Reader::isNavInstructionDEPRECATED() const {
-  return which() == Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D;
+inline bool Event::Reader::isNavInstruction() const {
+  return which() == Event::NAV_INSTRUCTION;
 }
-inline bool Event::Builder::isNavInstructionDEPRECATED() {
-  return which() == Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D;
+inline bool Event::Builder::isNavInstruction() {
+  return which() == Event::NAV_INSTRUCTION;
 }
-inline bool Event::Reader::hasNavInstructionDEPRECATED() const {
-  if (which() != Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D) return false;
+inline bool Event::Reader::hasNavInstruction() const {
+  if (which() != Event::NAV_INSTRUCTION) return false;
   return !_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline bool Event::Builder::hasNavInstructionDEPRECATED() {
-  if (which() != Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D) return false;
+inline bool Event::Builder::hasNavInstruction() {
+  if (which() != Event::NAV_INSTRUCTION) return false;
   return !_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline  ::cereal::NavInstruction::Reader Event::Reader::getNavInstructionDEPRECATED() const {
-  KJ_IREQUIRE((which() == Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D),
+inline  ::cereal::NavInstruction::Reader Event::Reader::getNavInstruction() const {
+  KJ_IREQUIRE((which() == Event::NAV_INSTRUCTION),
               "Must check which() before get()ing a union member.");
   return ::capnp::_::PointerHelpers< ::cereal::NavInstruction>::get(_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline  ::cereal::NavInstruction::Builder Event::Builder::getNavInstructionDEPRECATED() {
-  KJ_IREQUIRE((which() == Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D),
+inline  ::cereal::NavInstruction::Builder Event::Builder::getNavInstruction() {
+  KJ_IREQUIRE((which() == Event::NAV_INSTRUCTION),
               "Must check which() before get()ing a union member.");
   return ::capnp::_::PointerHelpers< ::cereal::NavInstruction>::get(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::setNavInstructionDEPRECATED( ::cereal::NavInstruction::Reader value) {
+inline void Event::Builder::setNavInstruction( ::cereal::NavInstruction::Reader value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D);
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_INSTRUCTION);
   ::capnp::_::PointerHelpers< ::cereal::NavInstruction>::set(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), value);
 }
-inline  ::cereal::NavInstruction::Builder Event::Builder::initNavInstructionDEPRECATED() {
+inline  ::cereal::NavInstruction::Builder Event::Builder::initNavInstruction() {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D);
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_INSTRUCTION);
   return ::capnp::_::PointerHelpers< ::cereal::NavInstruction>::init(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::adoptNavInstructionDEPRECATED(
+inline void Event::Builder::adoptNavInstruction(
     ::capnp::Orphan< ::cereal::NavInstruction>&& value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D);
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_INSTRUCTION);
   ::capnp::_::PointerHelpers< ::cereal::NavInstruction>::adopt(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
 }
-inline ::capnp::Orphan< ::cereal::NavInstruction> Event::Builder::disownNavInstructionDEPRECATED() {
-  KJ_IREQUIRE((which() == Event::NAV_INSTRUCTION_D_E_P_R_E_C_A_T_E_D),
+inline ::capnp::Orphan< ::cereal::NavInstruction> Event::Builder::disownNavInstruction() {
+  KJ_IREQUIRE((which() == Event::NAV_INSTRUCTION),
               "Must check which() before get()ing a union member.");
   return ::capnp::_::PointerHelpers< ::cereal::NavInstruction>::disown(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
 
-inline bool Event::Reader::isNavRouteDEPRECATED() const {
-  return which() == Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D;
+inline bool Event::Reader::isNavRoute() const {
+  return which() == Event::NAV_ROUTE;
 }
-inline bool Event::Builder::isNavRouteDEPRECATED() {
-  return which() == Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D;
+inline bool Event::Builder::isNavRoute() {
+  return which() == Event::NAV_ROUTE;
 }
-inline bool Event::Reader::hasNavRouteDEPRECATED() const {
-  if (which() != Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D) return false;
+inline bool Event::Reader::hasNavRoute() const {
+  if (which() != Event::NAV_ROUTE) return false;
   return !_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline bool Event::Builder::hasNavRouteDEPRECATED() {
-  if (which() != Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D) return false;
+inline bool Event::Builder::hasNavRoute() {
+  if (which() != Event::NAV_ROUTE) return false;
   return !_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS).isNull();
 }
-inline  ::cereal::NavRoute::Reader Event::Reader::getNavRouteDEPRECATED() const {
-  KJ_IREQUIRE((which() == Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D),
+inline  ::cereal::NavRoute::Reader Event::Reader::getNavRoute() const {
+  KJ_IREQUIRE((which() == Event::NAV_ROUTE),
               "Must check which() before get()ing a union member.");
   return ::capnp::_::PointerHelpers< ::cereal::NavRoute>::get(_reader.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline  ::cereal::NavRoute::Builder Event::Builder::getNavRouteDEPRECATED() {
-  KJ_IREQUIRE((which() == Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D),
+inline  ::cereal::NavRoute::Builder Event::Builder::getNavRoute() {
+  KJ_IREQUIRE((which() == Event::NAV_ROUTE),
               "Must check which() before get()ing a union member.");
   return ::capnp::_::PointerHelpers< ::cereal::NavRoute>::get(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::setNavRouteDEPRECATED( ::cereal::NavRoute::Reader value) {
+inline void Event::Builder::setNavRoute( ::cereal::NavRoute::Reader value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D);
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_ROUTE);
   ::capnp::_::PointerHelpers< ::cereal::NavRoute>::set(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), value);
 }
-inline  ::cereal::NavRoute::Builder Event::Builder::initNavRouteDEPRECATED() {
+inline  ::cereal::NavRoute::Builder Event::Builder::initNavRoute() {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D);
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_ROUTE);
   return ::capnp::_::PointerHelpers< ::cereal::NavRoute>::init(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
 }
-inline void Event::Builder::adoptNavRouteDEPRECATED(
+inline void Event::Builder::adoptNavRoute(
     ::capnp::Orphan< ::cereal::NavRoute>&& value) {
   _builder.setDataField<Event::Which>(
-      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D);
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, Event::NAV_ROUTE);
   ::capnp::_::PointerHelpers< ::cereal::NavRoute>::adopt(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS), kj::mv(value));
 }
-inline ::capnp::Orphan< ::cereal::NavRoute> Event::Builder::disownNavRouteDEPRECATED() {
-  KJ_IREQUIRE((which() == Event::NAV_ROUTE_D_E_P_R_E_C_A_T_E_D),
+inline ::capnp::Orphan< ::cereal::NavRoute> Event::Builder::disownNavRoute() {
+  KJ_IREQUIRE((which() == Event::NAV_ROUTE),
               "Must check which() before get()ing a union member.");
   return ::capnp::_::PointerHelpers< ::cereal::NavRoute>::disown(_builder.getPointerField(
       ::capnp::bounded<0>() * ::capnp::POINTERS));
