@@ -652,8 +652,11 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     sm = ui_state.sm
     now = time.monotonic()
     # lane changes: the stock alert draws its own turn-signal arrows; the stock turn intent (its filters run on the
-    # lane-change events) is drawn over the personality button
-    self._turn_intent._update_state()
+    # lane-change events) is drawn over the personality button. openpilot 1.0's comma four HUD has no turn intent
+    # widget: without one there is no arrow (never a crash).
+    ti = getattr(self, "_turn_intent", None)
+    if ti is not None:
+      ti._update_state()
     # three-bar gauge, shown under the same pedal display toggles as the wide layout's pedal bars
     pol, rec = self._bp_c4_extras.get(bool(getattr(ui_state, "has_longitudinal_control", False)))
     self.bp_c4_rec = bool(rec)
@@ -800,9 +803,10 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
         lay.update(C4P.paint_jetlink_icon(jetlink, ox, oy))
       except Exception:
         cloudlog.exception("comma 4 Jetlink icon failed")
-    ti = self._turn_intent
-    lay.update(C4P.paint_turn_intent(ti._txt_turn_intent_left, ti._txt_turn_intent_right, ti._turn_intent_direction,
-                                     ti._turn_intent_alpha_filter.x, ti._turn_intent_rotation_filter.x, ox, oy))
+    ti = getattr(self, "_turn_intent", None)        # none on openpilot 1.0: no arrow
+    if ti is not None:
+      lay.update(C4P.paint_turn_intent(ti._txt_turn_intent_left, ti._txt_turn_intent_right, ti._turn_intent_direction,
+                                       ti._turn_intent_alpha_filter.x, ti._turn_intent_rotation_filter.x, ox, oy))
 
   def _bp_c4_alert(self, alert_shown):
     """(alert zone or None, userPrompt) for the stock alert on screen this frame (full-screen alerts cover everything
@@ -848,8 +852,8 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
         keepouts.append(C4.nogps_rect())
       if getattr(self, "bp_c4_jetlink", JETLINK.HIDDEN) != JETLINK.HIDDEN:
         keepouts.append(C4.jetlink_rect())
-      ti = self._turn_intent
-      if ti._turn_intent_alpha_filter.x > 1e-2:
+      ti = getattr(self, "_turn_intent", None)      # none on openpilot 1.0: no arrow, no keepout
+      if ti is not None and ti._turn_intent_alpha_filter.x > 1e-2:
         keepouts.append(C4.turn_intent_bbox(ti._turn_intent_rotation_filter.x))
       zone, side_mode = self._bp_c4_alert(alert_shown)
       self.bp_c4_lead_layout = C4P.paint_leads(leads, v_ego, keepouts, zone, side_mode, ox, oy)

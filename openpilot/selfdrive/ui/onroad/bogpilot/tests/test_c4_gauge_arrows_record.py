@@ -61,7 +61,7 @@ class TestNoCustomArrows(unittest.TestCase):
       self.assertFalse(hasattr(C4, name), name)
     self.assertFalse(hasattr(C4P, "paint_arrow"))
 
-  def render_lane_change(self, direction):
+  def render_lane_change(self, direction, with_turn_intent=True):
     from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
     painted = []
 
@@ -71,7 +71,9 @@ class TestNoCustomArrows(unittest.TestCase):
             _turn_intent_alpha_filter=NS(x=1.0), _turn_intent_rotation_filter=NS(x=0.0))
     hud = NS(bp_c4_layout={}, _can_draw_top_icons=False, _show_wheel_critical=False, bp_c4_gauge=object(),
              _bp_c4_personality=lambda: (NS(personality=1), False), _bp_c4_border=lambda *a: None,
-             _bp_c4_pill_inputs=lambda: None, _turn_intent=ti)
+             _bp_c4_pill_inputs=lambda: None)
+    if with_turn_intent:
+      hud._turn_intent = ti
     names = ("paint_pill", "paint_gauge", "paint_personality_button", "paint_turn_intent", "paint_lead_box",
              "paint_speed_label", "paint_leads", "paint_record_button")
     with mock.patch.multiple(C4P, **{n: rec(n) for n in names}), \
@@ -87,6 +89,12 @@ class TestNoCustomArrows(unittest.TestCase):
       self.assertEqual(drawn, ["paint_personality_button", "paint_turn_intent"])
       self.assertFalse([k for k in hud.bp_c4_layout if "arrow" in str(k)])
       self.assertNotIn("arrow_dir", hud.bp_c4_layout)
+
+  def test_openpilot_1_0_hud_without_turn_intent_draws_no_arrow_and_does_not_crash(self):
+    # openpilot 1.0's comma four HUD has no turn intent widget: the layer skips it (no arrow, no keepout, no exception)
+    for direction in (-1, 0, 1):
+      _, painted = self.render_lane_change(direction, with_turn_intent=False)
+      self.assertNotIn("paint_turn_intent", [n for n, _ in painted])
 
   def test_mici_hud_has_no_arrow_state(self):
     import inspect
