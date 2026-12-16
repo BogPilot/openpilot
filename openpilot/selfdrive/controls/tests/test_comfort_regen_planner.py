@@ -64,3 +64,23 @@ def test_setting_default_on_for_ap1_and_mpc_gap_is_stock(monkeypatch):
   monkeypatch.setattr(rb, "_read_regen_comfort_file", lambda: "")
   p = LongitudinalPlanner(ap1_cp(), init_v=V)
   assert p.comfort_regen.enabled and p.ap1_plan.comfort_brake == 2.5
+
+
+def test_automatic_speed_keeps_comfort_regen_on_every_legacy_tesla(monkeypatch):
+  """Automatic speed (driving model always drives speed): the comfort layer is on by default on AP1 Model S, AP1 Model X
+  and Pre-AP with openpilot longitudinal, and it still runs last, after the e2e candidate is arbitrated."""
+  import opendbc.car.tesla_ap1.regen_brake as rb
+  from opendbc.car.tesla_ap1.interface import CarInterface as Ap1Interface
+  monkeypatch.setattr(rb, "_read_regen_comfort_file", lambda: "")
+  for fp in ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"):
+    cp = Ap1Interface.get_non_essential_params(fp)
+    cp.openpilotLongitudinalControl = True
+    p = LongitudinalPlanner(cp, init_v=V)
+    assert p.automatic_speed and p.experimental and p.comfort_regen.enabled, fp
+    cp.openpilotLongitudinalControl = False
+    assert not LongitudinalPlanner(cp, init_v=V).comfort_regen.enabled, fp
+  rec = []
+  p = new_planner(True)
+  drive(p, lambda i: (95.0 - 3.0 * i * 0.05, V - 3.0), record=rec)
+  assert p.experimental                                  # e2e candidate was in the arbitration on every tick
+  assert any(b < a - 0.05 for a, b in rec), "comfort layer never acted under automatic speed"
