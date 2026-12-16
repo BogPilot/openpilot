@@ -18,11 +18,16 @@ public:
     return name;
   }
 
-  // This branch runs only on a comma 3: any other model aborts here (release-tici hardware.h get_device_type()
-  // also lists tizi and mici, which are dropped on purpose; see docs/tesla/DIVERGENCES_C3.md).
+  // This branch runs only on a comma 3, and on the test branch a comma 3X: any other model aborts here (release-tici
+  // hardware.h get_device_type() also lists tizi and mici; mici is dropped on purpose, tizi only comes back with
+  // C3_TIZI_TEST_BRANCH, see device_id.h and docs/tesla/DIVERGENCES_C3.md).
   static cereal::InitData::DeviceType get_device_type() {
     static const std::map<std::string, cereal::InitData::DeviceType> device_map = {
       {"tici", cereal::InitData::DeviceType::TICI},
+#if C3_TIZI_TEST_BRANCH
+      // test branch only (bp-dual-test): the comma 3X; get_name() only returns "tizi" when this flag is on
+      {"tizi", cereal::InitData::DeviceType::TIZI},
+#endif
     };
     static const cereal::InitData::DeviceType type = []() {
       const auto it = device_map.find(get_name());

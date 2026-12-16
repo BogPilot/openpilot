@@ -24,6 +24,7 @@ static int matrix() {
     {"tici-x", S("comma tici-x\0", 13)}, {"double space", S("comma  tici\0", 12)}, {"case", S("Comma Tici\0", 11)},
     {"embedded nul", S("comma\0tici\0", 11)}, {"pc", S("Dell Inc. OptiPlex\0", 19)}, {"unknown", S("unknown device\0", 15)},
     {"leading garbage", S("xcomma tici\0", 12)}, {"inside longer", S("a comma tici b\0", 15)},
+    {"tizi2", S("comma tizi2\0", 12)}, {"tizi case", S("Comma Tizi\0", 11)}, {"tizi double space", S("comma  tizi\0", 12)},
     {"oversized", "comma tici" + std::string(300, '\0')},
   };
   for (const auto &a : accepted) {
@@ -33,8 +34,16 @@ static int matrix() {
   for (const auto &r : refused) {
     if (c3::is_tici_model(r.second)) std::printf("accepted but must refuse: %s\n", r.first.c_str());
     CHECK(!c3::is_tici_model(r.second));
+    if (r.first == "tizi") continue;  // checked below: named only on the test branch
+    CHECK(!c3::is_tizi_test_model(r.second));
     CHECK(c3::name_from_model(r.second).empty());
   }
+  // test branch (C3_TIZI_TEST_BRANCH, default 1): the exact comma 3X model is named "tizi"; with the flag off it is ""
+  for (const auto &t : {S("comma tizi\0", 11), std::string("comma tizi"), S(" comma tizi\n", 12)}) {
+    CHECK(c3::is_tizi_test_model(t) == (C3_TIZI_TEST_BRANCH != 0));
+    CHECK(c3::name_from_model(t) == (C3_TIZI_TEST_BRANCH ? "tizi" : ""));
+  }
+  std::printf("tizi flag %d\n", C3_TIZI_TEST_BRANCH);
   CHECK(std::strcmp(c3::MODEL_PATH, "/sys/firmware/devicetree/base/model") == 0);
   std::printf(failures ? "matrix FAILED\n" : "matrix ok\n");
   return failures ? 1 : 0;
