@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(CXX is None, reason="no C++ compiler")
 def built(tmp_path_factory):
   out = tmp_path_factory.mktemp("installer_build")
   exe = out / "installer_test"
-  subprocess.run([CXX, "-std=c++17", "-DINSTALLER_TEST", "-DC3_TIZI_TEST_BRANCH=0", "-DBRANCH=\"bogpilot-tesla-c3\"", str(INSTALLER / "installer.cc"),
+  subprocess.run([CXX, "-std=c++17", "-DINSTALLER_TEST", "-DC3_TIZI_TEST_BRANCH=0", "-DBRANCH=\"bp-dual-test\"", str(INSTALLER / "installer.cc"),
                   "-o", str(exe)], check=True, capture_output=True, text=True, timeout=600)
   logic = out / "test_installer_logic"
   subprocess.run([CXX, "-std=c++17", f"-I{INSTALLER}", str(INSTALLER / "tests/test_installer_logic.cc"), "-o", str(logic)],
@@ -78,7 +78,7 @@ def test_refused_even_when_an_install_already_exists(built, tmp_path):
 def test_tici_goes_on_to_download(built, tmp_path):
   r, git_calls, log, root = _run(built, tmp_path, b"comma tici\x00")
   assert "refused" not in log
-  assert "clone" in git_calls and "bogpilot-tesla-c3" in git_calls
+  assert "clone" in git_calls and "bp-dual-test" in git_calls
   assert "https://github.com/BogPilot/openpilot.git" in git_calls
   # the fake git fails, so the installer reports a download failure and nothing is installed
   assert r.returncode == 1 and "Download failed" in r.stdout

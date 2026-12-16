@@ -1,4 +1,4 @@
-"""Test branch only (bogpilot-tesla-c3-tizi-test): the comma 3X is accepted by the launcher and installer gates, the comma 3
+"""Test branch only (bp-dual-test): the comma 3X is accepted by the launcher and installer gates, the comma 3
 behaves as before, and nothing else is widened. Host only: fake model file, fake git, no device."""
 import ast
 import os
@@ -102,7 +102,7 @@ def installer_exe(tmp_path_factory):
     pytest.skip("no C++ compiler")
   out = tmp_path_factory.mktemp("tizi_installer")
   exe = out / "installer_test"
-  subprocess.run([CXX, "-std=c++17", "-DINSTALLER_TEST", '-DBRANCH="bogpilot-tesla-c3-tizi-test"', str(INSTALLER / "installer.cc"), "-o", str(exe)],
+  subprocess.run([CXX, "-std=c++17", "-DINSTALLER_TEST", '-DBRANCH="bp-dual-test"', str(INSTALLER / "installer.cc"), "-o", str(exe)],
                  check=True, capture_output=True, text=True, timeout=600)
   return exe
 
@@ -123,7 +123,7 @@ def weston_exe(tmp_path_factory):
   if CXX is None:
     pytest.skip("no C++ compiler")
   exe = tmp_path_factory.mktemp("tizi_weston") / "installer_weston_test"
-  subprocess.run([CXX, "-std=c++17", "-Wall", "-Werror", "-DINSTALLER_TEST", '-DBRANCH="bogpilot-tesla-c3-tizi-test"', f"-I{INSTALLER}",
+  subprocess.run([CXX, "-std=c++17", "-Wall", "-Werror", "-DINSTALLER_TEST", '-DBRANCH="bp-dual-test"', f"-I{INSTALLER}",
                   str(INSTALLER / "installer_c3_weston.cc"), "-o", str(exe)], check=True, capture_output=True, text=True, timeout=600)
   return exe
 
@@ -141,7 +141,7 @@ def weston_exe_flag_off(tmp_path_factory):
 def test_drm_installer_goes_on_to_download_on_a_comma_3x(installer_exe, tmp_path):
   r, git_calls, log, root = refusal._run((installer_exe, None), tmp_path, b"comma tizi\x00")
   assert "refused" not in log and "device=tizi" in log
-  assert "clone" in git_calls and "bogpilot-tesla-c3-tizi-test" in git_calls
+  assert "clone" in git_calls and "bp-dual-test" in git_calls
   assert r.returncode == 1 and "Download failed" in r.stdout  # the fake git fails; nothing is installed
   assert not (root / "data/continue.sh").exists()
 

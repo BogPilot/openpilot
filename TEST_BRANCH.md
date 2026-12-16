@@ -1,4 +1,4 @@
-# TEST BRANCH: comma 3X on the comma 3 AGNOS set (bogpilot-tesla-c3-tizi-test)
+# TEST BRANCH: comma 3X on the comma 3 AGNOS set (bp-dual-test)
 
 This branch exists only to try the comma 3 branch's AGNOS install path (AGNOS 18.4 userspace with the 12.8 `abl` and
 `boot`) on a comma 3X. It is never released, never packaged and never merged into `bogpilot-tesla-c3`.

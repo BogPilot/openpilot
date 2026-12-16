@@ -35,7 +35,7 @@ NET_DOWN_GIT = ('#!/bin/sh\necho "$*" >> "{log}"\ncase " $* " in *" clone "*|*" 
 @pytest.fixture(scope="module")
 def exe(tmp_path_factory):
   out = tmp_path_factory.mktemp("weston_installer") / "installer_weston_test"
-  subprocess.run([CXX, "-std=c++17", "-Wall", "-Werror", "-DINSTALLER_TEST", "-DC3_TIZI_TEST_BRANCH=0", "-DBRANCH=\"bogpilot-tesla-c3\"",
+  subprocess.run([CXX, "-std=c++17", "-Wall", "-Werror", "-DINSTALLER_TEST", "-DC3_TIZI_TEST_BRANCH=0", "-DBRANCH=\"bp-dual-test\"",
                   f"-I{INSTALLER}", str(SOURCE), "-o", str(out)], check=True, capture_output=True, text=True, timeout=600)
   return out
 
@@ -74,10 +74,10 @@ def test_non_tici_refused_before_download(exe, tmp_path, model):
 def test_tici_waits_for_time_then_retries_the_clone_and_fails_cleanly(exe, tmp_path):
   r, calls, log, root = run(exe, tmp_path)
   assert "device=tici variant=weston-0.10" in log
-  assert "https://github.com/BogPilot/openpilot.git bogpilot-tesla-c3" in log
+  assert "https://github.com/BogPilot/openpilot.git bp-dual-test" in log
   assert "waiting for network time" in r.stdout
   clones = [c for c in calls.splitlines() if " clone " in f" {c} "]
-  assert len(clones) == 3 and all("--single-branch --depth=1" in c and "-b bogpilot-tesla-c3" in c for c in clones)
+  assert len(clones) == 3 and all("--single-branch --depth=1" in c and "-b bp-dual-test" in c for c in clones)
   assert all("http.lowSpeedLimit=1024" in c for c in clones)
   assert r.returncode == 1 and "Download failed" in r.stdout and "/data/bogpilot_installer.log" in r.stdout
   assert not (root / "data/continue.sh").exists() and not (root / "data/tmppilot").exists()
@@ -91,7 +91,7 @@ def test_successful_install_moves_into_place_and_writes_continue(exe, tmp_path):
   assert (root / "data/openpilot/.git").is_dir() and not (root / "data/tmppilot").exists()
   cont = root / "data/continue.sh"
   assert cont.is_file() and cont.stat().st_mode & 0o111 and "launch_openpilot.sh" in cont.read_text()
-  assert "checkout -B bogpilot-tesla-c3 origin/bogpilot-tesla-c3" in calls
+  assert "checkout -B bp-dual-test origin/bp-dual-test" in calls
 
 
 @needs_cxx
@@ -100,10 +100,10 @@ def test_factory_cache_fetches_only_our_branch_then_falls_back_to_a_clone(exe, t
     (root / "data/openpilot").mkdir(parents=True)
     (root / "data/.openpilot_cache").write_text("")
   r, calls, log, root = run(exe, tmp_path, git=NET_DOWN_GIT, setup=cache)
-  assert "cached path: fetching only bogpilot-tesla-c3" in log
+  assert "cached path: fetching only bp-dual-test" in log
   fetches = [c for c in calls.splitlines() if " fetch " in f" {c} "]
-  assert len(fetches) == 2 and all("+refs/heads/bogpilot-tesla-c3:refs/remotes/origin/bogpilot-tesla-c3" in c for c in fetches)
-  assert "remote set-branches origin bogpilot-tesla-c3" in calls
+  assert len(fetches) == 2 and all("+refs/heads/bp-dual-test:refs/remotes/origin/bp-dual-test" in c for c in fetches)
+  assert "remote set-branches origin bp-dual-test" in calls
   assert "cached path failed, falling back to a clean clone" in log
   assert (root / "data/openpilot").is_dir()  # the old install stays until a download succeeds
 

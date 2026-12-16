@@ -14,7 +14,7 @@ Rules enforced here (each one has a host test with a fake abctl):
   4. Only the inactive slot is ever written or marked unbootable.
   5. Every retry loop is bounded.
 
-TEST BRANCH ONLY (bogpilot-tesla-c3-tizi-test, see TEST_BRANCH.md): TIZI_TEST_BRANCH is True here, so a comma 3X
+TEST BRANCH ONLY (bp-dual-test, see TEST_BRANCH.md): TIZI_TEST_BRANCH is True here, so a comma 3X
 (model "comma tizi") is also accepted. For it, rule 2 changes to "start from any AGNOS version that booted, flash
 the inactive slot once": a 3X cannot be at stock 12.8, so the stock-firmware test would always refuse. Because the
 old slot may reflash on every boot after a fallback, one swap attempt is recorded in a marker file under /data

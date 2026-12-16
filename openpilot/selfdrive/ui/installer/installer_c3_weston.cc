@@ -44,7 +44,7 @@ std::string get_str(std::string const s) {
 }
 
 #ifndef BRANCH
-#define BRANCH "bogpilot-tesla-c3"
+#define BRANCH "bp-dual-test"
 #endif
 
 // Leave some extra space so the URL and branch can be patched in the binary

@@ -15,10 +15,10 @@ if GetOption('extras') and arch == "comma_arm64":
   raylib_libs = common + ["raylib_comma", "GLESv2", "EGL", "gbm", "drm"]
 
   # BogPilot installers: the git URL is in installer.cc, the branch is set here.
-  # comma 3 branch: only this branch's installer. This one uses the raylib comma DRM backend (display from AGNOS
+  # comma 3 / comma 3X test branch: only this branch's installer. This one uses the raylib comma DRM backend (display from AGNOS
   # magic), so it is for AGNOS 14 and newer, e.g. setup run again after the AGNOS 18.4 update.
   installers = [
-    ("bogpilot_c3", "bogpilot-tesla-c3"),
+    ("bogpilot_dual", "bp-dual-test"),
   ]
 
   cont = raylib_env.Command("installer/continue_openpilot.o", "installer/continue_openpilot.sh",
@@ -52,7 +52,7 @@ if GetOption('extras') and arch == "comma_arm64":
     weston_env['LIBPATH'] += [str(weston_dir / "lib")]
     weston_env['LINKFLAGS'].append('-Wl,-strip-debug')
     weston_libs = common + ["raylib", "GLESv2", "wayland-client", "wayland-egl", "EGL"]
-    weston_defines = {'BRANCH': "'\"bogpilot-tesla-c3\"'"}
+    weston_defines = {'BRANCH': "'\"bp-dual-test\"'"}
     obj = weston_env.Object("installer/installers/installer_bogpilot_c3_weston.o", ["installer/installer_c3_weston.cc"],
                             CPPDEFINES=weston_defines)
     f = weston_env.Program("installer/installers/installer_bogpilot_c3_weston", [obj, cont, inter], LIBS=weston_libs)

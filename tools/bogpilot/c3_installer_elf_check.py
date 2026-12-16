@@ -25,7 +25,7 @@ SHT_GNU_VERNEED = 0x6FFFFFFE
 DT_NEEDED = 1
 
 GIT_URL = "https://github.com/BogPilot/openpilot.git"
-BRANCH = "bogpilot-tesla-c3"
+BRANCH = "bp-dual-test"
 
 PROFILES = {
   "weston": {"need": ("libwayland-client.so", "libwayland-egl.so"), "forbid": ("libdrm.so", "libgbm.so")},

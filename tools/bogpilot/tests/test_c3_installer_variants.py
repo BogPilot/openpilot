@@ -29,7 +29,7 @@ def _list_tail(node):
 
 
 def test_only_this_branch_installer_is_built():
-  assert ast.literal_eval(_assign("installers")) == [("bogpilot_c3", "bogpilot-tesla-c3")]
+  assert ast.literal_eval(_assign("installers")) == [("bogpilot_dual", "bp-dual-test")]
 
 
 def test_drm_variant_libraries_unchanged():
@@ -41,7 +41,7 @@ def test_weston_variant_links_wayland_not_drm():
   assert libs == ["raylib", "GLESv2", "wayland-client", "wayland-egl", "EGL"]
   assert not {"drm", "gbm", "raylib_comma"} & set(libs)
   defines = ast.literal_eval(_assign("weston_defines"))
-  assert defines == {"BRANCH": "'\"bogpilot-tesla-c3\"'"}  # its source is installer_c3_weston.cc
+  assert defines == {"BRANCH": "'\"bp-dual-test\"'"}  # its source is installer_c3_weston.cc
 
 
 def test_weston_variant_is_opt_in():
@@ -54,7 +54,7 @@ def test_weston_variant_is_opt_in():
 @pytest.mark.parametrize("define,variant", [(None, "drm"), ("-DINSTALLER_WESTON=1", "weston")])
 def test_variant_is_logged(tmp_path, define, variant):
   exe = tmp_path / "inst"
-  cmd = [CXX, "-std=c++17", "-DINSTALLER_TEST", "-DBRANCH=\"bogpilot-tesla-c3\"", str(INSTALLER / "installer.cc"), "-o", str(exe)]
+  cmd = [CXX, "-std=c++17", "-DINSTALLER_TEST", "-DBRANCH=\"bp-dual-test\"", str(INSTALLER / "installer.cc"), "-o", str(exe)]
   if define:
     cmd.insert(1, define)
   subprocess.run(cmd, check=True, capture_output=True, timeout=600)

@@ -1,4 +1,4 @@
-"""Test branch only (bogpilot-tesla-c3-tizi-test): a comma 3X is accepted by the flasher, a comma 3 behaves as before.
+"""Test branch only (bp-dual-test): a comma 3X is accepted by the flasher, a comma 3 behaves as before.
 
 Host tests against fake partitions, downloads and abctl. Nothing touches a real device."""
 import os
