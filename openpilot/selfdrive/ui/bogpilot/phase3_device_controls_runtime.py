@@ -49,6 +49,15 @@ def screen_brightness(store, onroad: bool, stock: float, attention: bool = False
   return float(value)
 
 
+def manual_brightness(store, onroad: bool) -> bool:
+  """A manual Screen Brightness is in effect (not Auto): its percent is the real backlight level, with no floor, so
+  0% onroad ("screen off while driving") turns the backlight off."""
+  if not screen_enabled(store):
+    return False
+  key = "ScreenBrightnessOnroad" if onroad else "ScreenBrightness"
+  return _number(store, key, 101, 0 if onroad else 1, 101) != 101
+
+
 def screen_awake(store, ignition: bool, timed_out: bool, pc: bool, attention: bool = False) -> bool:
   """Standby Mode may sleep while ignition is on after interactive timeout; alerts/PC always wake."""
   if pc or attention or not timed_out:

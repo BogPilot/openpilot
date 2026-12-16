@@ -345,6 +345,7 @@ from openpilot.selfdrive.ui.bogpilot.phase3_device_controls_runtime import (
   screen_brightness as bp_screen_brightness,
   screen_awake as bp_screen_awake,
   screen_enabled as bp_screen_enabled,
+  manual_brightness as bp_manual_brightness,
 )
 
 class Device:
@@ -428,10 +429,16 @@ class Device:
 
       clipped_brightness = float(np.interp(clipped_brightness, [0, 1], [BRIGHTNESS_MIN, 100]))
 
-    clipped_brightness = bp_screen_brightness(bp_device_store(), ui_state.started, clipped_brightness, self._bp_attention())
+    store = bp_device_store()
+    clipped_brightness = bp_screen_brightness(store, ui_state.started, clipped_brightness, self._bp_attention())
     brightness = self._brightness_filter.update(clipped_brightness)
-    gui_app.set_dim(1 - brightness / BACKLIGHT_MIN)
-    brightness = round(max(brightness, BACKLIGHT_MIN))
+    if bp_manual_brightness(store, ui_state.started):
+      # BogPilot: a manual brightness is the real backlight level (no 1.0 floor or software dim), so 0% turns it off
+      gui_app.set_dim(0.0)
+      brightness = round(brightness)
+    else:
+      gui_app.set_dim(1 - brightness / BACKLIGHT_MIN)
+      brightness = round(max(brightness, BACKLIGHT_MIN))
     if not self._awake:
       brightness = 0
 
