@@ -19,8 +19,11 @@ credit comma.ai) with its single embedded font and only the raylib calls that in
 Wayland raylib of that era, plus the same BogPilot logic from `installer_logic.h` (network-time wait, shallow
 single-branch clone or factory-cache fetch of only our branch, stall detection and retries, error screen and
 `/data/bogpilot_installer.log`, boot background). It logs `variant=weston-0.10`. Both clone
-`https://github.com/BogPilot/openpilot.git` at `bogpilot-tesla-c3`, and refuse every device but the comma 3 before
-downloading anything. Host tests: `tools/bogpilot/tests/test_c3_installer_weston.py` (compiled with `-DINSTALLER_TEST`,
+`https://github.com/BogPilot/openpilot.git` at `bogpilot-tesla-c3`, and these two sources refuse every device but the
+comma 3 before downloading anything. That refusal belongs to installers built from these sources only; the host does not
+guarantee it (see the host section below). The refusal that always applies, whichever installer cloned the branch, is
+the branch's own start-up gate (`c3_require_tici` in `launch_env.sh`, `require_tici` in the manager and in
+`agnos.py`). Host tests: `tools/bogpilot/tests/test_c3_installer_weston.py` (compiled with `-DINSTALLER_TEST`,
 fake git). Check a build with:
 
 ```
@@ -44,27 +47,38 @@ It passes `c3_installer_elf_check.py --profile weston` (aarch64 PIE, highest gli
 (`openpilot/selfdrive/ui/.gitignore` ignores `installer/installers/*`); the binary is not installed or booted anywhere.
 
 ## Install routes
+No installer installs AGNOS. An installer only clones this branch; the branch moves the device to its own AGNOS on
+first start. Testers must never be told to pre-flash AGNOS 12.8.
+
 - Fallback, works without any change on our side: on the setup screen choose Custom Software and type
   `BogPilot/bogpilot-tesla-c3`. Setup expands it to `https://installer.comma.ai/BogPilot/bogpilot-tesla-c3`; comma's host
   returns its own Wayland-era installer for AGNOS 13 and older, with our repository and branch patched in. It has no
   device refusal, no retries and no install log; the branch's own start-up guard still refuses other devices.
-- Primary, not live yet: `https://installer.bogpilot.app/bogpilot-tesla-c3`. Today that path returns 404.
+- Primary: `https://installer.bogpilot.app/bogpilot-tesla-c3`. The host change is prepared but not deployed; today that
+  path returns 404.
 
-## What the installer.bogpilot.app host change needs (not done)
+## What the installer.bogpilot.app host change needs (prepared, not deployed)
+The prepared files are the current `bogpilot-tesla-alpha` installers from that host (one `drm`, one `weston`) with
+only the branch name changed to `bogpilot-tesla-c3`; the repository URL is unchanged. They are not built from this
+branch's installer sources, so the host gives no device refusal of its own. Other devices are refused by the branch's
+start-up gate after the clone.
+
 1. A new path `/bogpilot-tesla-c3` only. The existing paths stay as they are.
-2. Choose the file by the `User-Agent: AGNOSSetup-<version>` header that setup sends:
-   - version 13 or older (including 12.8): serve the `weston` variant;
-   - version 14 or newer (including 18.4): serve the `drm` variant;
-   - no `AGNOSSetup-` user agent (a browser): serve no installer (a short text page is enough).
-   The response must vary by user agent (`Vary: User-Agent`) so caches do not mix the two.
-3. Refuse other devices when setup says what it is: newer setup sends `X-openpilot-device-type`; if it is present and
-   is not `tici`, answer HTTP 409 with a one-line message (setup shows the 409 body to the user). Stock comma 3 setup
-   (0.10.0 on AGNOS 12.8) does not send this header, so a missing header must not be refused; the installer's own
-   check covers that case.
+2. Choose the file by the `User-Agent` header (setup sends `AGNOSSetup-<version>`), the same way as the existing paths:
+   - `AGNOSSetup-` with a version below 14 (including 12.8 and 13): serve the `weston` file;
+   - `AGNOSSetup-` with version 14 or newer (including 18.4): serve the `drm` file;
+   - anything else: serve the `drm` file. That covers a browser, curl, a bare `AGNOSSetup` with no version, and no
+     `User-Agent` at all.
+   Every response carries `Vary: User-Agent` so caches do not mix the two files.
+3. No device check on the host. The host never answers HTTP 409 for `X-openpilot-device-type` (or anything else)
+   unless that is asked for later, and a missing device-type header is never refused. Stock comma 3 setup (0.10.0 on
+   AGNOS 12.8) does not send that header at all.
 4. Publish the sha256 of both served files next to the release, and run the ELF check on the exact served bytes.
 5. Verify after the change, from any computer (no device): fetch the path with user agents `AGNOSSetup-12.8`, `-13`,
-   `-14` and `-18.4`, each with device type `tici`, `tizi`, `mici` and none. Expected: 12.8 and 13 get the `weston`
-   file, 14 and 18.4 get the `drm` file, `tizi` and `mici` get 409, none gets the file for its version, a browser
-   gets no ELF.
+   `-14` and `-18.4`, each with device type `tici`, `tizi`, `mici` and none; then with a browser user agent, a bare
+   `AGNOSSetup`, an empty `User-Agent` and curl. Expected: 12.8 and 13 get the `weston` file and 14 and 18.4 get the
+   `drm` file, whatever the device type (`tizi` and `mici` still get the file for their user agent); the browser,
+   bare `AGNOSSetup`, empty `User-Agent` and curl get the `drm` file. Every answer is 200 with `Vary: User-Agent`;
+   no device-type header produces a 409.
 
 Nothing in this branch changes the host.

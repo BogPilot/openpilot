@@ -85,6 +85,9 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_rc_package_updater.py`: "Packaging: updater script and gated updater prebuilts".
 - `SConstruct`: `DIVERGENCES_C3_camera_ar0231.md` (camerad build) and the "Panda (F4)" entries.
 - `docs/tici/AGNOS_C3.md`: AGNOS work: see "Per-feature divergence files".
+- `openpilot/selfdrive/assets/training/step9.png`: "First-boot Improve Driver Monitoring page removed".
+- `openpilot/selfdrive/ui/layouts/onboarding.py`: "First-boot Improve Driver Monitoring page removed".
+- `openpilot/selfdrive/ui/tests/test_onboarding_training_pages.py`: "First-boot Improve Driver Monitoring page removed".
 - `docs/tici/ROLLBACK.md`: AGNOS work: see "Per-feature divergence files".
 - `openpilot/common/hardware/comma/agnos.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`; the `userdata_30` row: "AGNOS: userdata_30 row in the composed all-partitions list".
@@ -866,3 +869,19 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   `test_c3_agnos_any_start.py` (earlier and newer starts, fallback holds, other devices refused),
   `test_c3_agnos_flash.py`, `tools/bogpilot/tests/test_c3_launch_swap_marker.py` (record retired or kept).
 - Credits: written for this branch; update rule as bogpilot-tesla-alpha, no code copied.
+
+## First-boot Improve Driver Monitoring page removed
+- Platforms: comma 3 only. The comma four (mici) onboarding is unchanged.
+- Reference behavior: bogpilot-tesla `openpilot/selfdrive/ui/layouts/onboarding.py` shows a training page
+  (`openpilot/selfdrive/assets/training/step9.png`) that asks whether to share driver-monitoring camera data; a tap on
+  that page writes `RecordFront`.
+- Our behavior: the page image is removed and the training guide has one tap area per remaining image (18 pages; the
+  gap at step9 is intentional, images load by a numeric sort). Step taps never write `RecordFront`. Finishing real
+  first-boot onboarding sets `RecordFront` to No unless `RecordFrontLock` is set. The Settings toggle can still turn
+  cabin camera recording on later.
+- Why: the first-boot data-sharing question is not asked on this branch; cabin camera recording stays off until it is
+  turned on in Settings.
+- Safety-relevant: no driving code. Driver monitoring itself is unchanged; only the recording choice moves to Settings.
+- Tests: `openpilot/selfdrive/ui/tests/test_onboarding_training_pages.py` (one tap area per image, page gone, step taps
+  never write `RecordFront`, `RecordFront` off after onboarding and not forced each boot).
+- Credits: written for this branch.
