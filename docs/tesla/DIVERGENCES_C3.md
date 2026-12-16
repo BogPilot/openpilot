@@ -61,7 +61,8 @@ across directories). Each line names the entry that explains the change.
 - `docs/tesla/DIVERGENCES_C3_launch_tici.md`: comma 3 launch scripts and NVMe mount, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`: AR0231 camera, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad F4 USB gate, see "Per-feature divergence files".
-- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`.
+- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`; `C3_SWAP_MARKER`, "AGNOS start point: forward from the running AGNOS, one recorded swap attempt".
+- `tools/bogpilot/tests/test_c3_launch_swap_marker.py`: "AGNOS start point: forward from the running AGNOS, one recorded swap attempt".
 - `openpilot/common/hardware/comma/device_id.h`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/hardware.h`: device identification, `DIVERGENCES_C3_device_id.md`.
@@ -257,10 +258,14 @@ ION builds. Release-artifact gate: pending.
   12.8, where weston owns the display and there is no `magic`, so that updater cannot draw the AGNOS update progress.
   Stock comma 3 (`release-tici` `system/hardware/tici/updater`) is a Wayland client for weston.
 - Our behavior: the old zipapp is renamed `updater_magic` (bytes unchanged), the stock comma 3 updater is added as
-  `updater_weston` (bytes unchanged), and `updater` is a new 30-line bash wrapper written for this branch: it requires
-  exactly two arguments, runs `updater_weston` when `weston-ready` is active and `updater_magic` otherwise (including
-  when `systemctl` is missing), passes the arguments through with `exec`, and exits 1 without running anything on bad
-  arguments or a missing or non-executable updater. The path called by `launch_chffrplus.sh` is unchanged.
+  `updater_weston` (bytes unchanged), and `updater` is a bash wrapper written for this branch that picks what the
+  running AGNOS can draw, as bogpilot-tesla-alpha does: `updater_weston` when `weston-ready` is active and it is
+  runnable, else `updater_magic` when `pyray` imports and it is runnable, else `agnos.py --swap` directly (with
+  `agnos_progress.py` reading its log when PyQt5 imports) and a reboot only when `agnos.py` exits 0. Even-numbered tries
+  (`C3_AGNOS_TRY`, passed by `c3_agnos_update.sh`) use the direct path, so a screen updater that cannot run on the
+  starting AGNOS does not use up the bounded tries. It requires exactly two arguments. Every path runs this branch's
+  `agnos.py`, so every flash still goes through the comma 3 checks. The path called by `launch_chffrplus.sh` is
+  unchanged.
 - Why: without it the first boot on stock 12.8 shows no update progress, or the update never starts.
 - Safety-relevant: device bring-up only (which updater UI runs during the AGNOS install); no driving code. What gets
   flashed is decided by `agnos.py` and the manifest, not by this wrapper.
@@ -819,10 +824,33 @@ ION builds. Release-artifact gate: pending.
   the library is rebuilt for AGNOS 18.4 from it. Until then a read of a new key raises on a device, so this tree is not
   for a device before that rebuild. (2) The README keeps its comma 3 section. (3) The comma 3 installer list is kept.
   (4) The AGNOS update keeps the bounded comma 3 path ("Bounded AGNOS updater loop at first boot"): every flash goes
-  through the comma 3 checks and the updater wrapper, which picks the weston updater on AGNOS 12.8, so the direct
-  `agnos.py --swap` path is not taken; `agnos_progress.py` is in the tree but not called. The first-boot status screen
+  through the comma 3 checks. The updater wrapper now has the same direct `agnos.py --swap` fallback with
+  `agnos_progress.py`, but inside the bounded loop and through this branch's `agnos.py` (see "AGNOS update screen on
+  stock AGNOS 12.8 (updater wrapper)"). This tree's `agnos_progress.py` is the older copy without the panel rotation
+  handling, so its screen may be rotated on an earlier AGNOS (display only). The first-boot status screen
   and the Jetlink boot hook from the same file are taken, after the comma 3 device check.
 - Why: the newer-AGNOS library does not run on AGNOS 18.4; a direct swap would skip the comma 3 flash checks that pin
   the 12.8 abl and boot.
 - Safety-relevant: no change to control. The skipped launch path is flash safety.
 - Tests: `tools/bogpilot/tests/test_c3_divergence_report.py`, the comma 3 launch tests (`test_c3_*`).
+
+## AGNOS start point: forward from the running AGNOS, one recorded swap attempt
+- Platforms: comma 3 only.
+- Reference behavior: bogpilot-tesla-alpha and bogpilot-rollback update AGNOS from whatever version is running, with no
+  start-point check. This branch used to flash only from stock AGNOS 12.8 with the 12.8 abl and boot running, which
+  refused comma 3 devices on 12.6 and 9.1.
+- Our behavior: `c3_preflight.start_decision` returns "already" for 18.4 with the 12.8 abl and boot running, "flash" for
+  any readable `/VERSION` that is not newer than 18.4 (whatever abl and boot are running), and refuses a newer or
+  unreadable version before any write. Before `--set_active`, `agnos.py` records one swap attempt in
+  `/data/log/agnos_c3_swap_attempted` (`C3_SWAP_MARKER` in `launch_env.sh`); while it exists every flash and swap is
+  refused, and `launch_chffrplus.sh` renames it once the target AGNOS has booted. The device gate, pinned manifest,
+  inactive-slot writes, full read-back, checked `--set_active` and bounded tries are unchanged. Only
+  `comma tici` passes.
+- Why: the target slot gets the complete pinned set, so it does not depend on the old chain; the same pinned set
+  has installed from AGNOS 10.1 and booted to the UI on a comma 3X. Never downgrading from a newer AGNOS keeps the forward-only
+  rule. The record stops a fallback slot from flashing and swapping on every boot.
+- Safety-relevant: flash safety only; no driving code. A comma 3 start other than stock 12.8 is unverified on comma 3 hardware.
+- Tests: `openpilot/common/hardware/comma/tests/test_c3_preflight.py` (decision table, record),
+  `test_c3_agnos_any_start.py` (earlier starts, fallback holds, other devices refused),
+  `test_c3_agnos_flash.py`, `tools/bogpilot/tests/test_c3_launch_swap_marker.py` (record retired or kept).
+- Credits: written for this branch; update rule as bogpilot-tesla-alpha, no code copied.

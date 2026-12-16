@@ -6,8 +6,13 @@ extra packages they ship, e.g. pyserial is missing on some).
 
 Rules enforced here (each one has a host test with a fake abctl):
   1. Run only on a device whose devicetree model is exactly "comma tici".
-  2. Forward only: flash only from stock AGNOS 12.8 (running slot's abl and boot
-     equal the 12.8 images), or treat an already-composed device as done.
+  2. Forward only: flash from the AGNOS that booted when its version is not newer
+     than the target (an older AGNOS moves forward; a newer one is refused and never
+     downgraded), or treat an already-composed device (target version running with
+     the 12.8 abl and boot) as done. One swap attempt is recorded under /data before
+     the slot switch, and a recorded attempt refuses any further flash or swap, so a
+     fallback to the old slot holds instead of flashing again. The launcher retires
+     the record once the target AGNOS has booted.
   3. abctl's exit code is not trusted. --set_active succeeds only when its
      output has the success line and no failure text; the running slot is
      read back afterwards and must be unchanged (it only changes on reboot).
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 import subprocess
 import time
 
@@ -35,6 +41,9 @@ SET_ACTIVE_SUCCESS = "lun as boot lun"
 SET_ACTIVE_FAILURE = ("failed", "no such file or directory", "error")
 
 LOG_DIR = "/data/log"
+# The one recorded swap attempt. /data is shared by both slots, so it survives a fallback to the old slot.
+# Keep in step with C3_SWAP_MARKER in launch_env.sh.
+SWAP_ATTEMPT_MARKER = "/data/log/agnos_c3_swap_attempted"
 
 
 class C3SafetyError(Exception):
@@ -140,17 +149,57 @@ def set_active_checked(target_slot_number: int, runner=subprocess.run, log=None,
 
 # ---- 2. forward-only preflight ----
 
-def forward_only_decision(os_version: str, running_abl_hash: str, running_boot_hash: str,
-                          stock_version: str, stock_abl_hash: str, stock_boot_hash: str,
-                          target_version: str) -> str:
-  """'flash' from stock 12.8, 'already' when the running slot is the composed set; else raise."""
-  stock_fw = running_abl_hash == stock_abl_hash and running_boot_hash == stock_boot_hash
-  if os_version == stock_version and stock_fw:
-    return "flash"
-  if os_version == target_version and stock_fw:
+_VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){0,2}$")
+
+
+def _version_tuple(version: str) -> tuple:
+  parts = [int(x) for x in version.split(".")]
+  return tuple(parts + [0] * (3 - len(parts)))
+
+
+def start_decision(os_version: str, running_abl_hash: str, running_boot_hash: str,
+                   stock_abl_hash: str, stock_boot_hash: str, target_version: str) -> str:
+  """'already' when the running slot is the composed set, 'flash' from an AGNOS that is not newer than the target;
+  otherwise raise before anything is written.
+
+  The running slot is only ever read, never written (rule 4), so whatever it holds stays as the way back.
+  """
+  composed = running_abl_hash == stock_abl_hash and running_boot_hash == stock_boot_hash
+  if os_version == target_version and composed:
     return "already"
-  raise C3SafetyError(f"unsupported starting point (AGNOS {os_version!r}, stock abl/boot={stock_fw}): "
-                      f"flash stock AGNOS {stock_version} with flash.comma.ai first; nothing was written")
+  if not _VERSION_RE.fullmatch(os_version or ""):
+    raise C3SafetyError(f"unreadable AGNOS version {os_version!r} on the running slot; nothing was written")
+  if _version_tuple(os_version) > _version_tuple(target_version):
+    raise C3SafetyError(f"AGNOS {os_version} is newer than the target {target_version} and this branch only moves forward: "
+                        "flash stock AGNOS 12.8 with flash.comma.ai first; nothing was written")
+  return "flash"
+
+
+def require_no_prior_swap_attempt(marker: str = SWAP_ATTEMPT_MARKER) -> None:
+  """Refuse (before any write) if a swap attempt was already recorded on this device."""
+  if os.path.lexists(marker):
+    raise C3SafetyError(f"an AGNOS swap attempt was already recorded ({marker}); the old slot would flash and swap "
+                        "again on every boot. Recover the device first, then remove the record by hand. Nothing was written")
+
+
+def record_swap_attempt(marker: str = SWAP_ATTEMPT_MARKER) -> None:
+  """Create the record exclusively before the slot switch; a second attempt finds it and refuses."""
+  try:
+    os.makedirs(os.path.dirname(marker), exist_ok=True)
+  except OSError as e:
+    raise C3SafetyError(f"cannot record the AGNOS swap attempt ({e}); not switching slots") from e
+  try:
+    fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+  except FileExistsError:
+    require_no_prior_swap_attempt(marker)
+    raise
+  except OSError as e:
+    raise C3SafetyError(f"cannot record the AGNOS swap attempt ({e}); not switching slots") from e
+  try:
+    os.write(fd, (datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds") + "\n").encode())
+    os.fsync(fd)
+  finally:
+    os.close(fd)
 
 
 def read_os_version(path: str = "/VERSION") -> str:

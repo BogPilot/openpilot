@@ -58,11 +58,23 @@ script and from the background updater (`updated.py` calls
    stripped, must equal `comma tici`. Anything else, or no file, is refused before
    any write.
 2. **Pinned manifest.** The manifest must match `c3_manifest.PINNED` exactly.
-3. **Forward only.** Flash only if `/VERSION` is `12.8` and the running slot's
-   `abl` and `boot` (first `size` bytes) hash to the 12.8 images. A device already
-   on 18.4 with those two images is done (nothing written). Anything else, for
-   example AGNOS 19.9 or 18.4 with its own abl/boot, is refused with "flash stock
-   AGNOS 12.8 with flash.comma.ai first".
+3. **Forward only.** Flash from the AGNOS that booted when `/VERSION` is a
+   readable version that is not newer than the target 18.4 (for example stock
+   12.8, or an earlier 12.6, 10.1 or 9.1, whatever its abl and boot): the target
+   slot gets the complete pinned set, so it does not depend on the old chain. A
+   device on 18.4 whose running `abl` and `boot` (first `size` bytes) hash to the
+   12.8 images is done (nothing written); 18.4 with other abl/boot is flashed. An
+   AGNOS newer than 18.4 (for example 19.9) or an unreadable `/VERSION` is refused
+   with "flash stock AGNOS 12.8 with flash.comma.ai first". This update rule
+   has installed this set from AGNOS 10.1.
+3a. **One recorded swap attempt.** Right before `--set_active`, `agnos.py`
+   creates `/data/log/agnos_c3_swap_attempted` (exclusive create; it does not switch
+   slots if it cannot write it). While that file exists, every flash, verify-swap
+   and swap is refused before any write, so after a fallback to the old slot the
+   device holds instead of flashing and swapping on every boot. When the target
+   AGNOS boots, `launch_chffrplus.sh` renames it to `...booted-<UTC time>`. After a
+   fallback (or a `--set_active` that did not apply) it stays: recover with
+   flash.comma.ai (which wipes `/data`), or remove it by hand once the cause is known.
 4. **Inactive slot only.** The running slot comes from `abctl --boot_slot` and must
    be exactly `_a` or `_b`; it is re-read before `--set_unbootable`, before each
    partition and before `--set_active`. The running slot is never written or
@@ -132,8 +144,8 @@ python3 -m unittest discover -s openpilot/common/hardware/comma/tests \
 partitions (regular files), in-memory `.xz` downloads and a scripted `abctl`
 (`tests/fake_abctl.py`): happy path, half-applied set_active, unreadable slot,
 corrupted byte after writing (small image and system), power cut during system
-and resume, refusals (model, version, running boot, manifest, missing partition
-node) and the import check.
+and resume, refusals (model, newer or unreadable version, manifest, missing partition
+node), earlier-AGNOS starts and the one recorded swap attempt and the import check.
 
 ## Still needs a real comma 3
 
@@ -147,6 +159,8 @@ node) and the import check.
 - Whether ABL falls back to the old slot on its own if the new slot never reaches
   `--set_success`, and after how many tries.
 - Read-back time of the 4.7 GB system partition (done twice per swap).
+- An install from an AGNOS other than stock 12.8 (9.1, 10.1, 12.6) on a comma 3; the
+  same rule has run only on a comma 3X, from AGNOS 10.1.
 
 ## Divergences from bogpilot-tesla-fix
 
@@ -154,7 +168,10 @@ node) and the import check.
 - `agnos.json`, `all-partitions.json`: 19.9 → composed 18.4 + 12.8 abl/boot.
 - `agnos.py`: comma 3 checks above; strict slot read; partitions opened `r+b`;
   `main()` with exit codes; `from __future__ import annotations`.
-- `launch_chffrplus.sh`: bounded updater loop via `c3_agnos_update.sh`.
+- `launch_chffrplus.sh`: bounded updater loop via `c3_agnos_update.sh`; retires the
+  swap record once the target AGNOS has booted.
+- `updater`: update screen picked by what the running AGNOS can draw (weston
+  updater, raylib updater, or `agnos.py --swap` with `agnos_progress.py`).
 - `tools/bogpilot/rc_build_gate.py`, `rc_package.py` and their tests expect 18.4 in
   `launch_env.sh`. Their native build-environment checks still say 19.9; that
   changes with the 18.4 build environment.

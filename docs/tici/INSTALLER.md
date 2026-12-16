@@ -4,7 +4,7 @@ This branch is for the comma 3 only. It is in development: install it only as a 
 device to stock (see the beta tester guide, `docs/tici/BETA_TESTING.md`).
 
 ## Which installer a comma 3 needs
-A comma 3 starts from stock openpilot 0.10.0 on AGNOS 12.8. On AGNOS 12.8 the display belongs to weston, and there
+A comma 3 usually starts from stock openpilot 0.10.0 on AGNOS 12.8 (earlier AGNOS versions are also weston). On AGNOS 12.8 the display belongs to weston, and there
 is no `magic` display broker, so an installer built for AGNOS 14 and newer (raylib comma DRM backend, display from
 `magic`) cannot draw there. The setup screen downloads the installer and only checks that it is an ELF file.
 

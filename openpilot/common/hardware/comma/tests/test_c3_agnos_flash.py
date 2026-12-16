@@ -77,6 +77,7 @@ class FakeDevice:
     with open(self.version, "w") as f:
       f.write(version + "\n")
     self.logs = os.path.join(self.root, "log")
+    self.marker = os.path.join(self.root, "marker", "agnos_c3_swap_attempted")
 
     self.images, self.stream, self.rows = {}, {}, []
     for name in NAMES:
@@ -137,6 +138,7 @@ class FakeDevice:
             mock.patch.object(agnos, "STOCK_BOOT_HASH", rows["boot"]["hash_raw"]),
             mock.patch.object(agnos.requests, "get", self.fake_get),
             mock.patch.object(agnos.time, "sleep", lambda s: None),
+            mock.patch.object(agnos, "SWAP_ATTEMPT_MARKER", self.marker),
             mock.patch.object(agnos.c3.time, "sleep", lambda s: None)]
 
   def __enter__(self):
@@ -279,15 +281,20 @@ class TestRefusals(unittest.TestCase):
       self.assertEqual(b.downloads, [])
       self.assertEqual(b.abctl.count("--set_unbootable"), 0)
 
-  def test_not_stock_12_8(self):
-    for version in ("19.9", "12.7", ""):
+  def test_newer_or_unreadable_start_is_refused(self):
+    # forward only: an AGNOS newer than the target is never downgraded, an unreadable /VERSION is never guessed
+    for version in ("19.9", "18.5", "20", "", "garbage", "18.4.1"):
       with FakeDevice(version=version) as b:
         self.assert_refused(b)
+        self.assertFalse(os.path.exists(b.marker))
 
-  def test_running_boot_is_not_stock(self):
+  def test_running_boot_that_is_not_stock_still_flashes_only_the_inactive_slot(self):
     with FakeDevice() as b:
       b.write_part("boot_a", b"\x01" * (len(b.images["boot"]) + 4096))
-      self.assert_refused(b)
+      before_a = b.slot_bytes("_a")
+      self.assertEqual(b.run("--swap"), 0)
+      self.assertEqual(b.slot_bytes("_a"), before_a, "running slot must never be written")
+      self.assertEqual(b.read_part("boot_b")[:len(b.images["boot"])], b.images["boot"])
 
   def test_manifest_not_pinned(self):
     with FakeDevice() as b:

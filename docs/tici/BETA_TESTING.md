@@ -4,15 +4,17 @@ This guide is for beta testers with a comma 3 (device tree model `comma tici`). 
 comma 4. You are always responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready
 to take over at any time.
 
-What this branch does on first start: it checks that the device is a comma 3, then updates AGNOS from stock 12.8 to
-this branch's AGNOS (18.4 userspace with the comma 3's 12.8 boot and bootloader), then starts BogPilot. Only the
-forward path from stock is supported: start from stock openpilot 0.10.0 on AGNOS 12.8.
+What this branch does on first start: it checks that the device is a comma 3, then updates AGNOS from the version it
+is on to this branch's AGNOS (18.4 userspace with the comma 3's 12.8 boot and bootloader), then starts BogPilot. It only
+moves forward: an AGNOS older than 18.4 (stock 12.8, or an earlier 12.x, 10.x or 9.x) is updated, and an AGNOS newer than
+18.4 is refused. Stock openpilot 0.10.0 on AGNOS 12.8 is still the best-known start. If the new AGNOS does not boot and
+the device falls back, it holds instead of trying again (see `docs/tici/AGNOS_C3.md`, rule 3a).
 
 Report every time in US Eastern time (ET) and every temperature in degrees Fahrenheit (°F).
 
 ## Before you start
-1. Put the device on stock. Either flash stock with flash.comma.ai, or check over SSH that `cat /VERSION` prints
-   `12.8` and that the device runs openpilot 0.10.0 (`release-tici`).
+1. Check over SSH what `cat /VERSION` prints and write it down. If it is newer than 18.4, or you want the best-known
+   start, flash stock with flash.comma.ai (AGNOS 12.8, openpilot 0.10.0 `release-tici`).
 2. Turn on SSH with your own key, and check that you can log in. Every recovery step below needs SSH or a PC.
 3. Keep the device on power for the whole install. Have a PC with Chrome ready for flash.comma.ai in case you need to
    go back to stock.

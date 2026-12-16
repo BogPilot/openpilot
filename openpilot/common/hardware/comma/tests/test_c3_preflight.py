@@ -151,26 +151,73 @@ class TestSetActive(unittest.TestCase):
       self.assertFalse(p.set_active_output_ok(bad), bad)
 
 
-class TestForwardOnly(unittest.TestCase):
+class TestStartDecision(unittest.TestCase):
   ABL, BOOT = m.STOCK_TICI_ABL_HASH, m.STOCK_TICI_BOOT_HASH
+  ABL_184 = "b6fba807b9bcd66a31f2afb0eba5163ec239693ad32e2e4200f6c356adfe098c"
+  BOOT_184 = "8806802b195a5b1396a3ae8dd92a8b7711dc522f6aceafd820e871bae5c8a6d8"
 
   def decide(self, version, abl, boot):
-    return p.forward_only_decision(version, abl, boot, m.STOCK_TICI_AGNOS_VERSION, self.ABL, self.BOOT, m.AGNOS_VERSION)
+    return p.start_decision(version, abl, boot, self.ABL, self.BOOT, m.AGNOS_VERSION)
+
+  def test_target_is_18_4(self):
+    self.assertEqual(m.AGNOS_VERSION, "18.4")
 
   def test_stock_12_8_flashes(self):
     self.assertEqual(self.decide("12.8", self.ABL, self.BOOT), "flash")
 
+  def test_older_agnos_moves_forward(self):
+    # earlier start points (9.1, 10.1, 12.6 and others), whatever their abl and boot
+    for version in ("9.1", "9.1.2", "10.1", "12.6", "12.7", "12.8", "13", "18.3"):
+      self.assertEqual(self.decide(version, "x" * 64, "y" * 64), "flash", version)
+
   def test_already_composed_is_idempotent(self):
     self.assertEqual(self.decide("18.4", self.ABL, self.BOOT), "already")
 
-  def test_refusals(self):
-    abl_184 = "b6fba807b9bcd66a31f2afb0eba5163ec239693ad32e2e4200f6c356adfe098c"
-    boot_184 = "8806802b195a5b1396a3ae8dd92a8b7711dc522f6aceafd820e871bae5c8a6d8"
-    for case in [("19.9", self.ABL, self.BOOT), ("18.4", abl_184, boot_184), ("18.4", self.ABL, boot_184),
-                 ("12.8", abl_184, self.BOOT), ("12.7", self.ABL, self.BOOT), ("", self.ABL, self.BOOT),
-                 ("12.8", "", "")]:
-      with self.assertRaises(p.C3SafetyError, msg=str(case)):
-        self.decide(*case)
+  def test_target_version_with_other_abl_or_boot_flashes(self):
+    for abl, boot in ((self.ABL_184, self.BOOT_184), (self.ABL, self.BOOT_184), (self.ABL_184, self.BOOT)):
+      self.assertEqual(self.decide("18.4", abl, boot), "flash")
+
+  def test_newer_than_target_is_refused(self):
+    for version in ("18.5", "18.4.1", "19.9", "20", "20.4"):
+      with self.assertRaises(p.C3SafetyError, msg=version):
+        self.decide(version, self.ABL, self.BOOT)
+
+  def test_unreadable_version_is_refused(self):
+    for version in ("", None, "abc", "18.4\n", "18..4", "1.2.3.4", "../18", " 12.8"):
+      with self.assertRaises(p.C3SafetyError, msg=repr(version)):
+        self.decide(version, self.ABL, self.BOOT)
+
+
+class TestSwapAttemptRecord(unittest.TestCase):
+  def test_second_attempt_refuses(self):
+    marker = os.path.join(tempfile.mkdtemp(), "log", "m")
+    p.require_no_prior_swap_attempt(marker)
+    p.record_swap_attempt(marker)
+    self.assertTrue(os.path.exists(marker))
+    with self.assertRaises(p.C3SafetyError):
+      p.require_no_prior_swap_attempt(marker)
+    with self.assertRaises(p.C3SafetyError):
+      p.record_swap_attempt(marker)
+
+  def test_unwritable_location_refuses_the_swap(self):
+    blocker = os.path.join(tempfile.mkdtemp(), "file")
+    open(blocker, "w").close()
+    with self.assertRaises(p.C3SafetyError):
+      p.record_swap_attempt(os.path.join(blocker, "m"))
+
+  def test_dangling_symlink_counts_as_recorded(self):
+    d = tempfile.mkdtemp()
+    marker = os.path.join(d, "m")
+    os.symlink(os.path.join(d, "nowhere"), marker)
+    with self.assertRaises(p.C3SafetyError):
+      p.require_no_prior_swap_attempt(marker)
+
+  def test_marker_paths_are_in_step(self):
+    self.assertEqual(p.SWAP_ATTEMPT_MARKER, "/data/log/agnos_c3_swap_attempted")
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *([os.pardir] * 5)))
+    with open(os.path.join(root, "launch_env.sh")) as f:
+      env = f.read()
+    self.assertIn('C3_SWAP_MARKER="$' + '{C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"', env)
 
 
 class TestRunLog(unittest.TestCase):

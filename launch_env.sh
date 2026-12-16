@@ -63,6 +63,9 @@ c3_require_tici() {
   return 1
 }
 
+# The one AGNOS swap attempt agnos.py records before switching slots (c3_preflight.py SWAP_ATTEMPT_MARKER, keep in step).
+C3_SWAP_MARKER="${C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"
+
 # comma 3 NVMe. The 18.4 userspace dropped the NVMe line stock 12.8 had in /etc/fstab
 # (`/dev/nvme0n1 /data/media auto discard,nosuid,nodev,nofail,x-systemd.device-timeout=5s`), so nothing mounts the
 # drive and drive logs would fill internal storage. This mounts partition 1 on the realdata directory instead

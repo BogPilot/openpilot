@@ -26,7 +26,7 @@ for ((i = 1; i <= MAX_TRIES; i++)); do
   fi
 done
 
-MSG="AGNOS update did not finish after $MAX_TRIES tries; the device stays on its current slot. Power-cycle to try again, or flash stock AGNOS 12.8 with flash.comma.ai."
+MSG="AGNOS update did not finish after $MAX_TRIES tries; the device stays on its current slot. Power-cycle to try again, or flash stock AGNOS 12.8 with flash.comma.ai. If /data/log/agnos_c3_swap_attempted exists, a swap was already tried and the device fell back: recover with flash.comma.ai."
 echo "$MSG"
 mkdir -p "$LOG_DIR" 2> /dev/null
 LOG="$LOG_DIR/agnos_c3_updater_failed_$(date -u +%Y%m%dT%H%M%SZ)_$$.log"

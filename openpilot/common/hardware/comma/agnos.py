@@ -40,10 +40,10 @@ VERSION_PATH = "/VERSION"
 LOG_DIR = c3.LOG_DIR
 ABCTL_RUNNER = subprocess.run
 CHECK_MANIFEST = c3_manifest.load_checked
-STOCK_VERSION = c3_manifest.STOCK_TICI_AGNOS_VERSION
 STOCK_ABL_HASH = c3_manifest.STOCK_TICI_ABL_HASH
 STOCK_BOOT_HASH = c3_manifest.STOCK_TICI_BOOT_HASH
 TARGET_VERSION = c3_manifest.AGNOS_VERSION
+SWAP_ATTEMPT_MARKER = c3.SWAP_ATTEMPT_MARKER
 MAX_FLASH_ROUNDS = 3
 C3Error = (c3.C3SafetyError, c3_manifest.C3ManifestError)
 
@@ -252,7 +252,10 @@ def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple
   version = c3.read_os_version(VERSION_PATH)
   log(f"model ok, AGNOS {version!r}, running {running}, target {target_slot_number}, manifest {manifest_path}, "
       f"running abl {abl}, running boot {boot}")
-  decision = c3.forward_only_decision(version, abl, boot, STOCK_VERSION, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
+  decision = c3.start_decision(version, abl, boot, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
+  if decision == "flash":
+    # one recorded attempt until the target AGNOS has booted (the launcher retires the record then)
+    c3.require_no_prior_swap_attempt(SWAP_ATTEMPT_MARKER)
   log(f"preflight decision: {decision}")
   return update, decision
 
@@ -278,6 +281,10 @@ def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
     for partition in update:
       if not partition.get('full_check', False):
         clear_partition_hash(target_slot_number, partition)
+
+    # recorded before the switch, so a fallback to the old slot cannot repeat the flash and swap
+    c3.record_swap_attempt(SWAP_ATTEMPT_MARKER)
+    log(f"swap attempt recorded at {SWAP_ATTEMPT_MARKER}")
 
     if not c3.set_active_checked(target_slot_number, ABCTL_RUNNER, log):
       raise c3.C3SafetyError(f"abctl --set_active {target_slot_number} did not apply; staying on the running slot, do not reboot")
