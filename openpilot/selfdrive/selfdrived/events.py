@@ -1290,7 +1290,7 @@ if HARDWARE.get_device_type() == 'mici':
       ET.USER_DISABLE: UserImmediateDisableAlert("Reverse"),
       ET.NO_ENTRY: NoEntryAlert("Reverse"),
     },
-    EventName.personalityChanged: {},
+    # BogPilot: personalityChanged keeps its alert on the comma four too (openpilot 1.0 silences it there), as before
   })
 
 
