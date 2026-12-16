@@ -64,6 +64,11 @@ SLC_PLATFORMS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_
 # Look-ahead: horizon is SLCLookaheadLower, 0-15 s, 0 = off. Higher is not used to raise early.
 EARLY_DECEL_MPH_S = 2.0
 EARLY_DECEL_MS2 = EARLY_DECEL_MPH_S * MPH_TO_MS
+# Speed Limit Controller slowdown with automatic speed (common/bogpilot_autospeed.py): while the SLC is what lowers the set
+# speed, the cruise candidate brakes toward it at most this hard, -0.875 m/s^2 (0.09 g). That is the default Eco+ deceleration
+# floor (ACCEL_MIN / 4, phase3_long_accel / bogpilot_ap1_profile) the SLC slowdown had before automatic speed; with automatic
+# speed the cruise candidate otherwise uses the stock A_CRUISE_MIN floor (-1.2 m/s^2, 0.12 g, longitudinal_planner.py).
+SLC_SLOWDOWN_FLOOR_MS2 = -3.5 / 4
 LOOKAHEAD_HORIZON_MIN = 0
 LOOKAHEAD_HORIZON_MAX = 15
 LOOKAHEAD_HORIZON_DEFAULT = 5
@@ -815,6 +820,7 @@ class Ap1SpeedControl:
     self.slc_target = 0.0
     self.slc_offset = 0.0
     self.v_cruise_out = 0.0
+    self.slc_capping = False   # True while the published set is the SLC's limit + offset (or its look-ahead ceiling)
 
   def _inactive(self, v_cruise):
     self.engage = LongEngageGate()
@@ -833,6 +839,7 @@ class Ap1SpeedControl:
     """v_cruise (m/s, already min(carState.vCruise, V_CRUISE_MAX)) -> SLC / stalk set (m/s)."""
     self._previous_limit_tick(sm)
     self.tap_latched = False
+    self.slc_capping = False
     t = self.toggles() if self.ap1 else None
     if t is not None and self._preap_auto:
       t = preap_auto_fallback_toggles(t)
@@ -1048,6 +1055,9 @@ class Ap1SpeedControl:
       self.v_cruise_out = cap_at_latch_ms(self.v_cruise_out, latch_ms)
       if self.slc.overridden_speed > 0.0:
         self.slc.overridden_speed = cap_at_latch_ms(self.slc.overridden_speed, latch_ms)
+    # The SLC is what sets the speed now (no driver tap set in charge): the planner brakes toward it at SLC_SLOWDOWN_FLOOR_MS2.
+    self.slc_capping = bool(slc_on and tip_ms <= 0.0 and slc_desired >= CRUISING_SPEED and
+                            abs(self.v_cruise_out - slc_desired) < 0.05)
     return self.v_cruise_out
 
   @property

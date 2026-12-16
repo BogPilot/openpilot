@@ -30,7 +30,7 @@ except Exception:
   LongAccelPort = LongStoppingRuntime = None
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.phase3_following import FollowingPlanner
-from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
+from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl, SLC_SLOWDOWN_FLOOR_MS2
 from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, UrgentDecelCap, cap_lead_decel, inhibit_cruise_accel
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -52,7 +52,7 @@ def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
 def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle, profile_limits=None,
-                     throttle_cut=None, ap1_shape=False, above_set=False):
+                     throttle_cut=None, ap1_shape=False, above_set=False, slc_floor=None):
   max_accel = ACCEL_MAX if e2e else get_max_accel(v_ego)
 
   if profile_limits is not None and not e2e:
@@ -72,6 +72,10 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
       max_accel = apply_cut(max_accel, coast_limit, throttle_cut)
 
   min_accel = profile_limits[0] if profile_limits is not None and not e2e else A_CRUISE_MIN
+  if e2e and slc_floor is not None:
+    # Automatic speed: a set speed lowered by the Speed Limit Controller is approached at the SLC's own rate (0.09 g,
+    # phase3_speed_control.SLC_SLOWDOWN_FLOOR_MS2) instead of the stock floor. Lead, curve and model braking are separate candidates.
+    min_accel = max(min_accel, slc_floor)
   speed_error, j_scale = v_cruise - v_ego, 1.0
   if ap1_shape and not e2e:
     # AP1 only: softer set-speed reaction (gain and slower jerk). The floor is the profile's (Eco+ -0.875 by default) or the
@@ -167,6 +171,7 @@ class LongitudinalPlanner:
     # it after the update. No panda / safety change.
     if sm["controlsState"].forceDecel:
       v_cruise = 0.0
+    v_cruise_slc = v_cruise   # what the SLC / stalk set published, before curve and Force Stop targets
     # The driver set speed (stalk set or tap latch, SLC): the car above it carries no positive accel (legacy Teslas). Taken here,
     # before the curve and forced-stop targets lower v_cruise further, so those keep their own behaviour.
     above_set = self.no_accel_above_set and v_cruise < v_ego
@@ -291,7 +296,8 @@ class LongitudinalPlanner:
     self.a_cruise = get_cruise_accel(experimental, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
-                                     ap1_shape=self.ap1_plan.active, above_set=above_set)
+                                     ap1_shape=self.ap1_plan.active, above_set=above_set,
+                                     slc_floor=self._slc_floor(sm, v_cruise, v_cruise_slc))
     # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
     # previous plan output (braking untouched).
     self.a_cruise = self.curve_speed.cap_cruise_accel(self.a_cruise, a_prev)
@@ -343,6 +349,13 @@ class LongitudinalPlanner:
       cr.reset()
       return a_target
     return min(a_target, out)
+
+  def _slc_floor(self, sm, v_cruise, v_cruise_slc):
+    """SLC_SLOWDOWN_FLOOR_MS2 while the Speed Limit Controller alone sets the speed (no forced slowdown, and no curve or Force
+    Stop target below it), else None. Only used with automatic speed (get_cruise_accel ignores it otherwise)."""
+    if not getattr(self.speed_control, "slc_capping", False) or sm["controlsState"].forceDecel:
+      return None
+    return SLC_SLOWDOWN_FLOOR_MS2 if v_cruise >= v_cruise_slc - 0.01 else None
 
   def _apply_lead_accel_cap(self, sm, a_target, v_ego, t_follow, profile_limits=None):
     """AdaptiveAccelLead (legacy Teslas, default on): cap a positive request near a lead. Unchanged when off or on any error."""
