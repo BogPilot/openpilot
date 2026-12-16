@@ -31,6 +31,7 @@ class Rig:
       (self.storage.offline_dir / "a" / "t").write_bytes(b"x")
     self.now, self.offroad, self.online, self.unmetered = now, offroad, online, unmetered
     self.store.put("MapsSelected", SEL)
+    self.store.put("SpeedLimitController", "1")   # opt-in since automatic speed; these cases run the scheduler with it on
     self.sched = SC.UpdateScheduler(self.store, self.mem, self.storage, now=lambda: self.now,
                                     online=lambda: self.online, offroad=lambda: self.offroad, unmetered=lambda: self.unmetered)
 

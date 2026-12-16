@@ -25,7 +25,7 @@ def store(tmp_path, monkeypatch):
 
 def test_defaults_and_roundtrip(store):
   assert store.get("SLCPriority1") == "Navigation"
-  assert store.get_bool("SpeedLimitController") is True
+  assert store.get_bool("SpeedLimitController") is False   # opt-in since automatic speed (common/bogpilot_slc_opt_in.py)
   store.put("Offset1", 7)
   assert store.get_int("Offset1") == 7
   store.put_bool("SpeedLimitController", False)
@@ -43,7 +43,7 @@ def test_float_text_and_level_gate(store):
   store.put("TuningLevelConfirmed", "1")
   store.put("TuningLevel", 0)
   assert store.toggle_bool("CustomPersonalities") is True   # level 2 key above level 0 reads its default (on)
-  assert store.toggle_bool("SpeedLimitController") is True
+  assert store.toggle_bool("SpeedLimitController") is False  # level 0 key, default off (opt-in)
 
 
 def test_cache_ttl_and_invalidate(store):
@@ -90,7 +90,10 @@ def test_onroad_toggles_formulas(store):
   # DeveloperUI defaults off, so AdjacentLeadsUI alone does not track adjacent leads (367e1fe)
   assert t.adjacent_lead_tracking is False
   assert t.human_lane_changes is True
-  assert t.speed_limit_controller and t.show_speed_limits
+  assert not t.speed_limit_controller and t.show_speed_limits   # Speed Limit Controller is opt-in (default off)
+  store.put("SpeedLimitController", True)
+  t = onroad_toggles(store, _cp())
+  assert t.speed_limit_controller
   assert t.slc_fallback_previous_speed_limit and not t.slc_fallback_set_speed
   assert t.speed_limit_offset1 == pytest.approx(4 * 0.44704)
   assert t.speed_limit_priority1 == "Navigation" and not t.speed_limit_priority_highest

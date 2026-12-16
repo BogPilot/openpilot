@@ -55,6 +55,7 @@ class Env:
     monkeypatch.setenv("BOGPILOT_PARAMS_DIR", str(tmp_path / "bp"))
     self.params = FakeParams()
     self.store = ParamStore(self.params)
+    self.store.put("SpeedLimitController", "1")   # opt-in since automatic speed; these cases run the downloader with it on
     self.mem = MemParams(tmp_path / "d")
     self.storage = OsmStorage(tmp_path / "osm")
     self.storage.disk_free = lambda: free
@@ -475,7 +476,12 @@ def slc(env, on):
   env.clock.t += 2                                                   # the controller re-reads the toggle at most once a second
 
 
-def test_slc_default_is_on_so_downloads_work_out_of_the_box(env):
+def test_slc_is_opt_in_so_downloads_wait_until_it_is_switched_on(env):
+  from openpilot.common.bogpilot_store import registry_default
+  assert registry_default("SpeedLimitController") == "0"            # nothing saved: the registered default (off) applies
+  slc(env, False)
+  assert not env.ctl.slc_on()
+  slc(env, True)
   env.ctl.set_region("states", "OH", True)
   assert M.downloads_allowed(env.store) and env.ctl.slc_on()
   assert env.ctl.view(True, True).slc_on and env.ctl.can_download(True, True) == (True, "")

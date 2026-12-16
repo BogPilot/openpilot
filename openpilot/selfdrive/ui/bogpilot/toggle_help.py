@@ -595,7 +595,7 @@ _add("SpeedLimitController", "Speed Limit Controller",
      when="If you want the set speed to follow the posted limit.",
      note="AP1 Model S, AP1 Model X with openpilot longitudinal control, and Pre-AP Model S with the pedal. Needs a limit from the dashboard; "
           "maps and navigation sources are not available. Takes effect on the next drive. " + _OFFROAD,
-     default="On", default_param="SpeedLimitController")
+     default="Off", default_param="SpeedLimitController")
 _add("ConditionalExperimental", "Conditional Experimental Mode",
      "Switches Experimental Mode on automatically when the conditions you choose below are met, and back off when they are "
      "not. " + _ADOPT,

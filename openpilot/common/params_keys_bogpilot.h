@@ -342,7 +342,7 @@
     {"SoundToDownload", {CLEAR_ON_MANAGER_START, STRING}},
     {"SpeedLimitAccepted", {CLEAR_ON_MANAGER_START, BOOL}},
     {"SpeedLimitChangedAlert", {PERSISTENT, BOOL, "1"}},
-    {"SpeedLimitController", {PERSISTENT, BOOL, "1"}},
+    {"SpeedLimitController", {PERSISTENT, BOOL, "0"}},
     {"SpeedLimitFiller", {PERSISTENT, BOOL, "0"}},
     {"SpeedLimits", {PERSISTENT | DONT_LOG, STRING}},
     {"SpeedLimitsFiltered", {PERSISTENT | DONT_LOG, STRING}},

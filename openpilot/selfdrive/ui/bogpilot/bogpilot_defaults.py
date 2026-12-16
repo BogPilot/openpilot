@@ -287,7 +287,7 @@ DEFAULT_ROWS: tuple[tuple[str, str, int, str], ...] = (
   ('SLCPriority3', 'Dashboard', 2, 'Dashboard'),
   ('SNGHack', '1', 2, '0'),
   ('SpeedLimitChangedAlert', '1', 0, '0'),
-  ('SpeedLimitController', '1', 0, '0'),
+  ('SpeedLimitController', '0', 0, '0'),
   ('SpeedLimitFiller', '0', 0, '0'),
   ('SpeedLimitSources', '0', 3, '0'),
   ('SshEnabled', '0', 0, '0'),

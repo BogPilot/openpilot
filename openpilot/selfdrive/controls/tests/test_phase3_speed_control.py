@@ -452,8 +452,8 @@ class TestAdoptionAndDefaults(unittest.TestCase):
       return t[0]
     return clock
 
-  def test_registry_default_is_on_but_consumer_is_dormant(self):
-    self.assertEqual(BOGPILOT_PARAMS["SpeedLimitController"][2], "1")
+  def test_registry_default_is_off_and_consumer_is_dormant(self):
+    self.assertEqual(BOGPILOT_PARAMS["SpeedLimitController"][2], "0")   # opt-in since automatic speed
     store = FakeStore()                                    # fresh install: nothing written
     ctl = sc.Ap1SpeedControl(CP_AP1, store=store, clock=self.ticking())
     sm = Sm()
@@ -488,7 +488,9 @@ class TestAdoptionAndDefaults(unittest.TestCase):
     ctl = sc.Ap1SpeedControl(CP_AP1, store=store, clock=self.ticking())
     sm = Sm()
     self.assertEqual(run(ctl, sm, 30.0, 20.0, limit=45 * MPH), 30.0)
-    sc.configure(store, "SLCOverride", 2)                  # any panel write adopts the group (default SLC "1")
+    sc.configure(store, "SLCOverride", 2)                  # any panel write adopts the group (default SLC "0": opt-in)
+    self.assertEqual(run(ctl, sm, 30.0, 20.0, limit=45 * MPH), 30.0)
+    sc.configure(store, "SpeedLimitController", True)      # the driver opts in
     out = run(ctl, sm, 30.0, 20.0, limit=45 * MPH, rwd=True)  # pull engage: SLC mode (a no-stalk engage latches vEgo)
     self.assertAlmostEqual(out, 53 * MPH, places=4)        # 45 + saved Offset4 = 8 mph
     sc.configure(store, "SpeedLimitController", False)     # user turns SLC off: adopted but off -> passthrough
@@ -567,8 +569,11 @@ class TestDefaultOnActivation(unittest.TestCase):
     self.assertEqual(sc.ACTIVATION_POLICY, "default_on")
     self.assertTrue(sc.slc_adopted(FakeStore()))
 
-  def test_fresh_install_follows_a_lower_limit_without_any_panel_use(self):
-    store = FakeStore(Offset4="8", SLCPriority1="Dashboard")
+  def test_fresh_install_waits_for_opt_in_then_follows_a_lower_limit(self):
+    fresh = FakeStore(Offset4="8", SLCPriority1="Dashboard")
+    ctl = sc.Ap1SpeedControl(CP_AP1, store=fresh, clock=self.ticking())
+    self.assertEqual(run(ctl, Sm(), 30.0, 20.0, limit=45 * MPH, rwd=True), 30.0)   # opt-in: off until switched on
+    store = FakeStore(Offset4="8", SLCPriority1="Dashboard", SpeedLimitController="1")
     ctl = sc.Ap1SpeedControl(CP_AP1, store=store, clock=self.ticking())
     out = run(ctl, Sm(), 30.0, 20.0, limit=45 * MPH, rwd=True)  # pull engage: SLC mode (a no-stalk engage latches vEgo)
     self.assertAlmostEqual(out, 53 * MPH, places=4)

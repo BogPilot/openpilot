@@ -31,6 +31,7 @@ def store(tmp_path, monkeypatch):
   s = ParamStore(params=Params(str(tmp_path / "native")))
   s.put_bool("TuningLevelConfirmed", True, block=True)
   s.put("TuningLevel", 3, block=True)
+  s.put_bool("SpeedLimitController", True, block=True)   # opt-in since automatic speed; the page cases start with it on
   return s
 
 

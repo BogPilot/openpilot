@@ -397,9 +397,11 @@ class SlcEditor:
     car's reset profile on top (SLC_RESET_PROFILES). The switch takes the profile value when the profile sets one;
     this car's profile does not set Speed Limit Controller, so the switch stays at the shipped default. Only keys that
     can be edited right now (offroad, row shown for this car, Tuning Level and parent) are listed; anything locked is
-    left alone. The switch is written last."""
+    left alone. The switch is written last.
+    Since automatic speed the Speed Limit Controller is opt-in (shipped off): the switch is the driver's choice, so a
+    section reset leaves it as it is and resets only the rows under it."""
     from openpilot.selfdrive.ui.bogpilot.step_defaults import whole_section
-    keys = tuple(k for k in keys if k in BY_KEY)
+    keys = tuple(k for k in keys if k in BY_KEY and k != PARENT_KEY)
     values = {k: self.default(k) for k in keys if self.default(k) is not None and self.can_edit(k)}
     prof = self.reset_profile_values()
     overrides = {}

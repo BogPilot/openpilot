@@ -2023,7 +2023,7 @@ FEATURE_SPECS = json.loads(r'''{
     "type": "BOOL"
   },
   "SpeedLimitController": {
-    "declared_default": "1",
+    "declared_default": "0",
     "max": null,
     "min": null,
     "source": "BOGPILOT_PARAMS",

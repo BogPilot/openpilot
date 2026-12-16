@@ -230,6 +230,14 @@ def after_defaults(params, *, file_root: Path | None = None, startup: StartupRes
       f"drive-stats:{status['stats']}/{status['history']}")
   except Exception as exc:
     result.errors.append(f"drive-stats: {type(exc).__name__}")
+  try:
+    # Automatic speed: the Speed Limit Controller is opt-in; once per device, kept only when the panel shows a choice.
+    # Not while a toggle reset is pending or failed: its originals must stay untouched (it runs on the next boot).
+    if not (startup is not None and startup.profile_suppressed):
+      from openpilot.common.bogpilot_slc_opt_in import apply_slc_opt_in_once
+      result.events.append(f"slc-opt-in:{apply_slc_opt_in_once(params, directory)}")
+  except Exception as exc:
+    result.errors.append(f"slc-opt-in: {type(exc).__name__}")
   if (startup is not None and startup.profile_suppressed) or (directory / "AP1StockReset1").exists():
     result.events.append("ap1:suppressed-stock-reset")
     return result

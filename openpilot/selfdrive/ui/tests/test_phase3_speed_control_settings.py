@@ -278,12 +278,14 @@ class TestEditor(unittest.TestCase):
     qol.hide_event()
 
 class TestDefaultOnPanel(unittest.TestCase):
-  """SLC default ON (0.9.7) - the panel shows the real state from the first launch."""
+  """SLC is opt-in since automatic speed (default off) - the panel shows the real state from the first launch."""
 
-  def test_fresh_panel_reads_on(self):
+  def test_fresh_panel_reads_off(self):
     fresh = FakeStore()
-    self.assertTrue(ss.SlcEditor(CP_AP1, fresh, lambda: True).on("SpeedLimitController"))
-    self.assertIn("SLCOffsets", ss.visible_sub_panels(fresh))
+    self.assertFalse(ss.SlcEditor(CP_AP1, fresh, lambda: True).on("SpeedLimitController"))
+    self.assertEqual(ss.visible_sub_panels(fresh), [])
+    on = FakeStore(SpeedLimitController="1")
+    self.assertIn("SLCOffsets", ss.visible_sub_panels(on))
 
   def test_user_off_is_respected(self):
     off = FakeStore(SpeedLimitController="0")

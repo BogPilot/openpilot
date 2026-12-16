@@ -2,6 +2,8 @@
 switch included (what "Reset BogPilot Settings to Defaults" writes: toggle_reset.shipping_defaults), then the car type's
 reset profile on top (SLC_RESET_PROFILES: the whole AP1 profile on AP1 Model S, SLC values only on AP1 Model X and
 Pre-AP). The section switch takes the profile value when the profile sets one. Keys outside the section are never touched.
+Exception: the Speed Limit Controller is opt-in since automatic speed (shipped off), so its section reset leaves the
+switch as the driver set it and resets only the rows under it.
 
 Pure part (no window): the shared table builder, the parent list, Sounds, Gas / Brake Quality of Life and the Speed
 Limit Controller on every car type. The panel-level checks for the other sections sit next to each panel's reset tests
@@ -13,7 +15,7 @@ from openpilot.system.bogpilot.toggle_reset import shipping_defaults
 
 # Every section reset that has its own parent switch, with the switch's shipped default (stored text).
 PARENTS = {
-  "SpeedLimitController": "1",          # Speed Limit Controller, main page
+  "SpeedLimitController": "0",          # Speed Limit Controller, main page (opt-in; its reset leaves the switch alone)
   "QOLLongitudinal": "1",               # Gas / Brake > Quality of Life
   "AlertVolumeControl": "0",            # Sounds > Alert Volume Controller
   "LaneChanges": "1",                   # Lane Changes (minimum speed, one lane change per signal)
@@ -41,7 +43,7 @@ def test_whole_section_order_overrides_and_lock():
                            choices=("SLCFallback",), parent="SpeedLimitController", sub_parents=("CENavigation", "CELead"))
   assert list(table) == ["CENavigation", "SLCOverride", "SLCFallback", "ShowSLCOffset", "CELead", "SpeedLimitController"]
   assert table == {"CENavigation": True, "SLCOverride": 1, "SLCFallback": 2, "ShowSLCOffset": True, "CELead": False,
-                   "SpeedLimitController": True}
+                   "SpeedLimitController": False}
   # car-type values replace the shipped ones, including the switch when the profile sets it (written last)
   table = sd.whole_section({}, toggles=("ShowSLCOffset",), parent="SpeedLimitController",
                            overrides={"ShowSLCOffset": False, "SpeedLimitController": False})
@@ -129,13 +131,15 @@ SLC_MAIN = (ss.PARENT_KEY, "SLCFallback") + MAIN       # every row of the main p
 
 @pytest.mark.parametrize("car", ALL_CARS)
 @pytest.mark.parametrize("metric", [False, True])
-def test_slc_main_reset_is_the_parent_default_plus_the_car_values(car, metric):
+def test_slc_main_reset_is_the_row_defaults_plus_the_car_values(car, metric):
   ed, store = editor(car, metric, **SAVED)
   profile = ss.slc_reset_profile(store)
   assert (profile is not None) == (car in TODAY)          # AP1 S, AP1 X, Pre-AP: car values; Model 3 / unset: plain
+  before = store.vals[ss.PARENT_KEY]
   table = reset(ed, SLC_MAIN)
-  assert list(table)[-1] == ss.PARENT_KEY and table[ss.PARENT_KEY] is True
-  assert {k: store.vals[k] for k in SLC_MAIN} == expected_reset(store, SLC_MAIN, profile)
+  assert ss.PARENT_KEY not in table and store.vals[ss.PARENT_KEY] == before   # opt-in switch: left as the driver set it
+  rows = tuple(k for k in SLC_MAIN if k != ss.PARENT_KEY)
+  assert {k: store.vals[k] for k in rows} == {k: v for k, v in expected_reset(store, SLC_MAIN, profile).items() if k in rows}
   if profile is None:
     assert {k: store.vals[k] for k in ("SLCOverride", "SLCFallback")} == {"SLCOverride": "1", "SLCFallback": "2"}
   else:
@@ -146,12 +150,12 @@ def test_slc_main_reset_is_the_parent_default_plus_the_car_values(car, metric):
 
 
 @pytest.mark.parametrize("car", ALL_CARS)
-def test_slc_reset_with_the_parent_off_turns_it_back_on(car):
+def test_slc_reset_with_the_parent_off_leaves_it_off(car):
   ed, store = editor(car, **SAVED)
   assert ed.write(ss.PARENT_KEY, False) and store.vals[ss.PARENT_KEY] == "0"
   table = reset(ed, SLC_MAIN)
-  assert table == {ss.PARENT_KEY: True}                     # the hidden rows are locked; only the switch is listed
-  assert store.vals[ss.PARENT_KEY] == "1"
+  assert table == {}                                        # the hidden rows are locked and the opt-in switch is not reset
+  assert store.vals[ss.PARENT_KEY] == "0"
   assert store.vals["SLCOverride"] == SAVED["SLCOverride"]
 
 

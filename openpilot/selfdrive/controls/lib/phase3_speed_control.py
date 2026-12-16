@@ -27,9 +27,12 @@ is Ap1SpeedControl.resolve_experimental (planner), also exposed as .experimental
 Units: m/s internally; Offset params are stored in the device's display unit (mph or km/h, IsMetric).
 
 gasFollowSpeed additions:
-  * ACTIVATION (default_on, ACTIVATION_POLICY below). The registry default of SpeedLimitController is "1" (0.9.7 shipped
-    it ON for AP1) and slc_adopted() is True under default_on, so the consumer runs on AP1 Model S, AP1 Model X with openpilot longitudinal and on Pre-AP with the
-    pedal whenever the toggle reads on; the switch in the Speed Limit Controller panel turns it off. Saved values are never
+  * ACTIVATION (default_on, ACTIVATION_POLICY below). With automatic speed (common/bogpilot_autospeed.py) the Speed Limit
+    Controller is opt-in: the registry default of SpeedLimitController is "0" (0.9.7 shipped it ON for AP1), and upgraded
+    devices keep a saved value only when the panel marker shows the driver chose it (common/bogpilot_slc_opt_in.py).
+    slc_adopted() is True under default_on, so the consumer runs on AP1 Model S, AP1 Model X with openpilot longitudinal
+    and on Pre-AP with the pedal whenever the toggle reads on; it caps the set speed while the model keeps handling lights,
+    stops and curves underneath. Saved values are never
     rewritten and nothing here writes defaults. configure() still writes the SLC_ACK marker, which only the "adoption"
     policy reads.
   * EXPERIMENTAL FALLBACK semantics = "or" (EXPERIMENTAL_POLICY). With Fallback Speed = Experimental Mode the
@@ -85,7 +88,7 @@ SLC_KEYS = ("SpeedLimitController", "SLCFallback", "SLCOverride", *[f"Offset{i}"
 # "or" = never cancel a manual Experimental Mode (previous release baseline); "replace" = 0.9.7 (SLC-derived flag replaces the manual one).
 EXPERIMENTAL_POLICY = "or"
 # ACTIVATION. "default_on": the saved/registry SpeedLimitController value
-# decides (registry default "1"); saved prefs are never rewritten. "adoption": dormant until the panel writes SLC_ACK.
+# decides (registry default "0", opt-in); saved prefs are never rewritten here (see common/bogpilot_slc_opt_in.py). "adoption": dormant until the panel writes SLC_ACK.
 ACTIVATION_POLICY = "default_on"
 
 
