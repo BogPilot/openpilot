@@ -26,7 +26,8 @@ FLAG_BITS = {"PERSISTENT": 0x02, "CLEAR_ON_MANAGER_START": 0x04, "CLEAR_ON_ONROA
              "CLEAR_ON_OFFROAD_TRANSITION": 0x10, "DEVELOPMENT_ONLY": 0x40, "CLEAR_ON_IGNITION_ON": 0x80,
              "DONT_LOG": 0x0}
 CORE_KEYS = ("Version", "GitCommit", "GitCommitDate", "GitBranch", "GitRemote", "IsTestedBranch",
-             "IsReleaseBranch", "HardwareSerial", "RecordFrontLock", "RecordFront", "DoToggleResetStock")
+             "IsReleaseBranch", "HardwareSerial", "RecordFrontLock", "RecordFront", "DoToggleResetStock",
+             "AlwaysOnDMLock")
 
 
 def _flags(key: str) -> int:
