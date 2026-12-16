@@ -57,8 +57,6 @@ testing = [
 tools = [
   "matplotlib",
 
-  # LFS uploads (lfs.py pre-push)
-  "hf-xet==1.7.0",
 
   "comma-deps-imgui",
   "comma-deps-bootstrap-icons",
@@ -155,7 +153,7 @@ replace-imports-with-any = ["capnp", "capnp.**"]
 allowed-unresolved-imports = ["metadrive.**", "panda3d.**", "av", "cv2", "evdev", "ultimate_provisioning"]
 
 [tool.ty.environment]
-extra-paths = ["opendbc_repo", "rednose_repo", "teleoprtc_repo", "tinygrad_repo"]
+extra-paths = ["opendbc_repo", "rednose_repo", "tinygrad_repo"]
 
 [tool.uv]
 python-preference = "only-managed"

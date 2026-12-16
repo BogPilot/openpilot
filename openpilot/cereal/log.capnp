@@ -100,9 +100,9 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     startupNoControl @62;
     startupNoSecOcKey @63;
     startupMaster @64;
-    startupCruiseCanceled @105;
+    startupCruiseCanceled @122;  # openpilot 1.0 uses @105; BogPilot keeps its own @105-@121 so older BogPilot logs still decode
     fcw @65;
-    sleepWarning @106;
+    sleepWarning @123;  # openpilot 1.0 uses @106; renumbered for the same reason
     steerSaturated @66;
     belowEngageSpeed @67;
     noGps @68;
