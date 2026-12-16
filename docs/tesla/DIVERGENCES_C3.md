@@ -850,8 +850,9 @@ ION builds. Release-artifact gate: pending.
   has installed from AGNOS 10.1 and booted to the UI on a comma 3X. A comma 3 can run newer AGNOS versions (up
   to 20.5.1), and the same pinned set keeps the widest path for the comma 3 into later openpilot ports, so a newer start is
   downgraded to it instead of refused. The record stops a fallback slot from flashing and swapping on every boot.
-- Safety-relevant: flash safety only; no driving code. A comma 3 start other than stock 12.8 is unverified on comma 3 hardware,
-  and a downgrade over a newer AGNOS (abl anti-rollback) is untested.
+- Safety-relevant: flash safety only; no driving code. A comma 3 start other than stock 12.8 is unverified on comma 3 hardware.
+  The installer process has installed AGNOS 10.1 and 12.8 over AGNOS 19.9 on a comma 3X; a downgrade over a newer AGNOS
+  (abl anti-rollback) is unverified on comma 3 hardware.
 - Tests: `openpilot/common/hardware/comma/tests/test_c3_preflight.py` (decision table, record),
   `test_c3_agnos_any_start.py` (earlier and newer starts, fallback holds, other devices refused),
   `test_c3_agnos_flash.py`, `tools/bogpilot/tests/test_c3_launch_swap_marker.py` (record retired or kept).

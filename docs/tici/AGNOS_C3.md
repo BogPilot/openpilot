@@ -67,7 +67,8 @@ script and from the background updater (`updated.py` calls
    written); 18.4 with other abl/boot is flashed. An unreadable `/VERSION` (empty,
    or not digits and dots) is refused before any write. This update rule has
    installed this set from AGNOS 10.1. Starting from a
-   newer AGNOS downgrades the low-level images: unverified on comma 3 hardware,
+   newer AGNOS downgrades the low-level images: the installer process has installed AGNOS 10.1 and 12.8 over AGNOS 19.9 on a
+   comma 3X; unverified on comma 3 hardware,
    and the way back is still flash.comma.ai.
 3a. **One recorded swap attempt.** Right before `--set_active`, `agnos.py`
    creates `/data/log/agnos_c3_swap_attempted` (exclusive create; it does not switch
@@ -163,7 +164,8 @@ node), earlier-AGNOS starts and the one recorded swap attempt and the import che
 - Read-back time of the 4.7 GB system partition (done twice per swap).
 - An install from an AGNOS other than stock 12.8 (9.1, 10.1, 12.6, or a newer 19.9 or
   20.5.1) on a comma 3; the same rule has run only on a comma 3X, from AGNOS 10.1.
-  Whether the 12.8 abl accepts a downgrade over a newer AGNOS (anti-rollback) is unknown.
+  The installer process has installed AGNOS 10.1 and 12.8 over AGNOS 19.9 on a comma 3X. Whether a comma 3's 12.8 abl accepts
+  a downgrade over a newer AGNOS (anti-rollback) is unknown.
 
 ## Divergences from bogpilot-tesla-fix
 
