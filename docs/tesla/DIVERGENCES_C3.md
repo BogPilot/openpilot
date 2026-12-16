@@ -64,6 +64,8 @@ across directories). Each line names the entry that explains the change.
 - `docs/tesla/DIVERGENCES_C3_launch_tici.md`: comma 3 launch scripts and NVMe mount, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`: AR0231 camera, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad F4 USB gate, see "Per-feature divergence files".
+- `TEST_BRANCH.md`: "Test branch only: comma 3 and comma 3X dual test (bp-dual-test)".
+- `tools/bogpilot/tests/test_dual_test_launcher.py`: "Test branch only: comma 3 and comma 3X dual test (bp-dual-test)".
 - `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/device_id.h`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
@@ -833,3 +835,20 @@ ION builds. Release-artifact gate: pending.
   the 12.8 abl and boot.
 - Safety-relevant: no change to control. The skipped launch path is flash safety.
 - Tests: `tools/bogpilot/tests/test_c3_divergence_report.py`, the comma 3 launch tests (`test_c3_*`).
+
+
+## Test branch only: comma 3 and comma 3X dual test (bp-dual-test)
+
+- Reference behavior: bogpilot-tesla-c3 runs only on a comma 3 and flashes AGNOS only from stock 12.8. The other BogPilot
+  branches (bogpilot-tesla-alpha, bogpilot-rollback) update AGNOS from whatever version is running and pick the update
+  screen by what that AGNOS can draw.
+- This branch: see `TEST_BRANCH.md`. Flags `TIZI_TEST_BRANCH` (`device_id.py`, `c3_preflight.py`), `C3_TIZI_TEST_BRANCH`
+  (`launch_env.sh`, `device_id.h`, `hardware.h`, `installer_logic.h`) and `ANY_START_TEST_BRANCH` (`c3_preflight.py`), all on.
+  The comma 3X is accepted by the gates and the C++ device map; a comma 3 or comma 3X updates from any AGNOS to the same
+  pinned comma 3 set, with one recorded swap attempt that the launcher retires after the target AGNOS boots; the updater
+  wrapper uses the weston updater, the raylib updater or `agnos.py --swap` with `agnos_progress.py`; the installers clone
+  `bp-dual-test`; pandad idles on a comma 3X.
+- Why: a bench check that the installer works and that BogPilot boots on the comma 3 AGNOS set, on a comma 3X. Not for
+  release; committed natives are not rebuilt for it.
+- Tests: `test_c3_tizi_test.py` (flasher, both devices, both rule states), `test_c3_tizi_test_branch.py`,
+  `test_dual_test_launcher.py` (marker retired or kept), `test_c3_updater_wrapper.py`, `test_c3_device_id_cpp.py` (both flag states).
