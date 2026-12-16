@@ -180,20 +180,23 @@ libavutil that 18.4 does not ship; the rebuilt ones link ffmpeg statically. The 
 and carry only `/data/openpilot` and `/usr/local/venv` paths. `camerad`, `encoderd` and `visionipc_pyx.so` were rebuilt
 with `/dev/ion` visible, so they use the ION VisionBuf (`tools/bogpilot/rc_ion_gate.py` passes); the hashes below are the
 ION builds. Release-artifact gate: pending.
+On this test branch the natives below were rebuilt from the test branch tree, where the C++ device map also names the
+exact comma 3X model while `C3_TIZI_TEST_BRANCH` is on (its default here); two clean builds were byte-identical. The F4
+panda images in `panda_tici/board/obj/` were rebuilt from the same tree (`tools/bogpilot/panda_tici_prebuilt_guard.py` passes).
 
 - `msgq_repo/msgq/ipc_pyx.so`: sha256 `dde78924ed809d99a08384285c3b8bc9b7c5abeed386ab8d400b7538af538b2f`
-- `msgq_repo/msgq/visionipc/visionipc_pyx.so`: sha256 `e6d3960dcf67fe89b906d33a48613dc4b23cd0d83eb931c6706d90403495e1e6`
-- `openpilot/cereal/messaging/bridge`: sha256 `f52f5cdea728b1af763b90bac9f5b5ee0dba2945c45115a0734caa34b3fbe8f5`
-- `openpilot/common/libparams_c.so`: sha256 `c622ba8125015aa24a3d61949ed2d6e660c7f66d78629b9fc1e4268ec4502615`
+- `msgq_repo/msgq/visionipc/visionipc_pyx.so`: sha256 `b07da0e1acd1d05f365ea99922579cdc09feac97aa4bda2d6cbaa2e5cb4f534a`
+- `openpilot/cereal/messaging/bridge`: sha256 `7fe42a358e3595eb233335401e67b3c35696d06156b6e688638809c967a8fedf`
+- `openpilot/common/libparams_c.so`: sha256 `2731c14d3b5df67909e44ca7c143624b92e263b3a4402cf022bed1cd62a625aa`
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/acados_ocp_solver_pyx.so`: sha256 `1be699045149305dc5509a43e7797ca9ee55c355e7f701a871fe6cce28ca2415`
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/libacados_ocp_solver_long.so`: sha256 `d60f7f310f95eb700b0bd688312d830801e88ceb82cacbedef34a123ff37c6f9`
 - `openpilot/selfdrive/locationd/models/generated/libcar.so`: sha256 `7352d8cf738c486d58aedf65bf3a16ecd7f94c7254cff0b7eed5535fc40d5d65`
 - `openpilot/selfdrive/locationd/models/generated/libpose.so`: sha256 `940bc9df65e7095208ae13e3d29ef7999d7ee0cfa32b13b7f784875b9b0f256c`
-- `openpilot/selfdrive/pandad/pandad`: sha256 `32e4fbf7594b3530c02d45d277468bc962742dfdfaa786c1233bb90155f1fbca`
-- `openpilot/system/camerad/camerad`: sha256 `ff8275592be69d1be66b769d578d08182963f24ac977a60c05d7a1757e16a3d0`
-- `openpilot/system/loggerd/bootlog`: sha256 `d212729d09e1b21909ea636794e2734c87533424a5012a299432d500be68fcbb`
-- `openpilot/system/loggerd/encoderd`: sha256 `5ffa661c248b97f761e857485df8e1ef788eba903a9987ec08690477566454c4`
-- `openpilot/system/loggerd/loggerd`: sha256 `5793481d5b1a2e85e45b611ce1e7caa2c1d20de326280c64f791d0dd7efd3a20`
+- `openpilot/selfdrive/pandad/pandad`: sha256 `b6afe62aee01c590725100d4aa5ec1cd3264a39f2bc1c68d0cc19ec5878caaec`
+- `openpilot/system/camerad/camerad`: sha256 `92367dc2cdff01d49df2f4e8fdf55a30db4473b3d85552c8edee65e610fb7617`
+- `openpilot/system/loggerd/bootlog`: sha256 `35ba6c7a7dd4f789e7717432f9c2254138da48f5b9aa549262efa0e45c37af2d`
+- `openpilot/system/loggerd/encoderd`: sha256 `f28f423600cfeeaf309f9861fcc763b881998f5247e946ad2bbc87c08f139f5d`
+- `openpilot/system/loggerd/loggerd`: sha256 `b5fddec2a375591e35db92031f0d7cfab0292212b47220b49c72d10d472cedd0`
 - `rednose_repo/rednose/helpers/ekf_sym_pyx.so`: sha256 `6bd31f2f237d242f0437cf0991cb2f0359b60472d497a3df03e17ad5d829bbf9`
 
 ## Branch scaffolding: divergence doc, report tool, README section
