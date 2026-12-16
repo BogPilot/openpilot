@@ -69,6 +69,13 @@ int main() {
   CHECK(lines[2] == "Check Wi-Fi");
   for (const auto &l : wrap_text("averyveryverylongwordwithoutspaces here", 10)) CHECK(l.size() <= 10);
 
+  // comma 3 always installs the comma 3 branch; comma 3X and comma four keep the built-in branch
+  CHECK(install_branch("tici", "bogpilot-tesla") == "bogpilot-tesla-c3");
+  CHECK(install_branch("tici", "bogpilot-tesla-alpha") == "bogpilot-tesla-c3");
+  CHECK(install_branch("tizi", "bogpilot-tesla") == "bogpilot-tesla");
+  CHECK(install_branch("mici", "bogpilot-tesla-alpha") == "bogpilot-tesla-alpha");
+  CHECK(install_branch("", "bogpilot-tesla") == "bogpilot-tesla");
+
   if (failures == 0) std::printf("OK: installer logic tests passed\n");
   return failures == 0 ? 0 : 1;
 }

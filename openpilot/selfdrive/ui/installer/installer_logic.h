@@ -28,6 +28,14 @@ inline constexpr std::array<Stage, 3> STAGES = {{
 inline constexpr int LOW_SPEED_LIMIT = 1024;
 inline constexpr int LOW_SPEED_TIME = 60;
 
+// comma 3 (device tree model "comma tici") stays on BogPilot 0.11.2 (openpilot 1.0 does not run on it), so it installs
+// the comma 3 branch. comma 3X ("tizi") and comma four ("mici") install the branch this installer was built for.
+inline constexpr const char *COMMA3_BRANCH = "bogpilot-tesla-c3";
+
+inline std::string install_branch(const std::string &device_type, const std::string &branch) {
+  return device_type == "tici" ? std::string(COMMA3_BRANCH) : branch;
+}
+
 inline constexpr int FRESH_CLONE_ATTEMPTS = 3;
 inline constexpr int CACHED_FETCH_ATTEMPTS = 2;
 

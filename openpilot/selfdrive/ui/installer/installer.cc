@@ -93,6 +93,7 @@ std::string device_type() {
 
 const std::string DEVICE_TYPE = device_type();
 const bool big_ui = DEVICE_TYPE == "tici" || DEVICE_TYPE == "tizi";
+const std::string INSTALL_BRANCH = installer::install_branch(DEVICE_TYPE, BRANCH_STR);
 
 bool file_exists(const std::string &p) {
   struct stat st;
@@ -281,12 +282,12 @@ int run_git(const std::string &cmd, int lo, int hi, std::string &last_line) {
 }
 
 bool cached_fetch(std::string &err) {
-  log_line("cached path: fetching only " + BRANCH_STR + " into a copy of the factory cache");
-  for (const auto &cmd : installer::cached_prepare_cmds(INSTALL_PATH, TMP_INSTALL_PATH, GIT_URL, BRANCH_STR)) {
+  log_line("cached path: fetching only " + INSTALL_BRANCH + " into a copy of the factory cache");
+  for (const auto &cmd : installer::cached_prepare_cmds(INSTALL_PATH, TMP_INSTALL_PATH, GIT_URL, INSTALL_BRANCH)) {
     if (!run_step(cmd, &err)) return false;
   }
   std::string last;
-  int code = run_git(installer::cached_fetch_cmd(TMP_INSTALL_PATH, BRANCH_STR), 10, 95, last);
+  int code = run_git(installer::cached_fetch_cmd(TMP_INSTALL_PATH, INSTALL_BRANCH), 10, 95, last);
   if (code != 0) {
     err = last.empty() ? ("git fetch failed (exit " + std::to_string(code) + ")") : last;
     return false;
@@ -295,9 +296,9 @@ bool cached_fetch(std::string &err) {
 }
 
 bool fresh_clone(std::string &err) {
-  log_line("fresh clone of " + BRANCH_STR);
+  log_line("fresh clone of " + INSTALL_BRANCH);
   std::string last;
-  int code = run_git(installer::fresh_clone_cmd(GIT_URL, BRANCH_STR, TMP_INSTALL_PATH), 0, 95, last);
+  int code = run_git(installer::fresh_clone_cmd(GIT_URL, INSTALL_BRANCH, TMP_INSTALL_PATH), 0, 95, last);
   if (code != 0) {
     err = last.empty() ? ("git clone failed (exit " + std::to_string(code) + ")") : last;
     return false;
@@ -366,7 +367,7 @@ void install_boot_background() {
 
 bool finish(std::string &err) {
   renderProgress(96, "checking out files...");
-  for (const auto &cmd : installer::finish_cmds(TMP_INSTALL_PATH, BRANCH_STR)) {
+  for (const auto &cmd : installer::finish_cmds(TMP_INSTALL_PATH, INSTALL_BRANCH)) {
     if (!run_step(cmd, &err)) return false;
   }
   renderProgress(99, "moving into place...");
@@ -439,7 +440,7 @@ int main() {
     finishInstall();
   } else {
     open_log();
-    log_line("installer start: " + GIT_URL + " " + BRANCH_STR + " device=" + DEVICE_TYPE);
+    log_line("installer start: " + GIT_URL + " " + INSTALL_BRANCH + " device=" + DEVICE_TYPE);
     renderProgress(0, "waiting for network time...");
     while (!system_time_valid()) {
       sleep_ms(500);
