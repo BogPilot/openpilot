@@ -17,7 +17,8 @@ LOG_DIR="${C3_AGNOS_LOG_DIR:-/data/log}"
 HOLD="${C3_AGNOS_HOLD:-1}"
 
 for ((i = 1; i <= MAX_TRIES; i++)); do
-  "$UPDATER" "$AGNOS_PY" "$MANIFEST"
+  # the try number lets the updater wrapper alternate a screen updater with the direct agnos.py path
+  C3_AGNOS_TRY="$i" "$UPDATER" "$AGNOS_PY" "$MANIFEST"
   rc=$?
   echo "AGNOS updater try $i/$MAX_TRIES exited with $rc"
   if [ "$i" -lt "$MAX_TRIES" ]; then
