@@ -150,3 +150,69 @@ def test_retired_athena_namespace_has_no_stub():
   from pathlib import Path
   root = Path(__file__).resolve().parents[4]
   assert not (root / "openpilot/system/athena/__init__.py").exists()
+
+
+# --- openpilot 1.0 merge: comma server paths that 1.0 added or changed stay out of this branch ---
+OP10_REMOVED_FILES = [
+  "system/webrtc/bridge.py",                 # 1.0 live-stream bridge (laptop <-> device over webrtcd)
+  "system/webrtc/device/messaging.py",       # 1.0 live-stream messaging channel
+  "system/webrtc/device/bitrate.py",         # 1.0 live-stream bitrate control
+  "selfdrive/ui/lib/notifications.py",       # 1.0 notifications list (filled from comma connect)
+  "selfdrive/ui/lib/prime_state.py",         # account status + "uploads ignored" alert
+  "selfdrive/ui/lib/api_helpers.py",         # comma API helpers for the UI
+  "system/athena/manage_athenad.py",         # 1.0 makes athena always-run
+  "system/loggerd/uploader.py",
+  "common/api.py",
+]
+OP10_FORBIDDEN_IMPORT_PREFIXES = (
+  "openpilot.common.api", "openpilot.system.athena", "openpilot.system.webrtc", "openpilot.system.loggerd.uploader",
+  "openpilot.selfdrive.ui.lib.prime_state", "openpilot.selfdrive.ui.lib.notifications", "openpilot.selfdrive.ui.lib.api_helpers",
+  "teleoprtc", "sentry_sdk", "hf_xet",
+)
+OP10_FORBIDDEN_STRINGS = ("api.commadotai.com", "athena.comma.ai", "API_HOST", "Offroad_UploadsIgnored", "UploadsIgnored")
+RUNTIME_DIRS_ALL = ["system", "selfdrive", "common", "cereal"]  # UI included; tools/ (laptop-only dev tools) excluded
+
+
+def _all_runtime_py():
+  for sub in RUNTIME_DIRS_ALL:
+    for p in (OP / sub).rglob("*.py"):
+      rel = str(p.relative_to(OP))
+      if "/test" not in rel and "/tests/" not in rel:
+        yield p
+
+
+@pytest.mark.parametrize("rel", OP10_REMOVED_FILES)
+def test_op10_server_files_absent(rel):
+  assert not (OP / rel).exists(), rel
+
+
+def test_op10_no_runtime_imports_of_server_modules():
+  bad = [(str(p.relative_to(OP)), m) for p in _all_runtime_py() for m in _imports(p) if m.startswith(OP10_FORBIDDEN_IMPORT_PREFIXES)]
+  assert bad == []
+
+
+def test_op10_no_comma_server_strings_in_runtime():
+  bad = []
+  for p in _all_runtime_py():
+    s = p.read_text()
+    bad += [(str(p.relative_to(OP)), tok) for tok in OP10_FORBIDDEN_STRINGS if tok in s]
+  for rel in ("selfdrive/selfdrived/alerts_offroad.json", "common/params_keys.h"):
+    s = (OP / rel).read_text()
+    bad += [(rel, tok) for tok in OP10_FORBIDDEN_STRINGS if tok in s]
+  assert bad == []
+
+
+def test_op10_no_notifications_or_uploads_ignored_params():
+  keys = (OP / "common/params_keys.h").read_text()
+  # (the stock Athenad* keys stay: loggerd writes AthenadRecentlyViewedRoutes locally, nothing reads it on this branch)
+  for k in ('"Notifications"', '"Offroad_UploadsIgnored"'):
+    assert k not in keys, k
+
+
+def test_op10_no_lfs_upload_client_or_live_stream_processes():
+  assert not (REPO / "lfs.py").exists() and not (REPO / "tools/lfs.sh").exists()  # 1.0 LFS client with pre-push uploads
+  py = (REPO / "pyproject.toml").read_text()
+  assert "hf-xet" not in py and "teleoprtc" not in py
+  src = (OP / "system/manager/process_config.py").read_text()
+  for name in ("manage_athenad", "uploader", "webrtcd", "livestream", "IsLiveStreaming"):
+    assert name not in src, name
