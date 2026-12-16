@@ -79,6 +79,11 @@ static uint8_t tesla_preap_radar_compute_crc8(uint32_t lo, uint32_t hi, uint32_t
 }
 
 static void tesla_preap_radar_send(CANPacket_t *pkt) {
+  // rx_all runs in both safety copies (B, then A). The gateway frames are an output, not safety state,
+  // so only copy A sends them: one frame per source frame, as before.
+  if (current_copy != &safety_a) {
+    return;
+  }
   pkt->bus = 1;
 #if defined(STM32H7) || defined(STM32F4)
   can_set_checksum(pkt);
@@ -104,7 +109,7 @@ static void tesla_preap_radar_readdr(const CANPacket_t *src, uint16_t new_addr) 
 // NAP tesla_preap.h:216-316 @ cc39c7fa. Called from tesla_rx_all for every RX.
 // Emits at most one rewritten frame per source, plus at most one synthetic on 0x115 and 0x118.
 static void tesla_preap_radar_rx_all(const CANPacket_t *to_fwd) {
-  if (tesla_preap && tesla_preap_radar_emulation && tesla_preap_radar_ready() && (to_fwd->bus == 0U)) {
+  if (safety_setup.tesla_preap && safety_setup.tesla_preap_radar_emulation && tesla_preap_radar_ready() && (to_fwd->bus == 0U)) {
     const int addr = (int)to_fwd->addr;
 
     // Group A: simple re-address (NAP :221-230)
@@ -129,11 +134,11 @@ static void tesla_preap_radar_rx_all(const CANPacket_t *to_fwd) {
       uint32_t lo = TESLA_PREAP_RADAR_GET_BYTES_04(to_fwd);
       uint32_t hi = TESLA_PREAP_RADAR_GET_BYTES_48(to_fwd);
       lo = (lo & 0xFFFFF33FU) | 0x100U | 0x440U;  // country=US, radar_type=Bosch
-      hi = (hi & 0xCFFF0F0FU) | 0x10000000U | ((uint32_t)tesla_preap_radar_position << 4) | (((uint32_t)tesla_preap_radar_epas_type & 0xFU) << 12);
+      hi = (hi & 0xCFFF0F0FU) | 0x10000000U | ((uint32_t)safety.tesla_preap_radar_position << 4) | (((uint32_t)safety.tesla_preap_radar_epas_type & 0xFU) << 12);
       // Bosch xWD is checked against the VIN on 0x2B9: a donor VIN with char 8 '2' or '4' (dual motor) declares 4WD
       // (NAP tesla_preap.h:353-364). No donor: the car's own 0x398 bit is kept.
       if (tesla_preap_radar_donor_active()) {
-        const uint8_t drive = tesla_preap_radar_vin[7];
+        const uint8_t drive = safety.tesla_preap_radar_vin[7];
         if ((drive == (uint8_t)'2') || (drive == (uint8_t)'4')) {
           lo |= 0x08U;
         }
@@ -178,7 +183,7 @@ static void tesla_preap_radar_rx_all(const CANPacket_t *to_fwd) {
           // 0x10: VIN[0..2] in bytes 5-7; 0x11: VIN[3..9] in bytes 1-7; 0x12: VIN[10..16] in bytes 1-7
           const unsigned int start = (rec == 0x10U) ? 5U : 1U;
           for (unsigned int i = start; i < 8U; i++) {
-            pkt.data[i] = tesla_preap_radar_vin[first + (i - start)];
+            pkt.data[i] = safety.tesla_preap_radar_vin[first + (i - start)];
           }
         }
       }

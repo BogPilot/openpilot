@@ -48,7 +48,8 @@ class TestSafetyFramework(common.SafetyTestBase):
 
 
 class TestSafetyRedundancy(common.SafetyTestBase):
-  SAFETY_MODEL = CarParams.SafetyModel.allOutput
+  # BogPilot: no all-output mode, ELM327 also whitelists its diagnostic frames in tx_hook_copy
+  SAFETY_MODEL = CarParams.SafetyModel.elm327
 
   def _flip_b(self, bit):
     state = common.state_buffer("safety_b")
@@ -71,7 +72,7 @@ class TestSafetyRedundancy(common.SafetyTestBase):
   def test_tx_decision_mismatch(self):
     self.safety.set_controls_allowed(True)
     self._flip_b(ffi.offsetof("SafetyState", "relay_malfunction") * 8)
-    self.assertTrue(self.safety.safety_tx_hook(common.make_msg(0, 0x123)))
+    self.assertTrue(self.safety.safety_tx_hook(common.make_msg(0, 0x7DF, 8)))
     self._assert_fault()
 
   def test_fwd_decision_mismatch(self):
