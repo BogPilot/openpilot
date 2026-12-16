@@ -198,22 +198,23 @@ def test_c_source_matches_the_mirror():
                "const int eac_status = msg->data[6] >> 5;",
                "const int eac_error_code = msg->data[2] >> 4;",
                "const bool epas_rejecting = (eac_status == 0) && (eac_error_code >= 6) && (eac_error_code <= 9);",
-               "tesla_preap_epas_blocking = (hands_on_level >= 3) || epas_rejecting;",
-               "if (tesla_preap_epas_blocking || (eac_status == 3)) {",
-               "static bool tesla_preap_need_fresh_pull = false;",
-               "if (tesla_preap_need_fresh_pull && tesla_preap_lever_engage_prev) {",
-               "} else if ((tesla_preap_gear == 4) && !tesla_preap_doors_open) {",
-               "tesla_preap_need_fresh_pull = false;\n      if (!tesla_preap_lever_engage_prev) {",
+               "safety.tesla_preap_epas_blocking = (hands_on_level >= 3) || epas_rejecting;",
+               "if (safety.tesla_preap_epas_blocking || (eac_status == 3)) {",
+               "if (safety.tesla_preap_need_fresh_pull && safety.tesla_preap_lever_engage_prev) {",
+               "} else if ((safety.tesla_preap_gear == 4) && !safety.tesla_preap_doors_open) {",
+               "safety.tesla_preap_need_fresh_pull = false;\n      if (!safety.tesla_preap_lever_engage_prev) {",
                "const int lever = msg->data[0] & 0x3FU;",
                "const uint32_t cancel_echo_window_us = 600000U;",
                "cruise_engaged_prev = false;"):
     assert line in src, f"tesla_preap.h changed, update the G1 mirror: {line}"
-  body = src[src.index("if (tesla_preap_epas_blocking || (eac_status == 3)) {"):]
+  body = src[src.index("if (safety.tesla_preap_epas_blocking || (eac_status == 3)) {"):]
   body = body[:body.index("}")]
-  for stmt in ("controls_allowed = false;", "pcm_cruise_check(false);", "tesla_preap_need_fresh_pull = true;",
+  for stmt in ("exit_controls();", "pcm_cruise_check(false);", "tesla_preap_need_fresh_pull = true;",
                "tesla_preap_steer_armed = false;",
                "tesla_preap_steer_brake_seen = false;"):
     assert stmt in body
+  # 1.0 two-copy safety: the state is a field of the safety copies, zeroed (false) on every mode change
+  assert "  bool tesla_preap_need_fresh_pull;" in (PANDA_SRC.parent.parent / "declarations.h").read_text()
   assert "msg->addr == 0x370U" in src and "tesla_preap_epas_state(msg);" in src
   init = src[src.index("static safety_config tesla_preap_init_config"):]
   assert "tesla_preap_need_fresh_pull = false;" in init[:init.index("TESLA_PREAP_TX_MSGS")], "init clears need_fresh_pull"

@@ -69,7 +69,7 @@ def _params(fp):
 def test_panda_header_allows_levels_1_to_4():
   src = HEADER.read_text()
   assert "bool level_ok = ((msg->data[0] >= 0x41U) && (msg->data[0] <= 0x44U)) ||" in src
-  assert "(tesla_ap1_ride_height_very_low && (msg->data[0] == 0x47U));" in src
+  assert "(safety_setup.tesla_ap1_ride_height_very_low && (msg->data[0] == 0x47U));" in src
   assert re.search(r"#define TESLA_FLAG_AP1_RIDE_HEIGHT_VERY_LOW (\d+)U", src).group(1) == "4096"
   assert rh.PANDA_PARK_LEVELS == (1, 2, 3, 4) and rh.park_choices() == rh.CHOICES and rh.drive_choices() == rh.CHOICES
   assert rh.park_choices(model_x=True) == rh.X_CHOICES and rh.drive_choices(model_x=True) == rh.X_CHOICES

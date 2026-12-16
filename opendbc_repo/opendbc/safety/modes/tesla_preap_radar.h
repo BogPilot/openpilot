@@ -81,14 +81,13 @@ static uint8_t tesla_preap_radar_compute_crc8(uint32_t lo, uint32_t hi, uint32_t
 static void tesla_preap_radar_send(CANPacket_t *pkt) {
   // rx_all runs in both safety copies (B, then A). The gateway frames are an output, not safety state,
   // so only copy A sends them: one frame per source frame, as before.
-  if (current_copy != &safety_a) {
-    return;
-  }
-  pkt->bus = 1;
+  if (current_copy == &safety_a) {
+    pkt->bus = 1;
 #if defined(STM32H7) || defined(STM32F4)
-  can_set_checksum(pkt);
+    can_set_checksum(pkt);
 #endif
-  can_send(pkt, 1, true);
+    can_send(pkt, 1, true);
+  }
 }
 
 // NAP tesla_preap.h:183-201 @ cc39c7fa. One bus-1 frame per call, same payload and DLC as the source.
