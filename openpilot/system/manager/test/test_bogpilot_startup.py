@@ -335,3 +335,12 @@ def test_default_adapters_block_unbacked_reset_scope(monkeypatch, tmp_path):
   assert "reset: backup scope mismatch" in result.errors
   assert called == ["backup"] and result.profile_suppressed
   assert not (tmp_path / "AP1StockReset1").exists()
+
+
+def test_pre_1_0_training_is_carried_over_at_startup(tmp_path):
+  from openpilot.common.version import training_version
+  p = MemoryParams()
+  p.values["CompletedTrainingVersion"] = "0.2.0"
+  result = lifecycle.after_defaults(p, file_root=tmp_path)
+  assert "training:carried" in result.events
+  assert p.values["CompletedTrainingVersion"] in (training_version, training_version.encode())

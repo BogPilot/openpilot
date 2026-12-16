@@ -238,6 +238,12 @@ def after_defaults(params, *, file_root: Path | None = None, startup: StartupRes
       result.events.append(f"slc-opt-in:{apply_slc_opt_in_once(params, directory)}")
   except Exception as exc:
     result.errors.append(f"slc-opt-in: {type(exc).__name__}")
+  try:
+    # openpilot 1.0 renamed the training version: a device that finished the pre-1.0 training is not shown it again.
+    from openpilot.common.bogpilot_training_migration import carry_training_over
+    result.events.append(f"training:{carry_training_over(params)}")
+  except Exception as exc:
+    result.errors.append(f"training: {type(exc).__name__}")
   if (startup is not None and startup.profile_suppressed) or (directory / "AP1StockReset1").exists():
     result.events.append("ap1:suppressed-stock-reset")
     return result
