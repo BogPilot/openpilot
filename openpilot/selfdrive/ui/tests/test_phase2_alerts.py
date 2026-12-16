@@ -237,8 +237,10 @@ class TestPhase2Alerts(unittest.TestCase):
       self.assertIs(am.current_alert, alert)
       # Execute unchanged soundd dispatch methods and sound table, not PortAudio.
       soundtree = ast.parse((root / "selfdrive/ui/soundd.py").read_text())
-      sndns = dict(AudibleAlert=log.SelfdriveState.AudibleAlert, MAX_VOLUME=1., CRITICAL_MAX=-1)
+      sndns = dict(AudibleAlert=log.SelfdriveState.AudibleAlert, MAX_VOLUME=1., CRITICAL_MAX=-1, DM_CRITICAL_MAX=-2)
       table = [n for n in soundtree.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "sound_list"]
+      # openpilot 1.0: critical alerts switch to their max sound through this table
+      table += [n for n in soundtree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "critical_max_sounds" for t in n.targets)]
       methods = [n for n in soundtree.body if isinstance(n, ast.ClassDef) and n.name == "Soundd"][0].body
       funcs = [n for n in methods if isinstance(n, ast.FunctionDef) and n.name in {"get_audible_alert", "update_alert"}]
       exec(compile(ast.Module(body=table+funcs, type_ignores=[]), "current_soundd_dispatch", "exec"), sndns)
@@ -307,8 +309,10 @@ class TestPhase2Alerts(unittest.TestCase):
     nodes = [n for n in amtree.body if isinstance(n, ast.ClassDef) and n.name in {"AlertEntry", "AlertManager"}]
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "current_alertmanager_classes", "exec"), ns)
     soundtree = ast.parse((root / "selfdrive/ui/soundd.py").read_text())
-    sndns = dict(AudibleAlert=log.SelfdriveState.AudibleAlert, MAX_VOLUME=1., CRITICAL_MAX=-1)
+    sndns = dict(AudibleAlert=log.SelfdriveState.AudibleAlert, MAX_VOLUME=1., CRITICAL_MAX=-1, DM_CRITICAL_MAX=-2)
     table = [n for n in soundtree.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "sound_list"]
+    # openpilot 1.0: critical alerts switch to their max sound through this table
+    table += [n for n in soundtree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "critical_max_sounds" for t in n.targets)]
     methods = [n for n in soundtree.body if isinstance(n, ast.ClassDef) and n.name == "Soundd"][0].body
     funcs = [n for n in methods if isinstance(n, ast.FunctionDef) and n.name in {"get_audible_alert", "update_alert"}]
     # Also capture _VOLUME_ALERT_KEYS binding if present as Assign/AnnAssign after AudibleAlert bind.

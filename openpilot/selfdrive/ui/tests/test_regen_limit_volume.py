@@ -176,8 +176,8 @@ def test_soundd_latches_the_alert_that_owns_the_sound():
   s.get_audible_alert(_SM(AudibleAlert.promptRepeat, "steerSaturated/warning"))
   assert _key(s, muted) == "PromptVolume"
   # a higher priority warning: its own key
-  s.get_audible_alert(_SM(AudibleAlert.warningImmediate, "steerUnavailable/immediateDisable"))
-  assert s.current_alert == AudibleAlert.warningImmediate and _key(s, muted) == "WarningImmediateVolume"
+  s.get_audible_alert(_SM(AudibleAlert.warningImmediateSystem, "steerUnavailable/immediateDisable"))
+  assert s.current_alert == AudibleAlert.warningImmediateSystem and _key(s, muted) == "WarningImmediateVolume"
   # openpilot disengage sound: DisengageVolume, as before
   s.get_audible_alert(_SM(AudibleAlert.disengage, "pcmDisable/userDisable"))
   assert _key(s, muted) == "DisengageVolume"
@@ -274,7 +274,7 @@ def ui_modules():
 @pytest.fixture
 def layout(ui_modules, store, monkeypatch):
   gated_actions = ui_modules
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   if not rl.is_window_ready():
     if not gui_app.big_ui():
@@ -286,7 +286,7 @@ def layout(ui_modules, store, monkeypatch):
 
 
 def _render(layout, frames=3, shot=None):
-  import pyray as rl
+  import raylib_nb as rl
   for i in range(frames):
     rl.begin_drawing()
     rl.clear_background(rl.BLACK)
@@ -300,7 +300,7 @@ def _render(layout, frames=3, shot=None):
 
 def _render_rows(layout, shot, y=-560):
   """Evidence only: the page drawn taller than the headless window and shifted up, so the rows around the new one show."""
-  import pyray as rl
+  import raylib_nb as rl
   for i in range(3):
     rl.begin_drawing()
     rl.clear_background(rl.BLACK)
@@ -363,14 +363,14 @@ def test_native_row_on_pre_ap_only(car, layout, store, name, cp, shown):
 
 # ---- comma 4 (mici): the same 3X page drawn off screen becomes cards (layout.PageHost), so the row and its gate carry over
 def _comma4_rows(layout):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.bogpilot import row_model as rm
   from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.layout import HOST_RECT
   return [rm.Row(i) for i in rm.record(layout, rl.Rectangle(*HOST_RECT))]
 
 
 def _shot(draw, shot):
-  import pyray as rl
+  import raylib_nb as rl
   for i in range(3):
     rl.begin_drawing()
     rl.clear_background(rl.BLACK)
@@ -387,7 +387,7 @@ def _shot(draw, shot):
 def _render_comma4(rows, shot, stepper=None):
   """Evidence only: the volume cards from Refuse on, at the comma 4 card size (402x180); and, when the Regen Limit Volume card
   exists, its stepper page (536x240) in a second file. Drawn on the larger test window."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import StepperPage, cards_for
   start = next(i for i, r in enumerate(rows) if r.title() == "Refuse Volume")
   cards = [c for r in rows[start:start + 3] for c in cards_for(r, lambda *_: None, lambda *_: None)]
