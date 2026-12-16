@@ -219,3 +219,20 @@ def test_op10_no_lfs_upload_client_or_live_stream_processes():
   # 1.0 removed the messaging bridge (zmq, network) and the modem process; neither comes back here
   for name in ('"bridge"', '"modem"', "cereal/messaging", "hardware.comma.modem"):
     assert name not in src, name
+
+
+def test_op10_no_navigation():
+  # 1.0 navigation (navd routes and mapsd tiles from comma's servers) is stripped on non -connect branches,
+  # in one separate commit so -connect can keep it by reverting that commit
+  assert not (OP / "selfdrive/navigation").exists()
+  assert not (OP / "selfdrive/ui/mici/onroad/navigation.py").exists()
+  src = (OP / "system/manager/process_config.py").read_text()
+  for name in ('"navd"', '"mapsd"', "selfdrive.navigation", "NavigationEnabled"):
+    assert name not in src, name
+  keys = (OP / "common/params_keys.h").read_text()
+  assert '"NavigationEnabled"' not in keys
+  # the UI hooks for it: the navigation toggle, the destination check and the 1.0 navInstruction subscription
+  for rel in ("selfdrive/ui/ui_state.py", "selfdrive/ui/mici/layouts/settings/developer.py"):
+    ui = (OP / rel).read_text()
+    for name in ("NavigationEnabled", "navigation_enabled", "nav_destination_set", '"navInstruction"'):
+      assert name not in ui, (rel, name)

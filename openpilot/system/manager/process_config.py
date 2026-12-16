@@ -67,9 +67,6 @@ def always_run(started: bool, params: Params, CP: car.CarParams) -> bool:
 def only_onroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started
 
-def navigation(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started and params.get_bool("NavigationEnabled")
-
 def only_offroad(started: bool, params: Params, CP: car.CarParams) -> bool:
   return not started
 
@@ -96,8 +93,6 @@ procs = [
   PythonProcess("modeld", "openpilot.common.bogpilot_models.launcher", only_onroad),
   # Jetlink gadget daemon: runs only while the Jetlink setting is on (should_run reads one file, and is False with it off)
   RestartingPythonProcess(jetlink_adapter.DAEMON, "openpilot.jetlink_adapter", jetlink_adapter.should_run),
-  PythonProcess("navd", "openpilot.selfdrive.navigation.navd", navigation),
-  PythonProcess("mapsd", "openpilot.selfdrive.navigation.mapsd", navigation),
   PythonProcess("dmonitoringmodeld", "openpilot.selfdrive.modeld.dmonitoringmodeld", driverview, enabled=(WEBCAM or not PC)),
 
   PythonProcess("sensord", "openpilot.system.sensord.sensord", only_onroad, enabled=not PC),
