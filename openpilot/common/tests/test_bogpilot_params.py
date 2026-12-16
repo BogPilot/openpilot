@@ -71,6 +71,9 @@ STOCK_011_KEYS = set(bp.BOGPILOT_STOCK_KEY_DEFAULTS)
 # Screen Timeout (Onroad) registers 10 s, the stock value (the 367e1fe snapshot had the 0.9.7 value 30).
 REQUESTED_SCREEN_TIMEOUT_ONROAD = {"ScreenTimeoutOnroad": ["10", 2, "10"]}
 REF.update(REQUESTED_SCREEN_TIMEOUT_ONROAD)
+# Automatic speed (the driving model always drives speed): the Speed Limit Controller is opt-in, off by default
+REQUESTED_SLC_OPT_IN = {"SpeedLimitController": ["0", 0, "0"]}
+REF.update(REQUESTED_SLC_OPT_IN)
 
 
 def test_fixture_is_367e1fe():
