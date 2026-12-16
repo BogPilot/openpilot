@@ -3,7 +3,7 @@
 0.9.7 DeveloperSidebar: up to seven tiles in the sidebar tile style, each showing one metric chosen in Visuals. The metric table
 and the per-drive tracker are in bogpilot/developer_sidebar_logic. The widget never takes a tap and writes nothing.
 """
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.bogpilot import developer_sidebar_logic as L

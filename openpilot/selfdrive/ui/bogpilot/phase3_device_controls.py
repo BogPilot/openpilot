@@ -349,7 +349,7 @@ def create_device_controls_layout(store=None, runtime_hooks=True, show_header=Fa
   applied PROPOSED_shared.patch. When False, masters still save but numeric rows
   explain that runtime integration is pending (no fake working claim).
   """
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.common.hardware import HARDWARE, PC
   from openpilot.common.params import Params
   from openpilot.common.bogpilot_store import ParamStore

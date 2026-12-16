@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
 from opendbc.car.tesla_ap1.stalk_repeat import INITIAL_S as REPEAT_DELAY_S, PERIOD_S as REPEAT_PERIOD_S
 from openpilot.selfdrive.ui.bogpilot import region_grid as rg

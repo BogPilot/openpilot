@@ -295,7 +295,7 @@ def create_intro_dialog(callback):
 
 
 def create_calibration_screen(session: PedalCalSession, on_done=None):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import FontWeight, TextAlignment, TextAlignmentVertical, gui_app
   from openpilot.system.ui.lib.multilang import tr
   from openpilot.system.ui.lib.wrap_text import wrap_text

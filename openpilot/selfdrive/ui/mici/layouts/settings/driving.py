@@ -5,7 +5,6 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigParamControl, BigMulti
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -19,8 +18,8 @@ class DrivingLayoutMici(NavScroller):
                                                                "Aggressive follows closer, with firmer gas and braking.\n" +
                                                                "Relaxed follows at the same distance as Standard, with gentler acceleration.\n" +
                                                                "Use the steering wheel distance button on supported cars.")
-    self._initial_cruise_speed = InitialCruiseSpeedButton()
-    self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
+    # openpilot 1.0's Initial Max Speed row is not built: BogPilot's set-speed logic (Pre-AP set limit, from-stop, restore, AP1
+    # cluster floor) still decides the engage speed and nothing reads InitialCruiseSpeedKph yet. See SIDE_BY_SIDE_SET_SPEED.md.
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
@@ -31,7 +30,6 @@ class DrivingLayoutMici(NavScroller):
 
     self._scroller.add_widgets([
       self._personality_toggle,
-      self._initial_cruise_speed,
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
@@ -68,7 +66,6 @@ class DrivingLayoutMici(NavScroller):
 
   def _update_toggles(self):
     ui_state.update_params()
-    self._initial_cruise_speed.refresh()
 
     if ui_state.CP is not None:
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)

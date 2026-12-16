@@ -71,7 +71,7 @@ def _button_text(button) -> str:
 
 def _ensure_rect(action) -> None:
   """A row drawn at least once has its rectangle; before that (tests, first frame) give it the size the 3X would."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.widgets.list_view import ITEM_BASE_HEIGHT
   r = action.rect
   if r.width <= 0 or r.height <= 0:

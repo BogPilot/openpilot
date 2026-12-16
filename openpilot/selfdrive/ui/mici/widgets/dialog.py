@@ -141,7 +141,7 @@ class BigInputDialog(BigDialogBase):
 
     last_mouse_event = gui_app.last_mouse_event
     mouse_pos = rl.Vector2(last_mouse_event.pos.x, last_mouse_event.pos.y)
-    if last_mouse_event.left_down and rl.check_collision_point_rec(mouse_pos, self._top_right_button_rect) and self._backspace_img_alpha.x > 1:
+    if last_mouse_event.left_down and rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._top_right_button_rect) and self._backspace_img_alpha.x > 1:
       if self._backspace_held_time is None:
         self._backspace_held_time = rl.get_time()
 

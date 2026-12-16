@@ -140,7 +140,7 @@ def build_layout(supplied=None):
   Existing settings owns show/hide and close; internal Back is inline, not a
   gui_app stack push, so sidebar changes and dialogs retain their lifecycle.
   """
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.multilang import tr
   from openpilot.system.ui.widgets import Widget
   from openpilot.system.ui.widgets.list_view import button_item, text_item

@@ -1,4 +1,4 @@
-import pyray as rl
+import raylib_nb as rl
 from dataclasses import dataclass, field
 from enum import IntEnum
 from collections.abc import Callable
@@ -152,7 +152,7 @@ class SettingsLayout(Widget):
 
   def _handle_mouse_release(self, mouse_pos: MousePos) -> None:
     # Top-left item: Back one level inside a BogPilot sub-menu, otherwise it closes settings
-    if rl.check_collision_point_rec(mouse_pos, self._back_btn_rect):
+    if rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), self._back_btn_rect):
       if self._bogpilot_can_go_back():
         self._panels[PanelType.BOGPILOT].instance.go_back()
       elif self._close_callback:
@@ -161,7 +161,7 @@ class SettingsLayout(Widget):
 
     # Check navigation buttons
     for panel_type, panel_info in self._panels.items():
-      if rl.check_collision_point_rec(mouse_pos, panel_info.button_rect):
+      if rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), panel_info.button_rect):
         self.set_current_panel(panel_type)
         return
 

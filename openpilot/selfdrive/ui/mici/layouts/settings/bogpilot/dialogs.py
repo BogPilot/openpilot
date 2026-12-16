@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import InfoCard, LiveCard, chunk_text, TEXT, HINT, GREEN
 from openpilot.system.ui.lib.application import FontWeight, gui_app

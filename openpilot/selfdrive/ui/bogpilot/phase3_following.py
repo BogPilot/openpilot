@@ -256,7 +256,7 @@ def _human_lane_change_item(store, CP, runtime_integrated, offroad):
 def _manage_toggle_item(title, desc, state, toggle_callback, toggle_enabled, manage_callback, manage_enabled, icon=None):
   """One row with the switch AND the MANAGE button, like the 0.9.7 manage-control widget:
   MANAGE is enabled only while the switch is on. icon: optional section icon (path under selfdrive/assets/icons)."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.widgets.button import Button, ButtonStyle
   from openpilot.system.ui.widgets.list_view import (BUTTON_BORDER_RADIUS, BUTTON_FONT_SIZE, BUTTON_FONT_WEIGHT, BUTTON_HEIGHT,
                                                      BUTTON_WIDTH, ItemAction, ListItem)

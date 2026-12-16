@@ -3,7 +3,7 @@
 Shown only while the toggle is on and a manually installed uploader is writing fresh status
 (selfdrive/ui/bogpilot/upload_stats.py). Otherwise it reports itself hidden and the home screen keeps its default layout.
 """
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.bogpilot import upload_stats as US
 from openpilot.selfdrive.ui.onroad.bogpilot.style import C, W, draw_text

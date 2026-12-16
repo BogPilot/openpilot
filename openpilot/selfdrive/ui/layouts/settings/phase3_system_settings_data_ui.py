@@ -25,7 +25,7 @@ def build_data_layout(*, params=None, store=None, offroad=None, capable=None, sh
   case nothing is allowed onroad unless `onroad_ok` is given too."""
   import json
   import threading
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.common.hardware import HARDWARE, PC
   from openpilot.common.params import Params
   from openpilot.common.bogpilot_store import ParamStore

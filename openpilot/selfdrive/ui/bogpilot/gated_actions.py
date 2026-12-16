@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -106,7 +106,7 @@ class GatedMultipleButtonAction(MultipleButtonAction):
     # Same colours, font and text placement as MultipleButtonAction._render, with a width per pill.
     mouse_pos = rl.get_mouse_position()
     for i, (text_src, r) in enumerate(zip(self.buttons, self.button_rects(rect), strict=True)):
-      pressed = rl.check_collision_point_rec(mouse_pos, r) and self.enabled and self.is_pressed
+      pressed = rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), r) and self.enabled and self.is_pressed
       if i == self.selected_button:
         bg = rl.Color(51, 171, 76, 255)
       elif pressed:
@@ -128,7 +128,7 @@ class GatedMultipleButtonAction(MultipleButtonAction):
       super()._handle_mouse_release(mouse_pos)
     else:
       for i, r in enumerate(self.button_rects(self._rect)):
-        if rl.check_collision_point_rec(mouse_pos, r):
+        if rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), r):
           self.selected_button = i
           if self.callback:
             self.callback(i)

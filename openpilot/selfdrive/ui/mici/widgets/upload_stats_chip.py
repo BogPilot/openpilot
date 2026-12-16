@@ -9,7 +9,7 @@ starts no uploader; this only reads the one status line a manual install already
 """
 from __future__ import annotations
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.bogpilot import upload_stats as US
 from openpilot.selfdrive.ui.onroad.bogpilot.style import C, W, draw_text, text_width

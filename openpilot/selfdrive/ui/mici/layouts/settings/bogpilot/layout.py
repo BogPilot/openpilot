@@ -14,7 +14,7 @@ Only the presentation is comma 4: horizontal BigButton cards, swipe down for Bac
 """
 from __future__ import annotations
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.bogpilot import onroad_policy
 from openpilot.selfdrive.ui.bogpilot import row_model as rm

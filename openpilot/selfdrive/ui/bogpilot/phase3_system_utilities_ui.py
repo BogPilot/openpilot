@@ -14,7 +14,7 @@ def create_utilities_layout(*, params=None, store=None, offroad=None, capable=No
   """Onroad (0.9.7 parity, onroad_policy "system_utilities"): Debug Mode and Save Debug Report work while driving;
   the two resets and Clear Caches stay offroad only. `onroad_ok(row)` decides; by default the policy, unless the
   caller injected its own `offroad` (tests), in which case nothing is allowed onroad unless `onroad_ok` is given."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.common.hardware import HARDWARE, PC
   from openpilot.common.params import Params
   from openpilot.common.bogpilot_store import ParamStore

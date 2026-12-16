@@ -4,7 +4,7 @@ Same four boxes as the 0.9.7 card. Values come from DriveSummaryController (self
 Missing values use EN DASH (U+2013): EM DASH is not in the font atlas.
 """
 import time
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.bogpilot.drive_summary import DriveSummary, DriveSummaryController, Phase, distance_value, time_parts

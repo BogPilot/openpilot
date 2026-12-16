@@ -263,7 +263,7 @@ def page_note(navigation: MenuNavigation, drive=None) -> str:
 # raylib widgets (imported lazily so the data and navigation above stay testable without a window)
 # ---------------------------------------------------------------------------------------------------------------------
 def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None, show_warning: Callable[[str], None] | None = None):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.bogpilot.toggle_help import attach_help
   from openpilot.system.ui.lib.application import FontWeight, gui_app
   from openpilot.system.ui.lib.multilang import tr
@@ -354,7 +354,7 @@ def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None,
       if not self.enabled:
         return
       for key, _, r in self.pill_rects(self._rect):
-        if rl.check_collision_point_rec(mouse_pos, r):
+        if rl.check_collision_point_rec(rl.Vector2(mouse_pos.x, mouse_pos.y), r):
           self._on_press(key)
           return
 

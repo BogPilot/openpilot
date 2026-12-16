@@ -4,7 +4,7 @@ Unavailable placeholder uses EN DASH (U+2013) because the frozen font atlas
 loads EXTRA_FONT_CHARS with U+2013 but not EM DASH U+2014 (which rendered as "?").
 """
 import time
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.bogpilot.offroad_stats import read_rows

@@ -333,7 +333,7 @@ class RadarToolSession:
 # raylib part (3X full screen and the comma 4 page both draw through draw_radar_screen)
 # --------------------------------------------------------------------------------------------------------------------
 def _colors():
-  import pyray as rl
+  import raylib_nb as rl
   return {
     "bg": rl.Color(18, 20, 24, 255), "panel": rl.Color(12, 14, 18, 230), "border": rl.Color(255, 255, 255, 70),
     "text": rl.Color(236, 236, 236, 255), "muted": rl.Color(160, 160, 160, 255), "ok": rl.Color(70, 200, 120, 255),
@@ -345,7 +345,7 @@ def _colors():
 
 def draw_radar_screen(rect, state: ScreenState, compact: bool) -> None:
   """Header (title + health chip), bird's-eye plot, track table, aim readout (Calibrate), footer. rect is the whole screen."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import FontWeight, gui_app
   from openpilot.system.ui.lib.text_measure import measure_text_cached
   C = _colors()
@@ -468,7 +468,7 @@ def _wrap(font, s, size, width):
 
 def create_radar_screen(session: RadarToolSession, on_done=None):
   """3X full-screen Widget (the comma 4 swaps in dialogs.RadarToolPage by this class name). Leaving it closes the session."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.system.ui.lib.multilang import tr
   from openpilot.system.ui.widgets import Widget
