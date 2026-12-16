@@ -116,6 +116,7 @@ across directories). Each line names the entry that explains the change.
 - `msgq_repo/msgq/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `rednose_repo/rednose/helpers/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `openpilot/cereal/messaging/bridge`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
+- `openpilot/cereal/gen/cpp/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `openpilot/common/libparams_c.so`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
 - `openpilot/selfdrive/locationd/models/generated/**`: rebuilt prebuilts for AGNOS 18.4, "Rebuilt prebuilts for AGNOS 18.4 userspace".
@@ -177,19 +178,25 @@ and carry only `/data/openpilot` and `/usr/local/venv` paths. `camerad`, `encode
 with `/dev/ion` visible, so they use the ION VisionBuf (`tools/bogpilot/rc_ion_gate.py` passes); the hashes below are the
 ION builds. Release-artifact gate: pending.
 
+Later rebuilds on the same 18.4 system image, each from the commit before its outputs commit: `libparams_c.so` for the
+Jetlink params keys; then `bridge`, `pandad`, `camerad`, `encoderd`, `loggerd` and `bootlog` for the services added
+since (`bogpilotUIEvent`, `bogpilotCarGps`, `bogpilotCarState` at 20 Hz) and the current params table, together with
+the regenerated `openpilot/cereal/gen/cpp` sources they compile against and the F4 panda images. Two clean builds of
+those targets in separate trees are byte-identical; `camerad` and `encoderd` again see `/dev/ion`.
+
 - `msgq_repo/msgq/ipc_pyx.so`: sha256 `dde78924ed809d99a08384285c3b8bc9b7c5abeed386ab8d400b7538af538b2f`
 - `msgq_repo/msgq/visionipc/visionipc_pyx.so`: sha256 `e6d3960dcf67fe89b906d33a48613dc4b23cd0d83eb931c6706d90403495e1e6`
-- `openpilot/cereal/messaging/bridge`: sha256 `f52f5cdea728b1af763b90bac9f5b5ee0dba2945c45115a0734caa34b3fbe8f5`
-- `openpilot/common/libparams_c.so`: sha256 `c622ba8125015aa24a3d61949ed2d6e660c7f66d78629b9fc1e4268ec4502615`
+- `openpilot/cereal/messaging/bridge`: sha256 `7fe42a358e3595eb233335401e67b3c35696d06156b6e688638809c967a8fedf`
+- `openpilot/common/libparams_c.so`: sha256 `5761a299bc334c66f8c600fc6f1ebe84bcf1c7c752f787e81f23b5d2057cc31a`
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/acados_ocp_solver_pyx.so`: sha256 `1be699045149305dc5509a43e7797ca9ee55c355e7f701a871fe6cce28ca2415`
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/libacados_ocp_solver_long.so`: sha256 `d60f7f310f95eb700b0bd688312d830801e88ceb82cacbedef34a123ff37c6f9`
 - `openpilot/selfdrive/locationd/models/generated/libcar.so`: sha256 `7352d8cf738c486d58aedf65bf3a16ecd7f94c7254cff0b7eed5535fc40d5d65`
 - `openpilot/selfdrive/locationd/models/generated/libpose.so`: sha256 `940bc9df65e7095208ae13e3d29ef7999d7ee0cfa32b13b7f784875b9b0f256c`
-- `openpilot/selfdrive/pandad/pandad`: sha256 `32e4fbf7594b3530c02d45d277468bc962742dfdfaa786c1233bb90155f1fbca`
-- `openpilot/system/camerad/camerad`: sha256 `ff8275592be69d1be66b769d578d08182963f24ac977a60c05d7a1757e16a3d0`
-- `openpilot/system/loggerd/bootlog`: sha256 `d212729d09e1b21909ea636794e2734c87533424a5012a299432d500be68fcbb`
-- `openpilot/system/loggerd/encoderd`: sha256 `5ffa661c248b97f761e857485df8e1ef788eba903a9987ec08690477566454c4`
-- `openpilot/system/loggerd/loggerd`: sha256 `5793481d5b1a2e85e45b611ce1e7caa2c1d20de326280c64f791d0dd7efd3a20`
+- `openpilot/selfdrive/pandad/pandad`: sha256 `436d6e56b232533d5bad3662b859d450a8ab556c4bb60be0c75307ea3b9db120`
+- `openpilot/system/camerad/camerad`: sha256 `d7592004b8f9c5dab8b751540a85b56cade47fb77a6d53f00d98b259456561d1`
+- `openpilot/system/loggerd/bootlog`: sha256 `368fe8d0d46c7f6fa8881a3b3e1de5dbfa189b39cee5acf392bdd66ad9fdbe3c`
+- `openpilot/system/loggerd/encoderd`: sha256 `c3aa3cabca4abaf4eee08236fb04b092ec5befbb19e0e3d3e4493081ff6acbcc`
+- `openpilot/system/loggerd/loggerd`: sha256 `7ff9135207229b3eab6e57b343649b8ec66d02652759a5e0e5561a87ca9efa02`
 - `rednose_repo/rednose/helpers/ekf_sym_pyx.so`: sha256 `6bd31f2f237d242f0437cf0991cb2f0359b60472d497a3df03e17ad5d829bbf9`
 
 ## Branch scaffolding: divergence doc, report tool, README section

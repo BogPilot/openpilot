@@ -1238,6 +1238,8 @@ public:
 
   inline bool getAp1RpmPerMsMeasured() const;
 
+  inline bool getCarGpsOk() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -1352,6 +1354,9 @@ public:
 
   inline bool getAp1RpmPerMsMeasured();
   inline void setAp1RpmPerMsMeasured(bool value);
+
+  inline bool getCarGpsOk();
+  inline void setCarGpsOk(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -4508,6 +4513,20 @@ inline bool BogPilotCarStateMsg::Builder::getAp1RpmPerMsMeasured() {
 inline void BogPilotCarStateMsg::Builder::setAp1RpmPerMsMeasured(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<240>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool BogPilotCarStateMsg::Reader::getCarGpsOk() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<241>() * ::capnp::ELEMENTS);
+}
+
+inline bool BogPilotCarStateMsg::Builder::getCarGpsOk() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<241>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarStateMsg::Builder::setCarGpsOk(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<241>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::cereal::BogPilotControlsState::AlertStatus BogPilotControlsState::Reader::getAlertStatus() const {

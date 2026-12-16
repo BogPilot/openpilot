@@ -5336,6 +5336,8 @@ public:
 
   inline bool getBsmWaiting() const;
 
+  inline bool getAp1SteerHandover() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -5516,6 +5518,9 @@ public:
 
   inline bool getBsmWaiting();
   inline void setBsmWaiting(bool value);
+
+  inline bool getAp1SteerHandover();
+  inline void setAp1SteerHandover(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -12006,6 +12011,20 @@ inline bool BogPilotCarState::Builder::getBsmWaiting() {
 inline void BogPilotCarState::Builder::setBsmWaiting(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<385>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool BogPilotCarState::Reader::getAp1SteerHandover() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<386>() * ::capnp::ELEMENTS);
+}
+
+inline bool BogPilotCarState::Builder::getAp1SteerHandover() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<386>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarState::Builder::setAp1SteerHandover(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<386>() * ::capnp::ELEMENTS, value);
 }
 
 }  // namespace
