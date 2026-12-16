@@ -137,6 +137,8 @@ class FakeDevice:
             mock.patch.object(agnos, "STOCK_BOOT_HASH", rows["boot"]["hash_raw"]),
             mock.patch.object(agnos.requests, "get", self.fake_get),
             mock.patch.object(agnos.time, "sleep", lambda s: None),
+            # comma 3 branch rule (stock 12.8 start); the test branch's any-start rule is tested in test_c3_tizi_test.py
+            mock.patch.object(agnos.c3, "ANY_START_TEST_BRANCH", False),
             mock.patch.object(agnos.c3.time, "sleep", lambda s: None)]
 
   def __enter__(self):

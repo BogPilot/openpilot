@@ -38,7 +38,7 @@ class TizDevice(base.FakeDevice):
     super().__init__(model=model, version=version, running=running)
     for name in ("abl", "boot"):
       self.write_part(f"{name}{running}", b"\x5a" * (len(self.images[name]) + 4096))
-    self.marker = os.path.join(self.root, "marker", "agnos_c3_tizi_swap_attempted")
+    self.marker = os.path.join(self.root, "marker", "agnos_c3_test_swap_attempted")
 
   def patches(self):
     return super().patches() + [mock.patch.object(agnos, "TIZI_ATTEMPT_MARKER", self.marker)]
@@ -304,6 +304,95 @@ class TestUntrustedAbctlOnTizi(unittest.TestCase):
 
   def test_no_output_at_all_with_rc_0_is_not_a_success(self):
     self.assertEqual(self._run_with_script("exit 0"), 2)
+
+
+TICI = b"comma tici\x00"
+ANY_START_VERSIONS = ("12.6", "9.1", "10.1", "13", "19.9", "12.8")
+
+
+class TiciAnyStartDevice(TizDevice):
+  """A fake comma 3 tester device on some earlier AGNOS (abl and boot are not the stock 12.8 pair), test branch rule."""
+
+  def __init__(self, version="12.6", running="_a"):
+    super().__init__(version=version, running=running, model=TICI)
+
+  def patches(self):
+    return super().patches() + [mock.patch.object(agnos.c3, "ANY_START_TEST_BRANCH", True)]
+
+
+class TestAnyStartComma3(unittest.TestCase):
+  """Test branch only: a comma 3 starts from the AGNOS it is on, like the other BogPilot branches."""
+
+  def test_flag_is_on_in_the_test_branch_files(self):
+    self.assertTrue(p.ANY_START_TEST_BRANCH)
+    self.assertTrue(agnos.c3.ANY_START_TEST_BRANCH)
+
+  def test_marker_paths_are_in_step(self):
+    self.assertEqual(agnos.c3.TIZI_ATTEMPT_MARKER, "/data/log/agnos_c3_test_swap_attempted")
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
+    with open(os.path.join(root, "launch_env.sh")) as f:
+      env = f.read()
+    self.assertIn('C3_SWAP_MARKER="$' + '{C3_SWAP_MARKER:-/data/log/agnos_c3_test_swap_attempted}"', env)
+
+  def test_any_start_applies_matrix(self):
+    cases = {b"comma tici\x00": (True, False), b"comma tizi\x00": (True, True), b"comma mici\x00": (False, False),
+             b"": (False, False), b"comma tici2": (False, False)}
+    for raw, (flag_on, flag_off) in cases.items():
+      path = model_file(raw)
+      with mock.patch.object(p, "ANY_START_TEST_BRANCH", True):
+        self.assertEqual(p.any_start_applies(path), flag_on, raw)
+      with mock.patch.object(p, "ANY_START_TEST_BRANCH", False):
+        self.assertEqual(p.any_start_applies(path), flag_off, raw)
+
+  def test_tester_start_points_flash_the_pinned_set_to_the_inactive_slot(self):
+    for version in ANY_START_VERSIONS:
+      with TiciAnyStartDevice(version=version) as b:
+        before_a = b.slot_bytes("_a")
+        self.assertEqual(b.run("--swap"), 0, version)
+        for name in base.NAMES:
+          self.assertEqual(b.read_part(name + "_b")[:len(b.images[name])], b.images[name], name)
+        self.assertEqual(b.slot_bytes("_a"), before_a, "running slot must never be written")
+        self.assertEqual(b.abctl.active_next, 1)
+        self.assertEqual(b.abctl.count("--set_active"), 1)
+        self.assertTrue(os.path.exists(b.marker))
+        self.assertIn("preflight decision: flash", b.log_text())
+
+  def test_stock_12_8_comma_3_still_flashes(self):
+    with base.FakeDevice() as b:
+      marker = os.path.join(b.root, "marker", "m")
+      with mock.patch.object(agnos.c3, "ANY_START_TEST_BRANCH", True), mock.patch.object(agnos, "TIZI_ATTEMPT_MARKER", marker):
+        self.assertEqual(b.run("--swap"), 0)
+        self.assertTrue(os.path.exists(marker))
+
+  def test_after_a_fallback_a_comma_3_does_not_flash_or_swap_again(self):
+    with TiciAnyStartDevice() as b:
+      self.assertEqual(b.run("--swap"), 0)
+      b.downloads.clear()
+      before = (b.slot_bytes("_a"), b.slot_bytes("_b"))
+      calls = len(b.abctl.calls)
+      self.assertEqual(b.run("--swap"), 2)
+      self.assertNotEqual(b.run("--verify"), 0)
+      self.assertEqual((b.slot_bytes("_a"), b.slot_bytes("_b")), before)
+      self.assertEqual(b.downloads, [])
+      self.assertEqual([c[0] for c in b.abctl.calls[calls:] if c[0] in ("--set_active", "--set_unbootable")], [])
+
+  def test_already_composed_comma_3_writes_nothing(self):
+    with TiciAnyStartDevice(version="18.4") as b:
+      for name in ("abl", "boot"):
+        b.write_part(f"{name}_a", b.images[name] + b"\x00" * 4096)
+      before = b.slot_bytes("_b")
+      agnos.flash_agnos_update(b.manifest, 1, base.agnos_logging())
+      self.assertEqual(b.slot_bytes("_b"), before)
+      self.assertEqual(b.downloads, [])
+
+  def test_unsupported_model_is_still_refused_with_the_flag_on(self):
+    for raw in (b"comma mici\x00", b"", b"comma tici2"):
+      with TizDevice(model=raw) as b, mock.patch.object(agnos.c3, "ANY_START_TEST_BRANCH", True):
+        before = (b.slot_bytes("_a"), b.slot_bytes("_b"))
+        self.assertEqual(b.run("--swap"), 2, raw)
+        self.assertEqual((b.slot_bytes("_a"), b.slot_bytes("_b")), before)
+        self.assertEqual(b.downloads, [])
+        self.assertFalse(os.path.exists(b.marker))
 
 
 if __name__ == "__main__":

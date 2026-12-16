@@ -67,6 +67,8 @@ c3_require_tici() {
 # Test branch only (see TEST_BRANCH.md): a comma 3X ("comma tizi") also passes. With C3_TIZI_TEST_BRANCH unset or not 1
 # this is exactly c3_require_tici, refusal log included. c3_require_tici itself stays strict.
 C3_TIZI_TEST_BRANCH="${C3_TIZI_TEST_BRANCH-1}"
+# Test branch only: the one AGNOS swap attempt agnos.py records (c3_preflight.py TIZI_ATTEMPT_MARKER, keep in step)
+C3_SWAP_MARKER="${C3_SWAP_MARKER:-/data/log/agnos_c3_test_swap_attempted}"
 c3_require_device() {
   local model_path="${1:-$C3_MODEL_PATH}"
   if [ "$C3_TIZI_TEST_BRANCH" = "1" ] && [ -f "$model_path" ] && [ -r "$model_path" ]; then

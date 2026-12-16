@@ -16,10 +16,13 @@ Rules enforced here (each one has a host test with a fake abctl):
 
 TEST BRANCH ONLY (bp-dual-test, see TEST_BRANCH.md): TIZI_TEST_BRANCH is True here, so a comma 3X
 (model "comma tizi") is also accepted. For it, rule 2 changes to "start from any AGNOS version that booted, flash
-the inactive slot once": a 3X cannot be at stock 12.8, so the stock-firmware test would always refuse. Because the
+the inactive slot once", the way the other BogPilot branches update AGNOS from any version. ANY_START_TEST_BRANCH
+(also True here) applies the same rule to a comma 3, so a comma 3 no longer has to be on stock 12.8 first. Because the
 old slot may reflash on every boot after a fallback, one swap attempt is recorded in a marker file under /data
-before the slot is switched, and a recorded attempt refuses any further flash or swap until it is removed by hand.
-The comma 3 behaviour (flag ignored) is unchanged and pinned by the same tests.
+before the slot is switched, and a recorded attempt refuses any further flash or swap. The launcher retires the
+marker (renames it) once the target AGNOS has booted, so the next install starts clean; after a fallback it stays and
+must be removed by hand. With both flags False the comma 3 branch behaviour is unchanged and pinned by the same tests.
+The target manifest is the same pinned comma 3 set on either device.
 """
 from __future__ import annotations
 
@@ -36,7 +39,10 @@ TICI_MODEL = "comma tici"
 TIZI_TEST_BRANCH = True
 TIZI_MODEL = "comma tizi"
 # one recorded swap attempt on a 3X; /data is shared by both slots, so it survives a fallback to the old slot
-TIZI_ATTEMPT_MARKER = "/data/log/agnos_c3_tizi_swap_attempted"
+TIZI_ATTEMPT_MARKER = "/data/log/agnos_c3_test_swap_attempted"
+# Test branch only: a comma 3 may also start from any AGNOS that booted (the comma 3X rule above), not only stock 12.8.
+# When False a comma 3 starts only from stock 12.8, as on the comma 3 branch.
+ANY_START_TEST_BRANCH = True
 
 ABCTL = "abctl"
 ABCTL_TIMEOUT_S = 30
@@ -86,6 +92,12 @@ def is_tizi_test(path: str = MODEL_PATH) -> bool:
 
 def is_supported(path: str = MODEL_PATH) -> bool:
   return is_tici(path) or is_tizi_test(path)
+
+
+def any_start_applies(path: str = MODEL_PATH) -> bool:
+  """Test branch: the any-AGNOS start rule (and its one-attempt marker) applies to a comma 3X, and to a comma 3 while
+  ANY_START_TEST_BRANCH. Any other model is not supported at all (require_supported refuses it first)."""
+  return is_tizi_test(path) or (ANY_START_TEST_BRANCH and is_tici(path))
 
 
 def require_supported(path: str = MODEL_PATH) -> None:
@@ -190,7 +202,8 @@ _VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){0,2}$")
 
 def forward_only_decision_tizi(os_version: str, running_abl_hash: str, running_boot_hash: str,
                                stock_abl_hash: str, stock_boot_hash: str, target_version: str) -> str:
-  """Test branch, comma 3X: 'already' when the running slot is the composed set, 'flash' from any AGNOS that booted.
+  """Test branch (comma 3X, and comma 3 with ANY_START_TEST_BRANCH): 'already' when the running slot is the composed
+  set, 'flash' from any AGNOS that booted.
 
   The running slot is only ever read, never written (rule 4), so whatever it holds stays as the way back.
   """
@@ -205,7 +218,7 @@ def forward_only_decision_tizi(os_version: str, running_abl_hash: str, running_b
 def require_no_prior_tizi_attempt(marker: str = TIZI_ATTEMPT_MARKER) -> None:
   """Refuse (before any write) if a swap attempt was already recorded on this device."""
   if os.path.lexists(marker):
-    raise C3SafetyError(f"a comma 3X swap attempt was already recorded ({marker}); the old slot would flash and swap "
+    raise C3SafetyError(f"a test branch AGNOS swap attempt was already recorded ({marker}); the old slot would flash and swap "
                         "again on every boot. Recover the device first, then remove the marker by hand. Nothing was written")
 
 
@@ -214,14 +227,14 @@ def record_tizi_attempt(marker: str = TIZI_ATTEMPT_MARKER) -> None:
   try:
     os.makedirs(os.path.dirname(marker), exist_ok=True)
   except OSError as e:
-    raise C3SafetyError(f"cannot record the comma 3X swap attempt ({e}); not switching slots") from e
+    raise C3SafetyError(f"cannot record the AGNOS swap attempt ({e}); not switching slots") from e
   try:
     fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
   except FileExistsError:
     require_no_prior_tizi_attempt(marker)
     raise
   except OSError as e:
-    raise C3SafetyError(f"cannot record the comma 3X swap attempt ({e}); not switching slots") from e
+    raise C3SafetyError(f"cannot record the AGNOS swap attempt ({e}); not switching slots") from e
   try:
     os.write(fd, (datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds") + "\n").encode())
     os.fsync(fd)

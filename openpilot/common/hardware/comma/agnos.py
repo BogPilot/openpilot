@@ -253,8 +253,9 @@ def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple
   version = c3.read_os_version(VERSION_PATH)
   log(f"model ok, AGNOS {version!r}, running {running}, target {target_slot_number}, manifest {manifest_path}, "
       f"running abl {abl}, running boot {boot}")
-  if c3.is_tizi_test(MODEL_PATH):
-    # test branch, comma 3X: any AGNOS that booted is a valid start, but only one attempt per device
+  if c3.any_start_applies(MODEL_PATH):
+    # test branch (comma 3X, and comma 3 with ANY_START_TEST_BRANCH): any AGNOS that booted is a valid start, like the
+    # other BogPilot branches, but only one recorded attempt until the target AGNOS has booted
     decision = c3.forward_only_decision_tizi(version, abl, boot, STOCK_ABL_HASH, STOCK_BOOT_HASH, TARGET_VERSION)
     if decision == "flash":
       c3.require_no_prior_tizi_attempt(TIZI_ATTEMPT_MARKER)
@@ -286,10 +287,10 @@ def swap(manifest_path: str, target_slot_number: int, cloudlog) -> None:
       if not partition.get('full_check', False):
         clear_partition_hash(target_slot_number, partition)
 
-    if c3.is_tizi_test(MODEL_PATH):
+    if c3.any_start_applies(MODEL_PATH):
       # recorded before the switch, so a fallback to the old slot cannot repeat the flash and swap
       c3.record_tizi_attempt(TIZI_ATTEMPT_MARKER)
-      log(f"comma 3X swap attempt recorded at {TIZI_ATTEMPT_MARKER}")
+      log(f"test branch swap attempt recorded at {TIZI_ATTEMPT_MARKER}")
 
     if not c3.set_active_checked(target_slot_number, ABCTL_RUNNER, log):
       raise c3.C3SafetyError(f"abctl --set_active {target_slot_number} did not apply; staying on the running slot, do not reboot")

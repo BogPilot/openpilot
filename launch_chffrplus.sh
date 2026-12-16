@@ -78,6 +78,10 @@ function agnos_init {
       "$DIR/openpilot/common/hardware/comma/updater"
     # never start openpilot on a mismatched AGNOS, even if the helper above is missing
     while true; do sleep 60; done
+  elif [ -e "$C3_SWAP_MARKER" ] || [ -L "$C3_SWAP_MARKER" ]; then
+    # test branch: the target AGNOS booted, so the recorded swap attempt is finished. Keep it as a log under another
+    # name, so a later install from another AGNOS starts clean. After a fallback /VERSION differs and it stays.
+    mv -f "$C3_SWAP_MARKER" "${C3_SWAP_MARKER}.booted-$(date -u +%Y%m%dT%H%M%SZ)" 2> /dev/null
   fi
 }
 
