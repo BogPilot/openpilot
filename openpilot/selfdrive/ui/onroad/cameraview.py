@@ -9,6 +9,43 @@ from openpilot.system.ui.widgets import Widget
 from openpilot.selfdrive.ui.ui_state import ui_state
 
 CONNECTION_RETRY_INTERVAL = 0.2  # seconds between connection attempts
+# BogPilot: a live connection whose frames stop (for example camerad restarted while the UI stayed up) is reconnected,
+# at most once per this many seconds, while the last good picture stays on screen.
+STALE_FRAME_RECONNECT_INTERVAL = 1.0
+HOLD_REFRESH_INTERVAL = 0.25     # BogPilot: seconds between refreshes of the held copy of the last good frame
+
+
+class HeldFrame:
+  """BogPilot: a private copy of a recent good frame, drawn while the live buffer is gone (connection lost, reconnect,
+  camerad restart) so the screen keeps the last picture instead of going blank. The copy buffer is reused while the
+  frame size stays the same, and refreshed at most every HOLD_REFRESH_INTERVAL seconds."""
+  __slots__ = ("data", "uv_offset", "stride", "width", "height", "taken_at")
+
+  def __init__(self):
+    self.data: np.ndarray | None = None
+    self.uv_offset = self.stride = self.width = self.height = 0
+    self.taken_at = -HOLD_REFRESH_INTERVAL
+
+  def __bool__(self) -> bool:
+    return self.data is not None
+
+  def clear(self) -> None:
+    self.data = None
+    self.taken_at = -HOLD_REFRESH_INTERVAL
+
+  def maybe_store(self, buf, now: float) -> None:
+    if self.data is not None and now - self.taken_at < HOLD_REFRESH_INTERVAL:
+      return
+    try:
+      src = np.asarray(buf.data, dtype=np.uint8).reshape(-1)
+      if self.data is None or self.data.shape != src.shape:
+        self.data = np.empty_like(src)
+      np.copyto(self.data, src)
+      self.uv_offset, self.stride, self.width, self.height = int(buf.uv_offset), int(buf.stride), int(buf.width), int(buf.height)
+      self.taken_at = now
+    except Exception:
+      cloudlog.exception("camera view: could not keep a copy of the last frame")
+      self.clear()
 
 
 def color_curve(curve) -> np.ndarray:
@@ -48,11 +85,18 @@ class CameraView(Widget):
 
     self.frame: VisionBuf | None = None
     self._placeholder_color: rl.Color | None = None
+    # BogPilot: last good picture and stale-frame reconnect state
+    self._held = HeldFrame()
+    self._showing_held = False
+    self._last_frame_time: float | None = None
+    self._last_stale_reconnect: float = -STALE_FRAME_RECONNECT_INTERVAL
 
     ui_state.add_offroad_transition_callback(self._offroad_transition)
 
   def _offroad_transition(self):
     # Discard queued frames from the previous drive without recreating subscribers.
+    self._held.clear()             # BogPilot: never show the previous drive's picture
+    self._last_frame_time = None
     if ui_state.is_onroad() and self.frame is not None:
       self.frame = None
       for client in self._clients.values():
@@ -84,6 +128,7 @@ class CameraView(Widget):
 
   def close(self) -> None:
     self.frame = None
+    self._held.clear()
     self.available_streams.clear()
     self.client = None
     self._target_client = None
@@ -115,24 +160,70 @@ class CameraView(Widget):
       self._handle_switch()
 
     if self.client is None or not self._ensure_connection():
-      self._draw_placeholder(rect)
+      self._draw_held_or_placeholder(rect)
       return
 
     # Try to get a new buffer without blocking
     buffer = self.client.recv(timeout_ms=0)
+    now = rl.get_time()
     if buffer:
       self._new_frame = True
       self.frame = buffer
+      self._last_frame_time = now
+      self._held.maybe_store(buffer, now)
     elif not self.client.is_connected():
       # ensure we clear the displayed frame when the connection is lost
       self.frame = None
+    else:
+      self._reconnect_if_stale(now)
 
     if not self.frame:
-      self._draw_placeholder(rect)
+      self._draw_held_or_placeholder(rect)
       return
 
-    transform = self._calc_frame_matrix(rect)
-    src_rect = rl.Rectangle(0, 0, float(self.frame.width), float(self.frame.height))
+    if self._showing_held:
+      self._showing_held = False
+      self._new_frame = True
+    self._draw_nv12(self.frame, rect, self._new_frame)
+    self._new_frame = False
+
+  def _draw_held_or_placeholder(self, rect: rl.Rectangle) -> None:
+    """BogPilot: no live frame: keep the last good picture until a new frame arrives, else the placeholder."""
+    if self._held:
+      self._draw_nv12(self._held, rect, not self._showing_held)
+      self._showing_held = True
+    else:
+      self._draw_placeholder(rect)
+
+  def _reconnect_if_stale(self, now: float) -> None:
+    """BogPilot: frames stopped on a live connection: reconnect the same client (no new subscriber), at most once per
+    STALE_FRAME_RECONNECT_INTERVAL. connect() frees the old buffers, so the live frame is dropped first and the held copy
+    is drawn meanwhile."""
+    if self._last_frame_time is None or now - self._last_frame_time < STALE_FRAME_RECONNECT_INTERVAL:
+      return
+    if now - self._last_stale_reconnect < STALE_FRAME_RECONNECT_INTERVAL:
+      return
+    self._last_stale_reconnect = now
+    self.frame = None
+    cloudlog.warning(f"camera view: no frame for {now - self._last_frame_time:.1f} s on {self._stream_type}, reconnecting")
+    try:
+      if self.client.connect(False) and self.client.num_buffers:
+        self.available_streams = {VisionStreamType(s) for s in self.client.available_streams(self._name, block=False)}
+    except Exception:
+      cloudlog.exception("camera view: stale-frame reconnect failed")
+
+  def _draw_nv12(self, frame, rect: rl.Rectangle, new_frame: bool) -> None:
+    """Draw an NV12 frame (a live VisionBuf or the held copy) fitted into rect."""
+    if frame is self.frame:
+      transform = self._calc_frame_matrix(rect)
+    else:
+      # the held copy: subclasses size their transform from self.frame, so lend it for this one call
+      live, self.frame = self.frame, frame
+      try:
+        transform = self._calc_frame_matrix(rect)
+      finally:
+        self.frame = live
+    src_rect = rl.Rectangle(0, 0, float(frame.width), float(frame.height))
     # Flip cabin camera horizontally
     if self._stream_type == VisionStreamType.VISION_STREAM_CABIN:
       src_rect.width = -src_rect.width
@@ -152,9 +243,8 @@ class CameraView(Widget):
 
     curve, saturation = self._frame_color()
     rl.cpu.target_raylib()
-    rl.cpu.nv12(self.frame.data, self.frame.uv_offset, self.frame.stride, self.frame.width, self.frame.height, dst_rect,
-                src_rect.width < 0, curve, round(saturation * 256), self._new_frame)
-    self._new_frame = False
+    rl.cpu.nv12(frame.data, frame.uv_offset, frame.stride, frame.width, frame.height, dst_rect,
+                src_rect.width < 0, curve, round(saturation * 256), new_frame)
 
   def _draw_placeholder(self, rect: rl.Rectangle):
     if self._placeholder_color:
@@ -206,6 +296,8 @@ class CameraView(Widget):
   def _complete_switch(self) -> None:
     """Instantly switch to target stream."""
     cloudlog.debug(f"Switching to {self._target_stream_type}")
+    self._held.clear()             # BogPilot: the held picture belongs to the previous stream
+    self._showing_held = False
     # Switch to target
     assert self._target_client is not None and self._target_stream_type is not None
     self.client = self._target_client
