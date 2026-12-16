@@ -12,40 +12,43 @@ CONNECTION_RETRY_INTERVAL = 0.2  # seconds between connection attempts
 # BogPilot: a live connection whose frames stop (for example camerad restarted while the UI stayed up) is reconnected,
 # at most once per this many seconds, while the last good picture stays on screen.
 STALE_FRAME_RECONNECT_INTERVAL = 1.0
-HOLD_REFRESH_INTERVAL = 0.25     # BogPilot: seconds between refreshes of the held copy of the last good frame
 
 
 class HeldFrame:
-  """BogPilot: a private copy of a recent good frame, drawn while the live buffer is gone (connection lost, reconnect,
-  camerad restart) so the screen keeps the last picture instead of going blank. The copy buffer is reused while the
-  frame size stays the same, and refreshed at most every HOLD_REFRESH_INTERVAL seconds."""
-  __slots__ = ("data", "uv_offset", "stride", "width", "height", "taken_at")
+  """BogPilot: a private copy of the last good frame, taken ONCE at the moment the live stream drops (connection lost,
+  reconnect after stale frames, camerad restart), drawn while the live buffer is gone so the screen keeps the last picture
+  instead of going blank. There is no copy while frames flow, so no steady memory traffic; the copy buffer is reused while the
+  frame size stays the same.
+
+  Memory safety: a live VisionBuf points into mappings owned by the VisionIpcClient. recv() failing only marks the client
+  disconnected and leaves the mappings valid, but connect() unmaps them (visionipc_client.cc connect: "Do not use the buffers
+  while calling connect"). So the copy is always taken before connect() is called and before self.frame is let go; the copy
+  owns its bytes and never refers to the client's mapping."""
+  __slots__ = ("data", "uv_offset", "stride", "width", "height")
 
   def __init__(self):
     self.data: np.ndarray | None = None
     self.uv_offset = self.stride = self.width = self.height = 0
-    self.taken_at = -HOLD_REFRESH_INTERVAL
 
   def __bool__(self) -> bool:
     return self.data is not None
 
   def clear(self) -> None:
     self.data = None
-    self.taken_at = -HOLD_REFRESH_INTERVAL
 
-  def maybe_store(self, buf, now: float) -> None:
-    if self.data is not None and now - self.taken_at < HOLD_REFRESH_INTERVAL:
-      return
+  def capture(self, buf) -> bool:
+    """Copy buf (the live frame) into the held copy. False, with nothing held, if the copy fails."""
     try:
       src = np.asarray(buf.data, dtype=np.uint8).reshape(-1)
       if self.data is None or self.data.shape != src.shape:
         self.data = np.empty_like(src)
       np.copyto(self.data, src)
       self.uv_offset, self.stride, self.width, self.height = int(buf.uv_offset), int(buf.stride), int(buf.width), int(buf.height)
-      self.taken_at = now
+      return True
     except Exception:
       cloudlog.exception("camera view: could not keep a copy of the last frame")
       self.clear()
+      return False
 
 
 def color_curve(curve) -> np.ndarray:
@@ -127,7 +130,7 @@ class CameraView(Widget):
     return self._stream_type
 
   def close(self) -> None:
-    self.frame = None
+    self.frame = None   # no copy: the view is going away
     self._held.clear()
     self.available_streams.clear()
     self.client = None
@@ -170,10 +173,9 @@ class CameraView(Widget):
       self._new_frame = True
       self.frame = buffer
       self._last_frame_time = now
-      self._held.maybe_store(buffer, now)
     elif not self.client.is_connected():
       # ensure we clear the displayed frame when the connection is lost
-      self.frame = None
+      self._drop_live_frame()
     else:
       self._reconnect_if_stale(now)
 
@@ -187,6 +189,14 @@ class CameraView(Widget):
     self._draw_nv12(self.frame, rect, self._new_frame)
     self._new_frame = False
 
+  def _drop_live_frame(self) -> None:
+    """BogPilot: let go of the live frame. The one copy of the last good picture is taken here, before anything can unmap the
+    client's buffers (connect()). _last_frame_time is None when the live frame is from before a new drive (offroad transition):
+    then nothing is kept, so a previous drive's picture is never shown."""
+    if self.frame is not None and self._last_frame_time is not None:
+      self._held.capture(self.frame)
+    self.frame = None
+
   def _draw_held_or_placeholder(self, rect: rl.Rectangle) -> None:
     """BogPilot: no live frame: keep the last good picture until a new frame arrives, else the placeholder."""
     if self._held:
@@ -197,14 +207,14 @@ class CameraView(Widget):
 
   def _reconnect_if_stale(self, now: float) -> None:
     """BogPilot: frames stopped on a live connection: reconnect the same client (no new subscriber), at most once per
-    STALE_FRAME_RECONNECT_INTERVAL. connect() frees the old buffers, so the live frame is dropped first and the held copy
-    is drawn meanwhile."""
+    STALE_FRAME_RECONNECT_INTERVAL. connect() frees the old buffers, so the last picture is copied and the live frame dropped
+    first (_drop_live_frame), and the held copy is drawn meanwhile."""
     if self._last_frame_time is None or now - self._last_frame_time < STALE_FRAME_RECONNECT_INTERVAL:
       return
     if now - self._last_stale_reconnect < STALE_FRAME_RECONNECT_INTERVAL:
       return
     self._last_stale_reconnect = now
-    self.frame = None
+    self._drop_live_frame()    # copies the last picture first: connect() below unmaps the live buffers
     cloudlog.warning(f"camera view: no frame for {now - self._last_frame_time:.1f} s on {self._stream_type}, reconnecting")
     try:
       if self.client.connect(False) and self.client.num_buffers:
@@ -258,7 +268,7 @@ class CameraView(Widget):
     if self.client is None:
       return False
     if not self.client.is_connected():
-      self.frame = None
+      self._drop_live_frame()
       self.available_streams.clear()
 
       # Throttle connection attempts

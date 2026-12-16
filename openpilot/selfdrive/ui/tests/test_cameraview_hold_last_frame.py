@@ -1,5 +1,6 @@
 """CameraView keeps showing the last good picture while its live buffer is gone (connection lost, camerad restarted
-while the UI stayed up) and reconnects a live connection whose frames stopped, at most once per second. Covers the
+while the UI stayed up) and reconnects a live connection whose frames stopped, at most once per second. The picture is copied
+once, at the moment the live stream drops and before connect() can unmap the live buffers, never while frames flow. Covers the
 comma 3X and comma four camera views (the comma four one is a subclass of the comma 3X one)."""
 import importlib
 
@@ -17,10 +18,13 @@ class FakeBuf:
 
 class FakeClient:
   def __init__(self, name, stream_type, conflate=False):
-    self.connected, self.num_buffers, self.queue, self.connects = False, 0, [], 0
+    self.connected, self.num_buffers, self.queue, self.connects, self.issued = False, 0, [], 0, []
 
   def connect(self, block):
     self.connects += 1
+    for b in self.issued:                  # connect() unmaps the old buffers: whatever still points into them reads garbage
+      b.data[:] = 255
+    self.issued = []
     self.connected, self.num_buffers = True, 4
     return True
 
@@ -31,7 +35,10 @@ class FakeClient:
     return []
 
   def recv(self, timeout_ms=0):
-    return self.queue.pop(0) if self.queue else None
+    buf = self.queue.pop(0) if self.queue else None
+    if buf is not None:
+      self.issued.append(buf)
+    return buf
 
 
 class Rig:
@@ -97,3 +104,46 @@ def test_new_drive_and_stream_switch_drop_the_held_picture(modname, monkeypatch)
   r.view._target_client.queue.append(FakeBuf(6))
   r.tick()
   assert r.drawn[-1][0] == 6 and r.view._held.data is None
+
+
+@pytest.mark.parametrize("modname", MODULES)
+def test_no_copy_while_frames_flow_and_one_copy_at_the_drop(modname, monkeypatch):
+  r = Rig(modname, monkeypatch)
+  captures = []
+  orig = r.base.HeldFrame.capture
+  monkeypatch.setattr(r.base.HeldFrame, "capture", lambda self, buf: captures.append(int(buf.data[0])) or orig(self, buf))
+  for v in range(1, 41):                   # 2 s of live frames at 20 Hz
+    r.frame(v)
+  assert captures == [] and r.view._held.data is None        # nothing is copied while the stream is live
+  r.view.client.connected = False
+  for _ in range(10):
+    r.tick()
+  assert captures == [40]                  # exactly one copy, of the last live frame, at the drop
+  assert r.drawn[-1][0] == 40 and r.placeholders == 0
+
+
+@pytest.mark.parametrize("modname", MODULES)
+def test_the_held_copy_survives_connect_unmapping_the_live_buffers(modname, monkeypatch):
+  r = Rig(modname, monkeypatch)
+  r.frame(7)
+  for _ in range(25):                      # stale connection: frames stop, the reconnect at 1.0 s unmaps the live buffer
+    r.tick()
+  assert r.view.client.connects >= 2 and r.view.frame is None
+  assert r.view._held.data is not None and int(r.view._held.data[0]) == 7   # the copy is its own memory, not the unmapped buffer
+  assert r.drawn[-1][0] == 7
+  r2 = Rig(modname, monkeypatch)
+  r2.frame(8)
+  r2.view.client.connected = False         # lost connection, then the retry connect() unmaps the old buffer
+  for _ in range(10):
+    r2.tick()
+  assert r2.view.client.connects >= 2 and r2.drawn[-1][0] == 8
+
+
+@pytest.mark.parametrize("modname", MODULES)
+def test_a_previous_drives_live_frame_is_not_kept_at_the_drop(modname, monkeypatch):
+  r = Rig(modname, monkeypatch)
+  r.frame(3)
+  r.view._offroad_transition()             # new drive: the live frame is from the previous one
+  r.view.client.connected = False
+  r.tick()
+  assert r.view._held.data is None and r.placeholders == 1
