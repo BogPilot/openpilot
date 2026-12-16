@@ -18,13 +18,15 @@ DEBUG = False
 STEP_RECTS = [rl.Rectangle(104, 800, 633, 175), rl.Rectangle(1835, 0, 2159, 1080), rl.Rectangle(1835, 0, 2156, 1080),
               rl.Rectangle(1526, 473, 427, 472), rl.Rectangle(1643, 441, 217, 223), rl.Rectangle(1835, 0, 2155, 1080),
               rl.Rectangle(1786, 591, 267, 236), rl.Rectangle(1353, 0, 804, 1080), rl.Rectangle(1458, 485, 633, 211),
-              rl.Rectangle(95, 794, 1158, 187), rl.Rectangle(1560, 170, 392, 397), rl.Rectangle(1835, 0, 2159, 1080),
+              rl.Rectangle(1560, 170, 392, 397), rl.Rectangle(1835, 0, 2159, 1080),
               rl.Rectangle(1351, 0, 807, 1080), rl.Rectangle(1835, 0, 2158, 1080), rl.Rectangle(1531, 82, 441, 920),
               rl.Rectangle(1336, 438, 490, 393), rl.Rectangle(1835, 0, 2159, 1080), rl.Rectangle(1835, 0, 2159, 1080),
               rl.Rectangle(87, 795, 1187, 186)]
 
-DM_RECORD_STEP = 9
-DM_RECORD_YES_RECT = rl.Rectangle(695, 794, 558, 187)
+# The first-boot driver-monitoring data-sharing page (step9.png) was removed. RecordFront keeps its
+# default of off and is only changed from the Settings toggle.
+# The step images are loaded by a numeric sort of stepN.png, so the gap at step9 is intentional and
+# STEP_RECTS has exactly one entry per remaining image, in the same order.
 
 RESTART_TRAINING_RECT = rl.Rectangle(87, 795, 472, 186)
 
@@ -62,14 +64,8 @@ class TrainingGuide(Widget):
 
   def _handle_mouse_release(self, mouse_pos):
     if rl.check_collision_point_rec(mouse_pos, STEP_RECTS[self._step]):
-      # Record DM camera?
-      if self._step == DM_RECORD_STEP:
-        yes = rl.check_collision_point_rec(mouse_pos, DM_RECORD_YES_RECT)
-        print(f"putting RecordFront to {yes}")
-        ui_state.params.put_bool("RecordFront", yes, block=True)
-
       # Restart training?
-      elif self._step == len(self._image_paths) - 1:
+      if self._step == len(self._image_paths) - 1:
         if rl.check_collision_point_rec(mouse_pos, RESTART_TRAINING_RECT):
           self._step = -1
 
@@ -200,6 +196,10 @@ class OnboardingWindow(Widget):
       gui_app.pop_widget()
 
   def _on_completed_training(self):
+    # Cabin camera recording is off after first-boot onboarding and is no longer asked about here.
+    # It can still be turned on later from the Settings toggle.
+    if not ui_state.params.get_bool("RecordFrontLock"):
+      ui_state.params.put_bool("RecordFront", False, block=True)
     ui_state.params.put("CompletedTrainingVersion", training_version, block=True)
 
   def _render(self, _):
