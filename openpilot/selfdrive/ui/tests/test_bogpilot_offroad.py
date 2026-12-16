@@ -128,7 +128,7 @@ def test_real_card_wiring_and_no_prime_or_account_mutation():
 
 
 def test_widget_draws_original_rows_and_honest_absence():
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.selfdrive.ui.widgets import bogpilot_stats as widget
   obj = widget.BogPilotStatsWidget(params=FakeParams())
   with patch.object(widget, "gui_label") as label, patch.object(widget.rl, "draw_rectangle_rounded"):

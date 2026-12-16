@@ -71,7 +71,7 @@ class _FakeView:
 
 @pytest.fixture
 def layout(monkeypatch):
-  pytest.importorskip("pyray")
+  pytest.importorskip("raylib_nb")
   from openpilot.selfdrive.ui.mici.layouts import main as mm
   lay = object.__new__(mm.MiciMainLayout)
   clock = _Clock()

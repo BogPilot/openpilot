@@ -320,7 +320,7 @@ def native_window(title: str) -> None:
   """Open the shared headless window the way the other native tests do (2160 x 1080), unless one is already open. A stub
   environment without raylib has nothing to open: the layout then runs on the stand-in widgets."""
   try:
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
   except ImportError:
     return

@@ -49,7 +49,8 @@ def _road_view_switch():
   """The real AugmentedRoadView._switch_stream_if_needed and its speed constants, taken from the source so the test runs
   without the visionipc / GL natives the module imports."""
   tree = ast.parse(_src("onroad", "augmented_road_view.py"))
-  ns = {"NARROW_ROAD_CAM": "narrow", "WIDE_CAM": "wide", "camera_view": cv}
+  from openpilot.selfdrive.ui.bogpilot.experimental_flag import experimental_mode
+  ns = {"NARROW_ROAD_CAM": "narrow", "WIDE_CAM": "wide", "camera_view": cv, "experimental_mode": experimental_mode}
   for node in tree.body:
     if isinstance(node, ast.Assign) and [getattr(t, "id", None) for t in node.targets] in (["WIDE_CAM_MAX_SPEED"], ["ROAD_CAM_MIN_SPEED"]):
       exec(compile(ast.Module([node], []), "arv", "exec"), ns)

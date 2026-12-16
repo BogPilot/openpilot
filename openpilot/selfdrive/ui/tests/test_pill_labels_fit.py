@@ -1,7 +1,7 @@
 """Pill labels that used to overrun their pills (measured at 40 px Inter Medium, the MultipleButtonAction font)."""
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 import pytest
 
 from openpilot.system.ui.lib.application import gui_app

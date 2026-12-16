@@ -189,7 +189,7 @@ class TestNoPyrayAtImport(unittest.TestCase):
   def test_state_and_adapter_import_without_pyray(self):
     code = ("import sys\n"
             "from openpilot.selfdrive.ui.onroad.bogpilot import pedal_gauge3, pedals\n"
-            "bad = [m for m in ('pyray', 'raylib') if m in sys.modules]\n"
+            "bad = [m for m in ('raylib_nb', 'raylib') if m in sys.modules]\n"
             "assert not bad, bad\n"
             "print('ok')\n")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ), timeout=120)

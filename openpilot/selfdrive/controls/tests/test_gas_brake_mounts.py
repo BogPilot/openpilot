@@ -5,7 +5,7 @@ reads the result back through the consumer's own reader (FollowingToggles.read /
 mounted but writes nothing the planner reads fails here.
 """
 import pytest
-import pyray as rl
+import raylib_nb as rl
 from opendbc.car.structs import car
 from openpilot.common.bogpilot_store import ParamStore
 from openpilot.common.params import Params

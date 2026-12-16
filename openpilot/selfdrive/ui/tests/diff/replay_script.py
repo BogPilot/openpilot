@@ -298,7 +298,7 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   toggle_cases: Cases = [
     lambda: click(times=3, wait_after=FAST_CLICK),  # first toggle is personality, which has 3 states
-    None, None, None, None, None, None,  # skip other toggles to save time
+    None, None, None,  # skip other toggles to save time
     lambda: click(times=2, wait_after=FAST_CLICK),  # test final toggle (enable openpilot)
   ]
 
@@ -352,15 +352,15 @@ def build_mici_script(pm: PubMaster, main_layout, script: Script) -> None:
   def setup_offroad_alerts_and_refresh() -> None:
     """Setup function to trigger offroad alerts and force a refresh on the alerts layout."""
     setup_offroad_alerts()
-    params = Params()
-    main_layout._alerts_layout._pending_params = ({"UpdaterNewDescription": params.get("UpdaterNewDescription")} |
-                                                  {alert_data.key: params.get(alert_data.key) for alert_data in main_layout._alerts_layout.sorted_alerts})
-    main_layout._alerts_layout._update_state()
+    # BogPilot's layout reads its own alerts (one, the model fallback notice, is not a Params key)
+    main_layout._alerts_layout._pending_params = main_layout._alerts_layout.read_params()
+    main_layout._alerts_layout._refresh_state()
 
-  swipe_right(width, wait_after=WAIT_SHORT)  # open alerts
-  script.setup(setup_offroad_alerts_and_refresh)  # show alerts
+  script.setup(setup_offroad_alerts_and_refresh)  # show alerts pill
+  script.click(width - 60, height - 20, wait_after=WAIT_SHORT)  # open alerts
   swipe_up(height)  # scroll alerts
-  swipe_left(width, wait_after=WAIT_SHORT)  # close alerts
+  swipe_down()  # back to the top
+  swipe_down(wait_after=WAIT_SHORT)  # close alerts
 
   # === Settings === #
   click()  # open settings
@@ -392,14 +392,9 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   def do_onboarding() -> None:
     """Click through the training guide and close."""
-    from openpilot.selfdrive.ui.layouts.onboarding import STEP_RECTS
-    step = 0
-    for step_rect in STEP_RECTS:
-      if step < len(STEP_RECTS) - 1:
-        script.click(int(step_rect.x), int(step_rect.y), wait_after=FAST_CLICK)
-      else:
-        script.click(950, 900)  # On the last step, click Finish instead of restart
-      step += 1
+    from openpilot.selfdrive.ui.layouts.training_guide import STEP_RECTS
+    for r in STEP_RECTS:
+      script.click(int(r.x + r.width / 2), int(r.y + r.height / 2), wait_after=FAST_CLICK)
 
   def type_keyboard() -> None:
     """Types 8 characters using the big keyboard to test different layouts and interactions."""
@@ -462,7 +457,6 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   # === Settings - Toggles ===
   script.click(278, 600)
-  script.click(1200, 280)  # expand experimental mode description
 
   # === Settings - Software ===
   script.setup(lambda: setup_update_available(False), wait_after=0)  # start with no update available

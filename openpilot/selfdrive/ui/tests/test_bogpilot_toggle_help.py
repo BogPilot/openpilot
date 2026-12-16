@@ -193,7 +193,7 @@ class TestHelpNative(unittest.TestCase):
     os.environ["BOGPILOT_PARAMS_DIR"] = os.path.join(cls.tmp, "bp")
     os.makedirs(os.environ["BOGPILOT_PARAMS_DIR"], exist_ok=True)
     _fake_device_type()
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     from openpilot.system.ui.widgets import Widget
 

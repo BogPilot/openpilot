@@ -219,7 +219,7 @@ def tearDownModule():
   config flags instead of inheriting this one (default size, no SetConfigFlags)."""
   if not _WINDOW["opened"]:
     return
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   try:
     if rl.is_window_ready():
@@ -233,7 +233,7 @@ class TestVisualsSettings(unittest.TestCase):
 
   @classmethod
   def setUpClass(cls):
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     cls.rl, cls.gui_app = rl, gui_app
     if not rl.is_window_ready():

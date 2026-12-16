@@ -94,7 +94,7 @@ def test_reset_refused_onroad(store, cp):
 
 @pytest.fixture
 def layout(store, cp, monkeypatch):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.selfdrive.ui.bogpilot import gated_actions
   if not rl.is_window_ready():

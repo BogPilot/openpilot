@@ -6,7 +6,7 @@ import unittest
 @unittest.skipUnless(os.getenv("RAYLIB_BACKEND") == "headless", "requires authorized native headless render")
 class TestNativeNavigationRender(unittest.TestCase):
   def test_full_shell_root_groups_leaves_back_and_reshow(self):
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     from openpilot.selfdrive.ui.layouts.settings.bogpilot import working_pages
     from openpilot.selfdrive.ui.layouts.settings.phase2_navigation import build_layout

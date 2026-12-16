@@ -3,7 +3,7 @@ the callbacks and the release handler directly, as test_bogpilot_gated_actions.p
 import unittest
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.system.ui.lib.application import MousePos, gui_app
 from openpilot.system.ui.widgets.list_view import BUTTON_HEIGHT, RIGHT_ITEM_PADDING, ButtonAction, ListItem
 from openpilot.selfdrive.ui.bogpilot.gated_actions import (MINUS, RESET_SECTION_TITLE, GatedMultipleButtonAction,

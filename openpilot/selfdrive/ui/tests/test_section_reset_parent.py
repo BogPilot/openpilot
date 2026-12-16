@@ -158,7 +158,7 @@ def test_slc_reset_with_the_parent_off_turns_it_back_on(car):
 # ------------------------------------------------------------------------- Gas / Brake longitudinal groups (one each)
 @pytest.fixture
 def long_page(stop_store, monkeypatch):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.selfdrive.ui.bogpilot import gated_actions
   monkeypatch.setattr(gui_app, "font", lambda *a, **kw: rl.Font())   # real widgets, font only stubbed

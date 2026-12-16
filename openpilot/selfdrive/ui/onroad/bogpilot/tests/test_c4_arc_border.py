@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot import c4_arc as A
 from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4

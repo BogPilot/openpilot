@@ -144,7 +144,7 @@ class TestHookAndSafety(unittest.TestCase):
     self.assertIn('"FPSCounter"', layout)
 
 
-@unittest.skipUnless(importlib.util.find_spec("pyray") is not None, "pyray not installed")
+@unittest.skipUnless(importlib.util.find_spec("raylib_nb") is not None, "raylib_nb not installed")
 class TestPaint(unittest.TestCase):
   def test_text_is_centred_on_the_bottom_edge(self):
     from openpilot.selfdrive.ui.onroad.bogpilot import style

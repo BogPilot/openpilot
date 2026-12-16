@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 import numpy as np
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.cereal import log, messaging
 from openpilot.selfdrive.ui.ui_state import ui_state

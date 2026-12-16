@@ -925,7 +925,7 @@ def tearDownModule():
   settings, ...) open their own window with their own size and config flags instead of inheriting this one."""
   if not _WINDOW["opened"]:
     return
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   try:
     if rl.is_window_ready():
@@ -951,7 +951,7 @@ class NativeBase(unittest.TestCase):
     import openpilot.common.hardware.comma.hardware as comma_hw
     if not os.path.exists("/sys/firmware/devicetree/base/model"):
       comma_hw.get_device_type = lambda: "pc"
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     from openpilot.system.ui.widgets import Widget
 

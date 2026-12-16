@@ -466,7 +466,7 @@ def test_page_logic_has_no_raylib_and_no_writes_on_import():
   import inspect
   tree = ast.parse(inspect.getsource(M))
   imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-  assert not any("pyray" in (m or "") for m in imported)
+  assert not any("raylib_nb" in (m or "") for m in imported)
 
 
 # ------------------------------------------------------------------------------------------------ Speed Limit Controller off

@@ -184,13 +184,13 @@ class TestRelease(unittest.TestCase):
     e.stop()
 
 
-class TestCaptureHookNoCopy(unittest.TestCase):
-  def test_readback_handed_over_and_unloaded_by_the_worker(self):
-    unloaded, sub = [], []
-    img = types.SimpleNamespace(width=4, height=2, data=object())
-    buf = memoryview(bytes(4 * 2 * 4))
-    fake = types.SimpleNamespace(load_image_from_screen=lambda: img, unload_image=lambda i: unloaded.append(i),
-                                 ffi=types.SimpleNamespace(buffer=lambda p, n: buf))
+class TestCaptureHookCpuScreen(unittest.TestCase):
+  def test_bottom_up_framebuffer_handed_over_as_one_top_down_copy(self):
+    import numpy as np
+    sub = []
+    # openpilot 1.0's CPU framebuffer: RGBA, rows bottom up; row r is filled with the value r
+    screen = np.repeat(np.arange(2, dtype=np.uint8)[:, None, None], 4 * 4, axis=1).reshape(2, 4, 4).copy()
+    fake = types.SimpleNamespace(cpu=types.SimpleNamespace(screen=lambda: screen))
 
     class Eng:
       recording = True
@@ -200,22 +200,24 @@ class TestCaptureHookNoCopy(unittest.TestCase):
         return False
       def submit_frame(self, data, w, h, n, release=None):
         sub.append((data, w, h, n, release))
-    old = sys.modules.get("pyray")
-    sys.modules["pyray"] = fake
+    old = sys.modules.get("raylib_nb")
+    sys.modules["raylib_nb"] = fake
     try:
       SR.ScreenRecorder(Eng()).capture_hook()
     finally:
       if old is None:
-        sys.modules.pop("pyray", None)
+        sys.modules.pop("raylib_nb", None)
       else:
-        sys.modules["pyray"] = old
+        sys.modules["raylib_nb"] = old
     self.assertEqual(len(sub), 1)
     data, w, h, n, release = sub[0]
-    self.assertIs(data, buf)                             # the readback itself, not a bytes copy
     self.assertEqual((w, h, n), (4, 2, 1))
-    self.assertEqual(unloaded, [])                       # still owned by the worker
-    release()
-    self.assertEqual(unloaded, [img])
+    self.assertIsNone(release)                           # the worker owns its copy; nothing to free
+    self.assertFalse(np.shares_memory(data, screen))     # the next frame overwrites the framebuffer
+    self.assertTrue(data.flags["C_CONTIGUOUS"])
+    self.assertEqual(data[0, 0, 0], 1)                   # top row first
+    self.assertEqual(data[1, 0, 0], 0)
+    self.assertEqual(data.nbytes, 4 * 2 * 4)
 
 
 @unittest.skipUnless(FFMPEG, "needs ffmpeg")

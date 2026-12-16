@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import MousePos, gui_app
 from openpilot.system.ui.widgets.list_view import (BUTTON_HEIGHT, RIGHT_ITEM_PADDING, DualButtonAction, ListItem,

@@ -187,7 +187,7 @@ class TestSidebarVisibility(unittest.TestCase):
     self.assertFalse(main._sidebar.is_visible)        # hidden with the ignition on
 
   def test_content_rect_is_full_width_when_collapsed_and_shifted_when_open(self):
-    import pyray as rl
+    import raylib_nb as rl
     M, main = layout(None)
     main._rect = rl.Rectangle(0, 0, 2160, 1080)
     main._sidebar_rect = rl.Rectangle(0, 0, 0, 0)

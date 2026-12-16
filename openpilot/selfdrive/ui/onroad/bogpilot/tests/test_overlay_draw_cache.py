@@ -4,41 +4,29 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot import confidence_ball, redesign, style
 
 
 class TestFillRibbon(unittest.TestCase):
+  """openpilot 1.0 has no GPU shaders: a solid ribbon is one CPU polygon fill (the model renderer's own fill)."""
   PTS = [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)]
 
-  def setUp(self):
-    style._RIBBON_CACHE.clear()
-
-  def test_solid_ribbon_draws_in_batch_without_shader(self):
-    with mock.patch.object(rl, "draw_triangle_strip") as strip, mock.patch.object(rl, "begin_shader_mode") as shader:
+  def test_solid_ribbon_is_one_cpu_polygon_fill(self):
+    with mock.patch.object(style, "draw_polygon") as poly:
       style.fill_ribbon(self.PTS, rl.Color(1, 2, 3, 200))
-    self.assertEqual(strip.call_count, 1)
-    shader.assert_not_called()
-
-  def test_unchanged_shape_is_triangulated_once(self):
-    with mock.patch.object(rl, "draw_triangle_strip"), mock.patch.object(style, "triangulate", wraps=style.triangulate) as tri:
-      for _ in range(5):
-        style.fill_ribbon(self.PTS, rl.Color(1, 2, 3, 200))
-      style.fill_ribbon([(x + 1, y) for x, y in self.PTS], rl.Color(1, 2, 3, 200))
-    self.assertEqual(tri.call_count, 2)
+    self.assertEqual(poly.call_count, 1)
+    pts = poly.call_args.args[1]
+    self.assertEqual(pts.dtype.name, "float32")
+    self.assertEqual(pts.shape, (4, 2))
+    self.assertEqual(poly.call_args.kwargs["color"].a, 200)
 
   def test_invisible_or_degenerate_draws_nothing(self):
-    with mock.patch.object(rl, "draw_triangle_strip") as strip:
+    with mock.patch.object(style, "draw_polygon") as poly:
       style.fill_ribbon(self.PTS, rl.Color(1, 2, 3, 0))
       style.fill_ribbon(self.PTS[:2], rl.Color(1, 2, 3, 255))
-    strip.assert_not_called()
-
-  def test_cache_is_bounded(self):
-    with mock.patch.object(rl, "draw_triangle_strip"):
-      for i in range(style._RIBBON_CACHE_MAX * 3):
-        style.fill_ribbon([(x + i, y) for x, y in self.PTS], rl.Color(1, 2, 3, 255))
-    self.assertLessEqual(len(style._RIBBON_CACHE), style._RIBBON_CACHE_MAX)
+    poly.assert_not_called()
 
   def test_arcs_use_it_for_solid_layers_only(self):
     here = Path(style.__file__).parent

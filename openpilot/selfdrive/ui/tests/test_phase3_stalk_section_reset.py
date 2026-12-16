@@ -40,7 +40,7 @@ def ui_modules():
 
 @pytest.fixture
 def layout(ui_modules, tmp_path, monkeypatch):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.selfdrive.ui.ui_state import ui_state
   from openpilot.selfdrive.ui.bogpilot.phase3_stalk_controls import create_stalk_controls_layout

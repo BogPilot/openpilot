@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.cereal import messaging
 from openpilot.common.params import Params

@@ -4,7 +4,7 @@ import ast
 import unittest
 from pathlib import Path
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot.tests.test_release_adapters import load
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import pyray as rl
+import raylib_nb as rl
 from opendbc.car.honda.interface import CarInterface as HondaInterface
 from opendbc.car.structs import car
 from openpilot.common.bogpilot_store import ParamStore

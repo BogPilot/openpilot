@@ -25,7 +25,7 @@ class TestAlertsPanel(unittest.TestCase):
     os.environ.setdefault("BOGPILOT_PARAMS_DIR", tempfile.mkdtemp(prefix="driver-alerts-panel-"))
     from openpilot.selfdrive.ui.tests.test_bogpilot_toggle_help import _fake_device_type
     _fake_device_type()
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     if not gui_app.big_ui() and not rl.is_window_ready():
       gui_app._width, gui_app._height = 2160, 1080

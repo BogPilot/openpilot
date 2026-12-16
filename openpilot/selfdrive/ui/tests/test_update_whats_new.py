@@ -55,7 +55,7 @@ class TestUpdateSplashRefresh(unittest.TestCase):
       with mock.patch("openpilot.common.hardware.comma.hardware.get_device_type", lambda: "tizi"):
         from openpilot.selfdrive.ui.widgets import offroad_alerts as oa
         from openpilot.system.ui.lib.application import gui_app
-        import pyray as rl
+        import raylib_nb as rl
     except Exception as e:
       raise unittest.SkipTest(f"raylib widgets unavailable: {type(e).__name__}") from e
     cls.oa = oa
@@ -108,7 +108,7 @@ class TestUpdateSplashFits(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
     with mock.patch("openpilot.common.hardware.comma.hardware.get_device_type", lambda: "tizi"):
-      import pyray as rl
+      import raylib_nb as rl
       from openpilot.system.ui.lib.application import gui_app
       from openpilot.system.ui.widgets.html_render import HtmlRenderer
       if not rl.is_window_ready():
@@ -129,7 +129,7 @@ class TestUpdateSplashFits(unittest.TestCase):
   def test_update_alert_scroll_range_covers_every_notes_line(self):
     # UpdateAlert renders the notes into its content height minus the 60 px inset, so that height must hold every
     # laid-out line, also for notes that need scrolling.
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.common.basedir import BASEDIR
     from openpilot.selfdrive.ui.widgets import offroad_alerts as oa
     item = "AP1: a temporary power steering fault no longer locks out steering for the rest of the drive, " * 3

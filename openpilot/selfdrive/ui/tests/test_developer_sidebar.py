@@ -371,7 +371,7 @@ class MetricParams(FakeParams):
     return [k.encode() for k in KEYS]
 
 
-@unittest.skipUnless(importlib.util.find_spec("pyray") is not None, "pyray not installed")
+@unittest.skipUnless(importlib.util.find_spec("raylib_nb") is not None, "raylib_nb not installed")
 class TestPickers(unittest.TestCase):
   """Native raylib: real button rows and the real option dialog (the window is shared with the other native tests)."""
 

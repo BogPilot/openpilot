@@ -70,7 +70,7 @@ class TestSoftwareButton(unittest.TestCase):
   def setUp(self):
     if why := _native_missing():
       self.skipTest(why)
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     from openpilot.selfdrive.ui.ui_state import ui_state
     from openpilot.selfdrive.ui.bogpilot import onroad_policy

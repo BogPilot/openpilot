@@ -87,7 +87,7 @@ def ui_modules():
 
 @pytest.fixture
 def layout(ui_modules, store, monkeypatch):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   gated_actions = ui_modules
   if not rl.is_window_ready():

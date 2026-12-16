@@ -18,10 +18,11 @@ from openpilot.selfdrive.ui.onroad.bogpilot.tests.test_release_adapters import R
 UI = ROOT.parents[1]                       # openpilot/selfdrive/ui
 REPO = ROOT.parents[4]                     # tree root (openpilot/ package parent)
 
-# pristine stock 0.11.2 (commaai/openpilot f7db927c728bab57bb1263e05465766a8f28fc9d), fetched read-only for the audit
+# pristine stock openpilot 1.0 (both driver monitors changed from 0.11.2); BogPilot
+# still wraps it and never edits it
 STOCK_SHA256 = {
-  "onroad/driver_state.py": "571da708ad25502806747ff86575b1239bcc43ffdd46677878769f432fa10adc",
-  "mici/onroad/driver_state.py": "de98a84ec73f109a656e1e4acae9431e73127c186730a883c819d71b876e5089",
+  "onroad/driver_state.py": "dd3439e063f53e3e5c043ec11de2224192e89b6129faa6e2ded6af998b4de207",
+  "mici/onroad/driver_state.py": "0fa6731f1f92c6726bf42ba6017d63151fb856f1aaa15eb8a8da6acd0b962f2b",
 }
 STOCK_FACE_PNG = "63a9d5027779d9f1e82da718628933eb31e5072097337c42b09bf368b642ecb7"
 
@@ -90,7 +91,7 @@ FAKE_RL = SimpleNamespace(begin_scissor_mode=lambda *a: None, end_scissor_mode=l
 
 class TestAdjacentLeads(unittest.TestCase):
   def setUp(self):
-    p = patch.dict(sys.modules, {"pyray": FAKE_RL})   # painter calls only; no GL context in unit tests
+    p = patch.dict(sys.modules, {"raylib_nb": FAKE_RL})   # painter calls only; no GL context in unit tests
     p.start()
     self.addCleanup(p.stop)
     self.mod = load("lead_lockon")
@@ -188,7 +189,7 @@ class TestSideBoxesAreAnUnderLayer(unittest.TestCase):
   """Side boxes: gated on bogpilotRadarState freshness and their own finite data only, cut by the screen edge like the
   picture, and always painted first so every other element draws over them."""
   def setUp(self):
-    p = patch.dict(sys.modules, {"pyray": FAKE_RL})
+    p = patch.dict(sys.modules, {"raylib_nb": FAKE_RL})
     p.start()
     self.addCleanup(p.stop)
     self.mod = load("lead_lockon")
@@ -322,7 +323,7 @@ class TestDistanceColour(unittest.TestCase):
 
 
 class TestStockDriverMonitor(unittest.TestCase):
-  def test_stock_renderer_and_asset_byte_identical_to_pristine_0112(self):
+  def test_stock_renderer_and_asset_byte_identical_to_pristine_stock(self):
     for rel, digest in STOCK_SHA256.items():
       self.assertEqual(hashlib.sha256((UI / rel).read_bytes()).hexdigest(), digest, rel)
     face = REPO / "openpilot/selfdrive/assets/icons/driver_face.png"

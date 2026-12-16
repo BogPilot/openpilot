@@ -294,7 +294,7 @@ class TestLeadLockOn(unittest.TestCase):
   def test_keepout_overlap_layers_instead_of_hiding(self):
     target = self.update()
     rl = NS(begin_scissor_mode=Mock(), end_scissor_mode=Mock())
-    with patch.dict(sys.modules, pyray=rl):
+    with patch.dict(sys.modules, raylib_nb=rl):
       for _ in range(2):
         self.assertEqual(self.lock.paint(self.renderer, target, keepouts=[target.box]), target.box)
       self.assertEqual(self.style.paint_lead_lock.call_count, 2)
@@ -309,7 +309,7 @@ class TestLeadLockOn(unittest.TestCase):
                engaged=True, longitudinal=True, hide_lead_marker=False, full_alert=False, mici=False, keepouts=[])
     self.assertTrue(layer.enabled(frame))
     rl = NS(begin_scissor_mode=Mock(), end_scissor_mode=Mock())
-    with patch.dict(sys.modules, pyray=rl):
+    with patch.dict(sys.modules, raylib_nb=rl):
       self.assertEqual(layer.draw(frame), self.lock.target.box)
     self.style.paint_lead_lock.assert_called_once()
 
@@ -348,7 +348,7 @@ class TestLeadLockOn(unittest.TestCase):
   def test_draw_scissor_and_no_age_limit(self):
     target = self.update()
     rl = NS(begin_scissor_mode=Mock(), end_scissor_mode=Mock())
-    with patch.dict(sys.modules, pyray=rl):
+    with patch.dict(sys.modules, raylib_nb=rl):
       self.assertEqual(self.lock.paint(self.renderer, target), target.box)
       self.style.paint_lead_lock.assert_called_once_with(target.box, "", "color", target.view)
       rl.begin_scissor_mode.assert_called_once_with(0, 0, 2160, 1080)
@@ -360,7 +360,7 @@ class TestLeadLockOn(unittest.TestCase):
     target = self.update()
     rl = NS(begin_scissor_mode=Mock(), end_scissor_mode=Mock())
     self.style.paint_lead_lock.side_effect = RuntimeError("synthetic")
-    with patch.dict(sys.modules, pyray=rl), self.assertRaises(RuntimeError):
+    with patch.dict(sys.modules, raylib_nb=rl), self.assertRaises(RuntimeError):
       self.lock.paint(self.renderer, target)
     rl.end_scissor_mode.assert_called_once()
 

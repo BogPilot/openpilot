@@ -411,7 +411,7 @@ def test_ui_saved_values_survive_adoption():
 @pytest.mark.usefixtures("adoption_mode")
 def test_native_layout_render_and_toggle_callback_writes():
   """Real raylib widgets (no fakes): render, tap-callback -> adoption marker -> panel + consumer agree."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   gui_app.init_window("following native layout")
   s = store(**AP1_PROFILE)

@@ -39,7 +39,7 @@ def test_corrupt_volume_input_cannot_crash_sound_or_menu():
 
 
 def test_native_leaf_factories_show_render_and_hide_without_writing_preferences():
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.common.params import Params
   from openpilot.selfdrive.ui.bogpilot.phase2_sounds import PARENT_KEY, VOLUME_KEYS
@@ -61,7 +61,7 @@ def test_native_leaf_factories_show_render_and_hide_without_writing_preferences(
 
 
 def test_native_volume_click_store_actual_soundd_consumer(tmp_path, monkeypatch):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.selfdrive.ui import soundd
   from openpilot.selfdrive.ui.bogpilot import phase2_sounds as volume

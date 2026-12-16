@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.system.ui.lib.application import EXTRA_FONT_CHARS, gui_app
 

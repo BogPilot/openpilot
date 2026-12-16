@@ -95,7 +95,7 @@ class TestLayout(Base):
     from unittest import mock
     try:
       with mock.patch("openpilot.common.hardware.comma.hardware.get_device_type", lambda: "tizi"):
-        import pyray as rl
+        import raylib_nb as rl
         from openpilot.system.ui.lib.application import gui_app
     except Exception as e:
       self.skipTest(f"raylib widgets unavailable: {type(e).__name__}")

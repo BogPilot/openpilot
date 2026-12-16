@@ -15,14 +15,14 @@ def _stub_raylib_ui():
   import types
   # never pollute sys.modules when the real raylib UI stack imports (native env).
   try:
-    import pyray  # noqa: F401
+    import raylib_nb  # noqa: F401
     import openpilot.system.ui.widgets.list_view  # noqa: F401
     import openpilot.system.ui.widgets.scroller_tici  # noqa: F401
     return
   except Exception:
     pass
-  if "pyray" not in sys.modules:
-    rl = types.ModuleType("pyray")
+  if "raylib_nb" not in sys.modules:
+    rl = types.ModuleType("raylib_nb")
     class _C:  # noqa: N801
       pass
     rl.Color = _C
@@ -30,7 +30,7 @@ def _stub_raylib_ui():
     rl.Vector2 = _C
     rl.WHITE = _C()
     rl.BLACK = _C()
-    sys.modules["pyray"] = rl
+    sys.modules["raylib_nb"] = rl
   # lightweight stand-ins for Widget / toggle_item / Scroller / multilang
   for name, attrs in {
     "openpilot.system.ui.widgets": {"Widget": type("Widget", (), {"__init__": lambda self, *a, **k: None, "show_event": lambda self: None})},
@@ -215,16 +215,16 @@ class TestUIStoreConsumer(unittest.TestCase):
   def setUpClass(cls):
     # BogPilotVisualsLayout needs gui_app fonts, which only exist while a window is open. Earlier test modules no longer leave
     # their window open, so open one here when running headless and none is open (and close it again in tearDownClass).
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
-    if os.getenv("RAYLIB_BACKEND") == "headless" and not rl.is_window_ready():
+    if not rl.is_window_ready():   # openpilot 1.0's raylib draws on the CPU, so a window opens anywhere
       gui_app.init_window("visuals theme")
       cls._opened_window = True
 
   @classmethod
   def tearDownClass(cls):
     if cls._opened_window:
-      import pyray as rl
+      import raylib_nb as rl
       from openpilot.system.ui.lib.application import gui_app
       if rl.is_window_ready():
         gui_app.close()

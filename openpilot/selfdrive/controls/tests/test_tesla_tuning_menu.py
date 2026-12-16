@@ -225,7 +225,7 @@ def test_start_values_per_car():
 
 
 def test_menu_registration():
-  pytest.importorskip("pyray")
+  pytest.importorskip("raylib_nb")
   from openpilot.selfdrive.ui.layouts.settings.bogpilot import menu_sections, working_pages
   vehicle = next(s for s in menu_sections() if s.key == "vehicle")
   pill = next(p for p in vehicle.pills if p.key == "tesla_tuning")
@@ -237,7 +237,7 @@ def test_menu_registration():
 @pytest.fixture
 def fonts():
   """Font-resource stand-in only (no display on the build VM): the real raylib widgets and their callbacks stay real."""
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   original = gui_app.font
   gui_app.font = lambda *a, **kw: rl.Font()
@@ -246,7 +246,7 @@ def fonts():
 
 
 def test_layout_rows_follow_the_car_and_write_through_the_store(pdir, fonts):
-  pytest.importorskip("pyray")
+  pytest.importorskip("raylib_nb")
   state = {"car": S, "edit": True}
   layout = menu.create_tesla_tuning_layout(car_fn=lambda: state["car"], editable=lambda: state["edit"])
   row = layout.rows["AP1RiseJerk"]
@@ -268,7 +268,7 @@ def test_layout_rows_follow_the_car_and_write_through_the_store(pdir, fonts):
 
 
 def test_pill_follows_car_and_tuning_level(monkeypatch, pdir):
-  pytest.importorskip("pyray")
+  pytest.importorskip("raylib_nb")
   from openpilot.selfdrive.ui.layouts.settings.bogpilot import menu_sections
   from openpilot.selfdrive.ui.layouts.settings.menu_097 import MenuNavigation
   nav = MenuNavigation(menu_sections(), lambda: None, lambda *_: None)

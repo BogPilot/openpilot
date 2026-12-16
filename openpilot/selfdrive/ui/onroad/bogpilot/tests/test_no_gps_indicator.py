@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NG
 from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4

@@ -549,7 +549,7 @@ class TestPedalCalNative(PedalCase):
   @classmethod
   def setUpClass(cls):
     from openpilot.selfdrive.ui.tests import test_bogpilot_menu_097 as m
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     from openpilot.system.ui.widgets import Widget
 

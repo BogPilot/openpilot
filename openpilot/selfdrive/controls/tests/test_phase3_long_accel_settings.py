@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import os
 import pytest
-import pyray as rl
+import raylib_nb as rl
 from openpilot.common.bogpilot_store import ParamStore
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.settings.phase3_long_accel_settings import (

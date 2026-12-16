@@ -8,8 +8,8 @@ import unittest
 
 def _install_pyray_stub():
   # Keep a real pyray if the test env already loaded one; otherwise a tiny stub.
-  if "pyray" in sys.modules:
-    return sys.modules["pyray"], True
+  if "raylib_nb" in sys.modules:
+    return sys.modules["raylib_nb"], True
   counts = collections.Counter()
 
   class Color:
@@ -30,7 +30,7 @@ def _install_pyray_stub():
     fn.__name__ = name
     return fn
 
-  rl = types.ModuleType("pyray")
+  rl = types.ModuleType("raylib_nb")
   rl.Color = Color
   rl.Vector2 = Vector2
   rl.Font = Font
@@ -39,7 +39,7 @@ def _install_pyray_stub():
             "measure_text_ex", "draw_rectangle_rounded", "draw_rectangle_rounded_lines_ex"):
     setattr(rl, n, count(n))
   rl._counts = counts
-  sys.modules["pyray"] = rl
+  sys.modules["raylib_nb"] = rl
   return rl, False
 
 

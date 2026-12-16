@@ -285,7 +285,7 @@ class TestHookAndSafety(unittest.TestCase):
     self.assertIn('"DeveloperHUD"', (ROOT.parents[1] / "layouts/settings/bogpilot_visuals.py").read_text())
 
 
-@unittest.skipUnless(importlib.util.find_spec("pyray") is not None, "pyray not installed")
+@unittest.skipUnless(importlib.util.find_spec("raylib_nb") is not None, "raylib_nb not installed")
 class TestPaint(unittest.TestCase):
   def test_paint_draws_all_ten_cells_through_the_style_helpers(self):
     from openpilot.selfdrive.ui.onroad.bogpilot import developer_hud as P

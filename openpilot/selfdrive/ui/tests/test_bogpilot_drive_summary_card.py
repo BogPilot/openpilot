@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.bogpilot.drive_summary import DriveSummary, DriveSummaryController, Phase
 

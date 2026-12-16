@@ -16,7 +16,7 @@ class TestSteeringTuningNativeRender(unittest.TestCase):
       # Linux dev VM without a comma devicetree: only the device-type probe is faked, nothing else.
       import openpilot.common.hardware.comma.hardware as comma_hw
       comma_hw.get_device_type = lambda: "pc"
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.common.bogpilot_store import ParamStore
     from openpilot.selfdrive.ui.layouts.settings.phase2_navigation import Page, build_layout
     from openpilot.selfdrive.ui.bogpilot.phase3_steering_tuning import ACTIVE_CONTROLS, PAGE_KEY, PAGE_TITLE, make_layout

@@ -125,7 +125,7 @@ def test_reset_skips_locked_keys(store):
 
 @pytest.fixture
 def layout_env(store, monkeypatch):
-  import pyray as rl
+  import raylib_nb as rl
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.selfdrive.ui.bogpilot import gated_actions, tuning_level
   if not rl.is_window_ready():

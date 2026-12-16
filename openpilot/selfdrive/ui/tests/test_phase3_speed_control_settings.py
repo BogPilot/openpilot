@@ -206,7 +206,7 @@ class TestEditor(unittest.TestCase):
   @unittest.skipUnless(os.getenv("RAYLIB_BACKEND") == "headless", "requires authorized native headless render")
   def test_native_layout_render_and_toggle_callback_writes(self):
     """Real raylib widgets (no fakes): render, tap-callback -> store -> consumer, nested rows appear, render again."""
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     gui_app.init_window("SLC native layout")
     store = FakeStore()
@@ -242,7 +242,7 @@ class TestEditor(unittest.TestCase):
   def test_native_preap_layout_hides_the_source_rows_and_shows_match_on_engage(self):
     """Pre-AP with the pedal, real raylib widgets: the main page and Quality of Life. Set MENU_SHOTS=/dir to also write
     slc_preap_main.png and slc_preap_qol.png."""
-    import pyray as rl
+    import raylib_nb as rl
     from openpilot.system.ui.lib.application import gui_app
     gui_app.init_window("SLC native layout Pre-AP")
     shots = os.getenv("MENU_SHOTS")
