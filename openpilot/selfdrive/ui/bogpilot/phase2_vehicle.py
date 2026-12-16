@@ -185,13 +185,13 @@ DESCRIPTIONS = {
   IBOOSTER: "Turn on only if the car has an aftermarket iBooster fitted on the chassis bus. The brake bar on the driving screen "
             "then follows how far the brake pedal is pressed instead of showing full or empty. Display only. "
             "Takes effect the next time the car starts.",
-  AUTO_SPEED: "Off: when you engage speed control, the set speed is your current speed, as NotAutopilot does, or the last set "
-              "speed of this drive when you engage again; stalk up / down then change it. On: the Speed Limit Controller sets and changes the speed for you, as on AP1, using the posted limit "
+  AUTO_SPEED: "Off: when you engage speed control, the set speed is your current speed, but never below 25 mph (40 km/h), as "
+              "openpilot 1.0 does, or the last set speed of this drive when you engage again; stalk up / down then change it. On: the Speed Limit Controller sets and changes the speed for you, as on AP1, using the posted limit "
               "and your offsets. With no posted limit it uses Experimental Mode's planned speed, capped by your set speed. "
               "Review the Speed Limit Controller settings before turning this on. "
               "Takes effect the next time the car starts.",
-  FROM_STOP: "Off: engaging speed control while stopped keeps the last set speed of this drive (or 0 if there is none, as "
-             "NotAutopilot does); the car stays stopped until you press the accelerator. On: engaging while stopped sets your "
+  FROM_STOP: "Off: engaging speed control while stopped keeps the last set speed of this drive (or 25 mph / 40 km/h if there is none, as "
+             "openpilot 1.0 does); the car stays stopped until you press the accelerator. On: engaging while stopped sets your "
              "AP1 Standstill Tap Speed instead. Experimental. Shown while Pre AP Auto Speed is off. "
              "Takes effect the next time the car starts.",
   RADAR_IGNORE_HW_FAIL: "Turn this on if the retrofit radar keeps showing Radar Error: Restart the Car even though the radar is "

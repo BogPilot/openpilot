@@ -1,5 +1,6 @@
 What's new
 =======================
+* Pre-AP with Comma Pedal: engaging speed control now sets the higher of your current speed and 25 mph (40 km/h), as openpilot 1.0 does. Before, it set your current speed (0 when stopped). The last set speed of the drive is still brought back on a pull, a stalk tip still latches your current speed, a posted speed limit plus offset still wins when Set Speed Limit is on, and Pre-AP: From-Stop Speed still sets the Standstill Tap Speed when stopped. AP1 Model S and X are unchanged.
 * Tesla AP1 (Model S and Model X) with openpilot longitudinal: better lead car detection. The radar and the comma camera's view of the car ahead are combined more carefully, so a real car ahead is found sooner and held more steadily, and objects that are not a car are less often taken for one (details below)
 * Tesla AP1 (Model S and Model X) and Pre-AP cruise stalk: smarter tap logic. The first tap moves the set from your current speed, later taps step as expected, and taps keep working while you press the accelerator (details below)
 * Jetlink (comma 3X and comma 4) is now an option on every BogPilot Tesla branch. It uses the Tesla's own GPS from the car's CAN bus as the primary position source, for a faster lock and better accuracy, and to avoid the known comma 3X GPS interference when Jetlink uses its second USB-C port

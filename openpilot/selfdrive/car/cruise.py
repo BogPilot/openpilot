@@ -15,9 +15,17 @@ V_CRUISE_INITIAL = 40
 # Open choice (pedal capture speed): Pre-AP pedal FULL capture uses SetSpeedLimit (limit + offset) when it is on and fresh (True,
 # default) or always the exact vEgo (False).
 PREAP_FULL_USE_SET_SPEED_LIMIT = True
-# Pre-AP pedal, no SetSpeedLimit: the first pull (steering only) and the FULL capture use the current speed rounded to the
-# display unit (NAP preap/engagement.py:243-246 @ cc39c7fa), with no 25 mph (V_CRUISE_INITIAL) floor; from a stop the driver's
-# from-stop speed (AP1TapFromZeroMs, the AP1 Standstill Tap Speed row) replaces the floor. False = the v2 behaviour (40 km/h floor).
+# Pre-AP pedal, no SetSpeedLimit: a PULL engage (the first pull's display set and the FULL capture of a second pull or a re-engage with
+# nothing stored) takes the higher of the current speed (rounded to the display unit, NAP preap/engagement.py:243-246 @ cc39c7fa) and
+# openpilot 1.0's starting max speed floor, 25 mph / 40 km/h (1.0 cruise.py initialize_v_cruise: max(vEgo, InitialCruiseSpeedKph) with
+# its default 40 km/h; V_CRUISE_INITIAL here). Driving faster than the floor, the current speed is used, as in 1.0. Not floored: a tip
+# entry (latches the current speed, the AP1 tap rules), a restored last set, a SetSpeedLimit set (limit + offset), the from-stop speed
+# at a standstill with Pre-AP From-Stop Speed or Pre AP Auto Speed ON. False = the 0.11.2 behaviour: no floor, 0 at a standstill with
+# both toggles OFF.
+PREAP_ENGAGE_FLOOR = True
+PREAP_ENGAGE_FLOOR_MPH = 25.0   # 1.0's 40 km/h default shown in miles per hour (round(40 / 1.609344) = 25), a whole display unit
+# Open choice kept from 0.11.2: from a stop the driver's from-stop speed (AP1TapFromZeroMs, the AP1 Standstill Tap Speed row) replaces
+# the floor when Pre-AP From-Stop Speed or Pre AP Auto Speed is ON. False = the floor always.
 PREAP_FROM_STOP_REPLACES_FLOOR = True
 PREAP_STANDSTILL_MS = 0.1   # same bound as preap/engagement.py STANDSTILL_SPEED_MS
 # Pre-AP pedal re-engage: a pull that re-engages speed control restores the LAST speed-control set of this drive. Always on (no
@@ -35,10 +43,12 @@ class PreapPullPolicy:
 
   auto_speed (Pre AP Auto Speed, default OFF): ON = the pull engages an automatic speed (SetSpeedLimit / the planner SLC);
   it never restores, and from a stop it uses the from-stop speed (the behaviour before this toggle split).
-  from_stop (Pre-AP From-Stop Speed, default OFF, Auto Speed OFF only): OFF = NAP. A standstill engage with nothing to
-  restore captures the current speed (0) and the driver tips up or uses the accelerator. ON = a standstill engage (pull or
-  tip) takes the from-stop speed (AP1TapFromZeroMs), and that wins over restoring the last set at a standstill.
-  A moving pull with Auto Speed OFF restores the last set, else the rounded current speed. A tip entry never restores."""
+  from_stop (Pre-AP From-Stop Speed, default OFF, Auto Speed OFF only): OFF = a pull engage takes the higher of the current
+  speed and 1.0's 25 mph / 40 km/h floor (PREAP_ENGAGE_FLOOR; at a standstill that is the floor, the car stays held at 0 until the
+  driver presses and releases the accelerator). ON = a standstill engage (pull or tip) takes the from-stop speed (AP1TapFromZeroMs),
+  and that wins over the floor and over restoring the last set at a standstill; a moving pull is max(current speed, floor, from-stop).
+  A moving pull with Auto Speed OFF restores the last set, else the floored rounded current speed. A tip entry never restores and
+  never takes the floor (it latches the current speed)."""
 
   def __init__(self, auto_speed: bool = False, from_stop: bool = False):
     self.auto_speed = bool(auto_speed)
@@ -69,6 +79,19 @@ def preap_round_kph(v_ego_ms: float, is_metric: bool) -> float:
   """NAP _capture_target_speed: current speed rounded half-up to whole km/h or whole mph, returned in km/h, never below 0."""
   uom = 1.0 if is_metric else CV.MPH_TO_KPH
   return max(int(max(float(v_ego_ms), 0.0) * CV.MS_TO_KPH / uom + 0.5) * uom, 0.0)
+
+
+def preap_engage_floor_kph(is_metric: bool) -> float:
+  """1.0's starting max speed floor for a Pre-AP pull engage in km/h: 40 km/h, or 25 mph (40.2336 km/h) on an imperial car.
+  0.0 with PREAP_ENGAGE_FLOOR False (no floor)."""
+  if not PREAP_ENGAGE_FLOOR:
+    return 0.0
+  return float(V_CRUISE_INITIAL) if is_metric else PREAP_ENGAGE_FLOOR_MPH * CV.MPH_TO_KPH
+
+
+def preap_engage_kph(v_ego_ms: float, is_metric: bool) -> float:
+  """A Pre-AP pull engage with nothing to restore and no limit: the rounded current speed, at least the 1.0 floor, in km/h."""
+  return max(preap_round_kph(v_ego_ms, is_metric), preap_engage_floor_kph(is_metric))
 IMPERIAL_INCREMENT = round(CV.MPH_TO_KPH, 1)  # round here to avoid rounding errors incrementing set speed
 
 ButtonEvent = car.CarState.ButtonEvent
@@ -321,12 +344,12 @@ class VCruiseHelper:
     self.v_cruise_cluster_kph = self.v_cruise_kph
 
   def capture_preap_full(self, v_ego_ms: float, set_limit_kph: float = 0.0, is_metric: bool | None = None,
-                         from_stop_kph: float = 0.0) -> None:
+                         from_stop_kph: float = 0.0, tip_entry: bool = False) -> None:
     """Pre-AP pedal: set speed on the FULL capture edge (second pull while moving, or the standstill hold released by the
     accelerator). SetSpeedLimit fresh -> limit + offset (clipped as initialize_v_cruise does); otherwise the exact vEgo, as NAP
     captures the current speed (NAP preap/engagement.py:142,243-246 @ e99f4dc75; NAP rounds to the display unit). Never
-    V_CRUISE_INITIAL (40) and never the V_CRUISE_MIN (8) floor. No resume path here: a pull re-engage restores the last set
-    through preap_restore_kph / restore_preap_set (card.py) instead of calling this."""
+    the 8 km/h V_CRUISE_MIN floor; a pull (not a tip entry) takes at least 1.0's 25 mph / 40 km/h floor (preap_engage_kph).
+    No resume path here: a pull re-engage restores the last set through preap_restore_kph / restore_preap_set (card.py) instead of calling this."""
     if set_limit_kph > 0.0:
       self.v_cruise_kph = int(round(np.clip(set_limit_kph, V_CRUISE_MIN, V_CRUISE_MAX)))
     elif is_metric is None:
@@ -335,6 +358,11 @@ class VCruiseHelper:
       # NAP rounding to the display unit. from_stop_kph > 0 only for a FULL that started at a stop. Default: passed on
       # the FULL entry itself (vEgo ~0), so the set is exactly the from-stop value; v3 option: on the hold release, as a minimum.
       v = preap_round_kph(v_ego_ms, bool(is_metric))
+      standstill = not (float(v_ego_ms) >= PREAP_STANDSTILL_MS)
+      if not tip_entry and not (standstill and from_stop_kph > 0.0 and PREAP_FROM_STOP_REPLACES_FLOOR):
+        # 1.0's starting max speed floor (25 mph / 40 km/h) on a pull; a tip entry latches the current speed (AP1 tap rules), and a
+        # standstill pull with the from-stop speed on (from_stop_kph > 0) takes exactly that speed
+        v = max(v, preap_engage_floor_kph(bool(is_metric)))
       if from_stop_kph > 0.0:
         v = max(v, float(from_stop_kph))
       self.v_cruise_kph = float(min(v, V_CRUISE_MAX))
@@ -351,12 +379,19 @@ class VCruiseHelper:
       self.restore_preap_set(preap_restore_kph)
       return
 
-    if preap_from_stop_kph is not None and PREAP_FROM_STOP_REPLACES_FLOOR and set_limit_kph <= 0.0:
-      # Pre-AP pedal first pull (steering only; card passes preap_from_stop_kph only there). Moving: the rounded current speed.
-      # At a stop: the from-stop speed. Never the 40 km/h floor. The FULL capture re-sets it (capture_preap_full).
+    if preap_from_stop_kph is not None and set_limit_kph <= 0.0:
+      # Pre-AP pedal first pull (steering only; card passes preap_from_stop_kph only there). Moving: the rounded current speed, at
+      # least 1.0's 25 mph / 40 km/h floor. At a stop: the from-stop speed when Pre-AP From-Stop Speed or Pre AP Auto Speed is ON
+      # (preap_from_stop_kph > 0), else the floor (0.11.2 showed 0 here). The FULL capture re-sets it (capture_preap_full).
       v = float(getattr(CS, "vEgo", 0.0) or 0.0)
-      self.v_cruise_kph = float(min(preap_round_kph(v, is_metric) if v >= PREAP_STANDSTILL_MS else float(preap_from_stop_kph),
-                                    V_CRUISE_MAX))
+      floor = preap_engage_floor_kph(is_metric)
+      if v >= PREAP_STANDSTILL_MS:
+        kph = preap_engage_kph(v, is_metric)
+      elif float(preap_from_stop_kph) > 0.0 and PREAP_FROM_STOP_REPLACES_FLOOR:
+        kph = float(preap_from_stop_kph)
+      else:
+        kph = floor if floor > 0.0 else float(preap_from_stop_kph)
+      self.v_cruise_kph = float(min(kph, V_CRUISE_MAX))
       self.v_cruise_cluster_kph = self.v_cruise_kph
       return
 

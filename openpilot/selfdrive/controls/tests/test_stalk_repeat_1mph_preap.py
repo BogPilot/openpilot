@@ -184,11 +184,11 @@ def test_pcm_cruise_tesla_is_untouched():
   assert h.v_cruise_kph == pytest.approx(20.0 * CV.MS_TO_KPH)
 
 
-def test_capture_and_moving_double_pull_floor_are_untouched():
+def test_capture_and_moving_double_pull_take_the_1_0_floor():
   h = make(50)
   h.capture_preap_full(8.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)
-  assert h.v_cruise_kph == pytest.approx(15 * MPH)
-  h.capture_preap_full(22.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)
-  assert h.v_cruise_kph == pytest.approx(22 * MPH)
+  assert h.v_cruise_kph == pytest.approx(25 * MPH)   # a pull is raised to openpilot 1.0's 25 mph floor (above the 15 mph from-stop)
+  h.capture_preap_full(32.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)
+  assert h.v_cruise_kph == pytest.approx(32 * MPH)
   # a tip after the capture steps from the whole captured speed
-  assert stepped(drive(h, [(LIGHT_UP, 0.1), (0, 0.1)])) == [23]
+  assert stepped(drive(h, [(LIGHT_UP, 0.1), (0, 0.1)])) == [33]

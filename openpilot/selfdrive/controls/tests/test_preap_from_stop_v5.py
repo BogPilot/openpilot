@@ -27,15 +27,17 @@ class TestCapture(unittest.TestCase):
 
   def test_tip_latch_is_rounded_current_speed_below_from_stop(self):
     h = self.helper()
-    h.capture_preap_full(8.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=0.0)
-    self.assertAlmostEqual(h.v_cruise_kph, 8 * MPH)
+    h.capture_preap_full(8.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=0.0, tip_entry=True)
+    self.assertAlmostEqual(h.v_cruise_kph, 8 * MPH)   # a tip entry never takes the 1.0 floor
 
   def test_moving_double_pull_below_from_stop_is_raised_and_above_is_kept(self):
     h = self.helper()
-    h.capture_preap_full(8.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)   # raised
-    self.assertAlmostEqual(h.v_cruise_kph, 15 * MPH)
-    h.capture_preap_full(22.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)  # above from-stop: current speed
-    self.assertAlmostEqual(h.v_cruise_kph, 22 * MPH)
+    h.capture_preap_full(8.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)   # raised (to the 1.0 floor, above from-stop)
+    self.assertAlmostEqual(h.v_cruise_kph, 25 * MPH)
+    h.capture_preap_full(28.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)  # above both: current speed
+    self.assertAlmostEqual(h.v_cruise_kph, 28 * MPH)
+    h.capture_preap_full(8.4 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=30 * MPH)   # from-stop above the floor still raises
+    self.assertAlmostEqual(h.v_cruise_kph, 30 * MPH)
 
   def test_down_tips_reach_the_stock_minimum(self):
     h = self.helper()

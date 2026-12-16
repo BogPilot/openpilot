@@ -42,15 +42,17 @@ class TestRounding(unittest.TestCase):
 class TestFromStop(unittest.TestCase):
   def test_hold_release_is_at_least_the_from_stop_speed(self):
     h = helper()
+    h.capture_preap_full(0.0, 0.0, is_metric=False, from_stop_kph=15 * MPH)
+    self.assertAlmostEqual(h.v_cruise_kph, 15 * MPH)   # a standstill pull with the from-stop speed on: exactly that, not the 1.0 floor
     h.capture_preap_full(3.0 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)
-    self.assertAlmostEqual(h.v_cruise_kph, 15 * MPH)
-    h.capture_preap_full(22.0 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)
-    self.assertAlmostEqual(h.v_cruise_kph, 22 * MPH)   # released faster than the setting: the rounded speed
+    self.assertAlmostEqual(h.v_cruise_kph, 25 * MPH)   # rolling: the 1.0 floor (25 mph) is above the from-stop speed
+    h.capture_preap_full(32.0 * CV.MPH_TO_MS, 0.0, is_metric=False, from_stop_kph=15 * MPH)
+    self.assertAlmostEqual(h.v_cruise_kph, 32 * MPH)   # faster than the floor: the rounded speed
 
-  def test_first_pull_no_floor_and_from_stop_at_a_stop(self):
+  def test_first_pull_takes_the_1_0_floor_and_from_stop_at_a_stop(self):
     h = helper()
     h.initialize_v_cruise(NS(vEgo=12.0 * CV.MPH_TO_MS, buttonEvents=[]), False, 0.0, preap_from_stop_kph=15 * MPH, is_metric=False)
-    self.assertAlmostEqual(h.v_cruise_kph, 12 * MPH)   # no 40 km/h floor
+    self.assertAlmostEqual(h.v_cruise_kph, 25 * MPH)   # 1.0's 25 mph floor, not the current 12 mph
     h.initialize_v_cruise(NS(vEgo=0.0, buttonEvents=[]), False, 0.0, preap_from_stop_kph=20 * MPH, is_metric=False)
     self.assertAlmostEqual(h.v_cruise_kph, 20 * MPH)
 

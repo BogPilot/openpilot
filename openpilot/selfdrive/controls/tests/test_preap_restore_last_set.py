@@ -1,7 +1,7 @@
 """Pre-AP pedal engage set speed. Default (Pre AP Auto Speed OFF, NAP): a pull engage is a LATCHED speed, the current speed or,
 on a re-engage, the LAST speed-control set of the drive (always on, moving or at a stop). An up/down tip entry from steering only
 latches the current speed. Once latched, tips keep the +-1 / hold-repeat / deep-to-5 detent behaviour. Pre AP Auto Speed ON: the
-pull engages the automatic speed (SetSpeedLimit) and never restores. At a stop with nothing to restore: NAP's 0, or the from-stop
+pull engages the automatic speed (SetSpeedLimit) and never restores. At a stop with nothing to restore: openpilot 1.0's 25 mph floor, or the from-stop
 speed with Pre-AP From-Stop Speed ON (which also wins over restoring at a stop) or Auto Speed ON.
 
 Sim.step() runs the same calls, in the same order, as selfdrive/car/card.py (update_v_cruise -> note_preap_long_set ->
@@ -57,7 +57,8 @@ class Sim:
         h.restore_preap_set(restore)
       else:
         h.capture_preap_full(cs.vEgo, 0.0 if tip_entry else limit_kph, is_metric=self.metric,
-                             from_stop_kph=FROM_STOP_KPH if (cs.vEgo < 0.1 and self.policy.use_from_stop()) else 0.0)
+                             from_stop_kph=FROM_STOP_KPH if (cs.vEgo < 0.1 and self.policy.use_from_stop()) else 0.0,
+                             tip_entry=tip_entry)
     self.enabled_prev = self.enabled
     return h.v_cruise_kph
 
@@ -163,12 +164,12 @@ def test_standstill_brake_then_double_pull_restores():
   assert s.double_pull_full() == 42.0
 
 
-def test_standstill_first_engage_is_nap_zero_by_default():
+def test_standstill_first_engage_takes_the_1_0_floor_by_default():
   s = Sim()
   s.v = 0.0
-  assert s.pull_engage() == 0.0                     # NAP: the current speed, no from-stop speed, no 25 mph floor
-  assert s.double_pull_full() == 0.0
-  assert s.h.preap_last_set_kph is None             # a 0 set is never stored, so it is never restored
+  assert s.pull_engage() == 25.0                    # openpilot 1.0's starting max speed floor (was NAP's 0 before the 1.0 move)
+  assert s.double_pull_full() == 25.0
+  assert s.h.preap_last_set_kph == pytest.approx(25 * MPH)   # the floor set is the last set of the drive, restored on a re-engage
 
 
 def test_from_stop_toggle_on_sets_the_from_stop_speed_and_wins_over_restore_at_a_stop():
@@ -204,28 +205,28 @@ def test_tip_entry_at_a_stop_latches_zero_by_default_and_from_stop_with_the_togg
   assert s2.tip_full(LIGHT_UP) == 15.0
 
 
-def test_zero_set_tips_step_from_the_current_speed_and_never_lift_on_a_down_tip():
+def test_zero_set_from_a_tip_entry_then_tips_step_from_the_current_speed_and_never_lift_on_a_down_tip():
   s = Sim()
   s.v = 0.0
   s.pull_engage()
-  s.double_pull_full()
+  s.tip_full(LIGHT_UP)
   assert s.tip(LIGHT_DOWN) == 0.0                   # a down tip on a 0 set stays 0 (NAP clamps at 0)
   assert s.tip(LIGHT_UP) == round(V_CRUISE_MIN / MPH, 1)   # +1 from 0 at a stop is held up by the 8 km/h floor (NAP: 1 mph)
   s2 = Sim()
   s2.v = 0.0
   s2.pull_engage()
-  s2.double_pull_full()
+  s2.tip_full(LIGHT_UP)
   assert s2.tip(DEEP_UP) == 5.0                     # deep from 0: the next 5
   s3 = Sim()
   s3.v = 0.0
   s3.pull_engage()
-  s3.double_pull_full()
+  s3.tip_full(LIGHT_UP)
   s3.v = 22.0                                       # the driver drove off on the accelerator; the set is still 0
   assert s3.tip(LIGHT_UP) == 23.0                   # moving: the travel speed 22 +1 (was NAP max(set, current) + 1)
   s4 = Sim()
   s4.v = 0.0
   s4.pull_engage()
-  s4.double_pull_full()
+  s4.tip_full(LIGHT_UP)
   s4.v = 22.0
   assert s4.tip(DEEP_UP) == 25.0                    # deep: the next 5 above the travel speed 22
 

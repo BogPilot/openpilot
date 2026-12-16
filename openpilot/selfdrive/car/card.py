@@ -385,7 +385,8 @@ class Car:
       if restore is not None:
         self.v_cruise_helper.restore_preap_set(restore)
       else:
-        self.v_cruise_helper.capture_preap_full(float(CS.vEgo), set_limit_kph, is_metric=self.is_metric, from_stop_kph=from_stop)
+        self.v_cruise_helper.capture_preap_full(float(CS.vEgo), set_limit_kph, is_metric=self.is_metric, from_stop_kph=from_stop,
+                                               tip_entry=tip_entry)
 
     # TODO: mirror the carState.cruiseState struct?
     CS.vCruise = float(self.v_cruise_helper.v_cruise_kph)

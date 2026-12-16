@@ -329,7 +329,8 @@ _add("TeslaHasIBooster", "Pre-AP: iBooster Swap",
      default="Off")
 _add("TeslaPreApAutoSpeed", "Pre AP Auto Speed",
      "Chooses who sets the speed on a Pre-AP car with pedal longitudinal. Off (default): when speed control engages, the set "
-     "speed is your current speed, as NotAutopilot does, or the last set speed of this drive when you engage again; stalk "
+     "speed is your current speed, but never below 25 mph (40 km/h), as openpilot 1.0 does, or the last set speed of this drive when you "
+     "engage again; stalk "
      "up / down then change it (1 at a time, held repeats, a deep press goes to the next 5). On: BogPilot's Speed Limit Controller sets "
      "and changes it, as on AP1: engage at the posted limit plus your offset when Set Speed Limit is on, and the set follows the "
      "posted limit as it changes. With no posted limit, the speed comes from Experimental Mode's plan (the Experimental Mode "
@@ -341,8 +342,8 @@ _add("TeslaPreApAutoSpeed", "Pre AP Auto Speed",
           "starts. " + _OFFROAD,
      default="Off")
 _add("TeslaPreApFromStopSpeed", "Pre-AP: From-Stop Speed",
-     "What the set speed is when you engage speed control while stopped. Off (default): the last set speed of this drive, or 0 "
-     "if you have not used speed control yet, as NotAutopilot does. On: your AP1 Standstill Tap Speed. Either way the car stays "
+     "What the set speed is when you engage speed control while stopped. Off (default): the last set speed of this drive, or "
+     "25 mph (40 km/h) if you have not used speed control yet, as openpilot 1.0 does. On: your AP1 Standstill Tap Speed. Either way the car stays "
      "stopped until you press and release the accelerator. A tip up / down while stopped (from steering only) sets 0 when off, "
      "the Standstill Tap Speed when on.",
      when="Experimental. Try it if you would rather start from a fixed low speed than your last set speed.",
