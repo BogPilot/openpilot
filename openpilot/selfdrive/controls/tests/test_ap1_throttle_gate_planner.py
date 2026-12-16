@@ -131,6 +131,7 @@ def test_experimental_mode_is_unaffected_by_the_cut():
   assert cruise(True, 1.0, e2e=True) == cruise(True, e2e=True)
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_chatter_keeps_most_of_the_cap_in_the_planner_output():
   gated, stock = new_planner(), new_planner()
   stock.ap1_throttle_gate = None

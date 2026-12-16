@@ -33,6 +33,7 @@ def test_curve_braking_identical_under_every_deceleration_profile(decel):
   assert v_entry <= V_CURVE + 0.5
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_eco_plus_floor_applies_to_cruise_only_not_curves():
   """Set speed dropped far below the speed (no curve): Eco+ floors the cruise candidate at ACCEL_MIN/4, Eco at /2."""
   mins = {}
@@ -91,6 +92,7 @@ def test_action_delay_comes_from_the_planner(monkeypatch):
   assert seen[-1] == pytest.approx(0.6)                       # the Actuator Delay override
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_cruise_speed_not_lowered_and_exit_has_no_hold():
   log = []
   drive(planner(), 25.0, 30.0, road(START, K, LENGTH), 45.0, log=log)
@@ -140,6 +142,7 @@ def test_cruise_rise_limit_unit():
   assert cs.cap_cruise_accel(2.0, 0.3) == 2.0                 # caught up: no limit any more
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_candidate_switch_in_a_curve_ramps_instead_of_stepping():
   """In a curve below its curve speed, Experimental mode (e2e asking a gentle 0.4 m/s^2) turns off while the cruise
   candidate sits at its accel limit. The plan ramps at CurveReleaseJerk instead of stepping to the cruise accel, and

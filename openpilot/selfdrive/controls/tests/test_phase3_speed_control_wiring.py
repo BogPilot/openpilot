@@ -102,8 +102,8 @@ def drive(p, frames=60, limit=LIMIT, manual_em=False, e2e_accel=0.0, v=20.0, v_c
 
 @pytest.mark.usefixtures("adoption_mode")
 def test_fresh_install_replay_equals_feae_baseline():
-  """Registry default SpeedLimitController="1" + saved profile rows, nothing adopted: planner == feae planner."""
-  assert native_store().get_bool("SpeedLimitController") is True    # registry default really is ON
+  """Fresh install (SpeedLimitController is opt-in, default "0") + saved profile rows, nothing adopted: planner == feae planner."""
+  assert native_store().get_bool("SpeedLimitController") is False   # registry default is OFF (opt-in)
   s = native_store(Offset4=8, SLCOverride=2, SLCFallback=1)
   new, old = planner(s), planner(s, baseline_cls())
   for limit, em in ((LIMIT, False), (LIMIT, True), (0.0, False), (0.0, True)):
@@ -136,6 +136,7 @@ def test_panel_toggle_reaches_real_planner_and_saved_offset_is_kept():
   assert np.array_equal(drive(p3, v=24.0), base)
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_experimental_fallback_or_default_reaches_planner():
   s = native_store()
   ed = ss.SlcEditor(ap1_cp(), s, lambda: True)
@@ -167,6 +168,7 @@ def test_experimental_fallback_or_default_reaches_planner():
   assert pm.sent[0][1].bogpilotPlan.experimentalMode is True
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_fallback_not_experimental_leaves_manual_flag_alone():
   s = native_store()
   ed = ss.SlcEditor(ap1_cp(), s, lambda: True)

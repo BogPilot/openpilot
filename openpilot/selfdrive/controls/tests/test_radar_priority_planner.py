@@ -1,3 +1,4 @@
+import pytest
 """Radar priority through the real LongitudinalPlanner (synthetic messages; needs the native msgq/MPC, so it runs on AGNOS).
 
 Marked lead (radar only, not camera confirmed): the lead-derived plan may not brake harder than the cap, and the cruise candidate
@@ -66,6 +67,7 @@ def test_marked_closing_lead_never_accelerates_and_is_never_above_stock():
   assert marked.max() <= 1e-6 and np.all(marked <= stock + 1e-9)
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_cruise_inhibit_bites_when_cruise_and_the_plan_both_ask_for_acceleration(monkeypatch):
   # the real planner never accelerates at this closing speed, so force both candidates positive to prove the hook
   monkeypatch.setattr(lp, "get_accel_from_plan", lambda *a, **k: 0.8)

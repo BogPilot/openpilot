@@ -213,14 +213,21 @@ def test_lead_following_not_weakened():
   assert [row[2] for row in a] == [row[2] for row in b]
 
 
-def test_experimental_e2e_candidate_preserved():
+def test_experimental_e2e_candidate_preserved(monkeypatch):
   # Experimental mode still offers the model's accel; when it is the strongest it wins, CSC on or off.
   p = planner()
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0), experimental=True, e2e_accel=-2.0)))
   assert p.curve_speed.controlling
   assert p.mpc.source == LongitudinalPlanSource.e2e and p.output_a_target == pytest.approx(-2.0, abs=0.05)
-  # Regular mode never uses the model's accel even when it is lower.
+  # Automatic speed (the default): the model's accel is a candidate even when the published flag is off.
+  p = planner()
+  for _ in range(20):
+    p.update(SM(msgs(20.0, 30.0, 0.0, road(), experimental=False, e2e_accel=-2.0)))
+  assert p.mpc.source == LongitudinalPlanSource.e2e and p.output_a_target < -1.0
+  # Automatic speed off: regular mode never uses the model's accel even when it is lower.
+  import openpilot.common.bogpilot_autospeed as autospeed
+  monkeypatch.setattr(autospeed, "AUTOMATIC_SPEED", False)
   p = planner()
   for _ in range(20):
     p.update(SM(msgs(20.0, 30.0, 0.0, road(), experimental=False, e2e_accel=-2.0)))

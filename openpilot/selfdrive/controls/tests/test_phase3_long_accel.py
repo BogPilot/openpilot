@@ -236,6 +236,7 @@ def test_native_delay_used_by_actual_projection(monkeypatch):
   assert seen == [pytest.approx(.85)]
 
 
+@pytest.mark.usefixtures("manual_speed")
 def test_native_profiles_change_real_output_not_metadata():
   outputs = []
   for profile in (1, 2):

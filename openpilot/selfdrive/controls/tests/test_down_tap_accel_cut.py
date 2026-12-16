@@ -155,6 +155,7 @@ def tap_run(p, a0=0.40, frames=30):
 
 
 @pytest.mark.parametrize("cpf", [ap1_cp, preap_cp])
+@pytest.mark.usefixtures("manual_speed")
 def test_planner_cuts_positive_accel_on_the_tap_frame(cpf):
   new = tap_run(new_planner(cpf(), True))
   old = tap_run(new_planner(cpf(), False))
