@@ -268,7 +268,9 @@ class LongitudinalPlanner:
     self.mpc.set_weights(prev_accel_constraint, personality=personality,
                          cost_override=follow.mpc_weights() if follow is not None else None)
     self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-    self.mpc.update(sm['radarState'], personality=personality, comfort_brake=self.ap1_plan.comfort_brake,
+    # openpilot 1.0 predicted lead path: the model's lead trajectory only with openpilot longitudinal (1.0 passes None otherwise)
+    model_v2 = sm['modelV2'] if self.CP.openpilotLongitudinalControl else None
+    self.mpc.update(model_v2, sm['radarState'], personality=personality, comfort_brake=self.ap1_plan.comfort_brake,
                     t_follow_override=t_follow_override)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
