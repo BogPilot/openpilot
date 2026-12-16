@@ -281,9 +281,9 @@ class TestRefusals(unittest.TestCase):
       self.assertEqual(b.downloads, [])
       self.assertEqual(b.abctl.count("--set_unbootable"), 0)
 
-  def test_newer_or_unreadable_start_is_refused(self):
-    # forward only: an AGNOS newer than the target is never downgraded, an unreadable /VERSION is never guessed
-    for version in ("19.9", "18.5", "20", "", "garbage", "18.4.1"):
+  def test_unreadable_start_is_refused(self):
+    # an unreadable /VERSION is never guessed (any readable version, older or newer, may start; see test_c3_agnos_any_start)
+    for version in ("", "garbage", "20.5.1-rc1", "v19.9"):
       with FakeDevice(version=version) as b:
         self.assert_refused(b)
         self.assertFalse(os.path.exists(b.marker))

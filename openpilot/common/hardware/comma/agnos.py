@@ -241,7 +241,7 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
 
 
 def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple[list, str]:
-  """comma 3 gate before any write: model, pinned manifest, inactive target, forward-only start."""
+  """comma 3 gate before any write: model, pinned manifest, inactive target, readable start version."""
   c3.require_tici(MODEL_PATH)
   update = CHECK_MANIFEST(manifest_path)
   running = c3.require_inactive(target_slot_number, ABCTL_RUNNER)

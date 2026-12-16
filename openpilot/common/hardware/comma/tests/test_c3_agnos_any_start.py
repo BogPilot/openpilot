@@ -1,5 +1,6 @@
-"""A comma 3 on an earlier AGNOS moves forward to the pinned comma 3 set (18.4 system, 12.8 abl and boot), with one
-recorded swap attempt. Every other device is still refused.
+"""A comma 3 on any AGNOS that booted, earlier or newer than 18.4, installs the pinned comma 3 set (18.4 system, 12.8
+abl and boot), with one recorded swap attempt. Every other
+device is still refused.
 
 Host tests against fake partitions, downloads and abctl. Nothing touches a real device."""
 import os
@@ -12,6 +13,7 @@ except ImportError:  # run as a top-level module (host: python3 -m unittest)
 
 agnos = base.agnos
 EARLIER = ("9.1", "10.1", "12.6", "12.7")
+NEWER = ("18.5", "19.9", "20", "20.5.1")
 
 
 class EarlierDevice(base.FakeDevice):
@@ -37,6 +39,28 @@ class TestEarlierStart(unittest.TestCase):
         self.assertTrue(os.path.exists(b.marker))
         self.assertIn("preflight decision: flash", b.log_text())
         self.assertIn("swap attempt recorded", b.log_text())
+
+  def test_newer_agnos_is_downgraded_to_the_pinned_set_once(self):
+    for version in NEWER:
+      with EarlierDevice(version=version) as b:
+        before_a = b.slot_bytes("_a")
+        self.assertEqual(b.run("--swap"), 0, version)
+        for name in base.NAMES:
+          self.assertEqual(b.read_part(name + "_b")[:len(b.images[name])], b.images[name], name)
+        self.assertEqual(b.slot_bytes("_a"), before_a, "running slot must never be written")
+        self.assertEqual(b.abctl.active_next, 1)
+        self.assertEqual(b.abctl.count("--set_active"), 1)
+        self.assertTrue(os.path.exists(b.marker))
+        self.assertIn("preflight decision: flash", b.log_text())
+
+  def test_after_a_fallback_from_a_newer_agnos_nothing_flashes_again(self):
+    with EarlierDevice(version="20.5.1") as b:
+      self.assertEqual(b.run("--swap"), 0)
+      b.downloads.clear()
+      before = (b.slot_bytes("_a"), b.slot_bytes("_b"))
+      self.assertEqual(b.run("--swap"), 2)
+      self.assertEqual((b.slot_bytes("_a"), b.slot_bytes("_b")), before)
+      self.assertEqual(b.downloads, [])
 
   def test_running_slot_b_flashes_slot_a(self):
     with EarlierDevice(running="_b") as b:
@@ -94,7 +118,7 @@ class TestEarlierStart(unittest.TestCase):
 class TestOnlyAComma3(unittest.TestCase):
   def test_comma_3x_and_others_on_an_earlier_agnos_are_refused(self):
     for model in (b"comma tizi\x00", b"comma mici\x00", b"", b"comma tici2", b"Comma Tici"):
-      for version in ("10.1", "12.8", "18.4"):
+      for version in ("10.1", "12.8", "18.4", "19.9", "20.5.1"):
         with EarlierDevice(version=version, model=model) as b:
           before = (b.slot_bytes("_a"), b.slot_bytes("_b"))
           self.assertEqual(b.run("--swap"), 2, (model, version))

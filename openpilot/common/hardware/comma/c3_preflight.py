@@ -6,10 +6,11 @@ extra packages they ship, e.g. pyserial is missing on some).
 
 Rules enforced here (each one has a host test with a fake abctl):
   1. Run only on a device whose devicetree model is exactly "comma tici".
-  2. Forward only: flash from the AGNOS that booted when its version is not newer
-     than the target (an older AGNOS moves forward; a newer one is refused and never
-     downgraded), or treat an already-composed device (target version running with
-     the 12.8 abl and boot) as done. One swap attempt is recorded under /data before
+  2. Start from any AGNOS that booted: flash from any readable /VERSION, older or
+     newer than the target (stock 12.8 and earlier move forward; 19.9, 20.x and
+     other newer ones are downgraded to the pinned set), or treat an
+     already-composed device (target version running with the 12.8 abl and boot)
+     as done. An unreadable /VERSION is refused before any write. One swap attempt is recorded under /data before
      the slot switch, and a recorded attempt refuses any further flash or swap, so a
      fallback to the old slot holds instead of flashing again. The launcher retires
      the record once the target AGNOS has booted.
@@ -147,20 +148,15 @@ def set_active_checked(target_slot_number: int, runner=subprocess.run, log=None,
   return False
 
 
-# ---- 2. forward-only preflight ----
+# ---- 2. start-point preflight ----
 
 _VERSION_RE = re.compile(r"^[0-9]+(\.[0-9]+){0,2}$")
 
 
-def _version_tuple(version: str) -> tuple:
-  parts = [int(x) for x in version.split(".")]
-  return tuple(parts + [0] * (3 - len(parts)))
-
-
 def start_decision(os_version: str, running_abl_hash: str, running_boot_hash: str,
                    stock_abl_hash: str, stock_boot_hash: str, target_version: str) -> str:
-  """'already' when the running slot is the composed set, 'flash' from an AGNOS that is not newer than the target;
-  otherwise raise before anything is written.
+  """'already' when the running slot is the composed set, 'flash' from any other AGNOS with a readable
+  version, older or newer than the target; an unreadable version raises before anything is written.
 
   The running slot is only ever read, never written (rule 4), so whatever it holds stays as the way back.
   """
@@ -169,9 +165,6 @@ def start_decision(os_version: str, running_abl_hash: str, running_boot_hash: st
     return "already"
   if not _VERSION_RE.fullmatch(os_version or ""):
     raise C3SafetyError(f"unreadable AGNOS version {os_version!r} on the running slot; nothing was written")
-  if _version_tuple(os_version) > _version_tuple(target_version):
-    raise C3SafetyError(f"AGNOS {os_version} is newer than the target {target_version} and this branch only moves forward: "
-                        "flash stock AGNOS 12.8 with flash.comma.ai first; nothing was written")
   return "flash"
 
 

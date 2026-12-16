@@ -165,6 +165,12 @@ class TestStartDecision(unittest.TestCase):
   def test_stock_12_8_flashes(self):
     self.assertEqual(self.decide("12.8", self.ABL, self.BOOT), "flash")
 
+  def test_newer_agnos_is_downgraded_to_the_pinned_set(self):
+    # comma 3 units can be on AGNOS up to 20.5.1, so any readable newer start flashes too
+    for version in ("18.4.1", "18.5", "19.9", "20", "20.4", "20.5.1"):
+      self.assertEqual(self.decide(version, "x" * 64, "y" * 64), "flash", version)
+      self.assertEqual(self.decide(version, self.ABL, self.BOOT), "flash", version)
+
   def test_older_agnos_moves_forward(self):
     # earlier start points (9.1, 10.1, 12.6 and others), whatever their abl and boot
     for version in ("9.1", "9.1.2", "10.1", "12.6", "12.7", "12.8", "13", "18.3"):
@@ -177,13 +183,8 @@ class TestStartDecision(unittest.TestCase):
     for abl, boot in ((self.ABL_184, self.BOOT_184), (self.ABL, self.BOOT_184), (self.ABL_184, self.BOOT)):
       self.assertEqual(self.decide("18.4", abl, boot), "flash")
 
-  def test_newer_than_target_is_refused(self):
-    for version in ("18.5", "18.4.1", "19.9", "20", "20.4"):
-      with self.assertRaises(p.C3SafetyError, msg=version):
-        self.decide(version, self.ABL, self.BOOT)
-
   def test_unreadable_version_is_refused(self):
-    for version in ("", None, "abc", "18.4\n", "18..4", "1.2.3.4", "../18", " 12.8"):
+    for version in ("", None, "abc", "18.4\n", "18..4", "1.2.3.4", "../18", " 12.8", "20.5.1\n", "v20.5.1", "20.5.1-rc1"):
       with self.assertRaises(p.C3SafetyError, msg=repr(version)):
         self.decide(version, self.ABL, self.BOOT)
 

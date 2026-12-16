@@ -61,8 +61,8 @@ across directories). Each line names the entry that explains the change.
 - `docs/tesla/DIVERGENCES_C3_launch_tici.md`: comma 3 launch scripts and NVMe mount, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`: AR0231 camera, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad F4 USB gate, see "Per-feature divergence files".
-- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`; `C3_SWAP_MARKER`, "AGNOS start point: forward from the running AGNOS, one recorded swap attempt".
-- `tools/bogpilot/tests/test_c3_launch_swap_marker.py`: "AGNOS start point: forward from the running AGNOS, one recorded swap attempt".
+- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`; `C3_SWAP_MARKER`, "AGNOS start point: any booted AGNOS, one recorded swap attempt".
+- `tools/bogpilot/tests/test_c3_launch_swap_marker.py`: "AGNOS start point: any booted AGNOS, one recorded swap attempt".
 - `openpilot/common/hardware/comma/device_id.h`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/hardware.h`: device identification, `DIVERGENCES_C3_device_id.md`.
@@ -372,7 +372,7 @@ ION builds. Release-artifact gate: pending.
 ## Beta-test guide and measurement script
 - Platforms: comma 3.
 - Reference behavior: bogpilot-tesla-fix has no comma 3 test guide or measurement tool.
-- Our behavior: `docs/tici/BETA_TESTING.md` (new) gives the forward-only path from stock (0.10.0 on AGNOS 12.8, SSH
+- Our behavior: `docs/tici/BETA_TESTING.md` (new) gives the install steps, starting best from stock (0.10.0 on AGNOS 12.8, SSH
   with a GitHub SSH key, power and a PC ready for flash.comma.ai, install address and fallback, do not interrupt the
   AGNOS step, what to send back), the black-screen checks and the way back to stock. `tools/bogpilot/c3_measure.py`
   (new) runs on the device: it reads the model, `/VERSION`, kernel version, boot slot, memory, NVMe mounts, AGNOS logs
@@ -834,23 +834,25 @@ ION builds. Release-artifact gate: pending.
 - Safety-relevant: no change to control. The skipped launch path is flash safety.
 - Tests: `tools/bogpilot/tests/test_c3_divergence_report.py`, the comma 3 launch tests (`test_c3_*`).
 
-## AGNOS start point: forward from the running AGNOS, one recorded swap attempt
+## AGNOS start point: any booted AGNOS, one recorded swap attempt
 - Platforms: comma 3 only.
 - Reference behavior: bogpilot-tesla-alpha and bogpilot-rollback update AGNOS from whatever version is running, with no
   start-point check. This branch used to flash only from stock AGNOS 12.8 with the 12.8 abl and boot running, which
   refused comma 3 devices on 12.6 and 9.1.
 - Our behavior: `c3_preflight.start_decision` returns "already" for 18.4 with the 12.8 abl and boot running, "flash" for
-  any readable `/VERSION` that is not newer than 18.4 (whatever abl and boot are running), and refuses a newer or
-  unreadable version before any write. Before `--set_active`, `agnos.py` records one swap attempt in
+  any readable `/VERSION` (older or newer than 18.4, including 19.9 and 20.5.1, whatever abl and boot are running), and
+  refuses an unreadable version before any write. Before `--set_active`, `agnos.py` records one swap attempt in
   `/data/log/agnos_c3_swap_attempted` (`C3_SWAP_MARKER` in `launch_env.sh`); while it exists every flash and swap is
   refused, and `launch_chffrplus.sh` renames it once the target AGNOS has booted. The device gate, pinned manifest,
   inactive-slot writes, full read-back, checked `--set_active` and bounded tries are unchanged. Only
   `comma tici` passes.
 - Why: the target slot gets the complete pinned set, so it does not depend on the old chain; the same pinned set
-  has installed from AGNOS 10.1 and booted to the UI on a comma 3X. Never downgrading from a newer AGNOS keeps the forward-only
-  rule. The record stops a fallback slot from flashing and swapping on every boot.
-- Safety-relevant: flash safety only; no driving code. A comma 3 start other than stock 12.8 is unverified on comma 3 hardware.
+  has installed from AGNOS 10.1 and booted to the UI on a comma 3X. A comma 3 can run newer AGNOS versions (up
+  to 20.5.1), and the same pinned set keeps the widest path for the comma 3 into later openpilot ports, so a newer start is
+  downgraded to it instead of refused. The record stops a fallback slot from flashing and swapping on every boot.
+- Safety-relevant: flash safety only; no driving code. A comma 3 start other than stock 12.8 is unverified on comma 3 hardware,
+  and a downgrade over a newer AGNOS (abl anti-rollback) is untested.
 - Tests: `openpilot/common/hardware/comma/tests/test_c3_preflight.py` (decision table, record),
-  `test_c3_agnos_any_start.py` (earlier starts, fallback holds, other devices refused),
+  `test_c3_agnos_any_start.py` (earlier and newer starts, fallback holds, other devices refused),
   `test_c3_agnos_flash.py`, `tools/bogpilot/tests/test_c3_launch_swap_marker.py` (record retired or kept).
 - Credits: written for this branch; update rule as bogpilot-tesla-alpha, no code copied.

@@ -58,15 +58,17 @@ script and from the background updater (`updated.py` calls
    stripped, must equal `comma tici`. Anything else, or no file, is refused before
    any write.
 2. **Pinned manifest.** The manifest must match `c3_manifest.PINNED` exactly.
-3. **Forward only.** Flash from the AGNOS that booted when `/VERSION` is a
-   readable version that is not newer than the target 18.4 (for example stock
-   12.8, or an earlier 12.6, 10.1 or 9.1, whatever its abl and boot): the target
-   slot gets the complete pinned set, so it does not depend on the old chain. A
-   device on 18.4 whose running `abl` and `boot` (first `size` bytes) hash to the
-   12.8 images is done (nothing written); 18.4 with other abl/boot is flashed. An
-   AGNOS newer than 18.4 (for example 19.9) or an unreadable `/VERSION` is refused
-   with "flash stock AGNOS 12.8 with flash.comma.ai first". This update rule
-   has installed this set from AGNOS 10.1.
+3. **Any booted start.** Flash from the AGNOS that booted when `/VERSION` is a
+   readable version of up to three numeric parts, older or newer than the target
+   18.4 (for example stock 12.8, an earlier 12.6, 10.1 or 9.1, or a newer 19.9 or
+   20.5.1), whatever its abl and boot: the target slot gets the complete pinned
+   set, so it does not depend on the old chain. A device on 18.4 whose running
+   `abl` and `boot` (first `size` bytes) hash to the 12.8 images is done (nothing
+   written); 18.4 with other abl/boot is flashed. An unreadable `/VERSION` (empty,
+   or not digits and dots) is refused before any write. This update rule has
+   installed this set from AGNOS 10.1. Starting from a
+   newer AGNOS downgrades the low-level images: unverified on comma 3 hardware,
+   and the way back is still flash.comma.ai.
 3a. **One recorded swap attempt.** Right before `--set_active`, `agnos.py`
    creates `/data/log/agnos_c3_swap_attempted` (exclusive create; it does not switch
    slots if it cannot write it). While that file exists, every flash, verify-swap
@@ -159,8 +161,9 @@ node), earlier-AGNOS starts and the one recorded swap attempt and the import che
 - Whether ABL falls back to the old slot on its own if the new slot never reaches
   `--set_success`, and after how many tries.
 - Read-back time of the 4.7 GB system partition (done twice per swap).
-- An install from an AGNOS other than stock 12.8 (9.1, 10.1, 12.6) on a comma 3; the
-  same rule has run only on a comma 3X, from AGNOS 10.1.
+- An install from an AGNOS other than stock 12.8 (9.1, 10.1, 12.6, or a newer 19.9 or
+  20.5.1) on a comma 3; the same rule has run only on a comma 3X, from AGNOS 10.1.
+  Whether the 12.8 abl accepts a downgrade over a newer AGNOS (anti-rollback) is unknown.
 
 ## Divergences from bogpilot-tesla-fix
 
