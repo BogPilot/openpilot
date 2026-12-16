@@ -156,4 +156,6 @@ class CarInterface(CarInterfaceBase):
     ret.bogpilot.ap1DriverYield = bool(getattr(getattr(self.CC, "ap1_yield", None), "active", False))
     ret.bogpilot.ap1OverrideSignal = (int(getattr(getattr(self.CC, "ap1_yield", None), "signal", 0)) or
                                       int(getattr(getattr(self.CC, "ap1_epas_gate", None), "signal", 0)))
+    # Steering handover window from CarController's last step (steer_handover.py): controlsd skips the saturation count.
+    ret.bogpilot.ap1SteerHandover = bool(getattr(getattr(self.CC, "ap1_steer_handover", None), "active", False))
     return ret

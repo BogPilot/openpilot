@@ -475,30 +475,30 @@ struct CustomReserved7 {
   };
 };
 
-struct CustomReserved10 {
-  CustomReserved10() = delete;
+struct BogPilotUIEvent {
+  BogPilotUIEvent() = delete;
 
   class Reader;
   class Builder;
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(c7195fc350bd23ea, 0, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(c7195fc350bd23ea, 1, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
   };
 };
 
-struct CustomReserved11 {
-  CustomReserved11() = delete;
+struct BogPilotCarGps {
+  BogPilotCarGps() = delete;
 
   class Reader;
   class Builder;
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(c2243c65e0340384, 0, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(c2243c65e0340384, 5, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -2400,9 +2400,9 @@ private:
 };
 #endif  // !CAPNP_LITE
 
-class CustomReserved10::Reader {
+class BogPilotUIEvent::Reader {
 public:
-  typedef CustomReserved10 Reads;
+  typedef BogPilotUIEvent Reads;
 
   Reader() = default;
   inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
@@ -2417,6 +2417,8 @@ public:
   }
 #endif  // !CAPNP_LITE
 
+  inline bool getDistanceButtonPressed() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -2429,9 +2431,9 @@ private:
   friend class ::capnp::Orphanage;
 };
 
-class CustomReserved10::Builder {
+class BogPilotUIEvent::Builder {
 public:
-  typedef CustomReserved10 Builds;
+  typedef BogPilotUIEvent Builds;
 
   Builder() = delete;  // Deleted to discourage incorrect usage.
                        // You can explicitly initialize to nullptr instead.
@@ -2445,6 +2447,9 @@ public:
   inline ::kj::StringTree toString() const { return asReader().toString(); }
 #endif  // !CAPNP_LITE
 
+  inline bool getDistanceButtonPressed();
+  inline void setDistanceButtonPressed(bool value);
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -2455,9 +2460,9 @@ private:
 };
 
 #if !CAPNP_LITE
-class CustomReserved10::Pipeline {
+class BogPilotUIEvent::Pipeline {
 public:
-  typedef CustomReserved10 Pipelines;
+  typedef BogPilotUIEvent Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
@@ -2471,9 +2476,9 @@ private:
 };
 #endif  // !CAPNP_LITE
 
-class CustomReserved11::Reader {
+class BogPilotCarGps::Reader {
 public:
-  typedef CustomReserved11 Reads;
+  typedef BogPilotCarGps Reads;
 
   Reader() = default;
   inline explicit Reader(::capnp::_::StructReader base): _reader(base) {}
@@ -2488,6 +2493,18 @@ public:
   }
 #endif  // !CAPNP_LITE
 
+  inline  ::uint64_t getFrameNanos() const;
+
+  inline double getLatitude() const;
+
+  inline double getLongitude() const;
+
+  inline float getAccuracy() const;
+
+  inline float getHeading() const;
+
+  inline float getSpeed() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -2500,9 +2517,9 @@ private:
   friend class ::capnp::Orphanage;
 };
 
-class CustomReserved11::Builder {
+class BogPilotCarGps::Builder {
 public:
-  typedef CustomReserved11 Builds;
+  typedef BogPilotCarGps Builds;
 
   Builder() = delete;  // Deleted to discourage incorrect usage.
                        // You can explicitly initialize to nullptr instead.
@@ -2516,6 +2533,24 @@ public:
   inline ::kj::StringTree toString() const { return asReader().toString(); }
 #endif  // !CAPNP_LITE
 
+  inline  ::uint64_t getFrameNanos();
+  inline void setFrameNanos( ::uint64_t value);
+
+  inline double getLatitude();
+  inline void setLatitude(double value);
+
+  inline double getLongitude();
+  inline void setLongitude(double value);
+
+  inline float getAccuracy();
+  inline void setAccuracy(float value);
+
+  inline float getHeading();
+  inline void setHeading(float value);
+
+  inline float getSpeed();
+  inline void setSpeed(float value);
+
 private:
   ::capnp::_::StructBuilder _builder;
   template <typename, ::capnp::Kind>
@@ -2526,9 +2561,9 @@ private:
 };
 
 #if !CAPNP_LITE
-class CustomReserved11::Pipeline {
+class BogPilotCarGps::Pipeline {
 public:
-  typedef CustomReserved11 Pipelines;
+  typedef BogPilotCarGps Pipelines;
 
   inline Pipeline(decltype(nullptr)): _typeless(nullptr) {}
   inline explicit Pipeline(::capnp::AnyPointer::Pipeline&& typeless)
@@ -5589,6 +5624,104 @@ inline  ::int32_t BogPilotRadarState::LeadData::Builder::getRadarTrackId() {
 inline void BogPilotRadarState::LeadData::Builder::setRadarTrackId( ::int32_t value) {
   _builder.setDataField< ::int32_t>(
       ::capnp::bounded<13>() * ::capnp::ELEMENTS, value, -1);
+}
+
+inline bool BogPilotUIEvent::Reader::getDistanceButtonPressed() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline bool BogPilotUIEvent::Builder::getDistanceButtonPressed() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotUIEvent::Builder::setDistanceButtonPressed(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint64_t BogPilotCarGps::Reader::getFrameNanos() const {
+  return _reader.getDataField< ::uint64_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint64_t BogPilotCarGps::Builder::getFrameNanos() {
+  return _builder.getDataField< ::uint64_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarGps::Builder::setFrameNanos( ::uint64_t value) {
+  _builder.setDataField< ::uint64_t>(
+      ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
+}
+
+inline double BogPilotCarGps::Reader::getLatitude() const {
+  return _reader.getDataField<double>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+
+inline double BogPilotCarGps::Builder::getLatitude() {
+  return _builder.getDataField<double>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarGps::Builder::setLatitude(double value) {
+  _builder.setDataField<double>(
+      ::capnp::bounded<1>() * ::capnp::ELEMENTS, value);
+}
+
+inline double BogPilotCarGps::Reader::getLongitude() const {
+  return _reader.getDataField<double>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline double BogPilotCarGps::Builder::getLongitude() {
+  return _builder.getDataField<double>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarGps::Builder::setLongitude(double value) {
+  _builder.setDataField<double>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
+inline float BogPilotCarGps::Reader::getAccuracy() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+
+inline float BogPilotCarGps::Builder::getAccuracy() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarGps::Builder::setAccuracy(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS, value);
+}
+
+inline float BogPilotCarGps::Reader::getHeading() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+
+inline float BogPilotCarGps::Builder::getHeading() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarGps::Builder::setHeading(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<7>() * ::capnp::ELEMENTS, value);
+}
+
+inline float BogPilotCarGps::Reader::getSpeed() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS);
+}
+
+inline float BogPilotCarGps::Builder::getSpeed() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarGps::Builder::setSpeed(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS, value);
 }
 
 inline bool MapdDownloadLocationDetails::Reader::hasLocation() const {

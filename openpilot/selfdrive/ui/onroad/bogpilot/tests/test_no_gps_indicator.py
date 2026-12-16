@@ -1,0 +1,427 @@
+"""No-GPS icon: debounced visibility (no fix, fix, a fix that comes and goes), onroad only, the usable-fix test shared
+with the mapd position feed, the GPS service on u-blox and qcom devices, the 3X and comma 4 spots, and nothing drawn
+while hidden. Headless: draw calls are recorded."""
+import ast
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest import mock
+
+import pyray as rl
+
+from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NG
+from openpilot.selfdrive.ui.onroad.bogpilot import c4_layout as C4
+from openpilot.selfdrive.ui.onroad.bogpilot import style as ST
+
+HERE = Path(__file__).resolve().parents[1]
+UI = HERE.parents[1]
+
+
+def run(ind, steps, onroad=True):
+  """steps: list of (t, fix_ok); returns the visibility after each step."""
+  return [ind.update(t, onroad, fix) for t, fix in steps]
+
+
+class TestVisibility(unittest.TestCase):
+  def test_no_fix_shows_after_debounce(self):
+    ind = NG.NoGpsIndicator()
+    vis = run(ind, [(t / 10, False) for t in range(0, 61)])
+    self.assertFalse(any(vis[:50]))        # 0 .. 4.9 s: still hidden
+    self.assertTrue(all(vis[50:]))         # 5.0 s on: shown
+
+  def test_fix_hides_after_hold(self):
+    ind = NG.NoGpsIndicator()
+    run(ind, [(0.0, False), (5.0, False)])
+    self.assertTrue(ind.visible)
+    vis = run(ind, [(5.0 + t / 10, True) for t in range(1, 31)])
+    self.assertTrue(all(vis[:19]))         # fix held < 2 s: still shown
+    self.assertFalse(any(vis[20:]))        # held 2 s: hidden
+
+  def test_fix_from_the_start_never_shows(self):
+    ind = NG.NoGpsIndicator()
+    self.assertFalse(any(run(ind, [(t / 10, True) for t in range(0, 200)])))
+
+  def test_flicker_does_not_flicker_the_icon(self):
+    # fix alternating every 0.5 s (and every 1.5 s): neither debounce completes, the icon keeps its state
+    for period in (0.5, 1.5):
+      ind = NG.NoGpsIndicator()
+      steps = [(t / 10, int(t / 10 / period) % 2 == 0) for t in range(0, 300)]
+      self.assertFalse(any(run(ind, steps)), period)
+      ind = NG.NoGpsIndicator()
+      run(ind, [(0.0, False), (5.0, False)])
+      steps = [(5.0 + t / 10, int(t / 10 / period) % 2 == 0) for t in range(1, 300)]
+      self.assertTrue(all(run(ind, steps)), period)
+
+  def test_short_dropout_does_not_show(self):
+    ind = NG.NoGpsIndicator()
+    vis = run(ind, [(t / 10, not (100 <= t < 140)) for t in range(0, 300)])   # 4 s without a fix
+    self.assertFalse(any(vis))
+
+  def test_offroad_hidden_and_reset(self):
+    ind = NG.NoGpsIndicator()
+    run(ind, [(0.0, False), (6.0, False)])
+    self.assertTrue(ind.visible)
+    self.assertFalse(ind.update(7.0, False, False))
+    self.assertFalse(ind.visible)
+    # next drive: the debounce starts again
+    self.assertFalse(ind.update(8.0, True, False))
+    self.assertFalse(ind.update(12.9, True, False))
+    self.assertTrue(ind.update(13.0, True, False))
+
+  def test_slash_blinks_1s(self):
+    ind = NG.NoGpsIndicator()
+    self.assertFalse(ind.slash_on(0.0))
+    run(ind, [(0.0, False), (5.0, False)])
+    self.assertEqual([ind.slash_on(5.0 + t) for t in (0.0, 0.5, 1.0, 1.5, 2.0, 3.2)], [True, True, False, False, True, False])
+
+
+def gps(has_fix=True, lat=10.0, lon=20.0, acc=5.0, speed=10.0, bearing=90.0):
+  return NS(hasFix=has_fix, latitude=lat, longitude=lon, horizontalAccuracy=acc, speed=speed, bearingDeg=bearing)
+
+
+def sm_with(service, msg, recv_frame=10, recv_time=100.0, valid=True):
+  return _SM(service, msg, recv_frame, recv_time, valid)
+
+
+class _SM:
+  def __init__(self, service, msg, recv_frame, recv_time, valid):
+    self.data = {service: msg}
+    self.recv_frame, self.valid, self.recv_time = {service: recv_frame}, {service: valid}, {service: recv_time}
+
+  def __getitem__(self, k):
+    return self.data[k]
+
+
+class TestFixUsable(unittest.TestCase):
+  def test_usable_fix_on_either_service(self):
+    for svc in ("gpsLocation", "gpsLocationExternal"):
+      self.assertTrue(NG.fix_usable(sm_with(svc, gps()), svc, 5, 100.5), svc)
+
+  def test_not_usable(self):
+    svc = "gpsLocation"
+    cases = {
+      "no fix flag": sm_with(svc, gps(has_fix=False)),
+      "poor accuracy": sm_with(svc, gps(acc=80.0)),
+      "null island": sm_with(svc, gps(lat=0.0, lon=0.0)),
+      "previous drive": sm_with(svc, gps(), recv_frame=3),
+      "invalid": sm_with(svc, gps(), valid=False),
+      "stale": sm_with(svc, gps(), recv_time=97.0),
+    }
+    for name, sm in cases.items():
+      self.assertFalse(NG.fix_usable(sm, svc, 5, 100.5), name)
+
+  def test_wrong_or_missing_service_is_no_fix(self):
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", gps()), "gpsLocationExternal", 5, 100.5))
+
+  def test_same_test_as_the_mapd_feed(self):
+    from openpilot.system.bogpilot.osm import gps_feed
+    self.assertEqual(NG.MAX_HORIZONTAL_ACCURACY_M, gps_feed.MAX_HORIZONTAL_ACCURACY_M)
+    nan, inf = float("nan"), float("inf")
+    n = 0
+    for fix in (True, False, 0, 1, None):
+      for lat in (10.0, 0.0, -90.0, 90.0, 90.5, -91.0, nan, inf, None, "x"):
+        for lon in (20.0, 0.0, 180.0, -180.5, nan, None):
+          for acc in (5.0, 0.0, -1.0, 30.0, 30.01, 500.0, nan, None):
+            for speed, bearing in ((10.0, 90.0), (0.0, 0.0), (None, None)):
+              want = gps_feed.validate_fix(lat, lon, fix, acc, speed, bearing) is not None
+              self.assertEqual(NG.position_usable(fix, lat, lon, acc), want, (fix, lat, lon, acc, speed, bearing))
+              n += 1
+    self.assertGreater(n, 5000)
+
+
+class TestQcomFix(unittest.TestCase):
+  """QCOM_0: comma 3X qcomgpsd fixes carry horizontalAccuracy 0.0 (never filled); they count as a fix, u-blox 0.0 does not."""
+
+  def test_qcom_fix_without_accuracy_is_usable(self):
+    q = gps(acc=0.0)
+    q.source = "qcomdiag"
+    self.assertTrue(NG.fix_usable(sm_with("gpsLocation", q), "gpsLocation", 5, 100.5))
+    q.hasFix = False
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q), "gpsLocation", 5, 100.5))
+
+  def test_qcom_fix_still_stale_and_drive_checked(self):
+    q = gps(acc=0.0)
+    q.source = "qcomdiag"
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q, recv_time=97.0), "gpsLocation", 5, 100.5))
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q, recv_frame=3), "gpsLocation", 5, 100.5))
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocation", q, valid=False), "gpsLocation", 5, 100.5))
+
+  def test_ublox_zero_accuracy_still_no_fix(self):
+    u = gps(acc=0.0)
+    u.source = "ublox"
+    self.assertFalse(NG.fix_usable(sm_with("gpsLocationExternal", u), "gpsLocationExternal", 5, 100.5))
+
+  def test_icon_clears_on_a_qcom_drive(self):
+    q = gps(acc=0.0)
+    q.source = "qcomdiag"
+    ind = NG.NoGpsIndicator()
+    vis = [ind.update(100.0 + t / 10, True, NG.fix_usable(sm_with("gpsLocation", q, recv_time=100.0 + t / 10), "gpsLocation", 5,
+                                                         100.0 + t / 10)) for t in range(100)]
+    self.assertFalse(any(vis))
+
+  def test_same_test_as_the_mapd_feed_with_sources(self):
+    from openpilot.system.bogpilot.osm import gps_feed
+    for src in ("qcomdiag", "ublox", None):
+      for fix in (True, False):
+        for lat, lon in ((10.0, 20.0), (0.0, 0.0), (91.0, 20.0)):
+          for acc in (0.0, 5.0, 30.01, float("nan")):
+            want = gps_feed.validate_fix(lat, lon, fix, acc, 10.0, 90.0, src) is not None
+            self.assertEqual(NG.position_usable(fix, lat, lon, acc, src), want, (src, fix, lat, lon, acc))
+
+
+class TestGpsService(unittest.TestCase):
+  """ui_state subscribes to the receiver that publishes: u-blox gpsLocationExternal, otherwise qcomgpsd gpsLocation."""
+
+  def test_service_choice(self):
+    from openpilot.common.gps import get_gps_location_service
+    self.assertEqual(get_gps_location_service(NS(get_bool=lambda k: k == "UbloxAvailable")), "gpsLocationExternal")
+    self.assertEqual(get_gps_location_service(NS(get_bool=lambda k: False)), "gpsLocation")
+
+  def test_ui_state_one_gps_subscription_from_the_shared_choice(self):
+    src = (UI / "ui_state.py").read_text()
+    self.assertIn("self.gps_service: str = get_gps_location_service(self.params)", src)
+    tree = ast.parse(src)
+    lists = [n for n in ast.walk(tree) if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "_ui_services" for t in n.targets)]
+    self.assertEqual(len(lists), 1)
+    names = [ast.unparse(e) for e in lists[0].value.elts]
+    self.assertIn("self.gps_service", names)
+    self.assertFalse([n for n in names if "gpsLocation" in n])
+
+  def test_no_reads_of_its_own(self):
+    src = (HERE / "no_gps_indicator.py").read_text()
+    for word in ("SubMaster(", "Params(", "open(", "/sys/", "socket"):
+      self.assertNotIn(word, src)
+    hud = (HERE / "bogpilot_hud.py").read_text()
+    self.assertEqual(hud.count("SubMaster("), HUD_SUBMASTERS)   # unchanged from the base
+
+
+HUD_SUBMASTERS = 1
+
+
+DESIGN_W, DESIGN_H = 2160.0, 1080.0
+LAYOUTS = [(30, 30, 2100, 1020), (330, 30, 1800, 1020)]
+
+
+def overlap(a, b):
+  return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+class TestSpots(unittest.TestCase):
+  def test_3x_beside_record_button_and_mirrored(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import pedals as PED
+    for c in LAYOUTS:
+      content = rl.Rectangle(*c)
+      s = min(1.0, content.width / DESIGN_W, content.height / DESIGN_H)
+      ww = content.width / s
+      for rhd in (False, True):
+        hit = ST.record_hit_rect(content, s, ww, rhd)
+        cx, cy = ST.nogps_center(content, s, ww, rhd)
+        self.assertAlmostEqual(cy, hit.y + hit.height / 2, places=2)
+        gap = (cx - (hit.x + hit.width / 2)) * (-1 if rhd else 1)
+        self.assertAlmostEqual(gap, (ST.NOGPS_CX - ST.REC_CX) * s, places=2)
+        d = ST.REC_DIAMETER * s
+        icon = (cx - d / 2, cy - d / 2, d, d)
+        rec = (hit.x + hit.width / 2 - d / 2, hit.y + hit.height / 2 - d / 2, d, d)
+        self.assertFalse(overlap(icon, rec))
+        self.assertFalse(overlap(icon, PED.screen_rect(content, s, ww, rhd)))
+        self.assertTrue(content.x <= icon[0] and icon[0] + d <= content.x + content.width)
+
+  def test_comma4_spot_clear_of_everything(self):
+    r = C4.nogps_rect()
+    self.assertTrue(0 <= r[0] and r[2] <= C4.VIEW_W and 0 <= r[1] and r[3] <= C4.SCREEN_H)   # inside the camera view
+    for name, o in (("record", C4.record_rect()), ("personality", C4.personality_rect()), ("gauge", C4.gauge_rect()),
+                    ("pill", C4.PILL), ("dm", C4.DM_ICON), ("alert text", C4.ALERT_TEXT_ZONE)):
+      self.assertFalse(r[0] < o[2] and o[0] < r[2] and r[1] < o[3] and o[1] < r[3], name)
+    self.assertEqual(C4.NOGPS_CY, C4.REC_CY)
+    self.assertEqual(C4.NOGPS_D, C4.REC_D)
+
+
+class TestHiddenIsNotDrawn(unittest.TestCase):
+  def render_c4(self, shown):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    from openpilot.selfdrive.ui.onroad.bogpilot import c4_paint as C4P
+    painted = []
+
+    def rec(name):
+      return lambda *a, **k: painted.append((name, a)) or {}
+    ti = NS(_txt_turn_intent_left="L", _txt_turn_intent_right="R", _turn_intent_direction=0,
+            _turn_intent_alpha_filter=NS(x=0.0), _turn_intent_rotation_filter=NS(x=0.0))
+    ind = NG.NoGpsIndicator()
+    run(ind, [(0.0, False), (5.0, False)])
+    hud = NS(bp_c4_layout={}, _can_draw_top_icons=True, _show_wheel_critical=False, bp_c4_gauge=None,
+             _bp_c4_personality=lambda: (NS(personality=1), False), _bp_c4_border=lambda *a: None,
+             _bp_c4_pill_inputs=lambda: None, _turn_intent=ti, bp_c4_nogps=shown, _bp_c4_nogps_ind=ind)
+    names = ("paint_pill", "paint_gauge", "paint_personality_button", "paint_turn_intent", "paint_no_gps_indicator")
+    with mock.patch.multiple(C4P, **{n: rec(n) for n in names}):
+      H.BogPilotMiciHudRenderer._bp_render_c4(hud, NS(x=0.0, y=0.0, width=476.0, height=240.0))
+    return [p for p in painted if p[0] == "paint_no_gps_indicator"]
+
+  def test_comma4(self):
+    self.assertEqual(self.render_c4(False), [])
+    self.assertEqual(len(self.render_c4(True)), 1)
+
+  def test_3x(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    for shown in (False, True):
+      calls = []
+      ind = NG.NoGpsIndicator()
+      hud = NS(bp_pedals=None, bp_rhd=False, bp_extra_keepouts=[], bp_nogps=shown, _bp_nogps=ind,
+               _bp_extras=NS(get=lambda lon: (None, False)))
+      with mock.patch.object(H.R, "paint_no_gps_indicator", lambda *a: calls.append(a)):
+        H.BogPilotHudRenderer._bp_render_extras(hud, rl.Rectangle(30, 30, 2100, 1020))
+      self.assertEqual(len(calls), 1 if shown else 0)
+      self.assertEqual(len(hud.bp_extra_keepouts), 1 if shown else 0)
+
+  def test_painter_scales(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+    circles = []
+    with mock.patch.object(R, "fill_circle", lambda cx, cy, r, c: circles.append(r)), \
+         mock.patch.object(R, "stroke_circle", lambda *a: None), mock.patch.object(R, "line", lambda *a: None), \
+         mock.patch.object(R, "polyline", lambda *a, **k: None), mock.patch.object(R.rl, "draw_rectangle_rec", lambda *a: None), \
+         mock.patch.object(R.rl, "draw_rectangle_lines_ex", lambda *a: None):
+      R.paint_no_gps_indicator(0, 0, True)
+      R.paint_no_gps_indicator(0, 0, True, 40)
+    self.assertAlmostEqual(circles[0], R.REC_DIAMETER / 2 - 2)     # unchanged at the default size
+    self.assertAlmostEqual(circles[1], 20 - 2 * 40 / R.REC_DIAMETER)
+
+
+class TestHudWiring(unittest.TestCase):
+  def test_update_reads_ui_state_service(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    fake = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=sm_with("gpsLocation", gps(), recv_time=100.0))
+    ind = NG.NoGpsIndicator()
+    with mock.patch.object(H, "ui_state", fake):
+      self.assertFalse(H.update_no_gps(ind, 100.5))
+      self.assertTrue(ind._since is None)          # a usable fix: nothing pending
+      fake.gps_service = "gpsLocationExternal"     # a service with no messages = no fix
+      H.update_no_gps(ind, 100.5)
+      self.assertFalse(H.update_no_gps(ind, 105.4))
+      self.assertTrue(H.update_no_gps(ind, 105.5))
+      fake.started = False
+      self.assertFalse(H.update_no_gps(ind, 106.0))
+
+
+class _PSM:
+  """bogpilotCarState on the HUD's plan socket (or the UI SubMaster)."""
+  def __init__(self, ok=True, recv_time=100.0, valid=True):
+    self.data = {"bogpilotCarState": NS(carGpsOk=ok)}
+    self.recv_time, self.valid = {"bogpilotCarState": recv_time}, {"bogpilotCarState": valid}
+
+  def __getitem__(self, k):
+    return self.data[k]
+
+
+class TestCarGpsFix(unittest.TestCase):
+  """Legacy Model S / X: a good car GPS fix (card's bogpilotCarState.carGpsOk) clears the icon while the comma GPS
+  has none."""
+
+  def test_car_fix_ok(self):
+    self.assertTrue(NG.car_fix_ok(_PSM(), 90.0, 100.5))
+
+  def test_car_fix_not_ok(self):
+    cases = {
+      "flag off": _PSM(ok=False),
+      "stale": _PSM(recv_time=97.0),
+      "previous drive": _PSM(recv_time=80.0),
+      "invalid (CAN)": _PSM(valid=False),
+      "no plan socket": None,
+      "no bogpilotCarState": NS(data={}),
+    }
+    for name, psm in cases.items():
+      self.assertFalse(NG.car_fix_ok(psm, 90.0, 100.5), name)
+
+  def test_icon_clears_with_only_the_car_fix(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    no_comma = sm_with("gpsLocation", gps(has_fix=False), recv_time=100.0)
+    fake = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=no_comma)
+    with mock.patch.object(H, "ui_state", fake):
+      ind = NG.NoGpsIndicator()
+      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(recv_time=100.0 + t / 10), 90.0) for t in range(100)]
+      self.assertFalse(any(vis))                         # car fix from the start: never shown
+      ind = NG.NoGpsIndicator()
+      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(ok=t >= 80, recv_time=100.0 + t / 10), 90.0) for t in range(130)]
+      self.assertTrue(vis[79])                           # comma never fixes: shown before the car fix is good
+      self.assertTrue(vis[98])                           # car fix good at 108.0 s: held under 2 s, still shown
+      self.assertFalse(any(vis[100:]))                   # held 2 s: gone, though the comma still has no fix
+      ind = NG.NoGpsIndicator()
+      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(ok=False, recv_time=100.0 + t / 10), 90.0) for t in range(100)]
+      self.assertTrue(vis[-1])                           # neither: shown, as before
+
+  def test_hud_passes_its_existing_plan_socket(self):
+    hud = (HERE / "bogpilot_hud.py").read_text()
+    self.assertEqual(hud.count("update_no_gps(self._bp_nogps, now, self._plan_sm(), self._bp_drive_start)"), 1)
+    self.assertEqual(hud.count("update_no_gps(self._bp_c4_nogps_ind, None, self._plan_sm(), self._bp_drive_start)"), 1)
+    self.assertEqual(hud.count("SubMaster("), HUD_SUBMASTERS)
+    self.assertIn('"bogpilotCarState"', hud)            # already on the plan socket before this change
+
+  def test_ui_never_reads_the_car_gps_message(self):
+    for name in ("no_gps_indicator.py", "bogpilot_hud.py"):
+      src = (HERE / name).read_text()
+      for word in ("bogpilotCarGps", "car_gps_check", "CAR_GPS_SERVICE"):
+        self.assertNotIn(word, src, (name, word))
+
+
+class TestFirstBootGpsService(unittest.TestCase):
+  """First boot: UbloxAvailable is written by the manager after the UI has started. The UI re-reads it offroad (params
+  thread) and swaps its one GPS subscription before the drive; onroad it never swaps."""
+
+  def make(self, ublox, started=False):
+    from openpilot.cereal import messaging
+    from openpilot.selfdrive.ui.ui_state import UIState
+    st = object.__new__(UIState)
+    st.params = NS(get_bool=lambda k: k == "UbloxAvailable" and ublox[0])
+    st.started = started
+    st.gps_service = "gpsLocation"           # what a first boot starts with (param not saved yet)
+    st._gps_service_wanted = "gpsLocation"
+    st.sm = messaging.SubMaster(["deviceState", "carState", "gpsLocation"])
+    return st
+
+  def test_swaps_once_offroad_and_keeps_the_rest(self):
+    ublox = [False]
+    st = self.make(ublox)
+    old = st.sm
+    old.frame, old.recv_frame["deviceState"], old.seen["deviceState"], old.recv_time["carState"] = 77, 42, True, 12.5
+    st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertIs(st.sm, old)                                  # nothing saved yet / qcom: no swap
+    ublox[0] = True                                            # the manager saves the u-blox receiver
+    st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertEqual(st.gps_service, "gpsLocationExternal")
+    self.assertEqual(st.sm.services, ["deviceState", "carState", "gpsLocationExternal"])   # still one GPS socket
+    self.assertNotIn("gpsLocation", st.sm.sock)
+    self.assertEqual((st.sm.frame, st.sm.recv_frame["deviceState"], st.sm.seen["deviceState"], st.sm.recv_time["carState"]),
+                     (77, 42, True, 12.5))
+    swapped = st.sm
+    for _ in range(5):                                         # no further swaps while it stays the same
+      st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertIs(st.sm, swapped)
+    from openpilot.cereal import log
+    msg = log.Event.new_message(gpsLocationExternal={"hasFix": True}, valid=True)
+    st.sm.update_msgs(100.0, [msg.as_reader()])               # messages on the new service land
+    self.assertTrue(st.sm.updated["gpsLocationExternal"] and st.sm["gpsLocationExternal"].hasFix)
+
+  def test_never_swaps_onroad(self):
+    ublox = [True]
+    st = self.make(ublox, started=True)
+    old = st.sm
+    st._refresh_gps_service_wanted(); st._follow_gps_service()
+    self.assertIs(st.sm, old)
+    self.assertEqual(st.gps_service, "gpsLocation")
+    st._gps_service_wanted = "gpsLocationExternal"             # even if a re-read slipped in, onroad keeps the socket
+    st._follow_gps_service()
+    self.assertIs(st.sm, old)
+    st.started = False                                         # the next offroad moment swaps
+    st._follow_gps_service()
+    self.assertEqual(st.gps_service, "gpsLocationExternal")
+
+  def test_wired_on_the_params_thread_and_before_the_frame_update(self):
+    src = (UI / "ui_state.py").read_text()
+    upd = src[src.index("  def update(self) -> None:"):src.index("  def _follow_gps_service")]
+    self.assertLess(upd.index("self._follow_gps_service()"), upd.index("self.sm.update(0)"))
+    params = src[src.index("  def update_params(self) -> None:"):]
+    self.assertIn("self._refresh_gps_service_wanted()", params)
+    follow = src[src.index("  def _follow_gps_service"):src.index("  def _swap_gps_service")]
+    self.assertNotIn("self.params", follow)                    # the frame path never reads a param
+
+
+if __name__ == "__main__":
+  unittest.main()

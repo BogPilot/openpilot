@@ -229,9 +229,10 @@ def _preap_model_s(store) -> bool:
 
 
 def _legacy_slc_values(store) -> dict[str, str]:
-  """Pre-AP: the legacy SLC profile, plus Conditional Experimental Mode off (every legacy Tesla)."""
-  from openpilot.common.bogpilot_ap1_profile import legacy_slc_profile_for_units, legacy_tesla_ce_off_values
-  return {**legacy_slc_profile_for_units(store), **legacy_tesla_ce_off_values(store)}
+  """Pre-AP: the legacy SLC profile, plus Conditional Experimental Mode off and the Eco+ Deceleration Profile (every legacy Tesla)."""
+  from openpilot.common.bogpilot_ap1_profile import (legacy_slc_profile_for_units, legacy_tesla_ce_off_values,
+                                                     legacy_tesla_decel_values)
+  return {**legacy_slc_profile_for_units(store), **legacy_tesla_ce_off_values(store), **legacy_tesla_decel_values(store)}
 
 
 SLC_RESET_PROFILES: tuple[tuple, ...] = (

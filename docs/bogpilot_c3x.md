@@ -22,8 +22,7 @@ branch, and the release is tagged `bogpilot-tesla-c3x-0.11.2`.
 installer.bogpilot.app/bogpilot-tesla
 ```
 
-- Testing branches: `installer.bogpilot.app/bogpilot-tesla-fix` (alpha, new fixes land here first) and
-  `installer.bogpilot.app/bogpilot-tesla-preap-alpha` (Pre-AP alpha).
+- Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
 
 ### Wrong-branch warning
 
@@ -38,9 +37,9 @@ installer.bogpilot.app/bogpilot-tesla
 
 - Device: **comma 3X**
 - OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`)
-- Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): the only drive-tested car (see the README's testing status)
+- Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
-- Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; no engaged drive logs yet
+- Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
 - Tesla **Model S / X AP2**: not supported yet, planned for a future release once we have AP2 rlogs. Today there is no second-panda / powertrain safety path, and Tinkla's AP2 Model X fingerprint is an identical copy of the AP1 Model X fingerprint
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
   alternate panda firmware from this guide
@@ -71,7 +70,7 @@ select Model S or Model X by itself. Detection therefore works like this:
    frames (0x399 / 0x2B9 / 0x488 on bus 2), such as a Pre-AP car, runs as dashcam only with the alert
    "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto". A saved Pre-AP choice is unchanged.
 
-Model X AP2 is not a platform. AP2 needs the powertrain bus and a second panda, and the signed AP1 safety mode does not implement that path. Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so it cannot be told apart on CAN. Pre-AP Model S is supported but untested on a car: no engaged drive logs exist yet (see the README's testing status).
+Model X AP2 is not a platform. AP2 needs the powertrain bus and a second panda, and the signed AP1 safety mode does not implement that path. Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so it cannot be told apart on CAN. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
 
 If the device is on a bench **without** a car / harness, or CAN is incomplete,
 **"no car detected" / MOCK is expected** for this codepath. Vehicle Controls
@@ -140,7 +139,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 ## Known limits
 
 - Missing menus on a fresh install are often **by design** of the active-only build, not a failed publish
-- Testing is as listed in the README's testing status: AP1 Model S only, and no other driver or car has tested this build
+- Testing is as listed in the README's testing status: the AP1 Model S is the most tested car; the AP1 Model X and the Pre-AP Model S are drive tested on recent builds with drive logs, and some Model X comfort and stop values are still provisional
 - AP1 fingerprint needs the CAN signature (or developer `FINGERPRINT`); empty FW table
 - Drive Stats producer needs extra verification before you rely on it
 - AOL core excluded; only the stock driving model ships; Goat Scream skipped
@@ -152,7 +151,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 1. Confirm Software / branch shows **`bogpilot-tesla`**
 2. Confirm device is on **AGNOS 19.9**
 3. Connect harness + car (or set developer `FINGERPRINT` only if you know why)
-4. Expect Vehicle Controls only after an AP1 Model S or Pre-AP Model S fingerprint
+4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X or Pre-AP Model S fingerprint
 5. Expect the BogPilot menu as above (Alerts and Sounds, Driving Controls, Navigation, System Settings, Appearance, Vehicle Settings); Lane Changes is under Driving Controls > Steering
 
 ## Related docs in this tree

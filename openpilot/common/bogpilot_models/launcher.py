@@ -47,18 +47,23 @@ def install(m, res, store):
     return base
   stock_path, stock_dir = m.modeld_pkl_path, m.MODELS_DIR
   try:
-    chestnut_mode = bool(m.chestnut_compiled() and (m.chestnut_present() or m.cable_connected()))
+    # the same test as modeld's CHESTNUT: a phone or other USB device on the cable, or a computer on the port for Jetlink,
+    # is not a chestnut
+    from openpilot import jetlink_adapter
+    jetlink_mode = bool(jetlink_adapter.link_on())
+    chestnut_mode = bool(m.chestnut_compiled() and (m.chestnut_present() or (m.chestnut_cable() and not jetlink_mode)))
   except Exception:
-    chestnut_mode = True
+    chestnut_mode, jetlink_mode = True, False
 
   class SelectedModelState(base):
     _bp_selector = True
 
     def __init__(self, cam_w, cam_h, chestnut):
       self._bp_alt = False
-      if chestnut or chestnut_mode:
-        if not chestnut:  # small fallback model of a Chestnut setup: stock, and say why
-          resolve.note_failed(store, res, "alternate driving models are not supported with the Chestnut GPU", "load")
+      if chestnut or chestnut_mode or jetlink_mode:
+        if not chestnut:  # small fallback model of a Chestnut or Jetlink setup: stock, and say why
+          why = "the Chestnut GPU" if chestnut_mode else "Jetlink"
+          resolve.note_failed(store, res, f"alternate driving models are not supported with {why}", "load")
         return base.__init__(self, cam_w, cam_h, chestnut)
       try:
         m.modeld_pkl_path = lambda _chestnut, _p=res.paths["driving_model"]: _p

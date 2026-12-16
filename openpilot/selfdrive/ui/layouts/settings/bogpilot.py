@@ -74,6 +74,7 @@ def working_pages():
   from openpilot.selfdrive.ui.bogpilot import phase3_gas_brake as gas_brake
   from openpilot.selfdrive.ui.bogpilot import bogpilot_model_selector as model_selector
   from openpilot.selfdrive.ui.bogpilot import tesla_tuning_menu
+  from openpilot.selfdrive.ui.bogpilot import jetlink_model_picker as jetlink_model
   return {
     "alerts_sounds": (Page("volume", "Alert Volume Controller", create_volume_layout, ("AlertVolumeControl", *VOLUME_KEYS)),
                       Page("alerts", "BogPilot Alerts", create_alerts_layout, tuple(ALERT_PAGE_KEYS))),
@@ -81,7 +82,8 @@ def working_pages():
     "driving": (Page(gas_brake.PAGE_KEY, gas_brake.PAGE_TITLE, gas_brake.create_gas_brake_layout, gas_brake.CONTROLS),
                 Page(STEER_KEY, STEER_TITLE, create_steering_tuning_layout, STEER_CONTROLS),
                 Page("lane_changes", "Lane Changes", _lane_changes_layout, LANE_CHANGE_CONTROLS),
-                Page(model_selector.PAGE_KEY, model_selector.PAGE_TITLE, model_selector.create_driving_model_layout, model_selector.CONTROLS)),
+                Page(model_selector.PAGE_KEY, model_selector.PAGE_TITLE, model_selector.create_driving_model_layout, model_selector.CONTROLS),
+                Page(jetlink_model.PAGE_KEY, jetlink_model.PAGE_TITLE, jetlink_model.create_jetlink_model_layout, jetlink_model.CONTROLS)),
     "vehicle": (Page("car_selection", "Car Selection", create_car_selection_layout,
                      ("CarMake", "CarModel", "CarModelName", "ForceFingerprint")),
                 Page("vehicle_controls", "Vehicle Controls", create_vehicle_settings_layout, tuple(TITLES)),
@@ -130,6 +132,7 @@ def menu_sections():
   from openpilot.system.ui.lib.multilang import tr_noop
   from openpilot.selfdrive.ui.bogpilot import phase3_gas_brake as gas_brake
   from openpilot.selfdrive.ui.bogpilot import tesla_tuning_menu
+  from openpilot.selfdrive.ui.bogpilot import jetlink_model_picker as jetlink_model
   pages = working_pages()
   by_key = {page.key: page for group in pages.values() for page in group}
 
@@ -144,7 +147,10 @@ def menu_sections():
     Section("driving", tr_noop("Driving Controls"), "menu_driving.png",
             (Pill("driving_model", tr_noop("DRIVING MODEL"), tr_noop("Driving Model"), (model,)),
              Pill("gas_brake", tr_noop("GAS / BRAKE"), tr_noop("Gas / Brake"), (gas,), visible=gas_brake.pill_visible),
-             Pill("steering", tr_noop("STEERING"), tr_noop("Steering"), (steer, lanes))),
+             Pill("steering", tr_noop("STEERING"), tr_noop("Steering"), (steer, lanes)),
+             # only while the Jetlink setting is on (Developer > Jetlink)
+             Pill(jetlink_model.PAGE_KEY, tr_noop("JETLINK MODEL"), tr_noop("Jetlink Model"), pick(jetlink_model.PAGE_KEY),
+                  visible=jetlink_model.pill_visible)),
             "menu.driving"),
     Section("navigation", tr_noop("Navigation"), "menu_navigation.png",
             (Pill("maps", tr_noop("MAPS"), tr_noop("Maps"), (Page("maps", "Maps", _maps_layout, MAPS_CONTROLS),)),

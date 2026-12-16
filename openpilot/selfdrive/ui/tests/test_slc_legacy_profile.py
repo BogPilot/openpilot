@@ -199,8 +199,8 @@ def test_ap1x_section_reset_returns_the_ap1_slc_values(metric):
 @pytest.mark.parametrize("metric", [False, True])
 def test_preap_section_reset_returns_the_legacy_profile(metric):
   ed, store = editor(PREAP, metric, **SAVED)
-  # the legacy SLC profile, plus Conditional Experimental Mode off (every legacy Tesla)
-  assert ss.slc_reset_profile(store) == {**legacy_slc_profile_for_units(store), "ConditionalExperimental": "0"}
+  # the legacy SLC profile, plus Conditional Experimental Mode off and the Eco+ deceleration profile (every legacy Tesla)
+  assert ss.slc_reset_profile(store) == {**legacy_slc_profile_for_units(store), "ConditionalExperimental": "0", "DecelerationProfile": "2"}
   reset(ed, OFFSETS)
   assert [int(store.vals[k]) for k in OFFSETS] == offsets(metric)
   reset(ed, MAIN)

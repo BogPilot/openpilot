@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
 import pyray as rl
 
 from openpilot.selfdrive.ui.onroad.bogpilot.style import (
@@ -19,6 +20,8 @@ from openpilot.selfdrive.ui.onroad.bogpilot.style import (
   fill_circle, stroke_circle, line, polyline, fill_convex, draw_text, draw_text_centred, draw_text_in_rect_centred, text_width,
   cap_height, spaced, rect, rect_lrtb, inflate, intersects, overlap_area, clamp, lerp_color, with_alpha,
 )
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import HUMAN_FADE_BLUE   # pure module, no window needed
+from openpilot.selfdrive.ui.onroad.bogpilot.steering_arc import PURPLE as ARC_PURPLE
 
 CAP_RADIUS = 44
 COL_MAX, COL_SPEED, COL_LIMIT = 140, 370, 612
@@ -40,6 +43,7 @@ OFFSET_BADGE_INSET = 4   # keep the badge this far inside the pill's right edge
 
 WHITE_BELOW_V = 3.58   # m/s, 8 mph
 ADJ_SPEED_MIN = 5
+LEAD_BOTTOM_LIFT = 12.0   # primary lock-on box: kept this far above the bottom clamp so its outline stays inside the picture
 ADJ_LABEL_MARGIN = 8
 ADJ_LABEL_OUTSIDE = 26
 ADJ_LABEL_LEADER_MIN = 40
@@ -287,9 +291,18 @@ def paint_lead_lock(box: rl.Rectangle, dist: str, color: rl.Color, scissor_paren
   corners = [rect_lrtb(l - o, t - o, l + lw, t + lh), rect_lrtb(rr - lw, t - o, rr + o, t + lh),
              rect_lrtb(l - o, b - lh, l + lw, b + o), rect_lrtb(rr - lw, b - lh, rr + o, b + o)]
 
+  # The three thick rings only show inside the four corner rects. The fast path draws exactly the pixels the per-corner
+  # scissors kept (same raylib corner arcs, the straight sides cut at the same whole-pixel scissor edges) under one
+  # scissor, so a box costs two GPU batch flushes instead of 27. Anything it cannot reproduce exactly takes the
+  # per-corner scissor path below.
+  fast = _lock_corner_clips(corners, scissor_parent, centre, cr, (thick + 6.0, thick + 3.0, thick))
+
   def ring(width: float, c: rl.Color, clipped: bool) -> None:
     if not clipped:
       _ring_centre(centre, cr, width, c)
+      return
+    if fast is not None:
+      _ring_centre_clipped(centre, cr, width, c, fast[0])
       return
     for k in corners:
       k = _clip_to(k, scissor_parent)
@@ -302,12 +315,18 @@ def paint_lead_lock(box: rl.Rectangle, dist: str, color: rl.Color, scissor_paren
       p = scissor_parent
       rl.begin_scissor_mode(int(p.x), int(p.y), int(p.width), int(p.height))
 
+  if fast is not None:
+    bx0, by0, bx1, by1 = fast[1]
+    rl.begin_scissor_mode(bx0, by0, bx1 - bx0, by1 - by0)
   for grow in (6.0, 3.0):
     sh = C(0, 0, 0, 40 if grow > 4 else 60)
     ring(thin + grow, sh, False)
     ring(thick + grow, sh, True)
   ring(thin, color, False)
   ring(thick, color, True)
+  if fast is not None:
+    p = scissor_parent
+    rl.begin_scissor_mode(int(p.x), int(p.y), int(p.width), int(p.height))
 
   if dist:
     tw = text_width(dist, 38, W.BOLD)
@@ -315,6 +334,101 @@ def paint_lead_lock(box: rl.Rectangle, dist: str, color: rl.Color, scissor_paren
     pill = rect(px - tw / 2 - 22, py - 30, tw + 44, 60)
     fill_rounded(pill, 30, C(20, 22, 26, 205))
     draw_text_in_rect_centred(dist, pill, 38, C(255, 255, 255), W.BOLD)
+
+
+_F = np.float32
+_ROUND_SEGMENTS = 24          # stroke_rounded's segment count
+_CORNER_ANGLES = (180.0, 270.0, 0.0, 90.0)   # raylib DrawRectangleRoundedLinesEx corner order: TL, TR, BR, BL
+
+
+def _rounded_lines_geometry(centre: rl.Rectangle, radius: float, width: float):
+  """raylib 6.0 DrawRectangleRoundedLinesEx geometry for stroke_rounded(inflate(centre, width / 2), radius + width / 2,
+  width), in float32 like the C code: (corner centres TL TR BR BL, inner radius, outer radius, sides as (x0, y0, x1, y1)).
+  None when stroke_rounded would draw nothing or take raylib's non-rounded branch."""
+  h = width / 2
+  r = inflate(centre, h)
+  rec = rl.Rectangle(r.x + h, r.y + h, r.width - width, r.height - width)   # stroke_rounded's `inner`, same float32 fields
+  if rec.width <= 0 or rec.height <= 0:
+    return None
+  roundness = _F(_roundness_for(rec.width, rec.height, max(0.0, radius - h)))
+  if roundness <= 0:
+    return None
+  if roundness >= 1:
+    roundness = _F(1)
+  x, y, w, ht = _F(rec.x), _F(rec.y), _F(rec.width), _F(rec.height)
+  ri = (ht * roundness) / _F(2) if w > ht else (w * roundness) / _F(2)
+  if ri <= 0:
+    return None
+  th = _F(width)
+  ro = ri + th
+  half = _F(0.5)
+  xl, xr = (x + ri) + half, ((x + w) - ri) - half
+  yt, yb = (y + ri) + half, ((y + ht) - ri) - half
+  centres = ((xl, yt), (xr, yt), (xr, yb), (xl, yb))
+  sides = (
+    (xl, (y - th) + half, xr, y + half),                         # top: P0 P8 P9 P1
+    ((x + w) - half, yt, ((x + w) + th) - half, yb),            # right: P10 P2 P3 P11
+    (xl, (y + ht) - half, xr, ((y + ht) + th) - half),         # bottom: P13 P12 P4 P5
+    ((x - th) + half, yt, x + half, yb),                         # left: P7 P15 P14 P6
+  )
+  return centres, ri, ro, sides
+
+
+def _roundness_for(w: float, h: float, radius: float) -> float:
+  m = min(w, h)
+  if m <= 0:
+    return 0.0
+  return max(0.0, min(1.0, 2.0 * radius / m))
+
+
+def _lock_corner_clips(corners, parent, centre, cr, widths):
+  """Whole-pixel scissor rects of the four corners (exactly what the per-corner path passes to BeginScissorMode) and
+  their bounding box, or None when the fast path would not match it pixel for pixel: no parent clip, a corner cut by
+  the view, or a corner arc reaching a corner rect's inner edges (the box would be implausibly small)."""
+  if parent is None:
+    return None
+  clips = []
+  for k in corners:
+    kk = _clip_to(k, parent)
+    if kk is None or (kk.x, kk.y, kk.width, kk.height) != (k.x, k.y, k.width, k.height):
+      return None
+    x0, y0 = int(k.x), int(k.y)
+    clips.append((x0, y0, x0 + int(math.ceil(k.width)), y0 + int(math.ceil(k.height))))
+  for wd in widths:
+    g = _rounded_lines_geometry(centre, cr + wd / 2, wd)
+    if g is None:
+      return None
+    (tl, tr, br, bl), _ri, ro, _sides = g
+    # each arc must sit inside its own corner rect apart from the outer edges, which the shared box clips the same way
+    if not (tl[0] < clips[0][2] and tl[1] < clips[0][3] and tr[0] > clips[1][0] and tr[1] < clips[1][3]
+            and br[0] > clips[3][0] and br[1] > clips[3][1] and bl[0] < clips[2][2] and bl[1] > clips[2][1]):
+      return None
+  bbox = (min(c[0] for c in clips), min(c[1] for c in clips), max(c[2] for c in clips), max(c[3] for c in clips))
+  if not (clips[0][0] == clips[2][0] == bbox[0] and clips[1][2] == clips[3][2] == bbox[2]
+          and clips[0][1] == clips[1][1] == bbox[1] and clips[2][3] == clips[3][3] == bbox[3]):
+    return None
+  return clips, bbox
+
+
+def _ring_centre_clipped(centre: rl.Rectangle, radius: float, width: float, color: rl.Color, clips) -> None:
+  """_ring_centre(), but only the parts inside the four corner clip rects (TL, TR, BL, BR as built in paint_lead_lock)."""
+  if color.a == 0 or width <= 0:
+    return
+  g = _rounded_lines_geometry(centre, radius + width / 2, width)
+  if g is None:
+    return
+  centres, ri, ro, sides = g
+  # corner rect order in paint_lead_lock is TL, TR, BL, BR; raylib's arc order is TL, TR, BR, BL
+  for arc, clip in ((0, 0), (1, 1), (2, 3), (3, 2)):
+    cx, cy = centres[arc]
+    a0 = _CORNER_ANGLES[arc]
+    rl.draw_ring(rl.Vector2(float(cx), float(cy)), float(ri), float(ro), a0, a0 + 90.0, _ROUND_SEGMENTS, color)
+    X0, Y0, X1, Y1 = clips[clip]
+    for sx0, sy0, sx1, sy1 in sides:
+      px0, py0 = max(float(sx0), X0), max(float(sy0), Y0)
+      px1, py1 = min(float(sx1), X1), min(float(sy1), Y1)
+      if px1 > px0 and py1 > py0:
+        rl.draw_rectangle_rec(rl.Rectangle(px0, py0, _F(px1) - _F(px0), _F(py1) - _F(py0)), color)
 
 
 def _ring_centre(centre: rl.Rectangle, radius: float, width: float, color: rl.Color) -> None:
@@ -533,11 +647,11 @@ def _arc_pts(cx: float, cy: float, rx: float, ry: float, a0_deg: float, span_deg
   return pts
 
 
-def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool) -> None:
-  d = REC_DIAMETER
+def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_DIAMETER) -> None:
   u = d / 124.0 * 1.18
-  fill_circle(cx, cy, d / 2 - 2, C(14, 17, 22, 190))
-  stroke_circle(cx, cy, d / 2 - 2, 3, C(255, 255, 255, 60))
+  k = d / REC_DIAMETER
+  fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
+  stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
   white = C(255, 255, 255)
   sx, sy = cx, cy - 4 * u
   rl.draw_rectangle_rec(rect(sx - 12 * u, sy - 12 * u, 24 * u, 24 * u), white)
@@ -556,6 +670,49 @@ def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool) -> None:
     stroke_circle(cx, cy, rr, w, red)
     q = (rr - w / 2) * 0.7071
     line(cx - q, cy - q, cx + q, cy + q, w, red)
+
+
+# ---------------- Jetlink status icon ----------------
+_JET_TEXTURES: dict = {}
+JET_WHITE = "icons/bogpilot/icon_jetlink_white.png"   # the one jet picture; each step tints it
+JET_ASSETS = {"enabled": JET_WHITE, "linked": JET_WHITE, "ready": JET_WHITE, "driving": JET_WHITE,
+              "ready_exp": JET_WHITE, "driving_exp": JET_WHITE}
+JET_SLATE = C(100, 114, 128, 255)   # step 1: slate grey, about 3.8:1 on the button fill and clearly darker than the white of step 2
+JET_PLAIN = C(255, 255, 255, 255)   # step 2: the white jet as drawn (no tint)
+JET_BLUE = C(*HUMAN_FADE_BLUE, 255)  # step 3: the same light blue as the driver-steering arc, about 10.5:1 on the button fill
+JET_GREEN = C(80, 235, 30, 255)     # step 4: a vivid leaf green, the same as its ring
+JET_ORANGE = C(255, 160, 0, 255)   # step 3 in Experimental Mode: warm orange-yellow #FFA000
+JET_PURPLE = C(*ARC_PURPLE, 255)   # step 4 in Experimental Mode: the steering arc purple (150, 100, 255), the Experimental Mode
+                                   # border's original colour before it was dimmed for night; about 5.0:1 on the button fill
+JET_TINTS = {"enabled": JET_SLATE, "linked": JET_PLAIN, "ready": JET_BLUE, "driving": JET_GREEN,
+             "ready_exp": JET_ORANGE, "driving_exp": JET_PURPLE}
+JET_RING_PX = 5   # the ring's width round the button at 124 px, scaled with it and never under 2 px (so 2 px on the 40 px comma 4 button)
+JET_RING_GREEN = JET_GREEN
+JET_RING_PURPLE = JET_PURPLE
+JET_RINGS = {"enabled": None, "linked": None, "ready": None, "driving": JET_RING_GREEN,
+             "ready_exp": None, "driving_exp": JET_RING_PURPLE}   # a ring only while the big model drives engaged
+
+
+def paint_jetlink_icon(cx: float, cy: float, state: str, d: float = REC_DIAMETER, glyph_frac: float = 0.60) -> None:
+  """The jet in a round button (dark fill, as the record and no-GPS buttons, at 124 px). state is one of the four steps of
+  jetlink_icon: ENABLED (slate jet), LINKED (white jet), READY (blue jet), each with no ring, or DRIVING (green jet inside a
+  green ring). One white jet picture, tinted per step (JET_TINTS); anything else paints nothing."""
+  asset = JET_ASSETS.get(state)
+  if asset is None:
+    return
+  k = d / REC_DIAMETER
+  ring = JET_RINGS[state]
+  fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
+  if ring is not None:
+    w = max(2.0, JET_RING_PX * k)
+    stroke_circle(cx, cy, d / 2 - w / 2, w, ring)
+  g = int(round(d * glyph_frac))
+  key = (asset, g)
+  tex = _JET_TEXTURES.get(key)
+  if tex is None:
+    from openpilot.system.ui.lib.application import gui_app
+    tex = _JET_TEXTURES[key] = gui_app.texture(asset, g, g)
+  rl.draw_texture_ex(tex, rl.Vector2(cx - tex.width / 2, cy - tex.height / 2), 0.0, 1.0, JET_TINTS[state])
 
 
 # ---------------- alert banner ----------------

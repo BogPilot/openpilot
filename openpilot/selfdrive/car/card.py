@@ -11,7 +11,8 @@ from opendbc.car.structs import car
 from openpilot.common.params import Params
 from openpilot.common.traffic_mode_hold import TrafficModeHold
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper
-from openpilot.selfdrive.car.preap_card_step import PREAP_ENGAGE_SET_REFRESH_S, use_10hz_distance_button
+from openpilot.selfdrive.car.preap_card_step import PREAP_ENGAGE_SET_REFRESH_S
+from openpilot.selfdrive.car.ui_events import DistanceButtonReader
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.car import DT_CTRL, structs
@@ -24,9 +25,10 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper, PreapPullPolicy, PREAP_FULL_USE_SET_SPEED_LIMIT
 from openpilot.selfdrive.car.ap1_runtime import apply_ap1_volume_defaults
-from openpilot.selfdrive.car.bogpilot_card import bogpilot_car_state_msg
+from openpilot.selfdrive.car.bogpilot_card import CarGpsLive, bogpilot_car_gps_msg, bogpilot_car_state_msg, update_osm_limit
 
 REPLAY = "REPLAY" in os.environ
+BOGPILOT_CAR_STATE_EVERY = 5  # bogpilotCarState every 5th 100 Hz step = 20 Hz (services.py)
 
 EventName = log.OnroadEvent.EventName
 
@@ -70,10 +72,14 @@ class Car:
 
   def __init__(self, CI=None, RI=None) -> None:
     self.can_sock = messaging.sub_sock('can', timeout=20)
-    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'deviceState', 'bogpilotPlan'])
-    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'bogpilotCarState'])
+    self.sm = messaging.SubMaster(['pandaStates', 'carControl', 'onroadEvents', 'deviceState', 'bogpilotPlan', 'bogpilotUIEvent'])
+    self.pm = messaging.PubMaster(['sendcan', 'carState', 'carParams', 'carOutput', 'radarTracks', 'bogpilotCarState',
+                                    'bogpilotCarGps'])
 
     self.can_rcv_cum_timeout_counter = 0
+    self.bp_car_state_left = 0   # steps until the next bogpilotCarState (BOGPILOT_CAR_STATE_EVERY)
+    self.car_gps_sent = 0        # frame time of the last bogpilotCarGps sent
+    self.car_gps_live = CarGpsLive()   # bogpilotCarState.carGpsOk (the no-GPS icon counts a good car GPS fix)
 
     self.CC_prev = car.CarControl.new_message()
     self.CS_prev = car.CarState.new_message()
@@ -250,10 +256,8 @@ class Car:
 
     # card is driven by can recv, expected at 100Hz
     self.rk = Ratekeeper(100, print_delay_threshold=None)
-    # OnroadDistanceButtonPressed is read in the 10 Hz params thread on Pre-AP and AP1.
-    # Unknown cars keep the 92aa9ee1f path (read the button every 100 Hz step).
-    if use_10hz_distance_button(self.CP.carFingerprint):
-      self.onroad_distance_button = False
+    # The on-screen personality button arrives as bogpilotUIEvent on the SubMaster above (ui_events.py): no Params read.
+    self.distance_button = DistanceButtonReader()
     # Tesla trim detection (opendbc tesla_ap1/trims.py): saved from the params thread when something new is known.
     from openpilot.selfdrive.car.tesla_trim_persist import TrimPersist
     self.trim_persist = TrimPersist(self.CP.carFingerprint) if self.CP.brand == "tesla_ap1" else None
@@ -281,6 +285,7 @@ class Car:
     # Read live device/control state before arming experimental-only gestures.
     self.sm.update(0)
     started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
+    update_osm_limit(self.CI.CS, self.sm)
     if hasattr(self.CI.CS, "stalk_controls_allowed"):
       # Arm detection without ExperimentalModeConfirmed so a completed hold can
       # still raise the "confirm in Settings" alert; apply_experimental_toggle keeps the gate.
@@ -308,13 +313,9 @@ class Car:
       except Exception:
         cloudlog.exception("card: AP1 stalk traffic failed")
     self.traffic_mode_hold.apply_stalk(stalk_traffic)
-    if use_10hz_distance_button(self.CP.carFingerprint):
-      distance_pressed = self.onroad_distance_button
-    else:
-      # 92aa9ee1f: read every 100 Hz step on unknown cars (Pre-AP and AP1 use the 10 Hz snapshot)
-      distance_pressed = self.params.get_bool("OnroadDistanceButtonPressed")
+    now = time.monotonic()
     CS.bogpilot.trafficModeEnabled = self.traffic_mode_hold.update_button(
-      distance_pressed, time.monotonic())
+      self.distance_button.update(self.sm, now), now)
 
     # Update radar tracks from CAN
     if self.preap_refusals is not None and hasattr(self.RI, "preap_v_ego"):
@@ -403,10 +404,11 @@ class Car:
       engage_floor = bool(self._cluster_floor is not None and
                           self._cluster_floor.update(enabled, fresh, plan_v, float(CS.vEgo),
                                                      floor_ms=float(CS.cruiseState.speed) if op_long else 0.0, tip=tip))
-      if fresh or engage_floor:
+      if fresh or engage_floor or (not CS.cruiseState.enabled and CS.vCruise >= 254.5):
         CS.vCruiseCluster = float(cluster_set_kph(CS.vCruiseCluster, plan, fresh,
                                                   v_ego_ms=float(CS.vEgo), engage_floor=engage_floor,
-                                                  follow_plan=op_long))
+                                                  follow_plan=op_long,
+                                                  cruise_unset=bool(not CS.cruiseState.enabled and CS.vCruise >= 254.5)))
 
     return CS, RD
 
@@ -512,7 +514,21 @@ class Car:
     cs_send.carState.cumLagMs = -self.rk.remaining * 1000.
     self.pm.send('carState', cs_send)
 
-    self.pm.send("bogpilotCarState", bogpilot_car_state_msg(CS))
+    # bogpilotCarState: 20 Hz (services.py). Its only reader is the onroad UI (pedal gauge, dashboard limit, Traffic Mode
+    # button); nothing in controls or safety reads it. carState.bogpilot keeps every field at 100 Hz for the planner/controls.
+    if self.bp_car_state_left <= 0:
+      self.bp_car_state_left = BOGPILOT_CAR_STATE_EVERY
+      # carGpsOk: the car fix's age is judged on the CAN clock (frame times are logMonoTime), like CI.apply below
+      gps_now = getattr(self, "can_log_mono_time", 0) if REPLAY else int(time.monotonic() * 1e9)
+      car_gps_ok = self.car_gps_live.update(getattr(self.CI, "CS", None), gps_now)
+      self.pm.send("bogpilotCarState", bogpilot_car_state_msg(CS, car_gps_ok))
+    self.bp_car_state_left -= 1
+
+    # bogpilotCarGps: the car's own GPS (legacy Model S / X), one message per new 0x3D8 frame (about 1 Hz), read by the
+    # map position feed only (system/bogpilot/car_gps_check.py). Not logged. Cars without the frame never send it.
+    gps_msg, self.car_gps_sent = bogpilot_car_gps_msg(getattr(self.CI, "CS", None), self.car_gps_sent, CS.canValid)
+    if gps_msg is not None:
+      self.pm.send("bogpilotCarGps", gps_msg)
 
     if RD is not None:
       tracks_msg = messaging.new_message('radarTracks')
@@ -568,8 +584,6 @@ class Car:
   def params_thread(self, evt):
     last_engage_set = 0.0
     while not evt.is_set():
-      if use_10hz_distance_button(self.CP.carFingerprint):
-        self.onroad_distance_button = self.params.get_bool("OnroadDistanceButtonPressed")
       self.is_metric = self.params.get_bool("IsMetric")
       saved_experimental = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
       self.experimental_pending.resolve_into(saved_experimental, self, "experimental_mode")

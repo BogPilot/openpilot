@@ -158,7 +158,9 @@ def test_budget_and_month_rollover_persisted():
   tick(f)           # a new month resets the counter before counting this request
   assert f.mapbox_requests["month"] == 11 and f.mapbox_requests["total_requests"] == 1
   assert f.mapbox_requests["max_requests"] == 100_000 - 30 * 100
+  assert f.flush() is True      # saved with the 60 s checkpoint, Park or a removed key (not at each request)
   assert json.loads(st.d["MapBoxRequests"])["total_requests"] == 1
+  assert f.flush() is False
   assert f.budget_ok
 
 
@@ -207,3 +209,64 @@ def test_ping_head_then_get_fallback():
 
   assert mb.is_url_pingable("https://x", Req()) is True and calls == ["head", "get"]
   assert mb.is_url_pingable("", Req()) is False
+
+
+class Clock:
+  def __init__(self):
+    self.t = 100.0
+
+  def __call__(self):
+    return self.t
+
+
+def timed_filler(store=None, clock=None):
+  clock = clock or Clock()
+  st = store or Store()
+  f = mb.MapboxFiller(store=st, session=Session(reply(dist=1.0)), ping=lambda u: True, executor=SyncExecutor(), clock=clock)
+  f.set_token("pk.t")
+  return f, st, clock
+
+
+def test_count_is_saved_at_most_every_60_s_and_the_saved_one_is_the_latest():
+  f, st, clock = timed_filler()
+  puts = []
+  real_put = st.put
+  st.put = lambda k, v: (puts.append(json.loads(v)["total_requests"]), real_put(k, v))
+  for _ in range(1200):                      # 60 s of 20 Hz ticks, a request on every tick (segment distance 1 m)
+    f.segment_distance = 0.0
+    tick(f)
+    clock.t += 0.05
+  assert f.mapbox_requests["total_requests"] == 1200
+  assert len(puts) <= 2                      # one at the first 30 to 60 s mark, not 1200
+  clock.t += 120.0
+  f.segment_distance = 0.0
+  tick(f)
+  assert puts[-1] == 1201                    # the next request after the interval saves the newest count
+
+
+def test_flush_saves_an_unsaved_count_once_and_removing_the_key_flushes():
+  f, st, clock = timed_filler()
+  tick(f)
+  assert "MapBoxRequests" not in st.d        # the first save waits for the checkpoint
+  f.set_token(None)                          # key removed: nothing more will count, so it saves now
+  assert json.loads(st.d["MapBoxRequests"])["total_requests"] == 1
+  assert f.flush() is False
+
+
+def test_failed_save_stays_pending_and_flush_retries():
+  f, st, clock = timed_filler()
+  real_put = st.put
+  def broken(k, v):
+    raise OSError("disk")
+  st.put = broken
+  tick(f)
+  assert f.flush() is False and "MapBoxRequests" not in st.d
+  st.put = real_put
+  assert f.flush() is True and json.loads(st.d["MapBoxRequests"])["total_requests"] == 1
+
+
+def test_no_store_means_no_save_and_no_error():
+  f = mb.MapboxFiller(store=None, session=Session(reply()), ping=lambda u: True, executor=SyncExecutor())
+  f.set_token("pk.t")
+  tick(f)
+  assert f.flush() is False

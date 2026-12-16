@@ -103,6 +103,13 @@ _add("DisengageVolume", "Disengage Volume", "Volume of the sound played when ope
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
 _add("RefuseVolume", "Refuse Volume", "Volume of the sound played when openpilot refuses an engage request." + _VOL_COMMON,
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
+_add("RegenLimitVolume", "Regen Limit Volume",
+     "Volume of the Pre-AP \"Brake if needed\" alert, shown when openpilot wants to slow down harder than regen alone can. Auto "
+     "plays it like the other prompts, at the Prompt Volume level. A percent sets this alert only, and Muted silences it.",
+     when="Mute it if the on-screen alert and the red border are enough for you.",
+     note="Pre-AP Model S with openpilot longitudinal only. Muting it never mutes any other alert, and the alert still shows on "
+          "screen. Every other prompt and warning keeps its own row and floor.",
+     default="Auto (same as Prompt Volume)", range="Muted, 1 to 100 percent, or Auto")
 _add("PromptVolume", "Prompt Volume",
      "Volume of prompt alerts: the low-level sounds for things like a lane departure warning, steering assist unavailable, or a "
      "car detected in the blind spot when a lane change is blocked. The Green Light and Lead Departed alerts use it too."
@@ -147,7 +154,7 @@ _add("EnableICIntegration", "Tesla AP1: Dash Cluster Integration",
      "Shows openpilot information on the Tesla instrument cluster. Turning it off stops all cluster messages, so the cluster stays "
      "completely stock.",
      when="Turn it off if you want the dash to look exactly as Tesla made it.",
-     note="Takes effect immediately. Model S only. " + _OFFROAD,
+     note="Takes effect immediately. On by default for both the AP1 Model S and the AP1 Model X. " + _OFFROAD,
      default="On")
 _add("AP1LeadSideCheck", "Tesla AP1: Ignore Radar Cars to the Side (Experimental)",
      "At 34 mph and up, a radar car more than about 8 ft (2.5 m) to the side of the car the camera sees ahead is not used as "
@@ -158,6 +165,15 @@ _add("AP1LeadSideCheck", "Tesla AP1: Ignore Radar Cars to the Side (Experimental
           "car is less exact than the radar's, so a short slowdown can come a little earlier or later. Takes effect the next time "
           "the car starts.",
      default="Off")
+_add("AP1StoppedLeadGate", "Tesla AP1: Brake for Stopped Cars the Radar Sees",
+     "When the radar sees a stopped or nearly stopped car in your path and the camera sees something at the same distance, "
+     "openpilot starts slowing before the camera is sure it is a car: gently, at up to about 3.4 mph per second, "
+     "until the camera agrees, then normally. Meant for a stopped car the camera mistakes for a moving one.",
+     when="Keep it on. Turn it off only if it slows you for overhead signs or bridges too often.",
+     note="AP1 Model S, and the AP1 Model X with openpilot longitudinal. Never Pre-AP. Only from 11 mph up, only adds braking and "
+          "never raises your set speed. A short slowdown for an overhead sign or bridge is possible. Takes effect the next time "
+          "the car starts.",
+     default="On")
 _add("RegenComfortBrake", "Tesla AP1: Earlier, Gentler Regen Stops",
      "With this on, openpilot starts slowing gently for a slower car ahead that the radar sees, so it settles at the normal "
      "following distance using all the room available, at no more than about 2 mph per second. If more than that is needed, "
@@ -509,7 +525,7 @@ _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      when="If the car surges toward a slower car ahead, or you feel gas then regen then gas in traffic.",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
-     default="Off", default_param="AdaptiveAccelLead")
+     default="On on the AP1 Model S, AP1 Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")
 _add("CurveSpeedController", "Curve Speed Control",
      "Slows the car before a curve so it is already at a comfortable cornering speed when the turn starts. It reads curves "
      "from the camera and, with Map Curve Speed on, from the downloaded maps, and uses the lower of your learned cornering "
@@ -542,7 +558,8 @@ _add("DecelerationProfile", "Deceleration Profile",
      "so the car coasts more.",
      note="When following a lead car, full braking is always restored, so a gentler profile never weakens braking behind a "
           "lead. " + _GB,
-     default="Eco+ on the AP1 Model S (its profile sets it once); Eco on the AP1 Model X and Pre-AP Model S", range="Standard, Eco or Eco+")
+     default="Eco+ on every legacy Tesla (AP1 Model S, AP1 Model X and Pre-AP Model S), set once on update; a later choice is kept",
+     range="Standard, Eco or Eco+")
 _add("HumanAcceleration", "Human-Like Acceleration",
      "Eases the throttle at low set speeds and as you approach the set speed, instead of accelerating at the full limit.",
      note="Only limits acceleration. Braking is not affected. " + _GB,
@@ -557,7 +574,7 @@ _add("HumanFollowing", "Human-Like Following",
 _add("HumanLaneChanges", "Human-Like Lane Changes",
      "Anticipates and tracks the cars in the next lane during a lane change, using the radar.",
      note="Needs radar and openpilot longitudinal control, so the row is hidden on a car without radar. On by default on an "
-          "AP1 Model S and on a Pre-AP Model S that started with the Bosch radar on; on other cars it stays off until you "
+          "AP1 Model S, an AP1 Model X and a Pre-AP Model S that started with the Bosch radar on; on other cars it stays off until you "
           "change this row. A saved Off is kept. " + _GB,
      default="On", default_param="HumanLaneChanges")
 _add("LeadDetectionThreshold", "Lead Detection Confidence Threshold",
@@ -576,7 +593,7 @@ _add("SpeedLimitController", "Speed Limit Controller",
      "Follows the speed limit shown on the car's dashboard: the speed the car drives to follows the limit plus the offset you set "
      "for that speed band. You choose what it does when no limit is known and after you drive faster than the limit.",
      when="If you want the set speed to follow the posted limit.",
-     note="AP1 Model S, and Pre-AP Model S with the pedal (openpilot longitudinal control). Needs a limit from the dashboard; "
+     note="AP1 Model S, AP1 Model X with openpilot longitudinal control, and Pre-AP Model S with the pedal. Needs a limit from the dashboard; "
           "maps and navigation sources are not available. Takes effect on the next drive. " + _OFFROAD,
      default="On", default_param="SpeedLimitController")
 _add("ConditionalExperimental", "Conditional Experimental Mode",
@@ -682,7 +699,7 @@ _add("SteerDelay", "Actuator Delay (steering)",
 _add("SteerRatio", "Steer Ratio",
      "The ratio of steering wheel angle to road wheel angle. Reset returns to the auto-learned value.",
      note=_ST,
-     default="Auto-learned. Starts at 15.0 on the AP1 Model S, 16.8 on the AP1 Model X, 15.0 on the Pre-AP Model S", range="0.5 to 1.5 times the car's own value, in 0.01 steps")
+     default="Auto-learned. Starts at 14.0 on the AP1 Model S, 16.8 on the AP1 Model X, 14.0 on the Pre-AP Model S", range="0.5 to 1.5 times the car's own value, in 0.01 steps")
 _add("SteerFriction", "Friction",
      "Torque-controlled cars only. Compensates for steering friction.",
      note="Needs Force Auto-Tune Off on cars that have live tuning. " + _ST,
@@ -743,6 +760,34 @@ def override_sensitivity_help_key(car_fingerprint=None):
   from opendbc.car.tesla_ap1.values import is_preap
   return "OverrideSensitivityPreAp" if is_preap(car_fingerprint) else "OverrideSensitivity"
 
+# ---------------------------------------------------------------- Jetlink Model
+
+_add("jetlink_model.now", "Now",
+     "The big model Jetlink runs on the attached computer, and what it is doing: the same line as under the Jetlink "
+     "row in Developer settings.")
+_add("jetlink_model.pick", "Big model",
+     "Steps through the models in Jetlink's list with - and +, Default first. Default runs the model picked on the computer, "
+     "else Jetlink's own default. A change is confirmed first and is used from the next time the computer loads a model.",
+     when="Any time, also with the car on: the pick is saved at once and used after the car restarts. The page is shown only "
+          "while Jetlink in Developer settings is not Off.",
+     note="The big model plans within the same limits as every other model: it never drives above the set speed.",
+     default="Default")
+_add("jetlink_model.refresh", "Model list",
+     "Fetches Jetlink's model list from the internet. It is fetched only when you tap Refresh; the page never checks on its own.")
+_add("jetlink_model.download", "Comma download",
+     "When the computer is offline and does not have the picked model, the device downloads it on its own connection and "
+     "hands it to the computer over USB. It runs while the car is parked or driving, over Wi-Fi or mobile data, in pieces over several "
+     "connections, and is refused if there is not enough free space. It carries on where it stopped. Cancel stops it and holds it until Resume.")
+_add("jetlink_model.cancel", "Download",
+     "Cancel stops a comma download and holds it; Resume lets it carry on from where it stopped.",
+     when="Any time. A cancelled download stays held until you tap Resume.")
+_add("JetlinkEarlyWarp", "Jetlink early warp",
+     "Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
+     "link. Only while Jetlink is on and the big model drives.",
+     when="Any time, also with the car on: a change is used the next time the car starts.",
+     note="Costs some CPU and GPU time on the device while the big model drives. Nothing while Jetlink is off.",
+     default="On (test branch)")
+
 # ---------------------------------------------------------------- Driving Model
 
 _add("driving_model.status", "Driving Model",
@@ -758,7 +803,7 @@ _add("driving_model.default", "Default (stock) model",
 _add("driving_model.entry", "Installed model",
      "A model installed on this device. Its file hashes, ONNX hash and compatibility with 0.11.2 are checked before it can "
      "be selected. \"Not usable\" means a check failed and it cannot be selected.",
-     note="A switch can only be made when the car is off, and it takes effect from the next drive. The page will not change "
+     note="A switch can also be made with the car on, and it takes effect from the next drive. The page will not change "
           "the model while driving. It is checked again at start, and the stock model is used if it fails. If the driving "
           "software restarts during a drive, it keeps the model that drive started with.")
 
@@ -771,7 +816,8 @@ _add("driving_model.inline", "Driving Model",
 _add("driving_model.download", "Downloadable model",
      "A model we publish on BogPilot's GitHub releases. Download fetches only from there, checks every file against its "
      "pinned hash, and installs it only if it passes the 0.11.2 compatibility check. It is not selected until you pick it.",
-     note="Downloads only run while the car is off. Only models whose license allows redistribution are offered.")
+     note="Downloads only run with the car off or in Park, and stop if the car leaves Park. Only models whose license allows "
+          "redistribution are offered.")
 
 # ---------------------------------------------------------------- Visuals
 _add("ConfidenceBall", "Confidence Ball",

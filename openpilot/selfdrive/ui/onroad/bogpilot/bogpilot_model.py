@@ -86,6 +86,10 @@ class BlindspotOverlay:
     # Flame tracks start at the passing car: hand over each side's adjacent lead screen point (None = not cleanly
     # projectable, which makes the flames fall back to the base tracks) and the road view.
     self._flames.targets = self._bp_adjacent_points(sm, adj) if fresh else [None, None]
+    try:
+      self._flames.ego_v = float(sm["carState"].vEgo) if fresh else None
+    except (KeyError, AttributeError, TypeError, ValueError):
+      self._flames.ego_v = None
     r = getattr(self, "_rect", None)
     self._flames.view = None if r is None else (float(r.x), float(r.y), float(r.width), float(r.height))
     if not fresh:

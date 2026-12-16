@@ -12,7 +12,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from openpilot.common.bogpilot_store import SettingWriteError, write_blocking
+from openpilot.common.bogpilot_store import SettingWriteError, notify_changed, write_blocking
 from openpilot.selfdrive.ui.bogpilot.status_text import NotAllowedHere
 
 ROOTS = {
@@ -583,6 +583,7 @@ class DurableStore:
       self.base.invalidate(key)
     else:
       self.base.put(key, value)  # In-memory native-test fixtures only.
+    notify_changed(key)
 
   def remove(self, key):
     if key not in self.allowed:
@@ -604,5 +605,6 @@ class DurableStore:
       self.base.invalidate(key)
     else:
       self.base.remove(key)
+    notify_changed(key)
     if self.base.raw(key) is not None:
       raise OSError("Preference removal verification failed")

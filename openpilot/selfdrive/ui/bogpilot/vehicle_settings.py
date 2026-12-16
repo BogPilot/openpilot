@@ -13,7 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 
 DISABLE_LONG_KEY = "DisableOpenpilotLongitudinal"
-# Model S only. Model X does not enable these Vehicle Controls.
+# The AP1 Model S fingerprint, used as the example AP1 car. The AP1 Model X has the same Vehicle Controls rows
+# (phase2_vehicle.py shows them for both cars).
 AP1_FINGERPRINT = "TESLA_AP1_MODELS"
 
 

@@ -5,12 +5,13 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
 
-from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.selfdrive.selfdrived.events import Events, EVENT_NAME
 
 ButtonType = structs.CarState.ButtonEvent.Type
 GearShifter = structs.CarState.GearShifter
 EventName = log.OnroadEvent.EventName
 NetworkLocation = structs.CarParams.NetworkLocation
+EVENT_VALUE = dict(EventName.schema.enumerants)   # schema.enumerants builds a new dict on every access
 
 
 class CarEvents:
@@ -96,12 +97,13 @@ class CarEvents:
       #   events.add(EventName.steerTimeLimit)
 
     if self.ap1_events is not None:
-      names = {v: k for k, v in EventName.schema.enumerants.items()}
-      rewritten = self.ap1_events.update([names[e] for e in events.names], CC.enabled, CC.latActive,
-                                         CS.bogpilot, CS.steerFaultPermanent)
-      events = Events()
-      for event in rewritten:
-        events.add(EventName.schema.enumerants[event])
+      names = [EVENT_NAME[e] for e in events.names]
+      rewritten = self.ap1_events.update(names, CC.enabled, CC.latActive, CS.bogpilot, CS.steerFaultPermanent)
+      # The rewrite drops duplicate names and Events keeps its list sorted, so an unchanged list is the list already held.
+      if rewritten != names:
+        events = Events()
+        for event in rewritten:
+          events.add(EVENT_VALUE[event])
 
     return events
 

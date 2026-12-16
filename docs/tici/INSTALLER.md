@@ -31,8 +31,17 @@ python3 tools/bogpilot/c3_installer_elf_check.py --profile drm installer_bogpilo
 The `weston` variant needs a Wayland-platform raylib built for the AGNOS 12.8 userspace (the stock comma 3 installer
 linked `raylib`, `GLESv2`, `wayland-client`, `wayland-egl` and `EGL`). The release-tici tree ships one
 (`third_party/raylib/include` and `third_party/raylib/larch64/libraylib.a`); `C3_WESTON_RAYLIB_DIR` must point at a
-directory with `include/raylib.h` and `lib/libraylib.a`. The build is meant to run inside an AGNOS 12.8 userspace
-container; the ARM binary has not been built yet.
+directory with `include/raylib.h` and `lib/libraylib.a`. The build runs inside an AGNOS 12.8 userspace container.
+
+Built once from commit db34973 inside an AGNOS 12.8 container (glibc 2.39, g++ 13.3, ld 2.42, aarch64), with the
+release-tici raylib header and `libraylib.a` (sha256 `309055ea...c60d` and `9c312523...b481`). The `ld -r -b binary`
+resources, one `g++ -std=c++17 -O2 -Wall -Werror -DBRANCH='"bogpilot-tesla-c3"'` compile and one link
+(`-Wl,-strip-debug -Wl,--build-id=none ... -lraylib -lGLESv2 -lwayland-client -lwayland-egl -lEGL -lm -lpthread -ldl`)
+follow the SConscript target step by step; scons itself was not run. Two builds are byte-identical:
+`installer_bogpilot_c3_weston` is 1188184 bytes, sha256 `fba4a01fe1fcbc250f813f37e7f86bc5b6932d6c5d7306da797e21b7418b8cbf`.
+It passes `c3_installer_elf_check.py --profile weston` (aarch64 PIE, highest glibc symbol 2.38, needs only the libraries the
+12.8 image provides), and `ldd -r` in that image finds nothing missing. Installer binaries are not committed
+(`openpilot/selfdrive/ui/.gitignore` ignores `installer/installers/*`); the binary is not installed or booted anywhere.
 
 ## Install routes
 - Fallback, works without any change on our side: on the setup screen choose Custom Software and type

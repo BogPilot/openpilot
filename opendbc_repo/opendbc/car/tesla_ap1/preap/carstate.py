@@ -12,7 +12,8 @@ the AP1 CarState (cited in docs/tesla/PREAP_PORT.md, issue list in the port note
 - steerFaultTemporary is always False (EAC_INHIBITED + TMP_FAULT is the normal idle without an AP ECU).
 - brake = BrakeMessage OR DI_brakePedal. gasPressed comes from the interceptor when the pedal is the gas source.
 - stockAeb is False, acc_state 0, no cluster/BSM/steer-counter (no stock DAS to follow).
-- preapPedalNotResponding: pedal longitudinal on and the Comma Pedal counter has not moved for 0.5 s (missing or stale stream).
+- preapPedalNotResponding: pedal longitudinal on and the Comma Pedal counter has not moved for 0.5 s (missing or stale stream),
+  or both pedal sensor channels have stayed bit-identical for 1 s while the counter keeps moving (frozen readings).
 """
 from __future__ import annotations
 
@@ -27,7 +28,8 @@ from opendbc.car.tesla_ap1.hso import ap1_driver_input
 from opendbc.car.tesla_ap1.steer_rate import SteerRateFallback
 from opendbc.car.tesla_ap1 import trims
 from opendbc.car.tesla_ap1.pedal_signals import pedal_position
-from opendbc.car.tesla_ap1.speed_limit import dashboard_speed_limit_ms, frame_fresh
+from opendbc.car.tesla_ap1.car_gps import CarGps
+from opendbc.car.tesla_ap1.speed_limit import dashboard_speed_limit_ms, frame_fresh, fresh_until_nanos, last_frame_nanos, parser_now_nanos
 from opendbc.car.tesla_ap1.values import BUTTONS, CANBUS, DBC, DOORS, GEAR_MAP
 from opendbc.car.tesla_ap1.preap.calib import is_pedal_calibrated, pedal_can_bus
 # Panda gas threshold in GAS_SENSOR.INTERCEPTOR_GAS units: raw 650 (tesla_preap.h:135) with the DBC scale (tesla_ap1_can.dbc:938).
@@ -44,10 +46,12 @@ from opendbc.car.tesla_ap1.preap.params import PreApParamKeys, get_bool, remove_
 from opendbc.car.tesla_ap1.preap.stalk_retrofit import StalkRetrofitDetector
 from opendbc.car.tesla_ap1.stalk_follow import dtr_sample, follow_seconds, parse_stalk_raw
 from opendbc.car.tesla_ap1.preap.pedal_feedback import PedalFeedback
+from opendbc.car.carlog import carlog
 
 OPTIONAL = float('nan')   # 0.9.7 frequency 0 (never marks the message missing)
 PREAP_EPAS_NOT_ACTIVE = ("EAC_INHIBITED", "EAC_AVAILABLE", "SNA")   # carState.bogpilot.preapEpasNotActive (DBC VAL_ 880 names)
 ButtonType = structs.CarState.ButtonEvent.Type
+ESP_B_PERIOD_S = 2 * DT_CTRL   # 0x155 ESP_B (the vehicle speed the detector divides the rpm by) arrives at 50 Hz on the logs
 
 
 class PreApCarState(CarStateBase):
@@ -59,7 +63,8 @@ class PreApCarState(CarStateBase):
       seed = trims.read_detected()
     except Exception:
       seed = None
-    self.drive_detect = trims.DriveDetector(CP.carFingerprint, DT_CTRL, front_possible=False, seed=seed)
+    # Fed once per new 0x155 ESP_B frame (50 Hz), so the sample period is two control steps.
+    self.drive_detect = trims.DriveDetector(CP.carFingerprint, ESP_B_PERIOD_S, front_possible=False, seed=seed)
     self.steer_rate_source = 0
     self.can_define = CANDefine(DBC[CP.carFingerprint][Bus.chassis])
     self.button_states = {button.event_type: False for button in BUTTONS}
@@ -141,6 +146,15 @@ class PreApCarState(CarStateBase):
       self.stalk_retrofit.latch()
     # Fresh posted limit for the SetSpeedLimit engage set (m/s, 0 = unknown). Read by the card on the enable edge.
     self.engage_limit_ms = 0.0
+    # The posted and engage limits are worked out only when a frame they read arrives or a freshness window runs out
+    # (_speed_limit_due); otherwise the last result is published again.
+    self._sl_parser = None       # the parser the cached result belongs to
+    self._sl_dash = 0.0
+    self._sl_stamps = None       # parser times of the last 0x3C8 and 0x2F8 frames it was worked out from
+    self._sl_now = 0             # parser time of the step it was worked out on
+    self._sl_due = float("inf")  # parser time from which the result can change without a frame
+    # The car's own GPS (0x3D8 / 0x2F8, car_gps.py) for the map position cross-check. card sends it; nothing here uses it.
+    self.car_gps = CarGps()
 
   # openpilot raises buttonEnable only from the pull decision (up/down tips must not engage: the panda arms on a pull).
   def update_button_enable(self, buttonEvents):
@@ -194,6 +208,7 @@ class PreApCarState(CarStateBase):
     pedal_cp = cp if self.pedal_bus == CANBUS.chassis else cp_cam
     idx_all = pedal_cp.vl_all.get("GAS_SENSOR", {}).get("IDX", [])
     gas_all = pedal_cp.vl_all.get("GAS_SENSOR", {}).get("INTERCEPTOR_GAS", [])
+    gas2_all = pedal_cp.vl_all.get("GAS_SENSOR", {}).get("INTERCEPTOR_GAS2", [])
     if len(idx_all):
       last = int(idx_all[-1])
       if self._preap_pedal_last_idx is None or last != self._preap_pedal_last_idx:
@@ -205,12 +220,18 @@ class PreApCarState(CarStateBase):
       # units (tesla_ap1_can.dbc:938). Any frame of this update counts, as each one updates the panda's gas_pressed.
       self.preap_panda_gas_pressed = max(float(g) for g in gas_all) > PANDA_GAS_PRESSED_DBC
     gas_sensor = pedal_cp.vl.get("GAS_SENSOR", {}) or {}
-    self.pedal.update(gas_sensor, now_ms)
+    # every frame of this update feeds the frozen-value detector (pedal_feedback.PEDAL_FROZEN_MS), not only the newest one
+    frames = tuple(zip(gas_all, gas2_all)) if len(gas_all) == len(gas2_all) else None
+    was_frozen = self.pedal.frozen
+    self.pedal.update(gas_sensor, now_ms, frames)
+    if self.pedal.frozen != was_frozen:
+      carlog.warning(f"preap pedal: sensor readings {'frozen' if self.pedal.frozen else 'moving again'}")
     self.pedal.update_torque(cp.vl.get("DI_torque1", {}) or {})
     self.pedal_interceptor_value = float(self.pedal.interceptor_value)
     self.pedal_timeout = bool(self.pedal.timeout)
-    # A pedal that stops talking is no longer "detected" (UI status and cruise availability follow).
-    if self.preap_pedal_detected and self.pedal_timeout and not len(idx_all):
+    # A pedal that stops talking is no longer "detected" (UI status and cruise availability follow). Frozen readings are a fault of
+    # a pedal that still talks: it stays detected (no PedalDetected flapping), and pedal_timeout makes it unavailable instead.
+    if self.preap_pedal_detected and self.pedal.counter_timeout and not len(idx_all):
       self.preap_pedal_detected = False
     self._mirror_pedal_status()
 
@@ -452,17 +473,10 @@ class PreApCarState(CarStateBase):
     ret.stockAeb = False
 
     # Posted limit: GTW UI map / mpp only (no Mobileye fused limit on Pre-AP).
-    ui_map = cp.vl.get("UI_driverAssistMapData", {}).get("UI_mapSpeedLimit")
-    gps = cp.vl.get("UI_gpsVehicleSpeed", {})
-    fp_ret.dashboardSpeedLimit = dashboard_speed_limit_ms(None, ui_map, gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
-    # Engage set (SetSpeedLimit): fresh frames only, and the units frame (UI_mapSpeedLimitUnits, 0x2F8) must be
-    # fresh too, so a limit in unknown units never latches. Stale or unknown = 0 = normal engage set.
-    if frame_fresh(cp, "UI_gpsVehicleSpeed"):
-      self.engage_limit_ms = dashboard_speed_limit_ms(
-        None, ui_map if frame_fresh(cp, "UI_driverAssistMapData") else None,
-        gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
-    else:
-      self.engage_limit_ms = 0.0
+    if self._speed_limit_due(cp):
+      self._update_speed_limit(cp)
+    fp_ret.dashboardSpeedLimit = self._sl_dash
+    self.car_gps.update(cp)        # map position only: a dictionary lookup unless a new 0x3D8 frame arrived
 
     self.msg_stw_actn_req = copy.copy(cp.vl["STW_ACTN_RQ"])
 
@@ -500,12 +514,14 @@ class PreApCarState(CarStateBase):
     fp_ret.preapPedalCalibrated = bool(is_pedal_calibrated())
     # 0x108 motor torque (Nm) and RPM for the onroad pedal gauge's regen bar, raw decoded (SNA stays -1024 Nm / -32768 rpm).
     # Same DI_torque1 frame and signals as AP1 (tesla_ap1_can.dbc BO_ 264); the field names keep their AP1 prefix (no
-    # schema change). Nothing in Pre-AP controls reads them (regen_aware stop shaping is AP1 Model S only).
+    # schema change). Nothing in Pre-AP controls reads them (regen_aware stop shaping is AP1 Model S and AP1 Model X only).
     di_torque1 = cp.vl["DI_torque1"]
     fp_ret.ap1MotorTorqueNm = float(di_torque1["DI_torqueMotor"])
     fp_ret.ap1MotorRpm = float(di_torque1["DI_motorRPM"])
-    # Trim detection (display / comfort only): single motor, no 0x186 front motor; the rear rpm per m/s is learned live.
-    self.drive_detect.update(ret.vEgoRaw, fp_ret.ap1MotorRpm)
+    # Trim detection (display / comfort only): single motor, no 0x186 front motor; the rear rpm per m/s is learned live. The
+    # speed it divides by comes in at 50 Hz and 0x108 at 100 Hz, so it takes a sample only on the steps a new 0x155 arrives.
+    if cp.vl_all["ESP_B"]["ESP_vehicleSpeed"]:
+      self.drive_detect.update(ret.vEgoRaw, fp_ret.ap1MotorRpm)
     fp_ret.ap1FrontMotorTorqueNm = float("nan")
     fp_ret.ap1FrontMotorRpm = float("nan")
     fp_ret.ap1DriveLayout = int(self.drive_detect.layout)
@@ -518,10 +534,44 @@ class PreApCarState(CarStateBase):
     # path). ap1_events.py debounces it into preapEpasNotSteering only while lateral is wanted and the driver is not steering.
     fp_ret.preapEpasNotActive = self.eac_status in PREAP_EPAS_NOT_ACTIVE
     fp_ret.preapPedalFailCause = int(self.pedal_fail_cause) if self.pedal_unavailable else 0
-    # Pedal longitudinal wanted but the Comma Pedal stream is missing, or its counter has not moved for PEDAL_TIMEOUT_MS (stale).
+    # Pedal longitudinal wanted but the Comma Pedal stream is missing, or its counter has not moved for PEDAL_TIMEOUT_MS (stale),
+    # or its readings are frozen (both channels bit-identical for PEDAL_FROZEN_MS, pedal_feedback.py).
     # The panda requires the 0x552 stream (steering stops with it), so openpilot says "Pedal Not Responding" (ap1_events.py).
     fp_ret.preapPedalNotResponding = bool(self.pedal_long and self.pedal_timeout)
     return ret
+
+  def _speed_limit_due(self, cp) -> bool:
+    """True when the posted / engage limit has to be worked out again: a 0x3C8 UI_driverAssistMapData (about 2 Hz) or 0x2F8
+    UI_gpsVehicleSpeed (1 Hz) frame arrived since the last time, or a freshness window ran out (or the parser time went back)."""
+    if self._sl_parser is not cp:
+      return True
+    now = parser_now_nanos(cp)
+    if now < self._sl_now or now >= self._sl_due:
+      return True
+    # The last good frame time of each message changes on every arrival, even when the parser was updated more than once
+    # since this was last read.
+    return self._speed_limit_stamps(cp) != self._sl_stamps
+
+  @staticmethod
+  def _speed_limit_stamps(cp):
+    return last_frame_nanos(cp, "UI_driverAssistMapData"), last_frame_nanos(cp, "UI_gpsVehicleSpeed")
+
+  def _update_speed_limit(self, cp) -> None:
+    ui_map = cp.vl.get("UI_driverAssistMapData", {}).get("UI_mapSpeedLimit")
+    gps = cp.vl.get("UI_gpsVehicleSpeed", {})
+    self._sl_dash = dashboard_speed_limit_ms(None, ui_map, gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
+    # Engage set (SetSpeedLimit): fresh frames only, and the units frame (UI_mapSpeedLimitUnits, 0x2F8) must be
+    # fresh too, so a limit in unknown units never latches. Stale or unknown = 0 = normal engage set.
+    if frame_fresh(cp, "UI_gpsVehicleSpeed"):
+      self.engage_limit_ms = dashboard_speed_limit_ms(
+        None, ui_map if frame_fresh(cp, "UI_driverAssistMapData") else None,
+        gps.get("UI_mppSpeedLimit"), gps.get("UI_mapSpeedLimitUnits"))
+    else:
+      self.engage_limit_ms = 0.0
+    self._sl_due = min(fresh_until_nanos(cp, "UI_driverAssistMapData"), fresh_until_nanos(cp, "UI_gpsVehicleSpeed"))
+    self._sl_parser = cp
+    self._sl_stamps = self._speed_limit_stamps(cp)
+    self._sl_now = parser_now_nanos(cp)
 
   @staticmethod
   def get_can_parsers(CP):
@@ -539,6 +589,7 @@ class PreApCarState(CarStateBase):
       ("SDM1", 10),
       ("UI_driverAssistMapData", OPTIONAL),
       ("UI_gpsVehicleSpeed", OPTIONAL),
+      ("MCU_locationStatus", OPTIONAL),     # car GPS (car_gps.py), map position cross-check only
     ]
     if get_bool(PreApParamKeys.HAS_IBOOSTER):
       # iBooster swap: 0x554 on bus 0, frequency 0 like Tinkla (carstate.py:653-662@501c7de), so canValid never depends on it.

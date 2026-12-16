@@ -7,6 +7,7 @@ import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
+from opendbc.car.tesla_ap1.phase3_stalk_controls import PendingExperimental
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient
 
@@ -14,6 +15,7 @@ from msgq.visionipc import VisionIpcClient
 from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper, DT_CTRL
 from openpilot.common.swaglog import cloudlog
+from openpilot import jetlink_adapter
 from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_events import CarEvents
@@ -25,7 +27,8 @@ from openpilot.selfdrive.selfdrived.preap_regen import PreapRegenWatch
 from openpilot.selfdrive.selfdrived.preap_brake import PreapHeldBrake, brake_disengages, panda_controls_dropped_on_purpose
 from openpilot.selfdrive.ui.bogpilot.phase2_alerts import create_optional_alert_runtime, dispatch_optional_alerts
 from openpilot.selfdrive.ui.bogpilot.phase2_driver_alerts import create_driver_alert_runtime, dispatch_driver_alerts
-from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime
+from openpilot.selfdrive.selfdrived.alert_rate import RatedDriverAlerts, RatedOptionalAlerts
+from openpilot.selfdrive.selfdrived.cruise_chimes import CruiseChimeRuntime, dispatch_long_only_chime, filter_duplicate_stock_chimes
 from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroad_alert
 from openpilot.selfdrive.selfdrived.audio_amp_alert import AudioAmpAlert
@@ -65,7 +68,8 @@ MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 # BogPilot: local-only helper daemons whose failure must never raise processNotRunning (no-entry / disengage).
-NON_ESSENTIAL_PROCESSES = frozenset({"bogpilot_trackd", "bogpilot_mapd"})
+# Jetlink's gadget daemon is one too: a dead daemon sends the drive back to the small model and must not block engaging.
+NON_ESSENTIAL_PROCESSES = frozenset({"bogpilot_trackd", "bogpilot_mapd", "jetlinkd"})
 # Tesla AP1 (0.9.7): GPS is optional. The manager never restarts a crashed process, so a qcomgpsd that exits (modem setup
 # retries exhausted, malformed report) would hold processNotRunning, and with it no-entry / disengage, for the whole drive.
 # GPS consumers (Speed Limit Controller, maps) keep using gpsLocation while the daemon runs and fall back when it does not.
@@ -87,6 +91,12 @@ def tici_ignored_processes(device_type, nvme_is_expected):
   return frozenset({'loggerd'}) if device_type == 'tici' and nvme_is_expected else frozenset()
 
 
+def _lazy_ap1_personality_step(sync, CS, current, now):
+  # Only for an instance built without __init__ (tests); __init__ binds the real function once.
+  from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step
+  return ap1_personality_step(sync, CS, current, now)
+
+
 class SelfdriveD:
   # BogPilot optional driver alerts: absent means stock behaviour (also for partially built instances).
   bogpilot_driver_alerts = None
@@ -95,6 +105,12 @@ class SelfdriveD:
   bogpilot_not_running = False
   bogpilot_no_lane = None
   tici_ignored_processes = frozenset()
+  # 20 Hz limiters for the two informational dispatchers (alert_rate.py); absent means evaluate on every frame.
+  bogpilot_optional_rate = None
+  bogpilot_driver_rate = None
+  # Jetlink swap events (hooks.SwapTracker); None means none, also for partially built instances
+  jetlink_swaps = None
+  ap1_personality_step = staticmethod(_lazy_ap1_personality_step)
 
   def __init__(self, CP=None):
     self.params = Params()
@@ -122,6 +138,8 @@ class SelfdriveD:
     self.big_model_active = False
     self.big_model_failed = False
     self.big_model_ready_t = 0.
+    # a big model that joins mid-drive over Jetlink: binds nothing, link on or off; None when Jetlink is unusable
+    self.jetlink_swaps = jetlink_adapter.hooks().swap_events(DT_CTRL)
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
@@ -153,6 +171,8 @@ class SelfdriveD:
     self.is_metric = self.params.get_bool("IsMetric")
     self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
     self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
+    self.chestnut_loading = self.params.get_bool("ChestnutLoading")
+    self.chestnut_active = self.params.get("ChestnutActive")
 
     car_recognized = self.CP.brand != 'mock'
 
@@ -166,6 +186,8 @@ class SelfdriveD:
     self.AM = AlertManager()
     self.bogpilot_alerts = create_optional_alert_runtime()
     self.bogpilot_driver_alerts = create_driver_alert_runtime(self.CP)
+    self.bogpilot_optional_rate = RatedOptionalAlerts()
+    self.bogpilot_driver_rate = RatedDriverAlerts()
     self.bogpilot_blindspot_blocked = False
     self.bogpilot_startup_pending = False
     self.bogpilot_not_running = False
@@ -191,14 +213,14 @@ class SelfdriveD:
     self.not_running_prev = None
     self.experimental_mode = False
     # AP1 stalk hold: published at once on the hold's frame, kept against params_thread re-reads until the saved value matches.
-    from opendbc.car.tesla_ap1.phase3_stalk_controls import PendingExperimental
     self.experimental_pending = PendingExperimental()
     self.personality = self.params.get("LongitudinalPersonality", return_default=True)
     # AP1 stalk twist -> personality: used here at once, written to Params once after the ring rests (phase3_following).
     self.ap1_personality = None
     try:
-      from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_sync_for
+      from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step, ap1_personality_sync_for
       self.ap1_personality = ap1_personality_sync_for(self.CP, self.params)
+      self.ap1_personality_step = ap1_personality_step
     except Exception:
       cloudlog.exception("selfdrived: AP1 stalk personality unavailable")
     self.recalibrating_seen = False
@@ -236,14 +258,14 @@ class SelfdriveD:
       self.events.add(EventName.joystickDebug)
       self.startup_event = None
 
-    loading = self.params.get_bool("ChestnutLoading")
+    loading = self.chestnut_loading
     if self.big_model_loading and not loading:
       self.big_model_ready_t = time.monotonic()
     self.big_model_loading = loading
     if self.big_model_loading:
       self.events.add(EventName.bigModelLoading)
 
-    big_active = self.params.get("ChestnutActive")
+    big_active = self.chestnut_active
     chestnut_present = self.sm['deviceState'].chestnutPresent
     model_unavailable = big_active is True and self.sm.seen['modelV2'] and not self.sm.alive['modelV2']
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
@@ -251,6 +273,19 @@ class SelfdriveD:
       self.events.add(EventName.bigModelFailed)
       self.big_model_ready_t = time.monotonic()
     self.big_model_failed = big_failed
+
+    if self.jetlink_swaps is not None and jetlink_adapter.link_on_cached():
+      # the big model joins only while nothing is in control, and can leave again; the small model then drives on
+      model_ok = self.sm.alive['modelV2'] and self.sm.valid['modelV2']
+      flags = self.jetlink_swaps.update(model_ok, model_ok and self.sm['modelV2'].big, self.enabled)
+      if flags.no_entry:
+        self.events.add(EventName.bigModelLoading)   # no engaging for the second after a swap
+      if flags.offer:
+        self.events.add(EventName.jetlinkOffer)
+      if flags.link_lost:
+        self.events.add(EventName.jetlinkLost)
+      if flags.chime:
+        self.events.add(EventName.jetlinkReady)
 
     # soft disable if the big model fails
     if big_active:
@@ -495,7 +530,8 @@ class SelfdriveD:
     has_disable_events = self.events.contains(ET.NO_ENTRY) and (self.events.contains(ET.SOFT_DISABLE) or self.events.contains(ET.IMMEDIATE_DISABLE))
     no_system_errors = (not has_disable_events) or (len(self.events) == num_events)
     warmup_sec = 5.
-    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec
+    big_model_settling = self.big_model_loading or time.monotonic() < self.big_model_ready_t + warmup_sec \
+      or (self.jetlink_swaps is not None and self.jetlink_swaps.settling)
     if not self.sm.all_checks() and no_system_errors and not big_model_settling:  # the load holds modelV2 and friends back on purpose
       if not self.sm.all_alive():
         self.events.add(EventName.commIssue)
@@ -581,7 +617,9 @@ class SelfdriveD:
         self.events.add(EventName.personalityChanged)
 
     # AP1 long pull/push: keep the confirmed-mode gate, but say why a hold did nothing.
-    if self.CP.brand == "tesla_ap1":
+    if self.CP.brand == "tesla_ap1" and (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle):
+      # The hold bits are the first gate of experimental_hold_unconfirmed; checking them here skips the import and the
+      # deviceState lookups on the 100 Hz frames where no hold completed.
       from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_unconfirmed
       started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
       if experimental_hold_unconfirmed(self.params, self.CP, CS, started):
@@ -649,17 +687,29 @@ class SelfdriveD:
     pers = LONGITUDINAL_PERSONALITY_MAP[self.personality]
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, [self.CP, CS, self.sm, self.is_metric,
                                                                                 self.state_machine.soft_disable_timer, pers])
+    alerts = filter_duplicate_stock_chimes(getattr(self, "cruise_chimes", None), alerts, self.CP, self.sm.frame)
     self.AM.add_many(self.sm.frame, alerts)
     if self.bogpilot_alerts is not None:
-      if not dispatch_optional_alerts(self.bogpilot_alerts, self.AM, self.sm.frame, CS, self.sm, time.monotonic()):
+      # Rate limited to modelV2 frames and every 5th frame (alert_rate.py); the unrated call is the fallback.
+      if self.bogpilot_optional_rate is not None:
+        keep = self.bogpilot_optional_rate.dispatch(self.bogpilot_alerts, self.AM, self.sm.frame, CS, self.sm, time.monotonic)
+      else:
+        keep = dispatch_optional_alerts(self.bogpilot_alerts, self.AM, self.sm.frame, CS, self.sm, time.monotonic())
+      if not keep:
         self.bogpilot_alerts = None
     if self.bogpilot_driver_alerts is not None:
       startup = self.bogpilot_startup_pending
       self.bogpilot_startup_pending = False
-      if not dispatch_driver_alerts(self.bogpilot_driver_alerts, self.AM, self.sm.frame, CS, time.monotonic(),
-                                    ET.WARNING in self.state_machine.current_alert_types, self.is_metric,
-                                    self.bogpilot_blindspot_blocked, not_running=self.bogpilot_not_running,
-                                    startup=startup, no_lane=self.bogpilot_no_lane):
+      warning_ok = ET.WARNING in self.state_machine.current_alert_types
+      if self.bogpilot_driver_rate is not None:
+        keep = self.bogpilot_driver_rate.dispatch(self.bogpilot_driver_alerts, self.AM, self.sm.frame, CS, time.monotonic,
+                                                  warning_ok, self.is_metric, self.bogpilot_blindspot_blocked,
+                                                  self.bogpilot_not_running, startup, self.bogpilot_no_lane)
+      else:
+        keep = dispatch_driver_alerts(self.bogpilot_driver_alerts, self.AM, self.sm.frame, CS, time.monotonic(),
+                                      warning_ok, self.is_metric, self.bogpilot_blindspot_blocked,
+                                      not_running=self.bogpilot_not_running, startup=startup, no_lane=self.bogpilot_no_lane)
+      if not keep:
         self.bogpilot_driver_alerts = None
     dispatch_long_only_chime(getattr(self, "cruise_chimes", None), self.AM, self.events, self.CP, CS, self.sm.frame)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
@@ -703,6 +753,8 @@ class SelfdriveD:
     """
     if self.CP.brand != "tesla_ap1" or CS is self.CS_prev:
       return
+    if not (CS.bogpilot.ap1StalkPullToggle or CS.bogpilot.ap1StalkFwdToggle):
+      return    # first gate of experimental_hold_flips, ahead of the import and the deviceState lookups
     from opendbc.car.tesla_ap1.phase3_stalk_controls import experimental_hold_flips
     started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
     if experimental_hold_flips(self.params, self.CP, CS, started):
@@ -716,8 +768,7 @@ class SelfdriveD:
       cloudlog.exception("selfdrived: AP1 stalk experimental failed")
     if self.ap1_personality is not None:
       try:
-        from openpilot.selfdrive.controls.lib.phase3_following import ap1_personality_step
-        self.personality = ap1_personality_step(self.ap1_personality, CS, self.personality, time.monotonic())
+        self.personality = self.ap1_personality_step(self.ap1_personality, CS, self.personality, time.monotonic())
       except Exception:
         cloudlog.exception("selfdrived: AP1 stalk personality failed")
     self.update_events(CS)
@@ -729,8 +780,11 @@ class SelfdriveD:
 
     self.CS_prev = CS
 
+  # file reads can block for 100+ ms when the disk is busy, so keep them off the 100 Hz loop
   def params_thread(self, evt):
     while not evt.is_set():
+      self.chestnut_loading = self.params.get_bool("ChestnutLoading")
+      self.chestnut_active = self.params.get("ChestnutActive")
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")

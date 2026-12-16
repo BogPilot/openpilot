@@ -85,3 +85,117 @@ def test_enable_file(tmp_path):
   assert radar_only_lead_enabled("TESLA_AP1_MODELS", True, str(p)) is True
   assert radar_only_lead_enabled("TESLA_AP1_MODELS", False, str(p)) is False
   assert radar_only_lead_enabled("TESLA_PREAP_MODELS", True, str(p)) is False
+
+
+# --- RadarD integration: the gate wired into radard with real capnp messages (modelV2 and carState as radard gets them) ---
+from opendbc.car.structs import car  # noqa: E402
+from openpilot.cereal import log  # noqa: E402
+from openpilot.selfdrive.controls import radard as radard_mod  # noqa: E402
+from openpilot.selfdrive.controls.radard import RadarD  # noqa: E402
+
+PATH_X = [float(x) for x in range(0, 105, 3)]
+
+
+class Stream(dict):
+  seen = {"modelV2": True}
+
+  def __init__(self, **kw):
+    super().__init__(**kw)
+    self.recv_frame = {"carState": 0}
+    self.logMonoTime = {"modelV2": 0}
+
+  def all_checks(self, services=None):
+    return True
+
+
+def _model(v_ego, leads):
+  """leads: list of (distance in camera frame, prob) for leadsV3[0..1]. Path straight ahead."""
+  model = log.ModelDataV2.new_message()
+  model.velocity.x = [v_ego]
+  model.position.x = PATH_X
+  model.position.y = [0.0] * len(PATH_X)
+  for lead, (x, prob) in zip(model.init("leadsV3", 2), leads, strict=True):
+    lead.prob = prob
+    for field, value in (("x", x), ("y", 0.0), ("v", v_ego), ("a", 0.0), ("xStd", 1.0), ("yStd", 1.0), ("vStd", 1.0), ("aStd", 1.0)):
+      setattr(lead, field, [value])
+  return model
+
+
+def drive_radard(rd, seconds=3.0, v_ego=20.0, tracks=((7, 40.0, 0.0, -3.0),), leads=((0.0, 0.0), (0.0, 0.0)), as_reader=False):
+  """tracks: (id, dRel, yRel, vRel), fixed in place (a steady closing speed would need a moving range; the gate needs only
+  dRel, yRel, vRel). Returns the last radar_state."""
+  for k in range(int(round(seconds / DT))):
+    model = _model(v_ego, list(leads))
+    cs = car.CarState.new_message()
+    cs.vEgo = v_ego
+    radar = car.RadarData.new_message()
+    pts = radar.init("points", len(tracks))
+    for pt, (tid, d, y, vr) in zip(pts, tracks, strict=True):
+      pt.trackId, pt.dRel, pt.yRel, pt.vRel = tid, d, y, vr
+    sm = Stream(modelV2=model, carState=cs)
+    sm.recv_frame["carState"] = k + 1
+    sm.logMonoTime["modelV2"] = int((1.0 + k * DT) * 1e9)
+    if as_reader:   # radard reads modelV2 from the message reader, not from a builder
+      ev = log.Event.new_message()
+      ev.modelV2 = model
+      with log.Event.from_bytes(ev.to_bytes()) as evr:
+        sm["modelV2"] = evr.modelV2
+        rd.update(sm, radar.as_reader())
+    else:
+      rd.update(sm, radar.as_reader())
+  return rd.radar_state
+
+
+def test_radard_uses_a_radar_only_lead_when_on():
+  rs = drive_radard(RadarD(radar_only_lead=True))
+  assert rs.leadOne.present and rs.leadOne.radar and rs.leadOne.radarTrackId == 7
+  assert rs.leadOne.modelProb == 0.0 and abs(rs.leadOne.dRel - 40.0) < 1e-6
+  assert not rs.leadTwo.present
+
+
+def test_radard_radar_only_lead_with_message_reader():
+  rs = drive_radard(RadarD(radar_only_lead=True), as_reader=True)
+  assert rs.leadOne.present and rs.leadOne.radarTrackId == 7
+
+
+def test_radard_radar_only_lead_with_ap1_filter_as_on_the_car():
+  rs = drive_radard(RadarD(ap1_lead_filter=True, vision_only_gate=True, radar_only_lead=True), as_reader=True)
+  assert rs.leadOne.present and rs.leadOne.radarTrackId == 7 and rs.leadOne.modelProb == 0.0
+
+
+def test_radard_no_radar_only_lead_when_off():
+  for rd in (RadarD(), RadarD(radar_only_lead=False)):
+    assert not drive_radard(rd).leadOne.present
+
+
+def test_radard_closer_radar_only_track_replaces_a_far_camera_lead():
+  far = ((80.0 + 1.52, 0.9), (0.0, 0.0))
+  on = drive_radard(RadarD(radar_only_lead=True), leads=far)
+  assert on.leadOne.radarTrackId == 7 and on.leadOne.dRel < 41
+  off = drive_radard(RadarD(), leads=far)
+  assert off.leadOne.present and abs(off.leadOne.dRel - 80.0) < 1e-6 and not off.leadOne.radar
+
+
+def test_radard_camera_confirmed_lead_is_kept():
+  near = ((40.0 + 1.52, 0.9), (0.0, 0.0))                         # camera lead on the same car
+  on = drive_radard(RadarD(radar_only_lead=True), leads=near)
+  off = drive_radard(RadarD(), leads=near)
+  assert on.leadOne.to_dict() == off.leadOne.to_dict() and on.leadOne.modelProb > 0.5
+
+
+def test_radard_stationary_track_is_not_a_lead():
+  rs = drive_radard(RadarD(radar_only_lead=True), tracks=((9, 40.0, 0.0, -20.0),))   # track speed 0 = overhead sign
+  assert not rs.leadOne.present
+
+
+def test_radard_radar_only_failure_logs_once_and_stays_stock(monkeypatch):
+  calls = []
+  monkeypatch.setattr(radard_mod.cloudlog, "exception", lambda *a, **k: calls.append(a))
+  rd = RadarD(radar_only_lead=True)
+
+  def boom(*a, **k):
+    raise RuntimeError("test")
+  monkeypatch.setattr(rd.radar_only, "update", boom)
+  rs = drive_radard(rd, seconds=3.0)
+  assert len(calls) == 1 and not rd.radar_only.enabled
+  assert not rs.leadOne.present                                    # stock selection: no camera lead, no override

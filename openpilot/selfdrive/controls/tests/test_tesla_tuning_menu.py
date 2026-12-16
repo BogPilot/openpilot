@@ -192,8 +192,10 @@ def test_car_gating_and_pill():
   assert not menu.pill_visible(lambda: "TOYOTA_COROLLA") and not menu.pill_visible(lambda: "")
   assert {r.key for r in tt.rows_for(P)} >= {"PreApPedalAccelMax", "PreApPedalRegenMax"}
   x_keys = {r.key for r in tt.rows_for(X)}
-  assert "AP1RiseJerk" in x_keys and not {"PreApPedalAccelMax", "PreApPedalRegenMax", "AP1StandbyAccelMin"} & x_keys
-  assert "AP1StandbyAccelMin" in {r.key for r in tt.rows_for(S)} and "AP1StandbyAccelMin" not in {r.key for r in tt.rows_for(P)}
+  assert "AP1RiseJerk" in x_keys and not {"PreApPedalAccelMax", "PreApPedalRegenMax"} & x_keys
+  standby = {"AP1StandbyAccelMin", "AP1StandbyJerkMin", "AP1StandbyJerkMax"}
+  assert standby <= x_keys and standby <= {r.key for r in tt.rows_for(S)}   # AP1 Model S and AP1 Model X alike
+  assert not standby & {r.key for r in tt.rows_for(P)}                       # never Pre-AP
 
 
 def test_tuning_level_page_class_and_help():

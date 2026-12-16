@@ -32,6 +32,7 @@ from openpilot.cereal.services import SERVICE_LIST
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.traffic_mode_hold import ONROAD_TRAFFIC_HOLD
 from openpilot.selfdrive.ui.onroad.alert_renderer import AlertRenderer
+from openpilot.selfdrive.ui.onroad.bogpilot import jetlink_icon as JL
 from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
 from openpilot.selfdrive.ui.onroad.bogpilot.bogpilot_hud import cluster_layout
 from openpilot.selfdrive.ui.onroad.bogpilot.file_toggles import toggles
@@ -82,7 +83,8 @@ class PolicyToggles:
   onroad_distance_button (:1110) = longitudinal and ((QOLVisuals and OnroadDistanceButton) or DebugMode)
   adjacent_leads = has_radar and (AdjacentLeadsUI or DebugMode). Daily (367e1fe :908) also required the DeveloperUI /
     DeveloperWidgets parents and drew when human_lane_changes made radard compute the leads. C3X has the human
-    lane-change logic, but it only acts after its row is adopted on an AP1 Model S with openpilot longitudinal, and
+    lane-change logic, but it only acts with openpilot longitudinal: on by default on the AP1 Model S and AP1 Model X
+    (and a Pre-AP Model S started with the Bosch radar on), otherwise after its row is adopted, and
     C3X has no reachable developer-widget panel, so the UI gate is the user's AdjacentLeadsUI setting
     alone (BogPilot Visuals panel). radard still computes the leads (BSMFlameTracks); the UI decides visibility.
   The longitudinal term is applied by the caller from the real CarParams. A read failure fails closed: the lead
@@ -190,6 +192,8 @@ class HudFrame:
   base_keepouts: list = field(default_factory=list)
   stock_dm_rect: object = None
   dm_shift: float = 0.0          # px the stock DM moved toward the centre to free its corner for the button
+  jetlink_state: str = "hidden"  # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / LINKED / READY / DRIVING)
+  jetlink_rect: object = None    # its screen rect, beside the DM icon; None while hidden
 
 
 def load_peer_layers(loader=importlib.import_module, mici=False):
@@ -261,6 +265,7 @@ class HudComposer:
     self.drive_start = 0.0
     self._button_press_t0 = None
     self._button_press_pos = None
+    self._button_events = None                 # created on the first press (button_events.py)
 
   # ---- lifecycle ----
   def _lifecycle(self, now):
@@ -268,6 +273,8 @@ class HudComposer:
     if sf != self._started:
       self._started = sf
       self.drive_start = now
+      if getattr(self, "_button_press_t0", None) is not None:
+        self._write_button_pressed(False)     # a press cut off by the drive change must not stay down in card
       self._button_press_t0 = None
       self._button_press_pos = None
       self.disabled.clear()
@@ -363,11 +370,24 @@ class HudComposer:
       dm = rl.Rectangle(dm.x + (-shift if f.rhd else shift), dm.y, DM_BTN, DM_BTN)
       band = rl.Rectangle(pill.x, pill.y - PILL_LABEL_SPACE, pill.width, pill.height + PILL_LABEL_SPACE)
     extra = [band] if band is not None else []
+    # Jetlink status icon: on the DM's row, just toward the centre of it (mirrored for RHD); its rect is kept clear like the DM's
+    jet = None
+    f.jetlink_state, f.jetlink_rect = JL.HIDDEN, None
+    if f.wide:
+      try:
+        jstate = JL.read_state(self.state)
+        if jstate != JL.HIDDEN:
+          jet = rl.Rectangle(*JL.rect_beside_dm(dm.x, dm.y, dm.width, dm.height, f.rhd, s))
+          f.jetlink_state, f.jetlink_rect = jstate, jet
+      except Exception:
+        jet = None
+        f.jetlink_state, f.jetlink_rect = JL.HIDDEN, None   # the icon is display-only: never let it take the HUD down
+    jets = [jet] if jet is not None else []
     f.base_keepouts, f.stock_dm_rect, f.personality_rect = base, dm, pill
-    f.keepouts = base + [dm] + extra
-    f.lead_keepouts = no_alert + [dm] + extra
-    f.dm_keepouts = base + extra
-    f.label_keepouts = base + [dm]
+    f.keepouts = base + [dm] + extra + jets
+    f.lead_keepouts = no_alert + [dm] + extra + jets
+    f.dm_keepouts = base + extra + jets
+    f.label_keepouts = base + [dm] + jets
     f.dm_personality_visible = pill is not None
 
   def _alert_rect(self, f):
@@ -432,6 +452,37 @@ class HudComposer:
     self._dm_drawn = True
     self.dm.render(self.dm_rect(rect, f) if f is not None else rect)   # stock DriverStateRenderer.render()
     self.order.append("stock_dm")
+    self._draw_jetlink(rect, f)
+
+  def _draw_jetlink(self, rect, f):
+    """Jetlink status icon beside the DM icon. A redesign frame brings its own rect (it moves with the personality shift);
+    with RedesignUI off (f None) the DM is at its stock corner and the icon sits beside that. Display only: a failure
+    drops the icon until the next drive and never touches anything else."""
+    if "jetlink_icon" in self.disabled:
+      return
+    try:
+      if f is not None:
+        state, r = f.jetlink_state, f.jetlink_rect
+      else:
+        state, r = JL.read_state(self.state), None
+        if state != JL.HIDDEN and rect.width >= WIDE_MIN_W:
+          rhd = bool(getattr(self.dm, "is_rhd", False))
+          off = UI_BORDER + DM_BTN // 2
+          px = rect.x + (rect.width - off if rhd else off)
+          py = rect.y + rect.height - off
+          r = rl.Rectangle(*JL.rect_beside_dm(px - DM_BTN / 2, py - DM_BTN / 2, DM_BTN, DM_BTN, rhd, design_scale(rect)))
+      if r is None or state == JL.HIDDEN:
+        return
+      R.paint_jetlink_icon(r.x + r.width / 2, r.y + r.height / 2, state, r.width, JL.GLYPH_FRAC_3X)
+      self.order.append("jetlink_icon")
+    except Exception:
+      cloudlog.exception("hud_compose: Jetlink icon failed; hidden until the next drive")
+      self.disabled.add("jetlink_icon")
+
+  def tick_button(self, now) -> None:
+    """Once per UI frame: a held press is sent again so card's lease does not run out."""
+    if getattr(self, "_button_press_t0", None) is not None and getattr(self, "_button_events", None) is not None:
+      self._button_events.heartbeat(now)
 
   def render(self, rect):
     if not self._armed:
@@ -439,6 +490,7 @@ class HudComposer:
     self._armed = False
     now = self.clock()
     self._lifecycle(now)
+    self.tick_button(now)
     self._redesign_frame = bool(self.toggle_get("RedesignUI"))
     if not self._redesign_frame:
       self._stock(rect)
@@ -525,6 +577,7 @@ class HudComposer:
     self._dm_drawn = True
     self.dm.render(rect)
     self.order = ["model", "hud", "alert", "stock_dm"]
+    self._draw_jetlink(rect, None)
 
   @staticmethod
   def dm_rect(rect, f):
@@ -547,15 +600,17 @@ class HudComposer:
   def _write_button_pressed(self, value, write_pressed=None) -> None:
     try:
       if write_pressed is None:
-        from openpilot.common.params import Params
-        Params().put_bool("OnroadDistanceButtonPressed", bool(value))
+        if getattr(self, "_button_events", None) is None:
+          from openpilot.selfdrive.ui.onroad.bogpilot.button_events import DistanceButtonEvents
+          self._button_events = DistanceButtonEvents(clock=self.clock)
+        self._button_events.send(bool(value))   # bogpilotUIEvent message to card (button_events.py); no Params write
       else:
         write_pressed(bool(value))
     except Exception:
-      cloudlog.exception("hud_compose: OnroadDistanceButtonPressed write failed")
+      cloudlog.exception("hud_compose: personality button message failed")
 
   def handle_button_press(self, pos, now=None, write_pressed=None) -> bool:
-    """Start a personality-button press. card watches OnroadDistanceButtonPressed and toggles Traffic Mode
+    """Start a personality-button press. card reads the bogpilotUIEvent message and toggles Traffic Mode
     after ONROAD_TRAFFIC_HOLD. Returns True when the press was on the button (so it does not toggle the sidebar)."""
     if not self._personality_hit(pos):
       return False
