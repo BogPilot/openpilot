@@ -154,10 +154,18 @@ class RadarInterface(RadarInterfaceBase):
           return True
     return False
 
+  def _empty_radar_at_20hz(self):
+    # The 0.11.2 RadarInterfaceBase.update body. 1.0's base update runs the radar parser whenever one is set,
+    # so this radar (which sets a parser even when the radar is silent) keeps the old empty-data path here.
+    self.frame += 1
+    if (self.frame % 5) == 0:  # 20 Hz
+      return structs.RadarData()
+    return None
+
   def update(self, can_strings):
 
     if self.rcp is None:
-      return super().update(None)
+      return self._empty_radar_at_20hz()
 
     if self._radar_bus_has_frames(can_strings):
       vls = self.rcp.update(can_strings)
@@ -176,7 +184,7 @@ class RadarInterface(RadarInterfaceBase):
       if self.preap_gate is not None:
         self.preap_radar_valid = self.preap_gate.update(gate_now)
       if self.preap and not self.preap_radar_spoke:
-        return super().update(None)      # silent radar: empty, error-free RadarData at 20 Hz (camera leads), as NAP :176-177
+        return self._empty_radar_at_20hz()      # silent radar: empty, error-free RadarData at 20 Hz (camera leads), as NAP :176-177
       if self.preap:
         self.frames_without_radar += 1
         if self.frames_without_radar >= PREAP_MISSING_RADAR_FRAMES:
