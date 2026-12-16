@@ -100,6 +100,10 @@ _TUNING_NOTES = {
   "AP1StandbyAccelMin": "Model S and Model X (with openpilot longitudinal on). The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
+  "CurveTargetSpeedIncrease": ("Needs Curve Speed Control, Map Curve Speed and Use mapd v2. Only the curve speeds from the maps are raised; "
+                               "the camera curve slowdown, braking for cars ahead and stopping are not changed. It is added after the Curve Speed "
+                               "Lateral Cap, so 10 % faster in a curve means about 21 % more sideways force and 20 % about 44 % more "
+                               "(about 0.24 g and 0.29 g with the 0.20 g cap). The curve braking limits stay the same."),
   "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range. Pre-AP pedal cars may use the Pedal Regen Limit unless this is gentler.",
   "PreApPedalAccelMax": "Pre-AP only. Cannot go below 1.1 m/s^2, the top of the Pre-AP accel profiles.",
   "PreApPedalRegenMax": "Pre-AP only. Cannot be weaker than -1.0 m/s^2, so the pedal always has real regen braking.",

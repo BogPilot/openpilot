@@ -71,7 +71,8 @@ def test_map_point_is_rescaled_never_up_and_cruise_speed_is_unchanged():
   c = csc(Store(), Tick(MapdV2Data(True, 25.0, 0, 0, 12.0)))
   assert step(c) == pytest.approx(30.0)                     # the cruise speed is never lowered for curves
   lat = min(c.csc.effective_lateral_acceleration(), A.TESLA_CSC_MAX_LAT_ACCEL)
-  assert c.map_cap == pytest.approx(map_curve_cap(12.0, lat)) and c.map_cap <= 12.0 + 1e-9
+  # rescaled to the lateral limit (never up), then raised by Increase Curve Target Speed (test_curve_target_speed_increase.py)
+  assert c.map_cap == pytest.approx(map_curve_cap(12.0, lat) * c.map_scale) and c.map_cap <= 12.0 * c.map_scale + 1e-9
   assert c.planner.v_limit == pytest.approx(c.map_cap) and c.controlling
   assert c.v_cruise_out == pytest.approx(c.map_cap)          # IC set digit (display) follows the curve speed
   # set speed below the map curve speed: nothing limits
@@ -92,7 +93,7 @@ def test_cap_rescale_math():
 def test_floor_at_cruising_speed():
   c = csc(Store(), Tick(MapdV2Data(True, 25.0, 0, 0, 4.5)))
   step(c)
-  assert c.map_cap == pytest.approx(max(CRUISING_SPEED, map_curve_cap(4.5, 2.0)))
+  assert c.map_cap == pytest.approx(max(CRUISING_SPEED, map_curve_cap(4.5, 2.0) * c.map_scale))
   step(c)
   assert c.map_cap >= CRUISING_SPEED
 
@@ -148,15 +149,15 @@ def test_immediate_rise_at_curve_exit():
   c = csc(Store(), tick)
   step(c)
   low = c.map_cap
-  assert low <= 10.0 + 1e-9
+  assert low <= 10.0 * c.map_scale + 1e-9
   tick.data = MapdV2Data(True, 25.0, 0, 0, 18.0)             # exit: mapd's next-curve speed rises
   step(c)
   up = c.map_cap
   assert up > low and c.planner.v_limit == pytest.approx(up)
-  assert up <= 18.0 + 1e-9 and up >= CRUISING_SPEED
+  assert up <= 18.0 * c.map_scale + 1e-9 and up >= CRUISING_SPEED
   tick.data = MapdV2Data(True, 25.0, 0, 0, 25.0)
   step(c)
-  assert c.map_cap > up                                      # follows mapd upward every tick, still never above mapd
+  assert c.map_cap > up                                      # follows mapd upward every tick, still never above mapd x the increase
 
 
 def test_no_hold_constant_left():
@@ -173,8 +174,9 @@ def test_closed_loop_map_cap_reaches_map_speed_before_a_curve_vision_cannot_see_
   log = []
   out = drive(p, 25.0, 30.0, road(), 25.0, log=log)
   assert all(row[3] <= 30.0 + 1e-9 for row in log)
-  assert min(v for _, v in out) == pytest.approx(12.0, abs=0.6)
-  assert p.curve_speed.planner.map_memory.is_ghost(12.0) and out[-1][1] < 14.0
+  target = 12.0 * p.curve_speed.map_scale                   # Increase Curve Target Speed raises the map curve speed
+  assert min(v for _, v in out) == pytest.approx(target, abs=0.6)
+  assert p.curve_speed.planner.map_memory.is_ghost(12.0) and out[-1][1] < target + 2.0
   assert min(v for _, v in out) >= CRUISING_SPEED
   base = drive(planner(store=Store(map_curve=False)), 25.0, 30.0, road(), 25.0)
   assert base[-1][1] > 24.0

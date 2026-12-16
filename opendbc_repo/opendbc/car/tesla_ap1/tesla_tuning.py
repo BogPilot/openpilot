@@ -99,6 +99,8 @@ ROWS: tuple[Row, ...] = (
   # ---- 3. Curves and Pre-AP
   _row("CurveMaxLatAccel", GROUP_CURVE, "Curve Speed Lateral Cap", 2.0, 1.0, 2.0, 0.1, 1, "m/s^2", ALL,
        "The most cornering accel the curve slowdown plans for. Lower slows more for curves."),
+  _row("CurveTargetSpeedIncrease", GROUP_CURVE, "Increase Curve Target Speed", 10.0, 0.0, 20.0, 1.0, 0, "%", ALL,
+       "Raises the curve speeds from the downloaded maps by this much, so map curves are taken faster. 0 % is the plain map speed."),
   _row("CurveMaxDecel", GROUP_CURVE, "Curve Braking Limit", -1.2, -1.2, -0.8, 0.1, 1, "m/s^2", ALL,
        "The hardest braking the curve slowdown may ask for."),
   _row("CurveOnsetJerk", GROUP_CURVE, "Curve Braking Onset", 1.5, 0.5, 2.0, 0.1, 1, "m/s^3", ALL,

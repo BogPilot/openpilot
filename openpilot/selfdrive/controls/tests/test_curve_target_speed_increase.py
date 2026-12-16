@@ -1,0 +1,138 @@
+"""Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..20 %, shipped 10 %).
+
+Map (mapd v2) curve points are raised by this percentage AFTER the one lateral limit (min(learned, Curve Speed Lateral Cap)),
+so the cap cannot silently undo it. Vision points, mapd's own value (its trigger distance), the curve braking limits and the
+jerks are untouched, and the curve request can still only add braking. Synthetic, no mapd.
+"""
+import math
+
+import numpy as np
+import pytest
+
+from openpilot.common.realtime import DT_MDL
+from opendbc.car.tesla_ap1 import tesla_tuning as tt
+from openpilot.selfdrive.controls.lib import ap1_curve_speed as A
+from openpilot.selfdrive.controls.lib import curve_speed_planner as P
+from openpilot.selfdrive.controls.lib.bogpilot_csc import CRUISING_SPEED
+from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
+from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Store, Tick
+from openpilot.system.bogpilot.osm.mapd_v2 import MapdV2Data, map_curve_cap
+
+G = 9.80665
+
+
+def csc(raw, percent):
+  c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
+  c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, raw))
+  c.map_scale = P.curve_target_speed_scale(percent)
+  return c
+
+
+def step(c, v_ego=25.0, v_cruise=30.0):
+  return c.update(SM(msgs(v_ego, v_cruise)), v_ego, v_cruise, False)
+
+
+def test_tesla_tuning_row():
+  r = tt.BY_KEY["CurveTargetSpeedIncrease"]
+  assert (r.shipped, r.lo, r.hi, r.step, r.decimals, r.unit) == (10.0, 0.0, 20.0, 1.0, 0, "%")
+  assert r.group == tt.GROUP_CURVE and set(r.cars) == set(tt.ALL)
+  keys = [k.key for k in tt.ROWS]
+  assert keys.index("CurveTargetSpeedIncrease") == keys.index("CurveMaxLatAccel") + 1   # right below the lateral cap
+  assert r.what.isascii()
+
+
+def test_shipped_constant_is_ten_percent():
+  assert P.CURVE_TARGET_SPEED_INCREASE == pytest.approx(10.0)
+  assert P.curve_target_speed_scale() == pytest.approx(1.10)
+
+
+@pytest.mark.parametrize("percent,scale", [(0, 1.0), (10, 1.10), (20, 1.20), (-5, 1.0), (35, 1.20), (12.5, 1.125)])
+def test_scale_0_10_20_and_clamp(percent, scale):
+  assert P.curve_target_speed_scale(percent) == pytest.approx(scale)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), None, "x"])
+def test_scale_bad_input_is_no_increase(bad):
+  assert P.curve_target_speed_scale(bad) == 1.0
+
+
+@pytest.mark.parametrize("percent", [0, 10, 20])
+def test_map_point_raised_after_the_lateral_limit(percent):
+  c = csc(20.0, percent)
+  step(c)
+  lat = c.csc.effective_lateral_acceleration()
+  s = 1.0 + percent / 100.0
+  assert c.map_cap == pytest.approx(map_curve_cap(20.0, lat) * s)
+  assert c.planner.v_limit == pytest.approx(c.map_cap)
+  assert c.planner.map_point.speed == pytest.approx(20.0)       # mapd's own value (trigger distance) is not raised
+
+
+@pytest.mark.parametrize("lat", [2.0, 3.37, 1.5, 1.0])
+def test_lateral_cap_and_learned_limit_do_not_clamp_the_increase_away(lat):
+  # lat is min(learned, Curve Speed Lateral Cap). Above 2.0 (mapd's own 2.0 m/s^2) the rescale gives mapd's speed; below it
+  # the speed is lower. Either way the increase is applied on top, never eaten by the clamp.
+  for percent in (0, 10, 20):
+    c = csc(20.0, percent)
+    point = c._map_point(True, lat)
+    base = map_curve_cap(20.0, lat)
+    assert point[0] == pytest.approx(base * (1.0 + percent / 100.0))
+    assert point[1] == pytest.approx(20.0)
+
+
+def test_lateral_accel_grows_with_the_square_of_the_increase():
+  k = 2.0 / 20.0 ** 2                      # a curve mapd reports at 20 m/s with its 2.0 m/s^2
+  for percent, ratio in ((0, 1.0), (10, 1.21), (20, 1.44)):
+    v = map_curve_cap(20.0, 2.0) * P.curve_target_speed_scale(percent)
+    assert v * v * k == pytest.approx(2.0 * ratio)
+    assert v * v * k / G == pytest.approx(2.0 * ratio / G)   # 0.20 g, 0.25 g, 0.29 g
+
+
+def test_cruising_speed_floor_still_applies():
+  c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
+  c.map_scale = P.curve_target_speed_scale(20)
+  c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 4.0))
+  assert c._map_point(True, 1.0)[0] == pytest.approx(max(CRUISING_SPEED, map_curve_cap(4.0, 1.0) * 1.2))
+
+
+def test_vision_points_are_not_raised():
+  n = 33
+  t = np.linspace(0.0, 10.0, n)
+  x, v, yaw = 25.0 * t, np.full(n, 25.0), np.full(n, 0.12)
+  d0, vc0 = P.vision_curve_points(x, v, yaw, t, 2.0)
+  a = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
+  for percent in (0, 10, 20):
+    a.map_scale = P.curve_target_speed_scale(percent)
+    d, vc = P.vision_curve_points(x, v, yaw, t, 2.0)
+    assert np.array_equal(d, d0) and np.array_equal(vc, vc0)
+
+
+def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged():
+  reqs = {}
+  for percent in (0, 10, 20):
+    c = csc(15.0, percent)
+    lo = 0.0
+    for _ in range(60):
+      step(c)
+      lo = min(lo, c.a_curve)
+      assert c.a_curve >= P.A_MIN - 1e-9          # Curve Braking Limit unchanged
+    reqs[percent] = lo
+  assert reqs[0] <= reqs[10] <= reqs[20] <= 0.0      # a higher curve speed asks for the same or gentler braking
+  assert P.A_MIN == pytest.approx(-1.2) and P.ONSET_JERK == pytest.approx(1.5) and P.RELEASE_JERK == pytest.approx(1.2)
+
+
+def test_curve_off_or_map_off_unchanged_by_the_increase():
+  for vals in ({"map_curve": False}, {"engine": False}, {"csc": False}):
+    for percent in (0, 20):
+      c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store(**vals))
+      c.map_scale = P.curve_target_speed_scale(percent)
+      c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 12.0))
+      assert step(c) == pytest.approx(30.0) and c.map_cap == 0.0
+
+
+def test_help_entry_plain_ascii():
+  from openpilot.selfdrive.ui.bogpilot.tesla_start_values import tuning_help
+  title, what, when, note, default, rng = tuning_help("CurveTargetSpeedIncrease")
+  assert title == "Increase Curve Target Speed" and default == "10 %" and rng == "0 % to 20 %"
+  for s in (title, what, when, note):
+    assert s.isascii() and "?" not in s
+  assert "21 %" in note and "44 %" in note and "Map Curve Speed" in note

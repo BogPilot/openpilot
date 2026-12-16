@@ -53,7 +53,7 @@ def set_level(root, level, confirmed=True):
 
 # ---------------------------------------------------------------- table
 def test_table_shape():
-  assert len(tt.KEYS) == len(set(tt.KEYS)) == 23
+  assert len(tt.KEYS) == len(set(tt.KEYS)) == 24
   for r in tt.ROWS:
     assert r.lo <= r.shipped <= r.hi, r.key
     assert r.step > 0 and r.cars and set(r.cars) <= set(tt.ALL)
@@ -231,7 +231,7 @@ def test_menu_registration():
   pill = next(p for p in vehicle.pills if p.key == "tesla_tuning")
   assert pill.title == "Tesla Tuning" and [pg.key for pg in pill.pages] == ["tesla_tuning"] and pill.visible is menu.pill_visible
   page = next(pg for pg in working_pages()["vehicle"] if pg.key == "tesla_tuning")
-  assert page.controls == menu.controls() and len(page.controls) == 23
+  assert page.controls == menu.controls() and len(page.controls) == 24
 
 
 @pytest.fixture

@@ -72,7 +72,8 @@ def test_map_only_curve_brakes_in_the_planner(monkeypatch):
     rows.append((s, v, cs.a_curve, cs.controlling, cs.map_cap))
   assert any(r[4] > 0 for r in rows) and any(r[3] for r in rows)
   assert min(r[2] for r in rows) < -0.3
-  assert next(v for s, v, *_ in rows if s >= 445.0) <= 12.0 + 1.0
+  # mapd's 12 m/s raised by Increase Curve Target Speed (shipped 10 %): the car reaches the raised map speed
+  assert next(v for s, v, *_ in rows if s >= 445.0) <= 12.0 * cs.map_scale + 1.0
 
 
 def test_action_delay_comes_from_the_planner(monkeypatch):
