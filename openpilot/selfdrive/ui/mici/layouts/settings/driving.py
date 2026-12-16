@@ -15,8 +15,8 @@ class DrivingLayoutMici(NavScroller):
 
     self._personality_toggle = BigMultiParamToggle("driving personality", "LongitudinalPersonality", ["aggressive", "standard", "relaxed"],
                                                    description="Standard is recommended.\n" +
-                                                               "Aggressive follows closer, with firmer gas and braking.\n" +
-                                                               "Relaxed follows at the same distance as Standard, with gentler acceleration.\n" +
+                                                               "Aggressive follows lead cars closer, with firmer gas and braking.\n" +
+                                                               "Relaxed stays further away from lead cars.\n" +
                                                                "Use the steering wheel distance button on supported cars.")
     # openpilot 1.0's Initial Max Speed row is not built: BogPilot's set-speed logic (Pre-AP set limit, from-stop, restore, AP1
     # cluster floor) still decides the engage speed and nothing reads InitialCruiseSpeedKph yet. See SIDE_BY_SIDE_SET_SPEED.md.
