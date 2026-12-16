@@ -216,3 +216,6 @@ def test_op10_no_lfs_upload_client_or_live_stream_processes():
   src = (OP / "system/manager/process_config.py").read_text()
   for name in ("manage_athenad", "uploader", "webrtcd", "livestream", "IsLiveStreaming"):
     assert name not in src, name
+  # 1.0 removed the messaging bridge (zmq, network) and the modem process; neither comes back here
+  for name in ('"bridge"', '"modem"', "cereal/messaging", "hardware.comma.modem"):
+    assert name not in src, name
