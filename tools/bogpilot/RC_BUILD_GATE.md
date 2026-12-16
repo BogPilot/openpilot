@@ -32,7 +32,7 @@ never a stall signal. Do not build in/fill the frozen Git checkout with outputs.
 Artifact manifest is EXACT packaging track's schema 1:
 
 ```json
-{"schema":1,"candidate_sha":"FULL40","agnos_version":"19.9","architecture":"aarch64","artifacts":[{"path":"relative/path","sha256":"HEX64","size":123,"mode":"0755","format":"elf-aarch64"}]}
+{"schema":1,"candidate_sha":"FULL40","agnos_version":"20.8","architecture":"aarch64","artifacts":[{"path":"relative/path","sha256":"HEX64","size":123,"mode":"0755","format":"elf-aarch64"}]}
 ```
 
 `data`/`0644` and package format `elf-arm` are also supported. ARM32 ELF32
@@ -65,7 +65,7 @@ final source with a source-prefixed log and truthful outcome; never relabel old
 results. Static gate's ordinary output is not a native build/import proof.
 
 Build receipt additionally requires `kind:"full_scons"`, `targets:[]`,
-`exit_code:0`, `environment:"agnos:19.9-build/aarch64"`, and hashed log containing
+`exit_code:0`, `environment:"agnos:20.8-build/aarch64"`, and hashed log containing
 `scons: done building targets.` at its end. Imports receipt requires
 `modules:{EVERY_DECLARED_PYTHON_OR_DAEMON_MODULE:"pass"}`, `daemons_started:false`.
 AST service inventory in the report enumerates exact required modules. Missing or
@@ -99,8 +99,8 @@ compiles the shm `visionbuf.cc`; the comma's camera driver can only import ION d
    the agreed session, release only if it is still yours, in an EXIT trap.
    This tool itself NEVER reads/writes global locks or changes VM state.
 4. NEW isolated VM source tree from exact archive + generated firmware manifest;
-   matching existing dependency environment. Inside `agnos:19.9-build`, use device
-   build configuration (`/AGNOS` present); verify `/VERSION`=19.9 and uname=aarch64.
+   matching existing dependency environment. Inside `agnos:20.8-build`, use device
+   build configuration (`/AGNOS` present); verify `/VERSION`=20.8 and uname=aarch64.
    Existing DEBUG/ALLOW_DEBUG/signing policy unchanged. Full system build ONCE:
 
 ```bash

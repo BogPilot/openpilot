@@ -36,7 +36,7 @@ installer.bogpilot.app/bogpilot-tesla
 ## Hardware assumptions
 
 - Device: **comma 3X**
-- OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`)
+- OS: **AGNOS 20.8** (see `launch_env.sh`: `AGNOS_VERSION="20.8"`)
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit

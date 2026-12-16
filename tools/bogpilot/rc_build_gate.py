@@ -204,7 +204,7 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
         subprocess.run(["bash", "-n", str(p)], check=True, capture_output=True, timeout=10)
       else:
         ast.parse(p.read_text())
-    require('AGNOS_VERSION="19.9"' in (root / "launch_env.sh").read_text(), "wrong launch AGNOS")
+    require('AGNOS_VERSION="20.8"' in (root / "launch_env.sh").read_text(), "wrong launch AGNOS")
     return {"syntax_only": True, "executed_launchers": False, "checked": list(LAUNCHERS)}
   gate.check("launcher_permissions_and_syntax", launchers)
 
@@ -233,7 +233,7 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
   def artifacts():
     require(manifest is not None and artifact_root is not None, "final artifact manifest absent")
     require(manifest["schema"] == 1 and manifest["candidate_sha"] == candidate, "stale artifact identity")
-    require(manifest["agnos_version"] == "19.9" and manifest["architecture"] == "aarch64", "wrong native environment")
+    require(manifest["agnos_version"] == "20.8" and manifest["architecture"] == "aarch64", "wrong native environment")
     records = manifest["artifacts"]
     require(isinstance(records, list) and bool(records) and bool(native), "empty artifact inventory")
     seen = set()
@@ -280,7 +280,7 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
       verify_bound_log(evidence_root, log, candidate)
     if name == "build":
       require(item["kind"] == "full_scons" and item["exit_code"] == 0 and item["targets"] == [], "not full successful build")
-      require(item["environment"] == "agnos:19.9-build/aarch64", "wrong build environment")
+      require(item["environment"] == "agnos:20.8-build/aarch64", "wrong build environment")
       completed = False
       for record in item["logs"]:
         p = safe_path(evidence_root, record["path"])
