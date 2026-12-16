@@ -18,6 +18,12 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import (
 )
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
 
+@pytest.fixture(autouse=True)
+def gate_toggle_on(monkeypatch):
+  """These tests cover the gate itself: the AP1 Throttle Gate toggle (AP1ThrottleGate, default off) is on."""
+  monkeypatch.setattr(LongitudinalPlanner, "_throttle_gate_toggle", lambda self: bool(self.ap1_throttle_gate_car))
+
+
 V = 20.0       # well above 2 * MIN_ALLOW_THROTTLE_SPEED: the coast limit is fully applied
 V_SET = 30.0   # far above V: the cruise limit is the max-accel cap
 

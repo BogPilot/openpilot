@@ -42,6 +42,8 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   # Standstill Tap Speed in m/s (15 mph = 6.7056). Replaces AP1TapFromZeroMph (whole mph), which is no longer
   # registered; system/bogpilot/legacy_migration.migrate_tap_from_zero_ms carries a saved mph value over before clear_all.
   "AP1TapFromZeroMs": ("PERSISTENT", "FLOAT", "6.7056", 1, "6.7056"),
+  # AP1 throttle gate (opendbc tesla_ap1/throttle_gate.py): OFF by default (new key, so fresh installs and upgrades both start off).
+  "AP1ThrottleGate": ("PERSISTENT", "BOOL", "0", 2, "0"),
   "AccelerationPath": ("PERSISTENT", "BOOL", "1", 2, "0"),
   "AccelerationProfile": ("PERSISTENT", "INT", "2", 0, "0"),
   "AdaptiveAccelLead": ("PERSISTENT", "BOOL", "1", 2, "0"),

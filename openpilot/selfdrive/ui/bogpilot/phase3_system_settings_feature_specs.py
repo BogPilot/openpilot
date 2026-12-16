@@ -35,6 +35,15 @@ FEATURE_SPECS = json.loads(r'''{
     "title": "Standstill Tap Speed",
     "type": "FLOAT"
   },
+  "AP1ThrottleGate": {
+    "declared_default": "0",
+    "max": null,
+    "min": null,
+    "source": "BOGPILOT_PARAMS",
+    "step": null,
+    "title": "AP1 Throttle Gate",
+    "type": "BOOL"
+  },
   "AccelerationPath": {
     "declared_default": "1",
     "max": null,

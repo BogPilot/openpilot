@@ -39,6 +39,9 @@ REF.update(REQUESTED_AP1_TAP_FROM_ZERO)
 # Lead-aware accel cap for the legacy Teslas (NAP-style Adaptive Accel Limits): ON by default, Standard level, stock "0".
 REQUESTED_ADAPTIVE_ACCEL_LEAD = {"AdaptiveAccelLead": ["1", 2, "0"]}
 REF.update(REQUESTED_ADAPTIVE_ACCEL_LEAD)
+# AP1 throttle gate behind a toggle: new in this branch, OFF by default, Standard level.
+REQUESTED_AP1_THROTTLE_GATE = {"AP1ThrottleGate": ["0", 2, "0"]}
+REF.update(REQUESTED_AP1_THROTTLE_GATE)
 # mapd v2 (map curve speed preview for CSC, live speed limits during downloads): both new, ON by default.
 REQUESTED_MAPD_V2 = {"CSCMapCurvature": ["1", 2, "0"], "MapdV2": ["1", 0, "0"]}
 REF.update(REQUESTED_MAPD_V2)

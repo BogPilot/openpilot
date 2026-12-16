@@ -46,6 +46,7 @@
     "RegenLimitVolume"
   ],
   "setting_keys": [
+    "AP1ThrottleGate",
     "AccelerationPath",
     "AccelerationProfile",
     "AdaptiveAccelLead",

@@ -69,4 +69,5 @@ def test_same_row_on_every_legacy_tesla_no_preap_only_gate(platform):
   row = [r for r in c.rows() if r.key == KEY]
   assert len(row) == 1 and row[0].title == "Adaptive Accel Near Lead"
   ref, _ = controller("TESLA_PREAP_MODELS")
-  assert [r.key for r in c.rows()] == [r.key for r in ref.rows()]
+  # the same rows on every legacy Tesla, apart from the AP1 Throttle Gate row (AP1 S / X with openpilot longitudinal only)
+  assert [r.key for r in c.rows() if r.key != "AP1ThrottleGate"] == [r.key for r in ref.rows()]

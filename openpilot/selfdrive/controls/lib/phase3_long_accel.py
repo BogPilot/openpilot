@@ -20,7 +20,8 @@ CEM_ACK = "Phase3CEMEnabled"
 STOP_ACCEL_ACK = "Phase3StopAccelEnabled"
 STOPPING_RATE_ACK = "Phase3StoppingRateEnabled"
 ROW_ACKS = {"StopAccel": STOP_ACCEL_ACK, "StoppingDecelRate": STOPPING_RATE_ACK}
-PROFILE_KEYS = ("LongitudinalTune", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead")
+PROFILE_KEYS = ("LongitudinalTune", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
+                "AP1ThrottleGate")
 # CSCMapCurvature (Map Curve Speed) is its own Gas / Brake row next to Curve Speed Control, outside this group: writing it
 # never adopts the Longitudinal Tuning profiles.
 # CSCTeslaSmoothing stays registered (saved values, backups, resets) but has no row or consumer: the curve speed planner

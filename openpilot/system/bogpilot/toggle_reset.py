@@ -22,6 +22,7 @@ REQUEST_KEY = "DoToggleResetStock"
 # Reviewed settings ownership snapshot: additions to the registry are NOT reset
 # automatically. Auth, identity, learned calibration and runtime data excluded.
 RESET_KEYS = frozenset("""
+AP1ThrottleGate
 AccelerationPath
 AccelerationProfile
 AdaptiveAccelLead

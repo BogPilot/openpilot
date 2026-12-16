@@ -8,6 +8,7 @@ always empty defaults.
 """
 
 DEFAULT_ROWS: tuple[tuple[str, str, int, str], ...] = (
+  ('AP1ThrottleGate', '0', 2, '0'),
   ('AccelerationPath', '1', 2, '0'),
   ('AccelerationProfile', '2', 0, '0'),
   ('AdaptiveAccelLead', '1', 2, '0'),

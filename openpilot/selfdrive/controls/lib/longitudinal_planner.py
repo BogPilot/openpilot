@@ -37,6 +37,7 @@ A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MIN = -1.2
+AP1_THROTTLE_GATE_KEY = "AP1ThrottleGate"   # Settings > Gas / Brake > Longitudinal Tuning > AP1 Throttle Gate (default off)
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
 MIN_ALLOW_THROTTLE_SPEED = 2.5
@@ -126,9 +127,13 @@ class LongitudinalPlanner:
     self.automatic_speed = automatic_speed(CP)
     self.experimental = self.automatic_speed
     self.allow_throttle = True
-    # AP1 allowThrottle smoothing (tesla_ap1/throttle_gate.py): Model S, and Model X with openpilot longitudinal; None otherwise.
+    # AP1 allowThrottle smoothing (tesla_ap1/throttle_gate.py): Model S, and Model X with openpilot longitudinal, only while the
+    # AP1 Throttle Gate toggle (AP1ThrottleGate, default off) and Longitudinal Tuning are on; None otherwise (stock 0/1 cut).
     self.throttle_cut = 0.0
-    self.ap1_throttle_gate = ap1_throttle_gate_for(CP.carFingerprint, bool(getattr(CP, "openpilotLongitudinalControl", False)))
+    self.ap1_throttle_gate_car = ap1_throttle_gate_for(CP.carFingerprint, bool(getattr(CP, "openpilotLongitudinalControl", False))) is not None
+    self.ap1_throttle_gate = None
+    self._throttle_gate_on = None
+    self._update_throttle_gate()
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -236,6 +241,7 @@ class LongitudinalPlanner:
     throttle_probs = sm['modelV2'].meta.disengagePredictions.gasPressProbs
     throttle_prob = throttle_probs[1] if len(throttle_probs) > 1 else 1.0
     raw_allow_throttle = throttle_prob > ALLOW_THROTTLE_THRESHOLD or v_ego <= MIN_ALLOW_THROTTLE_SPEED
+    self._update_throttle_gate()
     if self.ap1_throttle_gate is not None:
       # AP1: 0..1 cut fraction instead of a 0/1 step. Follows the raw flag at creep speed and while not engaged.
       self.throttle_cut = self.ap1_throttle_gate.update(raw_allow_throttle, low_speed=v_ego <= MIN_ALLOW_THROTTLE_SPEED,
@@ -349,6 +355,28 @@ class LongitudinalPlanner:
       cr.reset()
       return a_target
     return min(a_target, out)
+
+  def _throttle_gate_toggle(self):
+    """AP1 Throttle Gate and Longitudinal Tuning both on (Gas/Brake store, cached about 1 s). False on any error."""
+    if not self.ap1_throttle_gate_car or self.long_accel is None:
+      return False
+    try:
+      store = self.long_accel.store
+      return bool(store.toggle_bool(AP1_THROTTLE_GATE_KEY)) and bool(store.toggle_bool("LongitudinalTune"))
+    except Exception:
+      return False
+
+  def _update_throttle_gate(self):
+    """Build the AP1 throttle gate when the toggle turns on, drop it (stock 0/1 cut) when it turns off."""
+    on = self._throttle_gate_toggle()
+    if on == self._throttle_gate_on:
+      return
+    self._throttle_gate_on = on
+    if on:
+      self.ap1_throttle_gate = ap1_throttle_gate_for(self.CP.carFingerprint, bool(getattr(self.CP, "openpilotLongitudinalControl", False)))
+    else:
+      self.ap1_throttle_gate = None
+      self.throttle_cut = 0.0
 
   def _slc_floor(self, sm, v_cruise, v_cruise_slc):
     """SLC_SLOWDOWN_FLOOR_MS2 while the Speed Limit Controller alone sets the speed (no forced slowdown, and no curve or Force

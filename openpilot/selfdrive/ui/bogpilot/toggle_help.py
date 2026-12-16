@@ -526,6 +526,11 @@ _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
      default="On on the AP1 Model S, AP1 Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")
+_add("AP1ThrottleGate", "AP1 Throttle Gate",
+     "Smooths the driving model's \"no throttle\" hint on the AP1 Model S and AP1 Model X. When the model says no throttle, the most the set speed may accelerate eases down toward coasting over about 0.4 s instead of in one step, and comes back over a few seconds. Off, the hint cuts in and out at once, as in stock openpilot.",
+     when="Turn it on if acceleration surges and drops quickly while cruising. Leave it off to drive the new openpilot 1.0 model without it.",
+     note="Only limits acceleration toward the set speed. Braking, leads and the following distance are not affected. Takes effect within a second. " + _GB,
+     default="Off", default_param="AP1ThrottleGate")
 _add("CurveSpeedController", "Curve Speed Control",
      "Slows the car before a curve so it is already at a comfortable cornering speed when the turn starts. It reads curves "
      "from the camera and, with Map Curve Speed on, from the downloaded maps, and uses the lower of your learned cornering "

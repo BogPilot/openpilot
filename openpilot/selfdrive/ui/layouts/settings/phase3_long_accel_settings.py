@@ -48,6 +48,8 @@ HISTORICAL_DESCRIPTIONS = {'AdvancedLongitudinalTune': '<b>Advanced acceleration
                       'adding extra power when taking off from a stop.',
  'AdaptiveAccelLead': '<b>Gentler acceleration when close behind a lead car</b> to stop the car lunging at a slower vehicle '
                       'and then braking. Only limits acceleration; braking is not affected.',
+ 'AP1ThrottleGate': '<b>Smooth the driving model\'s "no throttle" hint</b> on the AP1 Model S and AP1 Model X, so '
+                    'acceleration eases toward coasting instead of cutting in and out. Off by default.',
  'StopAccel': '<b>The acceleration openpilot commands to hold a stop.</b> More negative brakes harder; the '
               'current tree default is kept until you change it. Cannot be set above -0.5 m/s^2.',
  'StoppingDecelRate': '<b>How quickly the braking command ramps toward Stop Acceleration</b> while stopping. '
@@ -84,6 +86,7 @@ ROWS = (
   Row("DecelerationProfile", "Deceleration Profile", "choice", choices=("Standard", "Eco", "Eco+")),
   Row("HumanAcceleration", "Human-Like Acceleration"),
   Row("AdaptiveAccelLead", "Adaptive Accel Near Lead"),
+  Row("AP1ThrottleGate", "AP1 Throttle Gate"),
   Row("CESpeed", "Below", "number", low=0, high=99, unit=" mph"),
   Row("CESpeedLead", "With Lead", "number", low=0, high=99, unit=" mph"),
   Row("CECurves", "Curve Detected Ahead"),
@@ -108,7 +111,7 @@ GROUPS = {
   "advanced": ("AdvancedLongitudinalTune", "Advanced Longitudinal Tuning", ADVANCED_ACK,
                ("LongitudinalActuatorDelay", "MaxDesiredAcceleration", "StopAccel", "StoppingDecelRate")),
   "profiles": ("LongitudinalTune", "Longitudinal Tuning", PROFILE_ACK,
-               ("AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead")),
+               ("AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead", "AP1ThrottleGate")),
   "conditional": ("ConditionalExperimental", "Conditional Experimental Mode", CEM_ACK,
                   tuple(r.key for r in ROWS[[r.key for r in ROWS].index("CESpeed"):])),
 }
@@ -191,10 +194,21 @@ class SettingsController:
         continue
       if key == "AdaptiveAccelLead" and not profiles_default_on(self.platform()):
         continue  # only the legacy Teslas have a consumer: no inert row on any other car (or before the car is known)
+      if key == "AP1ThrottleGate" and not self.throttle_gate_car():
+        continue  # the gate exists only on the AP1 Model S, and the AP1 Model X with openpilot longitudinal
       if row.capability and not self.enabled(row):
         continue  # no consumer-less rows: hidden until its real producer is connected (saved value kept)
       out.append(row)
     return out
+
+  def throttle_gate_car(self):
+    """AP1 Model S, or AP1 Model X with openpilot longitudinal: the cars the planner's throttle gate is built for."""
+    from opendbc.car.tesla_ap1.throttle_gate import ap1_throttle_gate_for
+    try:
+      op_long = bool(getattr(self.cp, "openpilotLongitudinalControl", False))
+    except Exception:
+      op_long = False
+    return ap1_throttle_gate_for(self.platform(), op_long) is not None
 
   def enabled(self, row):
     return not row.capability or bool(getattr(self.capabilities, row.capability))
