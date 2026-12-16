@@ -77,7 +77,8 @@ what you can do without SSH, because SSH cannot be turned on before the install 
 - "AGNOS update did not finish" (no swap was tried): a power-cycle runs the update again; flash.comma.ai goes back to
   stock instead.
 
-On some AGNOS versions the screen cannot be drawn (it needs PyQt5 or pyray) and stays on the stock "Update failed"
+On some AGNOS versions the screen cannot be drawn (it needs pyray, or PyQt5 when pyray is missing; stock AGNOS 12.8 has
+pyray and no PyQt5, so it uses pyray, as comma's own setup screen does) and stays on the stock "Update failed"
 screen or the plain background; then the steps below still apply. The full hold message is also in the logs
 (`/tmp/launch_log` and `/data/log/agnos_c3_updater_failed_*.log`). If you already had SSH on, send the logs in step 6
 first. Details, including the steps that need SSH:

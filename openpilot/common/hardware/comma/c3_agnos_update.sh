@@ -19,35 +19,35 @@ SWAP_MARKER="${C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" > /dev/null && pwd)"
 HOLD_SCREEN="${C3_AGNOS_HOLD_SCREEN:-$DIR/c3_hold_screen.py}"
 
-# Start the hold screen once, picked the way the updater wrapper picks the update screen: weston running -> PyQt5 as a
-# Wayland client; else pyray -> raylib (the updater_magic display path); else PyQt5. It only draws text (no buttons,
-# no reboot, no retry) and leaves when this script is gone. If it cannot start, the hold goes on with the logs only.
+# Start the hold screen once. raylib comes first, with or without weston: stock AGNOS 12.8 (weston) has no PyQt5, and its
+# python3 (/usr/local/venv) has a pyray built as a Wayland client; comma's own /usr/comma/setup and /usr/comma/reset on
+# 12.8 are raylib apps drawn under weston. On AGNOS 14 and newer pyray is the updater_magic display path. PyQt5 (a
+# Wayland client under weston) is only the fallback when pyray does not import; else the logs only. It only draws text
+# (no buttons, no reboot, no retry) and leaves when this script is gone. If it cannot start, the hold goes on with the
+# logs only. C3_HOLD_SCREEN_WESTON tells the screen whether weston-ready was active.
 start_hold_screen() {
-  local kind="$1" screen_log="$2" backend=""
+  local kind="$1" screen_log="$2" backend="" weston=0
   if [ ! -f "$HOLD_SCREEN" ]; then
     echo "hold screen: $HOLD_SCREEN not found, the hold message is in the logs only"
     return 0
   fi
   if command -v systemctl > /dev/null 2>&1 && systemctl is-active --quiet weston-ready; then
-    if python3 -c "import PyQt5.QtWidgets" > /dev/null 2>&1; then
-      backend="qt"
-    fi
+    weston=1
   fi
-  if [ -z "$backend" ] && python3 -c "import pyray" > /dev/null 2>&1; then
+  if python3 -c "import pyray" > /dev/null 2>&1; then
     backend="raylib"
-  fi
-  if [ -z "$backend" ] && python3 -c "import PyQt5.QtWidgets" > /dev/null 2>&1; then
+  elif python3 -c "import PyQt5.QtWidgets" > /dev/null 2>&1; then
     backend="qt"
   fi
   if [ -z "$backend" ]; then
-    echo "hold screen: neither PyQt5 nor pyray imports, the hold message is in the logs only"
+    echo "hold screen: neither pyray nor PyQt5 imports, the hold message is in the logs only"
     return 0
   fi
   if ! { : >> "$screen_log"; } 2> /dev/null; then
     screen_log=/dev/null
   fi
-  python3 "$HOLD_SCREEN" "$backend" "$kind" >> "$screen_log" 2>&1 < /dev/null &
-  echo "hold screen: started $backend ($kind), pid $!"
+  C3_HOLD_SCREEN_WESTON="$weston" python3 "$HOLD_SCREEN" "$backend" "$kind" >> "$screen_log" 2>&1 < /dev/null &
+  echo "hold screen: started $backend ($kind, weston=$weston), pid $!"
 }
 
 for ((i = 1; i <= MAX_TRIES; i++)); do

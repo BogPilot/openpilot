@@ -89,11 +89,17 @@ script and from the background updater (`updated.py` calls
    and a power-cycle runs the bounded updater again.
 3b. **Hold screen.** When it holds, `c3_agnos_update.sh` also starts
    `c3_hold_screen.py` once, because a tester on a first install has no SSH (SSH is
-   turned on from a menu the device never reaches during this hold). It is picked
-   the way the `updater` wrapper picks the update screen: weston running and PyQt5
-   imports, a PyQt5 Wayland client; else pyray imports, raylib (the
-   `updater_magic` display path); else PyQt5 imports, PyQt5. If none of them
-   imports, or the screen fails or exits, the hold goes on with the logs only. The
+   turned on from a menu the device never reaches during this hold). raylib comes
+   first, with or without weston: pyray imports, raylib; else PyQt5 imports, PyQt5
+   (a Wayland client under weston). Stock AGNOS 12.8 runs weston and has no PyQt5;
+   its `/usr/local/venv` pyray (raylib 5.5) is built as a Wayland client, and comma's
+   own `/usr/comma/setup` and `/usr/comma/reset` on 12.8 are raylib apps drawn under
+   weston too. On AGNOS 14 and newer pyray is the `updater_magic` display path
+   (display from `magic`, no weston). When `weston-ready` is active the script passes
+   `C3_HOLD_SCREEN_WESTON=1` and the raylib screen sets `XDG_RUNTIME_DIR=/var/tmp/weston`
+   only if it is not set already (`/etc/profile` on 12.8 sets the same); without weston
+   it sets nothing. If neither imports, or the screen fails or exits, the hold goes
+   on with the logs only. The
    screen only draws text: no buttons, no reboot, no retry, no flash access, and it
    leaves when `c3_agnos_update.sh` is gone. Its output goes to
    `agnos_c3_updater_failed_<UTC>_<pid>_screen.log`. It names only the steps a
@@ -106,10 +112,11 @@ script and from the background updater (`updated.py` calls
      again; to go back to stock instead, use flash.comma.ai from a computer with
      Chrome.
    It does not mention SSH, removing the record or a factory reset (Settings is not
-   reachable during the hold). Under weston it needs PyQt5; updater_weston is a
-   compiled binary that only shows "Update failed" and is not changed, so a weston
-   AGNOS without PyQt5 or pyray keeps the logs only. Rendered on a host (PyQt5
-   offscreen and a hidden raylib window); it has not been shown on a comma 3.
+   reachable during the hold). updater_weston is a compiled binary that only shows
+   "Update failed" and is not changed, so an AGNOS without pyray or PyQt5 keeps the
+   logs only. Rendered on a host (PyQt5 offscreen and a hidden raylib window); in a
+   stock 12.8 rootfs container the selection picks raylib and pyray imports, but it
+   has not been shown on a comma 3.
 4. **Inactive slot only.** The running slot comes from `abctl --boot_slot` and must
    be exactly `_a` or `_b`; it is re-read before `--set_unbootable`, before each
    partition and before `--set_active`. The running slot is never written or

@@ -308,8 +308,9 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   screen when it keeps failing. Stock comma 3 (`release-tici` `launch_chffrplus.sh`) does the same.
 - Our behavior: `agnos_init` calls `openpilot/common/hardware/comma/c3_agnos_update.sh`, which runs the updater at
   most 5 times (`C3_AGNOS_UPDATER_TRIES`), 10 s apart, logs each exit and the final failure under `/data/log`, then
-  holds without starting openpilot. When it holds it starts the hold screen `c3_hold_screen.py` once (PyQt5 Wayland
-  client when weston runs, else raylib when pyray imports, else PyQt5), which shows the way out a tester can take
+  holds without starting openpilot. When it holds it starts the hold screen `c3_hold_screen.py` once (raylib when pyray
+  imports, with or without weston, else PyQt5, a Wayland client under weston; stock AGNOS 12.8 has no PyQt5 and draws
+  its own `/usr/comma/setup` and `/usr/comma/reset` with raylib under weston), which shows the way out a tester can take
   without SSH (flash.comma.ai; a power-cycle when no swap was recorded). It only draws text; if it cannot start or
   exits, the hold goes on with the logs only. The updater it runs is the wrapper script `openpilot/common/hardware/comma/updater`
   (see "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)"), which picks `updater_weston` or `updater_magic`.
@@ -318,7 +319,9 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Why: a first-boot update that cannot run has to stop and leave a log instead of spinning; SSH stays up for diagnosis.
 - Safety-relevant: device bring-up only. Fails closed: no path from a failed update to starting openpilot.
 - Tests: `test_c3_agnos_update_sh.py` (try count, hold, log); `test_c3_hold_screen.py` (screen text, which screen is
-  picked, the hold holds when the screen fails, offscreen renders when PyQt5 or pyray is installed);
+  picked: pyray first with and without weston, PyQt5 only without pyray, logs only with neither; the hold holds when
+  the screen fails; `XDG_RUNTIME_DIR` is set for raylib only under weston; offscreen renders when PyQt5 or pyray is
+  installed);
   `tools/bogpilot/tests/test_c3_updater_wrapper.py` checks
   that the launch script hands the wrapper path to the loop.
 - Credits: written for this branch.

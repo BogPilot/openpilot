@@ -6,11 +6,14 @@ during this hold). It only draws text: it has no buttons, never touches the flas
 update again. If it fails to start or exits, the hold goes on as before.
 
 usage: c3_hold_screen.py <qt|raylib> <swap|update>
-  qt      PyQt5 (Wayland client under weston, the same setup as agnos_progress.py)
-  raylib  pyray, the display path of updater_magic (openpilot/system/ui/tici_updater.py) on AGNOS 14 and newer
+  raylib  pyray, picked first. Stock AGNOS 12.8 has no PyQt5; its /usr/local/venv pyray is built as a Wayland client
+          and draws under weston, as comma's own /usr/comma/setup and /usr/comma/reset do on 12.8. On AGNOS 14 and
+          newer it is the display path of updater_magic (openpilot/system/ui/tici_updater.py), without weston.
+  qt      PyQt5 (Wayland client under weston, the same setup as agnos_progress.py), only when pyray does not import
   swap    a swap attempt is recorded (/data/log/agnos_c3_swap_attempted exists)
   update  no swap attempt is recorded
 
+C3_HOLD_SCREEN_WESTON=1 is set by c3_agnos_update.sh when weston-ready is active.
 C3_HOLD_SCREEN_SCREENSHOT=<file.png> is a test hook: render once at 2160x1080, save the image and exit.
 """
 import os
@@ -114,6 +117,10 @@ def _wrap(rl, font, text, size, width):
 
 
 def run_raylib(kind, shot):
+  if os.environ.get("C3_HOLD_SCREEN_WESTON") == "1":
+    # the Wayland raylib of AGNOS 12.8 finds weston's socket here (/etc/profile sets the same); a value already set
+    # wins, and without weston (AGNOS 14 and newer, display from magic) nothing is set
+    os.environ.setdefault("XDG_RUNTIME_DIR", "/var/tmp/weston")
   import pyray as rl
 
   rl.set_trace_log_level(rl.TraceLogLevel.LOG_WARNING)

@@ -2,9 +2,12 @@
 import importlib.util
 import os
 import subprocess
+import sys
 import tempfile
 import time
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMA = os.path.dirname(HERE)
@@ -93,6 +96,7 @@ class TestHoldScreenLaunch(unittest.TestCase):
     bin_dir = os.path.join(d, "bin")
     os.mkdir(bin_dir)
     self.screen_calls = os.path.join(d, "screen_calls")
+    self.weston_env = os.path.join(d, "weston_env")
     with open(os.path.join(bin_dir, "systemctl"), "w") as f:
       f.write(f"#!/usr/bin/env bash\nexit {0 if weston else 3}\n")
     with open(os.path.join(bin_dir, "python3"), "w") as f:
@@ -105,6 +109,7 @@ class TestHoldScreenLaunch(unittest.TestCase):
               '  exit 1\n'
               'fi\n'
               f'echo "$@" >> "{self.screen_calls}"\n'
+              f'echo "w=$C3_HOLD_SCREEN_WESTON" >> "{self.weston_env}"\n'
               f'exit {screen_rc}\n')
     for name in ("systemctl", "python3"):
       os.chmod(os.path.join(bin_dir, name), 0o755)
@@ -136,30 +141,41 @@ class TestHoldScreenLaunch(unittest.TestCase):
     with open(self.screen_calls) as f:
       return [line.split() for line in f.read().splitlines()]
 
-  def test_weston_with_pyqt5_uses_qt(self):
-    r = self.run_script(weston=True, qt=True, pyray=True)
-    self.assertEqual(r.returncode, 1)
-    self.assertEqual(self.screen_args(), [[SCREEN, "qt", "update"]])
-    self.assertIn("hold screen: started qt (update)", r.stdout)
+  def weston_flags(self):
+    with open(self.weston_env) as f:
+      return f.read().split()
 
-  def test_weston_without_pyqt5_falls_to_pyray(self):
-    self.run_script(weston=True, qt=False, pyray=True)
-    self.assertEqual(self.screen_args(), [[SCREEN, "raylib", "update"]])
+  def test_weston_with_pyray_uses_raylib(self):
+    # stock AGNOS 12.8: weston, pyray in /usr/local/venv, no PyQt5; raylib wins even when PyQt5 is there too
+    for qt in (False, True):
+      r = self.run_script(weston=True, qt=qt, pyray=True)
+      self.assertEqual(r.returncode, 1)
+      self.assertEqual(self.screen_args(), [[SCREEN, "raylib", "update"]], qt)
+      self.assertEqual(self.weston_flags(), ["w=1"])
+      self.assertIn("hold screen: started raylib (update, weston=1)", r.stdout)
+
+  def test_weston_without_pyray_uses_pyqt5(self):
+    r = self.run_script(weston=True, qt=True, pyray=False)
+    self.assertEqual(self.screen_args(), [[SCREEN, "qt", "update"]])
+    self.assertEqual(self.weston_flags(), ["w=1"])
+    self.assertIn("hold screen: started qt (update, weston=1)", r.stdout)
 
   def test_no_weston_prefers_pyray(self):
     self.run_script(weston=False, qt=True, pyray=True, marker=True)
     self.assertEqual(self.screen_args(), [[SCREEN, "raylib", "swap"]])
+    self.assertEqual(self.weston_flags(), ["w=0"])
 
   def test_no_weston_no_pyray_uses_pyqt5(self):
     self.run_script(weston=False, qt=True, pyray=False, marker=True)
     self.assertEqual(self.screen_args(), [[SCREEN, "qt", "swap"]])
 
   def test_no_toolkit_keeps_logs_only(self):
-    r = self.run_script(weston=True, qt=False, pyray=False)
-    self.assertEqual(r.returncode, 1)
-    self.assertEqual(self.screen_args(), [])
-    self.assertIn("neither PyQt5 nor pyray imports, the hold message is in the logs only", r.stdout)
-    self.assertIn("did not finish after 3 tries", r.stdout)
+    for weston in (True, False):
+      r = self.run_script(weston=weston, qt=False, pyray=False)
+      self.assertEqual(r.returncode, 1)
+      self.assertEqual(self.screen_args(), [], weston)
+      self.assertIn("neither pyray nor PyQt5 imports, the hold message is in the logs only", r.stdout)
+      self.assertIn("did not finish after 3 tries", r.stdout)
 
   def test_missing_screen_keeps_logs_only(self):
     r = self.run_script(qt=True, screen=False)
@@ -168,18 +184,20 @@ class TestHoldScreenLaunch(unittest.TestCase):
     self.assertIn("not found, the hold message is in the logs only", r.stdout)
 
   def test_screen_failing_to_start_still_holds(self):
-    p = self.run_script(pyray=True, marker=True, screen_rc=1, hold=True)
-    try:
-      self.assertEqual(self.screen_args(), [[SCREEN, "raylib", "swap"]])
-      time.sleep(2)
-      self.assertIsNone(p.poll(), "the hold must go on when the screen exits")
-      with open(self.updater_calls) as f:
-        self.assertEqual(len(f.read().splitlines()), 3, "no retry after the hold starts")
-      self.assertEqual(len(self.screen_args()), 1, "the screen is started once")
-    finally:
-      p.kill()
-      p.wait(timeout=10)
-      p.stdout.close()
+    for weston, qt, pyray, backend in ((False, False, True, "raylib"), (True, True, True, "raylib"),
+                                       (True, True, False, "qt")):
+      p = self.run_script(weston=weston, qt=qt, pyray=pyray, marker=True, screen_rc=1, hold=True)
+      try:
+        self.assertEqual(self.screen_args(), [[SCREEN, backend, "swap"]], (weston, backend))
+        time.sleep(2)
+        self.assertIsNone(p.poll(), "the hold must go on when the screen exits")
+        with open(self.updater_calls) as f:
+          self.assertEqual(len(f.read().splitlines()), 3, "no retry after the hold starts")
+        self.assertEqual(len(self.screen_args()), 1, "the screen is started once")
+      finally:
+        p.kill()
+        p.wait(timeout=10)
+        p.stdout.close()
 
   def test_screen_log_next_to_the_failure_log(self):
     self.run_script(qt=True)
@@ -187,6 +205,39 @@ class TestHoldScreenLaunch(unittest.TestCase):
     names = sorted(os.listdir(self.log_dir))
     self.assertEqual(len(names), 2, names)
     self.assertTrue(names[0].endswith(".log") and names[1] == names[0][:-4] + "_screen.log", names)
+
+
+class _StopBeforeDrawing(Exception):
+  pass
+
+
+def _fake_pyray():
+  # stands in for pyray so run_raylib stops at its first raylib call, after the environment is set
+  mod = types.ModuleType("pyray")
+
+  def getattr_(name):
+    raise _StopBeforeDrawing(name)
+  mod.__getattr__ = getattr_
+  return mod
+
+
+class TestRaylibEnvironment(unittest.TestCase):
+  def run_raylib_env(self, env):
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch.dict(sys.modules, {"pyray": _fake_pyray()}):
+      with self.assertRaises(_StopBeforeDrawing):
+        hold.run_raylib("swap", None)
+      return os.environ.get("XDG_RUNTIME_DIR")
+
+  def test_weston_sets_the_weston_runtime_dir(self):
+    self.assertEqual(self.run_raylib_env({"C3_HOLD_SCREEN_WESTON": "1"}), "/var/tmp/weston")
+
+  def test_weston_keeps_a_runtime_dir_already_set(self):
+    self.assertEqual(self.run_raylib_env({"C3_HOLD_SCREEN_WESTON": "1", "XDG_RUNTIME_DIR": "/run/x"}), "/run/x")
+
+  def test_without_weston_nothing_is_set(self):
+    # AGNOS 14 and newer: no weston, raylib gets the display from magic
+    self.assertIsNone(self.run_raylib_env({"C3_HOLD_SCREEN_WESTON": "0"}))
+    self.assertIsNone(self.run_raylib_env({}))
 
 
 if __name__ == "__main__":
