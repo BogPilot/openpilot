@@ -1,19 +1,19 @@
-"""Stop hold (stop_hold.py): the release of a stop waits for 0.45 s of continuous launch request; it only delays."""
+"""Stop hold (stop_hold.py): the release of a stop waits for 0.35 s of continuous launch request; it only delays."""
 import numpy as np
 
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
 from openpilot.selfdrive.controls.lib.stop_hold import STOP_HOLD_S, StopHold
 
 DT = 0.05
-N = round(STOP_HOLD_S / DT)                 # 9 frames
+N = round(STOP_HOLD_S / DT)                 # 7 frames
 
 
 def feed(h, stops, v=0.0):
   return [h.update(v, s) for s in stops]
 
 
-def test_hold_is_0_45_s():
-  assert STOP_HOLD_S == 0.45 and StopHold(DT).frames == N == 9
+def test_hold_is_0_35_s():
+  assert STOP_HOLD_S == 0.35 and StopHold(DT).frames == N == 7
 
 
 def test_release_waits_for_the_hold_time():
