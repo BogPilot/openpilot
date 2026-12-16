@@ -86,7 +86,7 @@ class Controls:
     self.curvature = -self.VM.calc_curvature(steer_angle_without_offset, CS.vEgo, lp.roll)
 
     # Update Torque Params
-    if self.CP.lateralTuning.which() == 'torque':
+    if isinstance(self.LaC, LatControlTorque):
       torque_params = self.sm['lateralTorqueParameters']
       self.steering_tuning.update_torque(self.LaC, torque_params, self.sm.all_checks(['lateralTorqueParameters']))
 
