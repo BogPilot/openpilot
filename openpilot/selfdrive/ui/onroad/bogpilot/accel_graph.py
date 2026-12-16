@@ -64,7 +64,7 @@ class AccelGraph:
     grid = 2.0 if rng >= 3.0 else 1.0
     for v in (grid, -grid):
       line(px0, Y(v), px1, Y(v), 1.5, C(255, 255, 255, 22))
-      label = f"{v:+.0f}"
+      label = f"{v:+.0f}".replace("-", "\u2212")   # U+2212 minus sign
       draw_text(label, px1 - text_width(label, 18, W.REGULAR), Y(v) - 4 - DESCENT * 18 * 1.026, 18, C(255, 255, 255, 80), W.REGULAR)
     line(px0, Y(0), px1, Y(0), 1.5, C(255, 255, 255, 55))
 

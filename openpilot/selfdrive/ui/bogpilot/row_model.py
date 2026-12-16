@@ -26,7 +26,7 @@ UNSUPPORTED = "unsupported"
 KINDS = (TOGGLE, MANAGE_TOGGLE, BUTTON, CHOICE, STEPPER, DUAL, INFO)
 
 # Characters the font atlas holds besides printable ASCII (system/ui/lib/application.py EXTRA_FONT_CHARS). A comma 4
-# label with anything else would draw as '?'. U+2212 (real minus) is NOT in the atlas: values use ASCII '-', the
+# label with anything else would draw as '?'. U+2212 (real minus) is in the atlas since openpilot 1.0; the
 # adjuster's own minus / plus are drawn as shapes, never as glyphs.
 INDENT_MARK = "\u21b3 "           # "↳ ": rows the 3X indents under their parent switch
 MANAGE_CHILD_TITLE = "Customize"   # title of the MANAGE card under a switch + MANAGE row (the switch card has the row title)

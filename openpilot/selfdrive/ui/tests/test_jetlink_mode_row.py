@@ -83,7 +83,7 @@ class TestJetlinkModeRow(unittest.TestCase):
     self.put(0)
     panel = self.panel3x()
     action = panel._jetlink_mode.action_item
-    self.assertEqual([b() if callable(b) else b for b in action.buttons][::2], ["-", "+"])
+    self.assertEqual([b() if callable(b) else b for b in action.buttons][::2], ["\u2212", "+"])
     self.assertEqual(action.buttons[1](), "Off")
     self.assertFalse(hasattr(action, "get_state"))
 

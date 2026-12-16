@@ -151,7 +151,7 @@ def gated_multiple_button_item(title, description, buttons, selected_index: int,
   return ListItem(title=title, description=description, icon=icon, action_item=action)
 
 
-MINUS = "-"   # ASCII U+002D: the Inter atlas has no U+2212 (it renders as '?')
+MINUS = "\u2212"   # U+2212 minus sign (in the font atlas since openpilot 1.0: EXTRA_FONT_CHARS)
 PLUS = "+"
 STEP_BUTTON_WIDTH = 150
 HINT_FONT_SIZE = 28

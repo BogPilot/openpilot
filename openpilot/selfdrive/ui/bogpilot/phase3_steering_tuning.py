@@ -317,7 +317,7 @@ def make_layout(cp, store, offroad, on_change=None):
       toggle("PauseLateralOnSignal", "Turn Signal Only", "Only pause steering below the speed while a turn signal is on.")
       self.qol_reset = section_reset("QOLLateral", ("PauseLateralSpeed",), lambda k, default: must(e.write(k, int(default)), k),
                                      [pause_row], toggles=("PauseLateralOnSignal",))
-      add(attach_help(stepper(OVERRIDE_SENSITIVITY, "Override Sensitivity", lambda: e.hint(OVERRIDE_SENSITIVITY), "-", "+",
+      add(attach_help(stepper(OVERRIDE_SENSITIVITY, "Override Sensitivity", lambda: e.hint(OVERRIDE_SENSITIVITY), "\u2212", "+",
                               lambda: e.step(OVERRIDE_SENSITIVITY, -1), lambda: e.step(OVERRIDE_SENSITIVITY, 1)),
                       OVERRIDE_SENSITIVITY,
                       key_fn=lambda: override_sensitivity_help_key(None if e.cp is None else e.cp.carFingerprint)), OVERRIDE_SENSITIVITY)

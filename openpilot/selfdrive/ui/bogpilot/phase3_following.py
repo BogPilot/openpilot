@@ -340,7 +340,7 @@ def build_items(editor, store, CP, section=None, confirm=None, request_confirm=N
       raise PermissionError(f"{key} was not reset")
 
   def stepper(row):
-    # One row: [minus] [value] [plus]. Minus is ASCII "-" (the Inter atlas has no U+2212).
+    # One row: [minus] [value] [plus]. Minus is U+2212 (in the font atlas since openpilot 1.0).
     # Grey "default: X" under the value; the value is outlined when it is not the default.
     k = row.key
     item = gated_value_step_item(row.title, row.desc + "<br><br>" + APPLIES,

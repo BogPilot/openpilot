@@ -40,21 +40,20 @@ class NoWindow(unittest.TestCase):
 
 
 class TestLayout(NoWindow):
-  def test_minus_value_plus_with_ascii_minus(self):
+  def test_minus_value_plus_with_real_minus(self):
     item = gated_value_step_item("t", "d", "5", enabled=True)
     self.assertIsInstance(item, ListItem)
     a = item.action_item
     self.assertIsInstance(a, GatedValueStepAction)
     self.assertIsInstance(a, GatedMultipleButtonAction)
-    self.assertEqual(a.buttons, ["-", "5", "+"])
-    self.assertEqual(MINUS, "\u002d")
-    self.assertNotIn("\u2212", "".join(str(b) for b in a.buttons))
+    self.assertEqual(a.buttons, ["\u2212", "5", "+"])
+    self.assertEqual(MINUS, "\u2212")                     # U+2212 minus sign (in the font atlas since openpilot 1.0)
     self.assertEqual(a.value_index, 1)
     self.assertEqual(a.button_width, 150)
 
   def test_optional_leading_slot(self):
     a = gated_value_step_item("t", "d", lambda: "Auto", leading=["Mute"], enabled=True).action_item
-    self.assertEqual([b if isinstance(b, str) else b() for b in a.buttons], ["Mute", "-", "Auto", "+"])
+    self.assertEqual([b if isinstance(b, str) else b() for b in a.buttons], ["Mute", "\u2212", "Auto", "+"])
     self.assertEqual(a.value_index, 2)
 
   def test_per_button_callbacks_and_value_ignores_taps(self):

@@ -54,7 +54,7 @@ class TestPreApRadarFlipOffset(unittest.TestCase):
     self.assertEqual([self.model.step_radar_offset(1) for _ in range(3)], [1.0, 1.0, 1.0])
     preap_params.set_float(PreApParamKeys.RADAR_OFFSET, -0.99)
     self.assertEqual([self.model.step_radar_offset(-1) for _ in range(3)], [-1.0, -1.0, -1.0])
-    self.assertEqual(self.model.radar_offset_text(), "-1.00 m")
+    self.assertEqual(self.model.radar_offset_text(), "\u22121.00 m")
 
   def test_stored_out_of_range_or_off_grid_value_steps_on_the_hundredths_grid(self):
     preap_params.set_float(PreApParamKeys.RADAR_OFFSET, 5.0)       # read clamped to 1.00, plus can not leave the range
@@ -71,15 +71,14 @@ class TestPreApRadarFlipOffset(unittest.TestCase):
     self.assertEqual((self.pdir / RADAR_OFFSET).read_text(), "-0.37")
     self.assertEqual(self.model.radar_offset(), -0.37)
 
-  def test_text_has_two_decimals_unit_and_ascii_minus(self):
+  def test_text_has_two_decimals_unit_and_the_minus_sign(self):
     self.assertEqual(self.model.radar_offset_text(), "0.00 m")
     preap_params.set_float(PreApParamKeys.RADAR_OFFSET, 0.1)
     self.assertEqual(self.model.radar_offset_text(), "0.10 m")
     preap_params.set_float(PreApParamKeys.RADAR_OFFSET, -0.05)
     text = self.model.radar_offset_text()
-    self.assertEqual(text, "-0.05 m")
-    self.assertTrue(text.isascii())                       # no U+2212: it can render as ? in the UI font
-    self.assertEqual((RADAR_OFFSET_MINUS, RADAR_OFFSET_PLUS), ("-", "+"))
+    self.assertEqual(text, "\u22120.05 m")                 # U+2212 minus sign (in the font atlas since openpilot 1.0)
+    self.assertEqual((RADAR_OFFSET_MINUS, RADAR_OFFSET_PLUS), ("\u2212", "+"))
     from openpilot.selfdrive.ui.bogpilot.phase2_sounds import MINUS_GLYPH, PLUS_GLYPH
     self.assertEqual((RADAR_OFFSET_MINUS, RADAR_OFFSET_PLUS), (MINUS_GLYPH, PLUS_GLYPH))   # same glyphs as the Alert Volume rows
 

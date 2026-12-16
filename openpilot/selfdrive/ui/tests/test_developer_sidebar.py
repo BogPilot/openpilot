@@ -105,7 +105,7 @@ class TestTracker(unittest.TestCase):
     v = L.Tracker(Clock()).update(inputs(lateral_delay=0.123456789, friction=0.1, lat_accel_factor=2.5, steer_ratio=15.0,
                                          stiffness_factor=1.0, actuator_accel=-0.456))
     self.assertEqual([v[n] for n in (3, 4, 5, 6, 7)], ["0.12346", "0.10000", "2.50000", "15.00000", "1.00000"])
-    self.assertEqual(v[12], "-0.46 m/s\u00b2")
+    self.assertEqual(v[12], "\u22120.46 m/s\u00b2")
 
   def test_steering_angle_is_whole_degrees(self):
     v = L.Tracker(Clock()).update(inputs(steering_angle_deg=-12.9))

@@ -228,7 +228,7 @@ def suggested_offset(reading: float, current_offset: float, flip: bool) -> float
 
 
 def signed_m(value: float) -> str:
-  return f"{abs(value):.2f} m" if abs(value) < 0.005 else f"{'-' if value < 0 else ''}{abs(value):.2f} m"
+  return f"{abs(value):.2f} m" if abs(value) < 0.005 else ("\u2212" if value < 0 else "") + f"{abs(value):.2f} m"
 
 
 def blocked_reason(radar_on: bool, started: bool, engaged: bool, moving: bool) -> str:

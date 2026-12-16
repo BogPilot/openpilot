@@ -63,7 +63,9 @@ def num(value: float, decimals: int) -> str:
   if not math.isfinite(value):
     return "-"
   text = f"{value:.{decimals}f}"
-  return text[1:] if text.startswith("-") and float(text) == 0 else text
+  if text.startswith("-"):
+    return text[1:] if float(text) == 0 else "\u2212" + text[1:]   # U+2212 minus sign
+  return text
 
 
 def _lat_color(i: HudInputs):

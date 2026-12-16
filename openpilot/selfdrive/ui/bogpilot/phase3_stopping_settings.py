@@ -277,7 +277,7 @@ class StoppingSettingsLayout:
             item.action_item.set_enabled(can_edit)
           else:
             # The shared value row: title, then [-] [value] [+] (the value moved from the title to between the buttons,
-            # ASCII "-" instead of U+2212). Same step, same lock, same writes.
+            # U+2212 minus sign). Same step, same lock, same writes.
             has_default = self.model.default(page, row) is not None
             item = gated_value_step_item(row.title.rstrip(":"), row.description or None,
                                          lambda r=row: self.model.value_text(r, self.model.value(r)),

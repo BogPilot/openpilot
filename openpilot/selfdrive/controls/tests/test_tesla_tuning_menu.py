@@ -122,7 +122,7 @@ def test_nudge_steps_from_the_shipped_value_and_clamps(pdir):
   for _ in range(100):
     menu.nudge("CurveMaxDecel", -1)
   assert menu.read_value("CurveMaxDecel") == -1.2
-  assert menu.value_text("CurveMaxDecel") == "-1.2" and "\u2212" not in menu.value_text("CurveMaxDecel")
+  assert menu.value_text("CurveMaxDecel") == "\u22121.2"   # U+2212 minus sign
 
 
 def test_reset_table_restores_everything(pdir):
@@ -255,7 +255,7 @@ def test_layout_rows_follow_the_car_and_write_through_the_store(pdir, fonts):
   assert layout.rows["PreApPedalAccelMax"].is_visible and not row.is_visible
   state["car"] = S
   action = row.action_item
-  assert [str(b) for b in action.buttons][:3] == ["-", "2.5", "+"] or action.buttons[0] == "-"
+  assert [str(b) for b in action.buttons][:3] == ["\u2212", "2.5", "+"] or action.buttons[0] == "\u2212"
   action.callback(2)                     # +
   assert menu.read_value("AP1RiseJerk") == 2.6
   action.callback(0)                     # -

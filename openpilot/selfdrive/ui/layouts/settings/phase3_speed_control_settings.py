@@ -301,7 +301,8 @@ class SlcEditor:
     return clamp_offset(v, self.is_metric())
 
   def offset_text(self, value):
-    return f"{int(value):+d} " + ("km/h" if self.is_metric() else "mph")
+    from openpilot.selfdrive.ui.bogpilot.glyphs import minus_sign
+    return minus_sign(f"{int(value):+d}") + " " + ("km/h" if self.is_metric() else "mph")
 
   def priority_options(self, key):
     return PRIORITY1_OPTIONS if key == "SLCPriority1" else PRIORITY_OTHER_OPTIONS
@@ -488,9 +489,9 @@ def make_layout(CP, store, offroad, section=None, open_section=None):
   from openpilot.system.ui.lib.multilang import tr
   from openpilot.system.ui.widgets.scroller_tici import Scroller
 
-  # Shared value row per value kind: (minus, plus, button width). ASCII "-" (the font has no U+2212). Steps unchanged.
+  # Shared value row per value kind: (minus, plus, button width). U+2212 minus sign. Steps unchanged.
   # Plain -/+ on the stepper buttons; the step size is set by _step, not by the label.
-  STEP_CHROME = {"offset": ("-", "+", 220), "seconds": ("-", "+", 260), "priority": ("Prev", "Next", 260)}
+  STEP_CHROME = {"offset": ("\u2212", "+", 220), "seconds": ("\u2212", "+", 260), "priority": ("Prev", "Next", 260)}
 
   class SlcLayout(Widget):
     def __init__(self):

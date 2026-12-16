@@ -10,7 +10,7 @@ through the file store:
 
 The page is shown only for an AP1 Model S, AP1 Model X or Pre-AP Model S and only at Tuning Level Advanced or higher. A row shows only on
 the cars it applies to. The page is locked while the car is on (onroad_policy "tesla_tuning"): the values are read at start.
-Value rows use the Alert Volume layout: label, small -, value, +. The minus is ASCII U+002D (the font has no U+2212).
+Value rows use the Alert Volume layout: label, small -, value, +. The minus is U+2212 (in the font atlas since openpilot 1.0).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ PAGE_TITLE = "Tesla Tuning"
 PILL_LABEL = "TESLA TUNING"
 RESET_TITLE = "Reset to Tesla defaults"
 RESET_CONFIRM = "Reset every Tesla Tuning value to its Tesla starting value?"
-MINUS = "-"
+MINUS = "\u2212"   # U+2212 minus sign
 PLUS = "+"
 GROUP_TITLES = (("accel_braking", "Acceleration and Braking"), ("stop_start", "Stopping and Starting"), ("curves_preap", "Curves and Pre-AP"))
 LEGACY_TESLAS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS")
@@ -48,12 +48,14 @@ def is_default(key: str) -> bool:
 
 def value_text(key: str) -> str:
   row = _tt().BY_KEY[key]
-  return f"{read_value(key):.{row.decimals}f}"
+  from openpilot.selfdrive.ui.bogpilot.glyphs import minus_sign
+  return minus_sign(f"{read_value(key):.{row.decimals}f}")
 
 
 def default_text(key: str) -> str:
   row = _tt().BY_KEY[key]
-  return f"{row.shipped:.{row.decimals}f}" + (f" {row.unit}" if row.unit else "")
+  from openpilot.selfdrive.ui.bogpilot.glyphs import minus_sign
+  return minus_sign(f"{row.shipped:.{row.decimals}f}") + (f" {row.unit}" if row.unit else "")
 
 
 def set_value(key: str, value) -> float:

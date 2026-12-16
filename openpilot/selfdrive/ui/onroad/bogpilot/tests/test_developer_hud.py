@@ -66,14 +66,14 @@ class TestCells(unittest.TestCase):
             desired_curvature=0.001, curvature=0.0008, roll=0.01, steering_angle_deg=-3.04, steer_angle_desired=12.55,
             gps_valid=True, altitude=100.0, memory_usage_percent=42)
     c = by_label(DEV.cells(i))
-    self.assertEqual(c["ACCEL"].value, "-1.2")
+    self.assertEqual(c["ACCEL"].value, "\u22121.2")   # U+2212 minus sign
     self.assertEqual(c["REL DIST"].value, str(round(30.0 * 3.28084)))
     self.assertEqual((c["REL DIST"].unit, c["LEAD SPD"].unit), ("ft", "mph"))
     self.assertEqual(c["LEAD SPD"].value, f"{(20.0 - 2.0) * MPH:.0f}")
-    self.assertEqual(c["REL SPEED"].value, f"{-2.0 * MPH:.0f}")
+    self.assertEqual(c["REL SPEED"].value, f"{-2.0 * MPH:.0f}".replace("-", "\u2212"))
     self.assertEqual(c["LAT ACCEL"].value, f"{0.001 * 400 - 0.01 * 9.81:.2f}")
     self.assertEqual(c["ACTUAL LAT"].value, f"{0.0008 * 400 - 0.01 * 9.81:.2f}")
-    self.assertEqual(c["REAL STEER"].value, "-3.0\u00b0")
+    self.assertEqual(c["REAL STEER"].value, "\u22123.0\u00b0")
     self.assertEqual(c["DESIRED STEER"].value, "12.6\u00b0")   # nearest, as the 0.9.7 panel formatted it
     self.assertEqual(c["ALTITUDE"].value, "328")
     self.assertEqual(c["MEM %"].value, "42%")

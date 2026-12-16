@@ -55,7 +55,7 @@ RADAR_OFFSET_DESCRIPTION = ("Sideways correction for a radar that is not centere
                             "negative to the right. Use - and + to change it by 0.01 m; it stops at -1.00 and 1.00. 0.00 is off. "
                             "Takes effect the next time the car starts.")
 RADAR_OFFSET_STEP_M = 0.01
-RADAR_OFFSET_MINUS = "-"   # ASCII U+002D, as the Alert Volume rows (phase2_sounds.MINUS_GLYPH): U+2212 can render as ? in the UI font
+RADAR_OFFSET_MINUS = "\u2212"   # U+2212 minus sign, as the Alert Volume rows (phase2_sounds.MINUS_GLYPH)
 RADAR_OFFSET_PLUS = "+"
 RADAR_DONOR_TYPE = "TeslaRadarDonorType"
 RADAR_DONOR_TYPE_TITLE = "Pre-AP: Radar Donor Type"

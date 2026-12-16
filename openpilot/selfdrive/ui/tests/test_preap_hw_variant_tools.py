@@ -312,9 +312,9 @@ def test_suggested_offset_really_zeroes_the_reading_through_the_reader():
     assert abs(again) < 0.12                                      # within the CAN signal's own resolution
 
 
-def test_side_and_signed_text_are_ascii():
+def test_side_and_signed_text_use_the_minus_sign():
   assert rt.side_text(0.354) == "0.35 m left" and rt.side_text(-0.2) == "0.20 m right" and rt.side_text(0.0) == "0.00 m"
-  assert rt.signed_m(-0.35) == "-0.35 m" and rt.signed_m(0.0) == "0.00 m" and rt.signed_m(0.004) == "0.00 m"
+  assert rt.signed_m(-0.35) == "\u22120.35 m" and rt.signed_m(0.0) == "0.00 m" and rt.signed_m(0.004) == "0.00 m"
 
 
 # ---------------------------------------------------------------- radar screens: session
@@ -349,7 +349,7 @@ def test_calibrate_screen_reads_the_target_and_suggests_an_offset():
   s = session(rt.CALIBRATE, fresh_view(tr(7.0, 0.35)), offset_m=0.0, flip=False)
   st = s.tick()
   assert st.title == "Calibrate Radar" and st.aim_state == "off" and st.aim_line == "0.35 m left"
-  assert "reads 0.35 m" in st.footer and "-0.35 m" in st.hint and st.plot["box"] == (rt.ALIGN_D_MIN, rt.ALIGN_D_MAX, rt.ALIGN_Y_MAX)
+  assert "reads 0.35 m" in st.footer and "\u22120.35 m" in st.hint and st.plot["box"] == (rt.ALIGN_D_MIN, rt.ALIGN_D_MAX, rt.ALIGN_Y_MAX)
 
 
 def test_calibrate_screen_on_target_has_no_hint_and_no_target_says_so():

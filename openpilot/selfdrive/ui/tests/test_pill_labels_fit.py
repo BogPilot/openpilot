@@ -65,7 +65,7 @@ def test_stock_selector_unchanged_without_widths(no_window_fonts):
 def test_slc_steppers_use_plain_minus_plus():
   import inspect
   src = inspect.getsource(SC.make_layout)       # STEP_CHROME is local to make_layout
-  assert '"offset": ("-", "+", 220)' in src and '"seconds": ("-", "+", 260)' in src
+  assert '"offset": ("\\u2212", "+", 220)' in src and '"seconds": ("\\u2212", "+", 260)' in src
   assert '"priority": ("Prev", "Next", 260)' in src   # not a +/-N stepper, unchanged
   assert '"-1"' not in src and '"+1"' not in src
 

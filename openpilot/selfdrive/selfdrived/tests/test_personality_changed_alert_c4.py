@@ -18,5 +18,5 @@ def test_no_device_override_silences_personality_changed():
 
 def test_personality_changed_has_a_warning_alert():
   from openpilot.selfdrive.selfdrived.events import EVENTS as E, ET
-  from cereal import log
+  from openpilot.cereal import log
   assert ET.WARNING in E[log.OnroadEvent.EventName.personalityChanged]

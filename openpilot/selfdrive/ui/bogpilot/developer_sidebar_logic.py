@@ -90,7 +90,9 @@ def _num(x, decimals: int) -> str:
   if x is None or not math.isfinite(x):
     return "-"
   text = f"{x:.{decimals}f}"
-  return text[1:] if text.startswith("-") and float(text) == 0 else text
+  if text.startswith("-"):
+    return text[1:] if float(text) == 0 else "\u2212" + text[1:]   # U+2212 minus sign
+  return text
 
 
 class Tracker:

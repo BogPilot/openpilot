@@ -20,7 +20,7 @@ File-store vs Params precedence (do not change without INT + soundd review)
    can unmute back to the prior level.
 
 Font atlas note: Inter is loaded with ASCII 32-126 plus EXTRA_FONT_CHARS.
-U+2212 MINUS SIGN is NOT in the atlas (renders as '?'). This panel uses ASCII '-' (U+002D).
+U+2212 MINUS SIGN is in the atlas since openpilot 1.0 (EXTRA_FONT_CHARS). This panel uses it.
 
 Not owned here: BogPilot Alerts rows (alertsAudio lane), GoatScream (skipped),
 test-play buttons (0.9.7 ffplay; unverified), settings.py / bogpilot.py registration (INT),
@@ -47,7 +47,7 @@ PARENT_KEY = "AlertVolumeControl"
 AUTO = 101
 IDLE_REFRESH_S = 1.0
 # ASCII hyphen-minus - Inter atlas has U+002D; U+2212 MINUS SIGN is missing (shows as '?').
-MINUS_GLYPH = "-"  # U+002D
+MINUS_GLYPH = "\u2212"  # U+2212 minus sign
 PLUS_GLYPH = "+"
 PREMUTE_SUFFIX = "PreMute"
 
@@ -355,7 +355,7 @@ def create_volume_layout():
           lambda key=key: tr(self._desc(key)),
           lambda key=key: label(read_volume(key)),
           leading=[lambda key=key: tr(mute_button_title(key))],
-          minus=MINUS_GLYPH,  # ASCII U+002D - never U+2212
+          minus=MINUS_GLYPH,  # U+2212 minus sign
           plus=PLUS_GLYPH,
           callback=lambda index, key=key: self.on_button(key, index),
           selected_index=1,

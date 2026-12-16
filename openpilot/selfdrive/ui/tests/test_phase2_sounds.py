@@ -1,4 +1,4 @@
-"""soundsUI: UI model/Mute/ASCII minus -> file store -> soundd gain. No audio device."""
+"""soundsUI: UI model/Mute/minus sign -> file store -> soundd gain. No audio device."""
 import importlib.util
 import os
 
@@ -102,18 +102,15 @@ def test_idle_refresh_constant():
   assert ps.IDLE_REFRESH_S == pytest.approx(1.0)
 
 
-def test_ascii_minus_glyph_not_u2212():
-  assert ps.MINUS_GLYPH == "-"
-  assert ps.MINUS_GLYPH == "\u002d"
-  assert ps.MINUS_GLYPH != "\u2212"
-  assert ord(ps.MINUS_GLYPH) == 0x2D
+def test_minus_glyph_is_u2212():
+  assert ps.MINUS_GLYPH == "\u2212"
+  assert ord(ps.MINUS_GLYPH) == 0x2212
 
 
-def test_rows_buttons_use_ascii_minus(store):
+def test_rows_buttons_use_the_minus_sign(store):
   ps.set_controller(True)
   for row in ps.rows()[1:]:
-    assert row["buttons"][1] == "-"
-    assert "\u2212" not in "".join(row["buttons"])
+    assert row["buttons"][1] == "\u2212"
 
 
 def test_mute_sets_minimum_and_unmute_restores(store):
@@ -200,7 +197,7 @@ def test_rows_expose_slider_and_mute_metadata(store):
     assert row["mute_title"] in ("Mute", "Min")
     assert row["can_silence"] == (row["min"] == 0)
     assert row["buttons"][0] == row["mute_title"]
-    assert row["buttons"][1] == "-"
+    assert row["buttons"][1] == "\u2212"
     assert row["buttons"][3] == "+"
 
 
