@@ -12,7 +12,9 @@ them to the user's AggressiveFollow / StandardFollow / RelaxedFollow at use:
     (the same curve is 0.50s at 0 m/s; this module has no v_ego and does not apply it)
   aggressive / standard / relaxed are get_T_FOLLOW with custom_personalities false:
     1.25 / 1.45 / 1.75
-  which match AggressiveFollow, StandardFollow, and RelaxedFollow defaults.
+  These are only the detent keys. With Custom Personalities on (the default) live_follow_seconds maps them to the
+  AggressiveFollow / StandardFollow / RelaxedFollow values, 1.25 / 1.45 / 2.0 s by default, so the ring gives
+  1.0 (Traffic), 1.125, 1.25, 1.35, 1.45, 1.725 and 2.0 s.
 Intermediate detents use the midpoint of the neighboring named times. Each midpoint
 is equidistant from those neighbors, so collapsing onto a cereal personality would
 be arbitrary. get_T_FOLLOW is not imported: that module pulls car interfaces and

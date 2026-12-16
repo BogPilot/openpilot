@@ -200,8 +200,9 @@ class LongitudinalPlanner:
         cloudlog.exception("BogPilot Gas/Brake settings unavailable; stock acceleration behaviour")
       conditional, profile_limits, action_delay = False, None, self.CP.longitudinalActuatorDelay
     # Automatic speed (common/bogpilot_autospeed.py): the model always adds its candidate, with or without the Speed Limit
-    # Controller, so an SLC fallback cannot switch it off. With the switch off: the SLC fallback flag replaces the published
-    # flag (0.9.7 controlsd.py:811-812), no override leaves it unchanged, and CEM (conditional) still ORs in as in 0.9.7.
+    # Controller, so an SLC fallback cannot switch it off. Without automatic speed: the SLC fallback flag is ORed with the
+    # driver's flag ("or" policy, phase3_speed_control.EXPERIMENTAL_POLICY): a known limit never turns the driver's flag off,
+    # and CEM (conditional) still ORs in as in 0.9.7.
     if self.automatic_speed:
       experimental = True
     else:
