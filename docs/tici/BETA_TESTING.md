@@ -29,8 +29,9 @@ Report every time in US Eastern time (ET) and every temperature in degrees Fahre
    and do not hold the power button.
    - There is no measured install time for a comma 3 yet, so write down how long it took. If the screen stays on
      the plain background for over 30 minutes, log in over SSH and collect the logs in step 6 before you do
-     anything else. The updater is tried at most 5 times; after that openpilot is not started
-     and `/data/log/agnos_c3_updater_failed_*.log` says why (see "If the AGNOS update holds" below).
+     anything else. The updater is tried at most 5 times; after that openpilot is not started, the screen says why
+     and what to do, and `/data/log/agnos_c3_updater_failed_*.log` has the details (see "If the AGNOS update holds"
+     below).
 6. Send back, with the ET time you started and the time it finished:
    - `/data/log/agnos_c3_*.log` and `/data/log/bogpilot_c3_refused_*.log` (if any),
    - `/data/bogpilot_installer.log`,
@@ -69,14 +70,23 @@ Log in over SSH and send the output of these, with the ET time:
 - `dmesg | grep -i arm-smmu`
 
 ## If the AGNOS update holds
-The hold message is only in the logs (`/tmp/launch_log` and `/data/log/agnos_c3_updater_failed_*.log`); the screen
-does not show it. Send the logs in step 6 first.
+The device shows a hold screen and stays on it. Take a photo of it and write down the ET time. The screen names only
+what you can do without SSH, because SSH cannot be turned on before the install reaches the menu:
+- "AGNOS update stopped" (a swap was already tried): a reboot or power-cycle does not clear this, and the way back is
+  flash.comma.ai from a computer with Chrome.
+- "AGNOS update did not finish" (no swap was tried): a power-cycle runs the update again; flash.comma.ai goes back to
+  stock instead.
+
+On some AGNOS versions the screen cannot be drawn (it needs PyQt5 or pyray) and stays on the stock "Update failed"
+screen or the plain background; then the steps below still apply. The full hold message is also in the logs
+(`/tmp/launch_log` and `/data/log/agnos_c3_updater_failed_*.log`). If you already had SSH on, send the logs in step 6
+first. Details, including the steps that need SSH:
 - If `/data/log/agnos_c3_swap_attempted` exists, a swap to the new AGNOS was already tried and the device fell back.
   The swap stays refused, also after a reboot or power-cycle, and nothing retries by itself. The three ways out:
-  1. Over SSH, read the run logs in `/data/log` (`agnos_c3_*.log`) first, then remove
+  1. Only if SSH was already on: read the run logs in `/data/log` (`agnos_c3_*.log`) first, then remove
      `/data/log/agnos_c3_swap_attempted` by hand and reboot. That allows one more attempt, so only do it once the
      logs show why the last one failed.
-  2. A factory reset, which wipes `/data` and the record with it.
+  2. A factory reset, which wipes `/data` and the record with it (only from a menu, which this hold does not reach).
   3. flash.comma.ai back to stock (see "Going back to stock" below).
 - If that file does not exist, no swap was tried: a power-cycle runs the update again.
 

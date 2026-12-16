@@ -24,7 +24,8 @@ class TestBoundedUpdaterLoop(unittest.TestCase):
       f.write(f'#!/usr/bin/env bash\necho "$@" >> "{calls}"\nexit {exit_code}\n')
     os.chmod(updater, 0o755)
     env = dict(os.environ, C3_AGNOS_UPDATER_TRIES=tries, C3_AGNOS_RETRY_DELAY_S="0",
-               C3_AGNOS_LOG_DIR=os.path.join(d, "log"), C3_AGNOS_HOLD="0", C3_SWAP_MARKER=swap_marker)
+               C3_AGNOS_LOG_DIR=os.path.join(d, "log"), C3_AGNOS_HOLD="0", C3_SWAP_MARKER=swap_marker,
+               C3_AGNOS_HOLD_SCREEN=os.path.join(d, "no_hold_screen.py"))
     r = subprocess.run(["bash", SCRIPT, "/x/agnos.py", "/x/agnos.json", updater], env=env,
                        capture_output=True, text=True, timeout=60)
     with open(calls) as f:
@@ -80,7 +81,8 @@ class TestBoundedUpdaterLoop(unittest.TestCase):
     os.chmod(updater, 0o755)
     env = dict(os.environ, C3_AGNOS_UPDATER_TRIES="5", C3_AGNOS_RETRY_DELAY_S="0",
                C3_AGNOS_LOG_DIR=os.path.join(d, "log"), C3_AGNOS_HOLD="0",
-               C3_SWAP_MARKER=os.path.join(d, "agnos_c3_swap_attempted"))
+               C3_SWAP_MARKER=os.path.join(d, "agnos_c3_swap_attempted"),
+               C3_AGNOS_HOLD_SCREEN=os.path.join(d, "no_hold_screen.py"))
     env.pop("C3_AGNOS_TRY", None)
     subprocess.run(["bash", SCRIPT, "/x/agnos.py", "/x/agnos.json", updater], env=env, capture_output=True, text=True,
                    timeout=60)

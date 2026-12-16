@@ -78,8 +78,8 @@ script and from the background updater (`updated.py` calls
    AGNOS boots, `launch_chffrplus.sh` renames it to `...booted-<UTC time>`. After a
    fallback (or a `--set_active` that did not apply) it stays, and a reboot or
    power-cycle does not clear it: the swap stays refused and the device holds. The
-   hold message (echoed, and written to `agnos_c3_updater_failed_<UTC>_<pid>.log`;
-   it is not drawn on the screen) names the three ways out:
+   hold message in the logs (echoed, and written to
+   `agnos_c3_updater_failed_<UTC>_<pid>.log`) names the three ways out:
    1. Over SSH, read the run logs in `/data/log` (`agnos_c3_*.log`) first, then
       remove `/data/log/agnos_c3_swap_attempted` by hand and reboot. That allows
       one more flash and swap attempt.
@@ -87,6 +87,29 @@ script and from the background updater (`updated.py` calls
    3. flash.comma.ai back to stock (this also wipes `/data`).
    There is no automatic retry. When no swap was recorded, the hold message says so,
    and a power-cycle runs the bounded updater again.
+3b. **Hold screen.** When it holds, `c3_agnos_update.sh` also starts
+   `c3_hold_screen.py` once, because a tester on a first install has no SSH (SSH is
+   turned on from a menu the device never reaches during this hold). It is picked
+   the way the `updater` wrapper picks the update screen: weston running and PyQt5
+   imports, a PyQt5 Wayland client; else pyray imports, raylib (the
+   `updater_magic` display path); else PyQt5 imports, PyQt5. If none of them
+   imports, or the screen fails or exits, the hold goes on with the logs only. The
+   screen only draws text: no buttons, no reboot, no retry, no flash access, and it
+   leaves when `c3_agnos_update.sh` is gone. Its output goes to
+   `agnos_c3_updater_failed_<UTC>_<pid>_screen.log`. It names only the steps a
+   tester can take there:
+   - Swap recorded: "AGNOS update stopped"; a swap to the new AGNOS was already
+     tried and the device is still on its previous AGNOS; a reboot or power-cycle
+     does not clear this; the way back is flash.comma.ai from a computer with
+     Chrome (this erases the device).
+   - No swap recorded: "AGNOS update did not finish"; a power-cycle runs the update
+     again; to go back to stock instead, use flash.comma.ai from a computer with
+     Chrome.
+   It does not mention SSH, removing the record or a factory reset (Settings is not
+   reachable during the hold). Under weston it needs PyQt5; updater_weston is a
+   compiled binary that only shows "Update failed" and is not changed, so a weston
+   AGNOS without PyQt5 or pyray keeps the logs only. Rendered on a host (PyQt5
+   offscreen and a hidden raylib window); it has not been shown on a comma 3.
 4. **Inactive slot only.** The running slot comes from `abctl --boot_slot` and must
    be exactly `_a` or `_b`; it is re-read before `--set_unbootable`, before each
    partition and before `--set_active`. The running slot is never written or
@@ -189,7 +212,7 @@ node), earlier-AGNOS starts and the one recorded swap attempt and the import che
 - `tools/bogpilot/rc_build_gate.py`, `rc_package.py` and their tests expect 18.4 in
   `launch_env.sh`. Their native build-environment checks still say 19.9; that
   changes with the 18.4 build environment.
-- New: `c3_manifest.py`, `c3_preflight.py`, `c3_agnos_update.sh`, tests and fixtures.
+- New: `c3_manifest.py`, `c3_preflight.py`, `c3_agnos_update.sh`, `c3_hold_screen.py`, tests and fixtures.
 
 Credits: comma.ai openpilot `agnos.py` and the manifests (MIT); comma.ai
 agnos-builder for the abctl and `ondevice_hash` behaviour.

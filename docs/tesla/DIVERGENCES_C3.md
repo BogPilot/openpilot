@@ -92,7 +92,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/agnos.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`; the `userdata_30` row: "AGNOS: userdata_30 row in the composed all-partitions list".
 - `openpilot/common/hardware/comma/agnos.py`: AGNOS swap through the preflight, `docs/tici/AGNOS_C3.md`.
-- `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest and bounded updater loop, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest, bounded updater loop and hold screen, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
 - `openpilot/selfdrive/pandad/**`: pandad F4 USB gate, `DIVERGENCES_C3_pandad_usb.md`.
 - `openpilot/selfdrive/selfdrived/selfdrived.py`: stock loggerd-crash handling, `DIVERGENCES_C3_launch_tici.md`.
@@ -308,13 +308,18 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   screen when it keeps failing. Stock comma 3 (`release-tici` `launch_chffrplus.sh`) does the same.
 - Our behavior: `agnos_init` calls `openpilot/common/hardware/comma/c3_agnos_update.sh`, which runs the updater at
   most 5 times (`C3_AGNOS_UPDATER_TRIES`), 10 s apart, logs each exit and the final failure under `/data/log`, then
-  holds without starting openpilot. The updater it runs is the wrapper script `openpilot/common/hardware/comma/updater`
+  holds without starting openpilot. When it holds it starts the hold screen `c3_hold_screen.py` once (PyQt5 Wayland
+  client when weston runs, else raylib when pyray imports, else PyQt5), which shows the way out a tester can take
+  without SSH (flash.comma.ai; a power-cycle when no swap was recorded). It only draws text; if it cannot start or
+  exits, the hold goes on with the logs only. The updater it runs is the wrapper script `openpilot/common/hardware/comma/updater`
   (see "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)"), which picks `updater_weston` or `updater_magic`.
   The loop and its tests are in the AGNOS work: `docs/tici/AGNOS_C3.md`,
   `openpilot/common/hardware/comma/tests/test_c3_agnos_update_sh.py`.
 - Why: a first-boot update that cannot run has to stop and leave a log instead of spinning; SSH stays up for diagnosis.
 - Safety-relevant: device bring-up only. Fails closed: no path from a failed update to starting openpilot.
-- Tests: `test_c3_agnos_update_sh.py` (try count, hold, log); `tools/bogpilot/tests/test_c3_updater_wrapper.py` checks
+- Tests: `test_c3_agnos_update_sh.py` (try count, hold, log); `test_c3_hold_screen.py` (screen text, which screen is
+  picked, the hold holds when the screen fails, offscreen renders when PyQt5 or pyray is installed);
+  `tools/bogpilot/tests/test_c3_updater_wrapper.py` checks
   that the launch script hands the wrapper path to the loop.
 - Credits: written for this branch.
 
@@ -854,8 +859,9 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   refuses an unreadable version before any write. Before `--set_active`, `agnos.py` records one swap attempt in
   `/data/log/agnos_c3_swap_attempted` (`C3_SWAP_MARKER` in `launch_env.sh`); while it exists every flash and swap is
   refused, and `launch_chffrplus.sh` renames it once the target AGNOS has booted. After a fallback the record stays and
-  the device holds; the hold message names the three ways out (remove the record by hand after reading the logs, a
-  factory reset, or flash.comma.ai back to stock), and nothing retries by itself. The device gate, pinned manifest,
+  the device holds; the hold message in the logs names the three ways out (remove the record by hand after reading the
+  logs, a factory reset, or flash.comma.ai back to stock), the hold screen shows the one a tester without SSH can take
+  (flash.comma.ai), and nothing retries by itself. The device gate, pinned manifest,
   inactive-slot writes, full read-back, checked `--set_active` and bounded tries are unchanged. Only
   `comma tici` passes.
 - Why: the target slot gets the complete pinned set, so it does not depend on the old chain; the same pinned set
