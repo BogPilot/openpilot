@@ -172,7 +172,9 @@ def require_no_prior_swap_attempt(marker: str = SWAP_ATTEMPT_MARKER) -> None:
   """Refuse (before any write) if a swap attempt was already recorded on this device."""
   if os.path.lexists(marker):
     raise C3SafetyError(f"an AGNOS swap attempt was already recorded ({marker}); the old slot would flash and swap "
-                        "again on every boot. Recover the device first, then remove the record by hand. Nothing was written")
+                        "again on every boot. A reboot or power-cycle does not clear this. Ways out: read the run logs "
+                        "in /data/log, then remove the record by hand over SSH (allows one more attempt); a factory "
+                        "reset (wipes /data and the record); or flash.comma.ai back to stock. Nothing was written")
 
 
 def record_swap_attempt(marker: str = SWAP_ATTEMPT_MARKER) -> None:

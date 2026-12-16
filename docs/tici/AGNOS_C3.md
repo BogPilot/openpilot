@@ -76,8 +76,17 @@ script and from the background updater (`updated.py` calls
    and swap is refused before any write, so after a fallback to the old slot the
    device holds instead of flashing and swapping on every boot. When the target
    AGNOS boots, `launch_chffrplus.sh` renames it to `...booted-<UTC time>`. After a
-   fallback (or a `--set_active` that did not apply) it stays: recover with
-   flash.comma.ai (which wipes `/data`), or remove it by hand once the cause is known.
+   fallback (or a `--set_active` that did not apply) it stays, and a reboot or
+   power-cycle does not clear it: the swap stays refused and the device holds. The
+   hold message (echoed, and written to `agnos_c3_updater_failed_<UTC>_<pid>.log`;
+   it is not drawn on the screen) names the three ways out:
+   1. Over SSH, read the run logs in `/data/log` (`agnos_c3_*.log`) first, then
+      remove `/data/log/agnos_c3_swap_attempted` by hand and reboot. That allows
+      one more flash and swap attempt.
+   2. A factory reset, which wipes `/data` and the record with it.
+   3. flash.comma.ai back to stock (this also wipes `/data`).
+   There is no automatic retry. When no swap was recorded, the hold message says so,
+   and a power-cycle runs the bounded updater again.
 4. **Inactive slot only.** The running slot comes from `abctl --boot_slot` and must
    be exactly `_a` or `_b`; it is re-read before `--set_unbootable`, before each
    partition and before `--set_active`. The running slot is never written or

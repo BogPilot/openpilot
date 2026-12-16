@@ -9,7 +9,8 @@ is on to this branch's AGNOS (18.4 userspace with the comma 3's 12.8 boot and bo
 starts from any AGNOS that boots: an older one (stock 12.8, or an earlier 12.x, 10.x or 9.x) is moved forward, and a newer
 one (19.9, 20.x) is downgraded to the same set. Stock openpilot 0.10.0 on AGNOS 12.8 is still the best-known start, and
 a start from a newer AGNOS is unverified on comma 3 hardware. If the new AGNOS does not boot and
-the device falls back, it holds instead of trying again (see `docs/tici/AGNOS_C3.md`, rule 3a).
+the device falls back, it holds instead of trying again (see `docs/tici/AGNOS_C3.md`, rule 3a, and "If the AGNOS
+update holds" below).
 
 Report every time in US Eastern time (ET) and every temperature in degrees Fahrenheit (°F).
 
@@ -28,8 +29,8 @@ Report every time in US Eastern time (ET) and every temperature in degrees Fahre
    and do not hold the power button.
    - There is no measured install time for a comma 3 yet, so write down how long it took. If the screen stays on
      the plain background for over 30 minutes, log in over SSH and collect the logs in step 6 before you do
-     anything else. The updater is tried at most 10 times; after that openpilot is not started
-     and `/data/log/agnos_c3_updater_*.log` says why.
+     anything else. The updater is tried at most 5 times; after that openpilot is not started
+     and `/data/log/agnos_c3_updater_failed_*.log` says why (see "If the AGNOS update holds" below).
 6. Send back, with the ET time you started and the time it finished:
    - `/data/log/agnos_c3_*.log` and `/data/log/bogpilot_c3_refused_*.log` (if any),
    - `/data/bogpilot_installer.log`,
@@ -66,6 +67,18 @@ Log in over SSH and send the output of these, with the ET time:
 - `cat /sys/devices/platform/vendor/vendor:gpio-som-id/som_id` (screen orientation)
 - `cat /sys/class/backlight/panel0-backlight/bl_power /sys/class/backlight/panel0-backlight/brightness`
 - `dmesg | grep -i arm-smmu`
+
+## If the AGNOS update holds
+The hold message is only in the logs (`/tmp/launch_log` and `/data/log/agnos_c3_updater_failed_*.log`); the screen
+does not show it. Send the logs in step 6 first.
+- If `/data/log/agnos_c3_swap_attempted` exists, a swap to the new AGNOS was already tried and the device fell back.
+  The swap stays refused, also after a reboot or power-cycle, and nothing retries by itself. The three ways out:
+  1. Over SSH, read the run logs in `/data/log` (`agnos_c3_*.log`) first, then remove
+     `/data/log/agnos_c3_swap_attempted` by hand and reboot. That allows one more attempt, so only do it once the
+     logs show why the last one failed.
+  2. A factory reset, which wipes `/data` and the record with it.
+  3. flash.comma.ai back to stock (see "Going back to stock" below).
+- If that file does not exist, no swap was tried: a power-cycle runs the update again.
 
 ## Going back to stock
 Use flash.comma.ai from a PC with Chrome. It writes stock AGNOS 12.8 to both slots and erases `/data` (your settings

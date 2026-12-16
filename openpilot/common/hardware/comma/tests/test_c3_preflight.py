@@ -213,12 +213,25 @@ class TestSwapAttemptRecord(unittest.TestCase):
     with self.assertRaises(p.C3SafetyError):
       p.require_no_prior_swap_attempt(marker)
 
+  def test_refusal_names_the_ways_out(self):
+    d = tempfile.mkdtemp()
+    marker = os.path.join(d, "m")
+    open(marker, "w").close()
+    with self.assertRaises(p.C3SafetyError) as cm:
+      p.require_no_prior_swap_attempt(marker)
+    msg = str(cm.exception)
+    for text in ("power-cycle does not clear this", "read the run logs", "remove the record by hand",
+                 "factory reset", "flash.comma.ai back to stock", "Nothing was written"):
+      self.assertIn(text, msg)
+
   def test_marker_paths_are_in_step(self):
     self.assertEqual(p.SWAP_ATTEMPT_MARKER, "/data/log/agnos_c3_swap_attempted")
     root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *([os.pardir] * 5)))
     with open(os.path.join(root, "launch_env.sh")) as f:
       env = f.read()
     self.assertIn('C3_SWAP_MARKER="$' + '{C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"', env)
+    with open(os.path.join(root, "openpilot/common/hardware/comma/c3_agnos_update.sh")) as f:
+      self.assertIn('SWAP_MARKER="$' + '{C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"', f.read())
 
 
 class TestRunLog(unittest.TestCase):

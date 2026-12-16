@@ -850,7 +850,9 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   any readable `/VERSION` (older or newer than 18.4, including 19.9 and 20.5.1, whatever abl and boot are running), and
   refuses an unreadable version before any write. Before `--set_active`, `agnos.py` records one swap attempt in
   `/data/log/agnos_c3_swap_attempted` (`C3_SWAP_MARKER` in `launch_env.sh`); while it exists every flash and swap is
-  refused, and `launch_chffrplus.sh` renames it once the target AGNOS has booted. The device gate, pinned manifest,
+  refused, and `launch_chffrplus.sh` renames it once the target AGNOS has booted. After a fallback the record stays and
+  the device holds; the hold message names the three ways out (remove the record by hand after reading the logs, a
+  factory reset, or flash.comma.ai back to stock), and nothing retries by itself. The device gate, pinned manifest,
   inactive-slot writes, full read-back, checked `--set_active` and bounded tries are unchanged. Only
   `comma tici` passes.
 - Why: the target slot gets the complete pinned set, so it does not depend on the old chain; the same pinned set
