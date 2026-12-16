@@ -47,7 +47,7 @@ class Store:
 
 
 def test_dormant_tuning_never_activates_without_explicit_action():
-  s = Store(LongitudinalTune=1, AccelerationProfile=3, DecelerationProfile=2,
+  s = Store(LongitudinalTune=1, AccelDecelProfiles=1, AccelerationProfile=3, DecelerationProfile=2,
             AdvancedLongitudinalTune=1, LongitudinalActuatorDelay=1, MaxDesiredAcceleration=.1,
             ConditionalExperimental=1, CESpeed=99)
   cp = NS(longitudinalActuatorDelay=.25)
@@ -241,7 +241,7 @@ def test_native_profiles_change_real_output_not_metadata():
   outputs = []
   for profile in (1, 2):
     p = planner(toggle=False)
-    p.long_accel.store = Store(**{PROFILE_ACK: 1, 'LongitudinalTune': 1, 'AccelerationProfile': profile,
+    p.long_accel.store = Store(**{PROFILE_ACK: 1, 'LongitudinalTune': 1, 'AccelDecelProfiles': 1, 'AccelerationProfile': profile,
                                  'DecelerationProfile': 0, 'HumanAcceleration': 0})
     for _ in range(100):
       p.update(SM(msgs(10, 30)))

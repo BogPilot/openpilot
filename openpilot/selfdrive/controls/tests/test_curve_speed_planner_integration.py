@@ -16,7 +16,7 @@ V_CURVE = (LAT / K) ** 0.5
 
 def profiled(decel):
   p = planner()
-  p.long_accel.store = Store(**{PROFILE_ACK: 1, 'LongitudinalTune': 1, 'AccelerationProfile': 0,
+  p.long_accel.store = Store(**{PROFILE_ACK: 1, 'LongitudinalTune': 1, 'AccelDecelProfiles': 1, 'AccelerationProfile': 0,
                                'DecelerationProfile': decel, 'HumanAcceleration': 0})
   return p
 
@@ -167,4 +167,6 @@ def test_candidate_switch_in_a_curve_ramps_instead_of_stepping():
     assert out - prev <= max(RELEASE_JERK, 1.6) * DT_MDL + 1e-6   # no step once the curve clears either
     outs.append(out)
     prev = out
-  assert outs[-1] > outs[int(2.0 / DT_MDL) - 1] + 0.3              # still accelerating out of the curve: not held
+  # still accelerating out of the curve: not held. With BogPilot's Accel / Decel Profiles off (testap1 default) the stock AP1
+  # accel ceiling applies, so the plan climbs about 0.24 m/s^2 in these 3 s instead of the 0.3+ it did with profiles on.
+  assert outs[-1] > outs[int(2.0 / DT_MDL) - 1] + 0.2
