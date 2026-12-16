@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
-# AGNOS update screen for the comma 3: picks the updater that can draw on the running display stack.
+# AGNOS update screen for the comma 3: picks the update path that can draw on the running AGNOS, the way
+# bogpilot-tesla-alpha does, so a comma 3 on an earlier AGNOS can update. agnos.py still refuses anything but a comma 3.
 #
-# A comma 3 that is still on stock AGNOS 12.8 runs weston, so only a Wayland client can show the update progress:
-# updater_weston (the stock comma 3 updater from release-tici 0.10.0). On AGNOS 18.4 there is no weston and the
-# display is handed out by magic, so updater_magic is used. The arguments are passed through unchanged.
+#   1. weston is running and updater_weston can run: updater_weston (the stock comma 3 updater from release-tici
+#      0.10.0, a Wayland client; stock AGNOS 12.8 and other AGNOS 13 and older).
+#   2. pyray imports and updater_magic can run: updater_magic (raylib, display from AGNOS magic; AGNOS 14 and newer).
+#   3. otherwise (e.g. AGNOS 9.x or 10.x without pyray): agnos.py --swap runs directly and the device reboots when it
+#      reports a confirmed swap. agnos_progress.py shows progress from agnos.py's log when PyQt5 imports; it only
+#      reads the log, so the flash runs the same if it fails to start or exits.
+#
+# C3_AGNOS_TRY is the try number c3_agnos_update.sh passes in. On an even try the direct path is used even when a
+# screen updater was picked, so a screen updater that cannot run on this AGNOS does not use up every try. The try
+# limit, the hold after the last try and every flash check stay in c3_agnos_update.sh and agnos.py.
 #
 # usage: updater <agnos.py> <manifest>
 set -u
@@ -15,16 +23,55 @@ if [ "$#" -ne 2 ]; then
   exit 1
 fi
 
-if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet weston-ready; then
-  UPDATER="$DIR/updater_weston"
-else
-  UPDATER="$DIR/updater_magic"
+AGNOS_PY="$1"
+MANIFEST="$2"
+TRY="${C3_AGNOS_TRY:-1}"
+case "$TRY" in
+  ''|*[!0-9]*) TRY=1 ;;
+esac
+
+runnable() {
+  [ -f "$1" ] && [ -x "$1" ]
+}
+
+direct_swap() {
+  local log="${C3_AGNOS_DIRECT_LOG:-/tmp/agnos_update.log}"
+  local progress_pid=""
+  local rc
+  : > "$log" 2> /dev/null
+  if [ -f "$DIR/agnos_progress.py" ] && python3 -c "import PyQt5.QtWidgets" > /dev/null 2>&1; then
+    python3 "$DIR/agnos_progress.py" "$MANIFEST" "$log" > /dev/null 2>&1 &
+    progress_pid=$!
+  fi
+  if [ -n "$progress_pid" ]; then
+    echo "updater: using agnos.py --swap directly, with the progress screen" >&2
+  else
+    echo "updater: using agnos.py --swap directly, no progress screen" >&2
+  fi
+  PYTHONUNBUFFERED=1 "$AGNOS_PY" --swap "$MANIFEST" > "$log" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    # agnos.py confirmed the slot switch (exit 0); any other code leaves the device on the running slot
+    sudo reboot
+    sleep 30
+  fi
+  [ -n "$progress_pid" ] && kill "$progress_pid" > /dev/null 2>&1
+  return "$rc"
+}
+
+UPDATER=""
+if [ $((TRY % 2)) -eq 1 ]; then
+  if command -v systemctl > /dev/null 2>&1 && systemctl is-active --quiet weston-ready && runnable "$DIR/updater_weston"; then
+    UPDATER="$DIR/updater_weston"
+  elif python3 -c "import pyray" > /dev/null 2>&1 && runnable "$DIR/updater_magic"; then
+    UPDATER="$DIR/updater_magic"
+  fi
 fi
 
-if [ ! -f "$UPDATER" ] || [ ! -x "$UPDATER" ]; then
-  echo "updater: $UPDATER is missing or not executable" >&2
-  exit 1
+if [ -n "$UPDATER" ]; then
+  echo "updater: using $(basename "$UPDATER")" >&2
+  exec "$UPDATER" "$AGNOS_PY" "$MANIFEST"
 fi
 
-echo "updater: using $(basename "$UPDATER")" >&2
-exec "$UPDATER" "$@"
+direct_swap
+exit $?

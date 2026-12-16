@@ -40,6 +40,21 @@ class TestBoundedUpdaterLoop(unittest.TestCase):
     r, n, _ = self.run_script(0, tries="3")
     self.assertEqual((r.returncode, n), (1, 3))
 
+  def test_try_number_is_passed_to_the_updater(self):
+    d = tempfile.mkdtemp(prefix="c3upd_")
+    calls = os.path.join(d, "calls")
+    updater = os.path.join(d, "updater")
+    with open(updater, "w") as f:
+      f.write('#!/usr/bin/env bash\necho "$C3_AGNOS_TRY" >> "' + calls + '"\nexit 1\n')
+    os.chmod(updater, 0o755)
+    env = dict(os.environ, C3_AGNOS_UPDATER_TRIES="5", C3_AGNOS_RETRY_DELAY_S="0",
+               C3_AGNOS_LOG_DIR=os.path.join(d, "log"), C3_AGNOS_HOLD="0")
+    env.pop("C3_AGNOS_TRY", None)
+    subprocess.run(["bash", SCRIPT, "/x/agnos.py", "/x/agnos.json", updater], env=env, capture_output=True, text=True,
+                   timeout=60)
+    with open(calls) as f:
+      self.assertEqual(f.read().split(), ["1", "2", "3", "4", "5"])
+
   def test_script_is_executable(self):
     self.assertTrue(os.stat(SCRIPT).st_mode & stat.S_IXUSR)
     subprocess.run(["bash", "-n", SCRIPT], check=True)
