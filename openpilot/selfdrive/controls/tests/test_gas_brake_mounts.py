@@ -253,8 +253,8 @@ def test_longitudinal_tuning_shows_following_rows_only_once_the_group_is_on(stor
   assert "Human-Like Following" not in titles(page.panel)            # group still off: saved values stay, nothing shown
   switch(page.panel, "Longitudinal Tuning")
   t = titles(page.panel)
-  assert t[:5] == ["Longitudinal Tuning", "Acceleration Profile", "Deceleration Profile", "Human-Like Acceleration",
-                   "Human-Like Following"]
+  assert t[:6] == ["Longitudinal Tuning", "BogPilot Accel / Decel Profiles", "Acceleration Profile", "Deceleration Profile",
+                   "Human-Like Acceleration", "Human-Like Following"]
   assert "Lead Detection Confidence Threshold" in t
   assert "Human-Like Lane Changes" not in t                           # no radar on this car
 

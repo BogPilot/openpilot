@@ -44,7 +44,7 @@ CURVE_ROWS = ((CSC_KEY, CSC_TITLE, CSC_DESC), (MAP_CURVE_KEY, MAP_CURVE_TITLE, M
 # Consumer-backed control IDs (feeds Page.controls so an empty page is omitted by the navigation).
 CONTROLS = ("LongitudinalActuatorDelay", "MaxDesiredAcceleration", "StopAccel", "StoppingDecelRate",
             "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
-            "AP1ThrottleGate", CSC_KEY, MAP_CURVE_KEY,
+            "AccelDecelProfiles", "AP1ThrottleGate", CSC_KEY, MAP_CURVE_KEY,
             "CustomPersonalities", "HumanFollowing", "HumanLaneChanges",
             "LeadDetectionThreshold", "ForceStops", "IncreasedStoppedDistance", "WeatherPresets", "SpeedLimitController")
 

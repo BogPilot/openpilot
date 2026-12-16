@@ -9,6 +9,7 @@ always empty defaults.
 
 DEFAULT_ROWS: tuple[tuple[str, str, int, str], ...] = (
   ('AP1ThrottleGate', '0', 2, '0'),
+  ('AccelDecelProfiles', '0', 2, '0'),
   ('AccelerationPath', '1', 2, '0'),
   ('AccelerationProfile', '2', 0, '0'),
   ('AdaptiveAccelLead', '1', 2, '0'),
@@ -70,7 +71,7 @@ DEFAULT_ROWS: tuple[tuple[str, str, int, str], ...] = (
   ('ConditionalExperimental', '1', 1, '0'),
   ('CruiseEngageDisengageChimes', '1', 0, '1'),
   ('CurvatureData', '', 2, ''),
-  ('CurveSpeedController', '1', 1, '0'),
+  ('CurveSpeedController', '0', 1, '0'),
   ('CustomAlerts', '0', 0, '0'),
   ('CustomColors', 'BogPilot', 0, 'stock'),
   ('CustomCruise', '1', 2, '1'),

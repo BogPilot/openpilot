@@ -23,6 +23,7 @@ REQUEST_KEY = "DoToggleResetStock"
 # automatically. Auth, identity, learned calibration and runtime data excluded.
 RESET_KEYS = frozenset("""
 AP1ThrottleGate
+AccelDecelProfiles
 AccelerationPath
 AccelerationProfile
 AdaptiveAccelLead

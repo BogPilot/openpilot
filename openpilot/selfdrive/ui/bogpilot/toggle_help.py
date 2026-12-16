@@ -527,6 +527,13 @@ _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
      default="On on the AP1 Model S, AP1 Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")
+_add("AccelDecelProfiles", "BogPilot Accel / Decel Profiles",
+     "Turns on BogPilot's acceleration and deceleration profiles: Acceleration Profile, Deceleration Profile, Human-Like "
+     "Acceleration and Adaptive Accel Near Lead. Off, openpilot 1.0 plans acceleration and braking by itself and those rows have no "
+     "effect. Comfort regen still shapes regen braking after the plan either way.",
+     when="Turn it on to drive with your BogPilot acceleration and deceleration profiles. Leave it off to test openpilot 1.0's own planning.",
+     note="Takes effect within a second. " + _GB,
+     default="Off", default_param="AccelDecelProfiles")
 _add("AP1ThrottleGate", "AP1 Throttle Gate",
      "Smooths the driving model's \"no throttle\" hint on the AP1 Model S and AP1 Model X. When the model says no throttle, the most the set speed may accelerate eases down toward coasting over about 0.4 s instead of in one step, and comes back over a few seconds. Off, the hint cuts in and out at once, as in stock openpilot.",
      when="Turn it on if acceleration surges and drops quickly while cruising. Leave it off to drive the new openpilot 1.0 model without it.",
@@ -540,7 +547,7 @@ _add("CurveSpeedController", "Curve Speed Control",
      when="Turn it off if you would rather hold your set speed through curves and slow down yourself.",
      note="Works the same with every Deceleration Profile. Map Curve Speed only works while this is on. Braking for cars "
           "ahead and for stops is not affected. AP1 Model S and X, and Pre-AP with the Comma Pedal. " + _GB,
-     default="On", default_param="CurveSpeedController")
+     default="Off", default_param="CurveSpeedController")
 _add("CSCMapCurvature", "Map Curve Speed",
      "Lets Curve Speed Control also slow down for curves it reads from the downloaded OpenStreetMap maps, before the camera can "
      "see them. The map's curve speed for the bend ahead joins the camera's curve speeds in one braking plan, using the same "

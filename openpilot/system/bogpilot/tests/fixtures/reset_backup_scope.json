@@ -47,6 +47,7 @@
   ],
   "setting_keys": [
     "AP1ThrottleGate",
+    "AccelDecelProfiles",
     "AccelerationPath",
     "AccelerationProfile",
     "AdaptiveAccelLead",

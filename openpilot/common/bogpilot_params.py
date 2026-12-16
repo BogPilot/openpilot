@@ -44,6 +44,10 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   "AP1TapFromZeroMs": ("PERSISTENT", "FLOAT", "6.7056", 1, "6.7056"),
   # AP1 throttle gate (opendbc tesla_ap1/throttle_gate.py): OFF by default (new key, so fresh installs and upgrades both start off).
   "AP1ThrottleGate": ("PERSISTENT", "BOOL", "0", 2, "0"),
+  # bogpilot-1.0-testap1: BogPilot acceleration / deceleration profiles (Acceleration Profile, Deceleration Profile, Human-Like
+  # Acceleration, Adaptive Accel Near Lead) only apply with this on. OFF by default (new key), so openpilot 1.0's planner is not
+  # clipped by our profiles; comfort regen still shapes regen after the planner.
+  "AccelDecelProfiles": ("PERSISTENT", "BOOL", "0", 2, "0"),
   "AccelerationPath": ("PERSISTENT", "BOOL", "1", 2, "0"),
   "AccelerationProfile": ("PERSISTENT", "INT", "2", 0, "0"),
   "AdaptiveAccelLead": ("PERSISTENT", "BOOL", "1", 2, "0"),
@@ -110,7 +114,8 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   "ConditionalExperimental": ("PERSISTENT", "BOOL", "1", 1, "0"),
   "CruiseEngageDisengageChimes": ("PERSISTENT", "BOOL", "1", 0, "1"),
   "CurvatureData": ("PERSISTENT|DONT_LOG", "STRING", "", 2, ""),
-  "CurveSpeedController": ("PERSISTENT", "BOOL", "1", 1, "0"),
+  # bogpilot-1.0-testap1: OFF by default so openpilot 1.0's own curve handling (the driving model) runs alone.
+  "CurveSpeedController": ("PERSISTENT", "BOOL", "0", 1, "0"),
   "CustomAlerts": ("PERSISTENT", "BOOL", "0", 0, "0"),
   "CustomColors": ("PERSISTENT", "STRING", "BogPilot", 0, "stock"),
   "CustomCruise": ("PERSISTENT", "INT", "1", 2, "1"),

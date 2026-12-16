@@ -48,6 +48,8 @@ HISTORICAL_DESCRIPTIONS = {'AdvancedLongitudinalTune': '<b>Advanced acceleration
                       'adding extra power when taking off from a stop.',
  'AdaptiveAccelLead': '<b>Gentler acceleration when close behind a lead car</b> to stop the car lunging at a slower vehicle '
                       'and then braking. Only limits acceleration; braking is not affected.',
+ 'AccelDecelProfiles': '<b>BogPilot acceleration and deceleration profiles</b>: the four rows below only apply with this on. '
+                       'Off by default, so openpilot 1.0 plans acceleration and braking on its own.',
  'AP1ThrottleGate': '<b>Smooth the driving model\'s "no throttle" hint</b> on the AP1 Model S and AP1 Model X, so '
                     'acceleration eases toward coasting instead of cutting in and out. Off by default.',
  'StopAccel': '<b>The acceleration openpilot commands to hold a stop.</b> More negative brakes harder; the '
@@ -86,6 +88,7 @@ ROWS = (
   Row("DecelerationProfile", "Deceleration Profile", "choice", choices=("Standard", "Eco", "Eco+")),
   Row("HumanAcceleration", "Human-Like Acceleration"),
   Row("AdaptiveAccelLead", "Adaptive Accel Near Lead"),
+  Row("AccelDecelProfiles", "BogPilot Accel / Decel Profiles"),
   Row("AP1ThrottleGate", "AP1 Throttle Gate"),
   Row("CESpeed", "Below", "number", low=0, high=99, unit=" mph"),
   Row("CESpeedLead", "With Lead", "number", low=0, high=99, unit=" mph"),
@@ -111,7 +114,8 @@ GROUPS = {
   "advanced": ("AdvancedLongitudinalTune", "Advanced Longitudinal Tuning", ADVANCED_ACK,
                ("LongitudinalActuatorDelay", "MaxDesiredAcceleration", "StopAccel", "StoppingDecelRate")),
   "profiles": ("LongitudinalTune", "Longitudinal Tuning", PROFILE_ACK,
-               ("AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead", "AP1ThrottleGate")),
+               ("AccelDecelProfiles", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
+                "AP1ThrottleGate")),
   "conditional": ("ConditionalExperimental", "Conditional Experimental Mode", CEM_ACK,
                   tuple(r.key for r in ROWS[[r.key for r in ROWS].index("CESpeed"):])),
 }

@@ -35,6 +35,15 @@ FEATURE_SPECS = json.loads(r'''{
     "title": "Standstill Tap Speed",
     "type": "FLOAT"
   },
+  "AccelDecelProfiles": {
+    "declared_default": "0",
+    "max": null,
+    "min": null,
+    "source": "BOGPILOT_PARAMS",
+    "step": null,
+    "title": "BogPilot Accel / Decel Profiles",
+    "type": "BOOL"
+  },
   "AP1ThrottleGate": {
     "declared_default": "0",
     "max": null,
@@ -459,7 +468,7 @@ FEATURE_SPECS = json.loads(r'''{
     "type": "BOOL"
   },
   "CurveSpeedController": {
-    "declared_default": "1",
+    "declared_default": "0",
     "max": null,
     "min": null,
     "source": "BOGPILOT_PARAMS",

@@ -861,6 +861,59 @@ def apply_legacy_tesla_decel_eco_plus_once(params=None, bogpilot_dir: Path | Non
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# bogpilot-1.0-testap1: one-time "near-stock openpilot 1.0 planning" defaults for the legacy Teslas (AP1 Model S, AP1 Model X,
+# Pre-AP Model S). The test branch drives openpilot 1.0's planner with only comfort regen, our follow distances / stalk follow ring,
+# the 0.35 s stop hold and the restored Experimental Mode flag on top, so BogPilot's extra planner layers start OFF:
+#   SpeedLimitController, AP1ThrottleGate, CurveSpeedController, ForceStops, AccelDecelProfiles = "0"
+# Fresh installs already get these from the registry defaults (common/bogpilot_params.py). This writes them once on an upgraded
+# device (any stored value), before marker TestAP1PlannerLayersOff1 in the BogPilot file store; afterwards the driver's choices stay.
+# Runs last in bogpilot_startup, after the other one-time profile writes, so none of them turns a layer back on. Never raises.
+TESTAP1_LAYERS_OFF: dict[str, str] = {
+  "SpeedLimitController": "0",
+  "AP1ThrottleGate": "0",
+  "CurveSpeedController": "0",
+  "ForceStops": "0",
+  "AccelDecelProfiles": "0",
+}
+TESTAP1_LAYERS_OFF_MARKER_NAME = "TestAP1PlannerLayersOff1"
+
+
+def testap1_layers_off_marker_path(bogpilot_dir: Path | None = None) -> Path:
+  return Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR) / TESTAP1_LAYERS_OFF_MARKER_NAME
+
+
+def apply_testap1_planner_layers_off_once(params=None, bogpilot_dir: Path | None = None, refresh: bool = True) -> list[str]:
+  """Write TESTAP1_LAYERS_OFF once per legacy Tesla (rules above). Returns the keys written. Never raises."""
+  try:
+    if params is None:
+      params = StoreParams()
+    elif not hasattr(params, "invalidate"):
+      params = StoreParams(_shared_store(params))
+    directory = Path(bogpilot_dir if bogpilot_dir is not None else BOGPILOT_DIR)
+    marker = testap1_layers_off_marker_path(directory)
+    if marker.exists() or not is_legacy_tesla_platform(params):
+      return []
+    written: list[str] = []
+    for key, value in TESTAP1_LAYERS_OFF.items():
+      try:
+        if not values_equal(params.get(key), value):
+          params.put(key, value, block=True)    # persisted before the once-only marker below
+          written.append(key)
+      except Exception:
+        continue                                 # a params library without the key: its registry default (off) applies
+    directory.mkdir(parents=True, exist_ok=True)
+    _write_marker_durable(marker, "1\n")
+    if written and refresh:
+      try:
+        params.invalidate()
+      except Exception:
+        pass
+    return written
+  except Exception:
+    return []
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Retired: the AP1 Model X visual profile (marker AP1XVisualDefaultsApplied1). The AP1 Model X now gets the whole AP1 profile above,
 # like the Model S. The marker name stays so "Reset toggles to default" still removes an old marker.
 AP1X_VISUAL_MARKER_NAME = "AP1XVisualDefaultsApplied1"

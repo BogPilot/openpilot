@@ -112,7 +112,7 @@ def test_csc_toggle_row_preap_pedal_only(monkeypatch):
   assert not P.csc_row_visible(None)
 
 
-def test_toggle_reused_default_on_at_level_1():
+def test_toggle_reused_default_off_at_level_1():
   from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
-  assert BOGPILOT_PARAMS["CurveSpeedController"][2:4] == ("1", 1)
+  assert BOGPILOT_PARAMS["CurveSpeedController"][2:4] == ("0", 1)   # bogpilot-1.0-testap1: off, openpilot 1.0 handles curves
   assert BOGPILOT_PARAMS["ShowCSCStatus"][2:4] == ("1", 2)

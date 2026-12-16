@@ -22,6 +22,7 @@ DEFAULT_BACKUP_ROOT = Path("/cache/bogpilot/settings-backups")
 # Audited frozen scope: future registry additions do not silently enter backups.
 SETTING_KEYS = frozenset("""
 AP1ThrottleGate
+AccelDecelProfiles
 AccelerationPath
 AccelerationProfile
 AdaptiveAccelLead

@@ -2,6 +2,7 @@
 // BogPilot params keys, included inside the keys table in params_keys.h.
     {"AP1TapFromZeroMs", {PERSISTENT, FLOAT, "6.7056"}},
     {"AP1ThrottleGate", {PERSISTENT, BOOL, "0"}},
+    {"AccelDecelProfiles", {PERSISTENT, BOOL, "0"}},
     {"AccelerationPath", {PERSISTENT, BOOL, "1"}},
     {"AccelerationProfile", {PERSISTENT, INT, "2"}},
     {"AdaptiveAccelLead", {PERSISTENT, BOOL, "1"}},
@@ -68,7 +69,7 @@
     {"ConditionalExperimental", {PERSISTENT, BOOL, "1"}},
     {"CruiseEngageDisengageChimes", {PERSISTENT, BOOL, "1"}},
     {"CurvatureData", {PERSISTENT | DONT_LOG, STRING}},
-    {"CurveSpeedController", {PERSISTENT, BOOL, "1"}},
+    {"CurveSpeedController", {PERSISTENT, BOOL, "0"}},
     {"CustomAlerts", {PERSISTENT, BOOL, "0"}},
     {"CustomColors", {PERSISTENT, STRING, "BogPilot"}},
     {"CustomCruise", {PERSISTENT, INT, "1"}},

@@ -21,7 +21,10 @@ STOP_ACCEL_ACK = "Phase3StopAccelEnabled"
 STOPPING_RATE_ACK = "Phase3StoppingRateEnabled"
 ROW_ACKS = {"StopAccel": STOP_ACCEL_ACK, "StoppingDecelRate": STOPPING_RATE_ACK}
 PROFILE_KEYS = ("LongitudinalTune", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
-                "AP1ThrottleGate")
+                "AP1ThrottleGate", "AccelDecelProfiles")
+# bogpilot-1.0-testap1: master switch for the profile group, OFF by default (Profiles.read returns None, so no profile limits and
+# no adaptive lead cap reach the planner).
+PROFILES_TOGGLE = "AccelDecelProfiles"
 # CSCMapCurvature (Map Curve Speed) is its own Gas / Brake row next to Curve Speed Control, outside this group: writing it
 # never adopts the Longitudinal Tuning profiles.
 # CSCTeslaSmoothing stays registered (saved values, backups, resets) but has no row or consumer: the curve speed planner
@@ -105,6 +108,11 @@ class Profiles:
   @classmethod
   def read(cls, store, platform=None):
     if not profiles_adopted(store, platform) or not store.toggle_bool("LongitudinalTune"):
+      return None
+    try:
+      if not store.toggle_bool(PROFILES_TOGGLE):
+        return None
+    except Exception:   # a params library built before this key existed: profiles stay off
       return None
     try:
       adaptive_lead = bool(store.toggle_bool("AdaptiveAccelLead"))

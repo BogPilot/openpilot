@@ -128,6 +128,9 @@ class NativeConsumerTests(unittest.TestCase):
     self.assertTrue(ui.change("longitudinal", "LongitudinalTune", True))
     self.assertTrue(ui.change("longitudinal", "HumanAcceleration", True))
     from openpilot.selfdrive.controls.lib.phase3_long_accel import Profiles
+    self.assertIsNone(Profiles.read(self.store))           # bogpilot-1.0-testap1: the profile group is off by default
+    self.store.put_bool("AccelDecelProfiles", True, block=True)
+    self.store.invalidate()
     self.assertTrue(Profiles.read(self.store).human)
     self.assertTrue(self.store.get_bool("Phase3LongAccelProfilesEnabled", False))
   def test_no_dummy_or_unavailable_rows(self):
