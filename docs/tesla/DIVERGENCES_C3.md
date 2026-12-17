@@ -66,7 +66,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/hardware.h`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/hardware.py`: device identification, `DIVERGENCES_C3_device_id.md`.
-- `openpilot/system/manager/manager.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/system/manager/manager.py`: device identification, `DIVERGENCES_C3_device_id.md`; the storage watcher call, "Recording storage: internal fallback when the NVMe drive fails".
 - `openpilot/system/manager/test/test_manager.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/c3_device_id_test.cc`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/c3_stub/**`: device identification, `DIVERGENCES_C3_device_id.md`.
@@ -94,7 +94,8 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest, bounded updater loop and hold screen, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
 - `openpilot/selfdrive/pandad/**`: pandad F4 USB gate, `DIVERGENCES_C3_pandad_usb.md`.
-- `openpilot/selfdrive/selfdrived/selfdrived.py`: stock loggerd-crash handling, `DIVERGENCES_C3_launch_tici.md`.
+- `openpilot/selfdrive/selfdrived/selfdrived.py`: stock process alerts, no loggerd exemption, "Recording storage: internal fallback when the NVMe drive fails".
+- `openpilot/system/manager/storage_fallback.py`: "Recording storage: internal fallback when the NVMe drive fails".
 - `openpilot/system/camerad/**`: AR0231 camera, `DIVERGENCES_C3_camera_ar0231.md`.
 - `tools/bogpilot/rc_build_gate.py`: comma 3 packaging and release gates, `DIVERGENCES_C3_launch_tici.md` and `docs/tici/AGNOS_C3.md`.
 - `tools/bogpilot/tests/**`: host tests for the entries above (device identification, AGNOS, pandad, camera, packaging).
@@ -796,6 +797,34 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   start needless DFU reflashes. Unverified on comma 3 hardware.
 - Tests: `test_c3_pandad_usb_access.py` (probe states, logged identity, one bounded chmod on that node only, refusals,
   pandad state machine), `test_c3_agnos_usb_access.py` (image facts, each broken fact reported, refresh round trip).
+
+## Recording storage: internal fallback when the NVMe drive fails
+
+- Reference behavior: comma's comma 3 release (v0.10.0) wrote drives to the NVMe drive and its `selfdrived` raised no
+  process alert for a `loggerd` crash on a comma 3 with NVMe. Current comma openpilot has no such exception: every
+  process that should run and does not raises `processNotRunning` (comma removed its comma 3 specific code in
+  `3e2549f2b`, "remove tici-specific code", 2025-08-28).
+- This branch: the exception is removed, so a dead `loggerd` shows the stock alert again. In its place
+  `openpilot/system/manager/storage_fallback.py` (written for this branch, no device specific code) lets recording
+  survive a drive failure. The manager calls it once per loop. It reads the mount table once a second and, when an NVMe
+  drive is mounted at or above the recording directory and the mount has turned read-only, its block device is gone, or
+  the mount has disappeared, it runs one worker that detaches the failed mount, leaves a writable directory on internal
+  storage in its place, proves it with a synced write, and then the manager stops `loggerd` (SIGINT, SIGKILL after 5 s)
+  and starts it again so new drives record to internal storage. If `loggerd` dies while the drive still looks healthy, a
+  write check in the worker decides whether the drive is bad (checked again at most every 30 s). A device with no NVMe
+  mounted on the recording directory (a comma 3X or comma four) is never touched.
+- What runs as root: `sudo -n umount --lazy -- <the failed NVMe mount point>`, only after the worker re-reads the mount
+  table and finds the same mount, an NVMe source, and a read-only or vanished device; and `sudo -n chown --no-dereference
+  -- uid:gid <that same directory>`, only when the directory left behind is owned by someone else. Everything else runs as
+  the openpilot user, and the directory left behind must be a real directory on the same filesystem as its parent.
+- One attempt per manager run. When the worker fails or hangs (killed after 20 s) nothing else changes and the
+  `loggerd` alert stays, which is the stock behavior when there is no working fallback.
+- Limits: the stock alert can show for a moment between `loggerd` dying and its restart; the segment being written to a
+  failed drive is lost; files `loggerd` still holds on the old mount stay open until it exits. Unverified on a real
+  drive failure; tested on the host with a fake mount table.
+- Tests: `test_c3_loggerd_storage_fallback.py` (healthy drive, read-only, vanished device, unmounted drive, restart and
+  kill, write check on `loggerd` death, no fallback keeps the alert, the worker's checks and exact root commands, the
+  stock alert block in `selfdrived.py`, manager wiring).
 
 ## Upstream commits left out on the comma 3
 - Platforms: comma 3 only. The comma 3X and comma 4 branches take these commits unchanged.

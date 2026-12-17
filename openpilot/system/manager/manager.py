@@ -16,11 +16,16 @@ from openpilot.common.hardware.comma.device_id import require_tici
 from openpilot.system.manager.helpers import unblock_stdout, save_bootlog
 from openpilot.system.manager.process import ensure_running
 from openpilot.system.manager.process_config import managed_processes
+from openpilot.system.manager.storage_fallback import RecordingStorageFallback
 from openpilot.system.manager.local_identity import local_dongle_id
 from openpilot.common.swaglog import cloudlog, add_file_handler
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware.hw import Paths
 from openpilot.system.manager.bogpilot_startup import before_clear, before_defaults, after_defaults
+
+
+# Watches the recording drive and moves recording to internal storage when it fails (storage_fallback.py).
+storage_fallback: RecordingStorageFallback | None = None
 
 
 def manager_init() -> None:
@@ -98,6 +103,9 @@ def manager_init() -> None:
                        device=HARDWARE.get_device_type())
 
 def manager_cleanup() -> None:
+  if storage_fallback is not None:
+    storage_fallback.close(cloudlog)
+
   # send signals to kill all procs
   for p in managed_processes.values():
     p.stop(block=False)
@@ -113,6 +121,9 @@ def manager_thread() -> None:
   cloudlog.bind(daemon="manager")
   cloudlog.info("manager start")
   cloudlog.info({"environ": os.environ})
+
+  global storage_fallback
+  storage_fallback = RecordingStorageFallback(Paths.log_root())
 
   params = Params()
 
@@ -150,6 +161,9 @@ def manager_thread() -> None:
 
     started_prev = started
     ignition_prev = ignition
+
+    # a failed recording drive is swapped for internal storage before the loggers are (re)started below
+    storage_fallback.update(managed_processes, cloudlog)
 
     ensure_running(managed_processes.values(), started, params=params, CP=sm['carParams'], not_run=ignore)
 
