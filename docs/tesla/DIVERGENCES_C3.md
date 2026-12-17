@@ -216,14 +216,15 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Credits: BogPilot `docs/tesla/DIVERGENCES.md` entry format.
 
 ## UI frame rate on the comma 3
-- Platforms: comma 3.
-- Reference behavior: bogpilot-tesla-fix `openpilot/system/ui/lib/application.py:25` sets a 20 FPS target for `tizi`
-  and 60 FPS for everything else, so a comma 3 would target 60. Stock comma 3 (`release-tici`) used a Qt UI, not this
-  raylib UI. That Qt UI ran at 20 FPS (stock openpilot v0.10.0 `selfdrive/ui/ui.h` `UI_FREQ = 20`).
-- Our behavior: the table is `{'tici': 20}`; any other device falls back to 60 (and is refused at start-up on this
-  branch). The `FPS` environment override is unchanged.
-- Why: 20 FPS, matching stock openpilot v0.10.0's comma 3 UI rate (selfdrive/ui/ui.h UI_FREQ = 20). The beta-test
-  measurement script records `uiDebug.frameTimeMillis`.
+- Platforms: comma 3 (the comma 3X default is set to the same value).
+- Reference behavior: `bogpilot-tesla` `openpilot/system/ui/lib/application.py:25` sets a 20 FPS target for `tizi`
+  and 60 FPS for everything else, so a comma 3 would target 60. The comma four (`mici`) runs at 60 FPS paced by
+  vblank control. Stock openpilot v0.10.0, the last release for the comma 3, draws its UI at 20 Hz
+  (`selfdrive/ui/ui.h` `UI_FREQ = 20`).
+- Our behavior: the table is `{'tici': 20, 'tizi': 20}`, so the comma 3 and the comma 3X default to 20 FPS; any other
+  device falls back to 60, and the `mici` vblank control is unchanged. The `FPS` environment override is unchanged.
+- Why: 20 FPS on comma 3 and comma 3X, matching stock openpilot v0.10.0's UI rate (selfdrive/ui/ui.h UI_FREQ = 20) and
+  upstream's comma 3X target.
 - Safety-relevant: no. Display rate only; no alert, control or panda change.
 - Tests: `openpilot/system/ui/tests/test_c3_tici_fps.py`.
 - Credits: comma openpilot v0.10.0 `selfdrive/ui/ui.h` and the comma openpilot raylib UI (MIT).

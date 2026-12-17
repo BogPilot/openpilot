@@ -1,4 +1,5 @@
-"""comma 3 branch: the raylib UI's default frame rate target is 20 FPS on the comma 3 (tici), 60 elsewhere.
+"""comma 3 branch: the raylib UI's default frame rate target is 20 FPS on the comma 3 (tici) and the comma 3X (tizi),
+60 elsewhere, with the comma four (mici) paced by vblank control.
 
 Parsed from the source so it runs without raylib or a device."""
 import ast
@@ -20,10 +21,12 @@ def _default_fps_table():
   raise AssertionError("_DEFAULT_FPS table not found")
 
 
-def test_tici_runs_at_20_fps_and_other_devices_fall_back_to_60():
+def test_tici_and_tizi_run_at_20_fps_and_mici_at_60():
   table, fallback = _default_fps_table()
-  assert table == {"tici": 20}
+  assert table == {"tici": 20, "tizi": 20}
   assert fallback == 60
+  assert table.get("mici", fallback) == 60
+  assert "vblank_control = HARDWARE.get_device_type() == 'mici'" in APP.read_text()
 
 
 def test_fps_env_override_is_kept():
