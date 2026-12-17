@@ -1,11 +1,28 @@
 """Stop hold through the real LongitudinalPlanner (synthetic messages; needs the native msgq/MPC, so it runs on AGNOS)."""
+import os
+import tempfile
+import pytest
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.lib.stop_hold import STOP_HOLD_S, StopHold
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
 
 
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch):
+  with tempfile.TemporaryDirectory() as d:
+    monkeypatch.setenv("BOGPILOT_PARAMS_DIR", os.path.join(d, "bp"))
+    yield d
+  from openpilot.common.params import Params
+  for k in ("StopHold", "LongitudinalTune"):   # leave the shared params as found for later tests
+    Params().remove(k)
+
+
 def launch(hold_s, lead_go=(8.0, 6.0), v_cruise=20.0):
   p = LongitudinalPlanner(ap1_cp(), init_v=0.0)
+  s = p.long_accel.store      # the hold only runs with the Stop Hold toggle (StopHold, default off) and Longitudinal Tuning on
+  s.put_bool("LongitudinalTune", True, block=True)
+  s.put_bool("StopHold", True, block=True)
+  s.invalidate()
   p.stop_hold = StopHold(p.dt, hold_s)
   from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
   p.speed_control = Ap1SpeedControl(p.CP, adopted=False)

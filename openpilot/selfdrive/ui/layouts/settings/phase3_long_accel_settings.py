@@ -52,6 +52,8 @@ HISTORICAL_DESCRIPTIONS = {'AdvancedLongitudinalTune': '<b>Advanced acceleration
                        'Off by default, so openpilot 1.0 plans acceleration and braking on its own.',
  'AP1ThrottleGate': '<b>Smooth the driving model\'s "no throttle" hint</b> on the AP1 Model S and AP1 Model X, so '
                     'acceleration eases toward coasting instead of cutting in and out. Off by default.',
+ 'StopHold': '<b>Hold a stop for 0.35 s before releasing it</b>, so the brake and gas do not hunt at a standstill behind a '
+              'stopped car. Delays a launch by 0.35 s. Off by default.',
  'StopAccel': '<b>The acceleration openpilot commands to hold a stop.</b> More negative brakes harder; the '
               'current tree default is kept until you change it. Cannot be set above -0.5 m/s^2.',
  'StoppingDecelRate': '<b>How quickly the braking command ramps toward Stop Acceleration</b> while stopping. '
@@ -90,6 +92,7 @@ ROWS = (
   Row("AdaptiveAccelLead", "Adaptive Accel Near Lead"),
   Row("AccelDecelProfiles", "BogPilot Accel / Decel Profiles"),
   Row("AP1ThrottleGate", "AP1 Throttle Gate"),
+  Row("StopHold", "0.35 s Stop Hold"),
   Row("CESpeed", "Below", "number", low=0, high=99, unit=" mph"),
   Row("CESpeedLead", "With Lead", "number", low=0, high=99, unit=" mph"),
   Row("CECurves", "Curve Detected Ahead"),
@@ -115,7 +118,7 @@ GROUPS = {
                ("LongitudinalActuatorDelay", "MaxDesiredAcceleration", "StopAccel", "StoppingDecelRate")),
   "profiles": ("LongitudinalTune", "Longitudinal Tuning", PROFILE_ACK,
                ("AccelDecelProfiles", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
-                "AP1ThrottleGate")),
+                "AP1ThrottleGate", "StopHold")),
   "conditional": ("ConditionalExperimental", "Conditional Experimental Mode", CEM_ACK,
                   tuple(r.key for r in ROWS[[r.key for r in ROWS].index("CESpeed"):])),
 }

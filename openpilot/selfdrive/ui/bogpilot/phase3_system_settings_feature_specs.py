@@ -2211,6 +2211,15 @@ FEATURE_SPECS = json.loads(r'''{
     "title": "Stop Acceleration",
     "type": "FLOAT"
   },
+  "StopHold": {
+    "declared_default": "0",
+    "max": null,
+    "min": null,
+    "source": "BOGPILOT_PARAMS",
+    "step": null,
+    "title": "0.35 s Stop Hold",
+    "type": "BOOL"
+  },
   "StoppingDecelRate": {
     "declared_default": "",
     "max": 1,

@@ -539,6 +539,11 @@ _add("AP1ThrottleGate", "AP1 Throttle Gate",
      when="Turn it on if acceleration surges and drops quickly while cruising. Leave it off to drive the new openpilot 1.0 model without it.",
      note="Only limits acceleration toward the set speed. Braking, leads and the following distance are not affected. Takes effect within a second. " + _GB,
      default="Off", default_param="AP1ThrottleGate")
+_add("StopHold", "0.35 s Stop Hold",
+     "Holds a stop for 0.35 s (7 planner cycles) before releasing it. While stopped behind a car, the speed of a close lead moves the planned acceleration around the release point, and each touch can let the brake go for a moment before it is applied again (brake and gas hunting). With this on, the plan has to ask for a launch continuously for 0.35 s before the stop is released. Off, openpilot 1.0 releases a stop the moment its own plan asks to move.",
+     when="Turn it on if the car creeps, lets go of the brake and re-applies it at a standstill behind a stopped car. Leave it off to drive openpilot 1.0's own stop logic.",
+     note="Only delays a launch by 0.35 s. It never starts a stop, never adds braking and has no effect once the car is moving. Needs Longitudinal Tuning on. Takes effect within a second. " + _GB,
+     default="Off", default_param="StopHold")
 _add("CurveSpeedController", "Curve Speed Control",
      "Slows the car before a curve so it is already at a comfortable cornering speed when the turn starts. It reads curves "
      "from the camera and, with Map Curve Speed on, from the downloaded maps, and uses the lower of your learned cornering "

@@ -318,6 +318,7 @@ DEFAULT_ROWS: tuple[tuple[str, str, int, str], ...] = (
   ('SteerRatioStock', '', 3, ''),
   ('StopAccel', '', 3, ''),
   ('StopAccelStock', '', 3, ''),
+  ('StopHold', '0', 2, '0'),
   ('StoppedTimer', '0', 1, '0'),
   ('StoppingDecelRate', '', 3, ''),
   ('StoppingDecelRateStock', '', 3, ''),

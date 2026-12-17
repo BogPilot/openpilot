@@ -375,6 +375,7 @@
     {"StockDongleId", {PERSISTENT, STRING}},
     {"StopAccel", {PERSISTENT, FLOAT}},
     {"StopAccelStock", {PERSISTENT, FLOAT}},
+    {"StopHold", {PERSISTENT, BOOL, "0"}},
     {"StoppedTimer", {PERSISTENT, BOOL, "0"}},
     {"StoppingDecelRate", {PERSISTENT, FLOAT}},
     {"StoppingDecelRateStock", {PERSISTENT, FLOAT}},

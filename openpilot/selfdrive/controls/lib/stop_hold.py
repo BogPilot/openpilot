@@ -15,6 +15,11 @@ class StopHold:
     self.n = 0
     self.stopping = False
 
+  def reset(self) -> None:
+    """The toggle turned off: forget any stop in force."""
+    self.n = 0
+    self.stopping = False
+
   def update(self, v_ego: float, should_stop: bool) -> bool:
     """should_stop is the stock decision. Returns it, held True while a stop that was in force is being released."""
     if should_stop:

@@ -422,6 +422,8 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   "StockDongleId": ("PERSISTENT", "STRING", None, None, None),
   "StopAccel": ("PERSISTENT", "FLOAT", "", 3, ""),
   "StopAccelStock": ("PERSISTENT", "FLOAT", "", 3, ""),
+  # bogpilot-1.0-testap1: the 0.35 s stop hold (controls/lib/stop_hold.py) behind a toggle, OFF by default (new key).
+  "StopHold": ("PERSISTENT", "BOOL", "0", 2, "0"),
   "StoppedTimer": ("PERSISTENT", "BOOL", "0", 1, "0"),
   "StoppingDecelRate": ("PERSISTENT", "FLOAT", "", 3, ""),
   "StoppingDecelRateStock": ("PERSISTENT", "FLOAT", "", 3, ""),

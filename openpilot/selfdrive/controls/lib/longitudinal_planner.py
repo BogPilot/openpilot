@@ -37,6 +37,7 @@ A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MIN = -1.2
+STOP_HOLD_KEY = "StopHold"   # Settings > Gas / Brake > Longitudinal Tuning > 0.35 s Stop Hold (default off)
 AP1_THROTTLE_GATE_KEY = "AP1ThrottleGate"   # Settings > Gas / Brake > Longitudinal Tuning > AP1 Throttle Gate (default off)
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
@@ -334,8 +335,14 @@ class LongitudinalPlanner:
       self.mpc.source = {"mpc": self.mpc.source, "e2e": LongitudinalPlanSource.e2e}.get(winner, LongitudinalPlanSource.cruise)
     else:
       output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
-    # A stop in force is released only after STOP_HOLD_S (0.35 s) of continuous launch request (no brake hunting at a stopped lead).
-    self.output_should_stop = self.stop_hold.update(v_ego, any(should_stop for _, _, should_stop in candidates))
+    # Stop Hold toggle on (StopHold, default off): a stop in force is released only after STOP_HOLD_S (0.35 s) of continuous launch
+    # request (no brake hunting at a stopped lead). Off: the stock should_stop passes straight through.
+    stock_should_stop = any(should_stop for _, _, should_stop in candidates)
+    if self._stop_hold_toggle():
+      self.output_should_stop = self.stop_hold.update(v_ego, stock_should_stop)
+    else:
+      self.stop_hold.reset()
+      self.output_should_stop = stock_should_stop
     output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
     output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
     output_a_target = self._apply_comfort_regen(sm, output_a_target, v_ego, t_follow, reset_state)
@@ -357,6 +364,16 @@ class LongitudinalPlanner:
       cr.reset()
       return a_target
     return min(a_target, out)
+
+  def _stop_hold_toggle(self):
+    """Stop Hold and Longitudinal Tuning both on (Gas/Brake store, cached about 1 s). False on any error: stock should_stop."""
+    if self.long_accel is None:
+      return False
+    try:
+      store = self.long_accel.store
+      return bool(store.toggle_bool(STOP_HOLD_KEY)) and bool(store.toggle_bool("LongitudinalTune"))
+    except Exception:
+      return False
 
   def _throttle_gate_toggle(self):
     """AP1 Throttle Gate and Longitudinal Tuning both on (Gas/Brake store, cached about 1 s). False on any error."""

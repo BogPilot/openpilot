@@ -273,6 +273,7 @@ StandardJerkSpeedDecrease
 StandardPersonalityProfile
 StandbyMode
 StaticPedalsOnUI
+StopHold
 StoppedTimer
 SubaruSNG
 TacoTune

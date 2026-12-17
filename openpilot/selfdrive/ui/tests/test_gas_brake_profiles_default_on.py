@@ -38,7 +38,7 @@ def test_profile_group_is_active_without_an_ack_on_legacy_tesla(platform):
   # Map Curve Speed is its own Gas / Brake row next to Curve Speed Control, no longer in this group
   gate = ["AP1ThrottleGate"] if platform != "TESLA_PREAP_MODELS" else []   # AP1 S / X with openpilot longitudinal only
   assert c.active() and [r.key for r in c.rows()] == ["AccelDecelProfiles", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
-                                                      *gate]
+                                                      *gate, "StopHold"]
   assert s.writes == []                       # showing the panel writes nothing
 
 

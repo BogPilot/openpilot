@@ -290,6 +290,7 @@ SteerRatio
 SteerRatioStock
 StopAccel
 StopAccelStock
+StopHold
 StoppedTimer
 StoppingDecelRate
 StoppingDecelRateStock

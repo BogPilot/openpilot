@@ -1,7 +1,7 @@
 """bogpilot-1.0-testap1: BogPilot's extra planner layers start OFF so the AP1 test drives near-stock openpilot 1.0 planning. Fresh
 installs get the registry defaults; an upgraded legacy Tesla gets ONE forced write (marker TestAP1PlannerLayersOff1), after which the
-driver's choices stay. The profile group (Acceleration / Deceleration Profile, Human-Like Acceleration, Adaptive Accel Near Lead)
-only applies with AccelDecelProfiles on. Comfort regen, follow distances, the stop hold and panda safety are not touched here."""
+driver's choices stay (this includes StopHold, the 0.35 s stop hold). The profile group (Acceleration / Deceleration Profile, Human-Like Acceleration, Adaptive Accel Near Lead)
+only applies with AccelDecelProfiles on. Comfort regen, follow distances and panda safety are not touched here."""
 import os
 
 import pytest
@@ -10,7 +10,7 @@ from openpilot.common import bogpilot_ap1_profile as P
 from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
 from openpilot.selfdrive.controls.lib import phase3_long_accel as LA
 
-OFF = ("SpeedLimitController", "AP1ThrottleGate", "CurveSpeedController", "ForceStops", "AccelDecelProfiles")
+OFF = ("SpeedLimitController", "AP1ThrottleGate", "CurveSpeedController", "ForceStops", "AccelDecelProfiles", "StopHold")
 LEGACY = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS")
 OTHER = ("TESLA_MODEL_3", "TOYOTA_RAV4", None)
 HEADER = os.path.join(os.path.dirname(P.__file__), "params_keys_bogpilot.h")
@@ -48,7 +48,7 @@ def test_kept_layers_are_not_in_the_off_list():
 @pytest.mark.parametrize("car", LEGACY)
 def test_upgrade_forces_the_layers_off_once(tmp_path, car):
   p = FakeParams(CarModel=car, SpeedLimitController="1", AP1ThrottleGate="1", CurveSpeedController="1", ForceStops="1",
-                 AccelDecelProfiles="1")
+                 AccelDecelProfiles="1", StopHold="1")
   assert sorted(P.apply_testap1_planner_layers_off_once(p, bogpilot_dir=tmp_path, refresh=False)) == sorted(OFF)
   assert all(p.vals[k] == "0" for k in OFF)
   assert P.testap1_layers_off_marker_path(tmp_path).exists()

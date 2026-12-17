@@ -21,7 +21,7 @@ STOP_ACCEL_ACK = "Phase3StopAccelEnabled"
 STOPPING_RATE_ACK = "Phase3StoppingRateEnabled"
 ROW_ACKS = {"StopAccel": STOP_ACCEL_ACK, "StoppingDecelRate": STOPPING_RATE_ACK}
 PROFILE_KEYS = ("LongitudinalTune", "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
-                "AP1ThrottleGate", "AccelDecelProfiles")
+                "AP1ThrottleGate", "AccelDecelProfiles", "StopHold")
 # bogpilot-1.0-testap1: master switch for the profile group, OFF by default (Profiles.read returns None, so no profile limits and
 # no adaptive lead cap reach the planner).
 PROFILES_TOGGLE = "AccelDecelProfiles"

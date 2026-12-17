@@ -862,9 +862,9 @@ def apply_legacy_tesla_decel_eco_plus_once(params=None, bogpilot_dir: Path | Non
 
 # ---------------------------------------------------------------------------------------------------------------
 # bogpilot-1.0-testap1: one-time "near-stock openpilot 1.0 planning" defaults for the legacy Teslas (AP1 Model S, AP1 Model X,
-# Pre-AP Model S). The test branch drives openpilot 1.0's planner with only comfort regen, our follow distances / stalk follow ring,
-# the 0.35 s stop hold and the restored Experimental Mode flag on top, so BogPilot's extra planner layers start OFF:
-#   SpeedLimitController, AP1ThrottleGate, CurveSpeedController, ForceStops, AccelDecelProfiles = "0"
+# Pre-AP Model S). The test branch drives openpilot 1.0's planner with only comfort regen, our follow distances / stalk follow ring
+# and the restored Experimental Mode flag on top, so BogPilot's extra planner layers start OFF:
+#   SpeedLimitController, AP1ThrottleGate, CurveSpeedController, ForceStops, AccelDecelProfiles, StopHold = "0"
 # Fresh installs already get these from the registry defaults (common/bogpilot_params.py). This writes them once on an upgraded
 # device (any stored value), before marker TestAP1PlannerLayersOff1 in the BogPilot file store; afterwards the driver's choices stay.
 # Runs last in bogpilot_startup, after the other one-time profile writes, so none of them turns a layer back on. Never raises.
@@ -874,6 +874,7 @@ TESTAP1_LAYERS_OFF: dict[str, str] = {
   "CurveSpeedController": "0",
   "ForceStops": "0",
   "AccelDecelProfiles": "0",
+  "StopHold": "0",
 }
 TESTAP1_LAYERS_OFF_MARKER_NAME = "TestAP1PlannerLayersOff1"
 

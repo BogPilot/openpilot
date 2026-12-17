@@ -43,7 +43,7 @@ REF.update(REQUESTED_ADAPTIVE_ACCEL_LEAD)
 REQUESTED_AP1_THROTTLE_GATE = {"AP1ThrottleGate": ["0", 2, "0"]}
 REF.update(REQUESTED_AP1_THROTTLE_GATE)
 # bogpilot-1.0-testap1: profile master switch OFF (new key) and Curve Speed Control OFF by default.
-REQUESTED_TESTAP1 = {"AccelDecelProfiles": ["0", 2, "0"], "CurveSpeedController": ["0", 1, "0"]}
+REQUESTED_TESTAP1 = {"AccelDecelProfiles": ["0", 2, "0"], "CurveSpeedController": ["0", 1, "0"], "StopHold": ["0", 2, "0"]}
 REF.update(REQUESTED_TESTAP1)
 # mapd v2 (map curve speed preview for CSC, live speed limits during downloads): both new, ON by default.
 REQUESTED_MAPD_V2 = {"CSCMapCurvature": ["1", 2, "0"], "MapdV2": ["1", 0, "0"]}
