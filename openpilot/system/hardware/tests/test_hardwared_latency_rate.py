@@ -71,7 +71,6 @@ def run_gate(argv):
   hw.initialize_hardware = lambda: None
   hw.get_thermal_config = lambda: cfg
   hw.get_som_power_draw = som
-  hw.booted = lambda: True
   hw.set_power_save = lambda on: None
   hw.initialize_hardware_except_amp = lambda: None
   hw.init_amplifier = lambda: True

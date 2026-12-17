@@ -213,28 +213,19 @@ def hw_state_thread(end_event, hw_queue):
 
 def device_reads(system_stats) -> tuple[dict, dict]:
   """Slow non-thermal device reads for the background reader, and the value each key holds until its first read."""
-  booted = {"done": False}
-
-  def read_booted() -> bool:
-    # the onroad condition latches once this is True, so stop polling the encoder debugfs after that
-    if not booted["done"]:
-      booted["done"] = bool(HARDWARE.booted())
-    return booted["done"]
-
   reads = {
     "free_space": lambda: get_available_percent(default=100.0),
     "memory": lambda: system_stats.memory_usage_percent() if system_stats is not None else 0.,
     "cpu": lambda: system_stats.cpu_usage_percent() if system_stats is not None else [],
     "gpu": lambda: HARDWARE.get_gpu_usage_percent(),
     "screen_brightness": lambda: HARDWARE.get_screen_brightness(),
-    "booted": read_booted,
     "som_power_draw": lambda: HARDWARE.get_som_power_draw(),
   }
   # Before the first real read, free space and memory are fail-closed placeholders, never "healthy":
   # 0 % free blocks going onroad (free_space startup condition) and both make selfdrived refuse to engage.
   defaults = {
     "free_space": 0.0, "memory": 100.0, "cpu": [], "gpu": 0., "screen_brightness": 0,
-    "booted": False, "som_power_draw": 0.,
+    "som_power_draw": 0.,
   }
   return reads, defaults
 
@@ -495,9 +486,6 @@ def hardware_thread(end_event, hw_queue) -> None:
 
     # never go onroad without at least one real thermal reading
     startup_conditions["thermal_read"] = have_temps
-
-    # ensure device is fully booted
-    startup_conditions["device_booted"] = startup_conditions.get("device_booted", False) or dev.get("booted", False)
 
     # if the temperature enters the danger zone, go offroad to cool down
     onroad_conditions["device_temp_good"] = thermal_status < ThermalStatus.critical

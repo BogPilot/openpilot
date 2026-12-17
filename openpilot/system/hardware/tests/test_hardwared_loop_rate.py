@@ -116,7 +116,6 @@ class Harness:
     monkeypatch.setattr(H, "get_current_power_draw", lambda: 1.1)
     monkeypatch.setattr(H, "get_gpu_usage_percent", lambda: 10.0)
     monkeypatch.setattr(H, "get_screen_brightness", lambda: 50)
-    monkeypatch.setattr(H, "booted", lambda: True)
     monkeypatch.setattr(H, "set_power_save", lambda on: None)
     monkeypatch.setattr(H, "initialize_hardware_except_amp", lambda: None)
     monkeypatch.setattr(H, "init_amplifier", lambda: True)
@@ -461,20 +460,21 @@ def test_device_reads_hung_from_start_never_report_healthy(monkeypatch):
   assert stale and "free_space" in stale[0]["keys"] and "free_space" in stale[0]["never_read"]
 
 
-def test_booted_latches_on_the_device_reader(monkeypatch):
-  seq = iter([False, True, False, False])
-  calls = {"n": 0}
+def test_device_reads_defaults_and_hardware_methods_exist():
+  import inspect, re
+  from openpilot.common.hardware.base import HardwareBase
+  from openpilot.common.hardware.comma.hardware import HardwareComma
 
-  def booted():
-    calls["n"] += 1
-    return next(seq)
-  monkeypatch.setattr(hwd.HARDWARE, "booted", booted)
-  reads, defaults = hwd.device_reads(None)
-  assert defaults["booted"] is False
-  assert [reads["booted"]() for _ in range(4)] == [False, True, True, True]
-  assert calls["n"] == 2  # stops polling once booted
+  _, defaults = hwd.device_reads(None)
   # fail-closed placeholders until the first real read
   assert defaults["free_space"] == 0.0 and defaults["memory"] == 100.0
+  # Every HARDWARE.<attr> referenced in hardwared.py must exist on real HardwareBase and Comma
+  src = inspect.getsource(hwd)
+  attrs = set(re.findall(r"\bHARDWARE\.([a-zA-Z0-9_]+)", src))
+  assert attrs, "expected HARDWARE.<attr> calls in hardwared.py"
+  for attr in sorted(attrs):
+    assert hasattr(HardwareBase, attr), f"HardwareBase missing {attr}"
+    assert hasattr(HardwareComma, attr), f"HardwareComma missing {attr}"
 
 
 @pytest.mark.parametrize("policy", ["strict", "nap"])
