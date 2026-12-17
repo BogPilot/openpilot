@@ -46,6 +46,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/manager/process.py`: "UI restart after a crash".
 - `openpilot/system/manager/process_config.py`: "UI restart after a crash".
 - `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
+- `tools/bogpilot/tests/test_c3_ui_restart_engaged.py`: "UI restart after a crash".
 - `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot"; the start-up device guard call is in `DIVERGENCES_C3_device_id.md`; the panda USB rule call, "pandad: panda USB access probe, narrow USB permission rule, image check".
 - `openpilot/selfdrive/ui/installer/installer.cc`: "Installer refuses every device but the comma 3".
 - `openpilot/selfdrive/ui/installer/installer_logic.h`: "Installer refuses every device but the comma 3".
@@ -95,6 +96,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
 - `openpilot/selfdrive/pandad/**`: pandad F4 USB gate, `DIVERGENCES_C3_pandad_usb.md`.
 - `openpilot/system/manager/storage_fallback.py`: "Recording storage: internal fallback when the NVMe drive fails".
+- `openpilot/selfdrive/selfdrived/selfdrived.py`: the ui left out of `processNotRunning`, "UI restart after a crash".
 - `openpilot/system/camerad/**`: AR0231 camera, `DIVERGENCES_C3_camera_ar0231.md`.
 - `tools/bogpilot/rc_build_gate.py`: comma 3 packaging and release gates, `DIVERGENCES_C3_launch_tici.md` and `docs/tici/AGNOS_C3.md`.
 - `tools/bogpilot/tests/**`: host tests for the entries above (device identification, AGNOS, pandad, camera, packaging).
@@ -284,20 +286,32 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 
 ## UI restart after a crash
 - Platforms: comma 3.
-- Reference behavior: bogpilot-tesla-fix `openpilot/system/manager/process.py` (`ensure_running`, `start`) never
+- Reference behavior: stock openpilot's manager (`openpilot/system/manager/process.py`, `ensure_running`, `start`) never
   relaunches a process that exited on its own: `start()` returns while `proc` is set, so a crashed `ui` stays down
-  until the manager restarts.
-- Our behavior: `ManagerProcess.restart_if_crash` (default False) and a `restart_if_crash` argument on `PythonProcess`.
-  `ensure_running` calls the new `restart_if_crashed()` for each process that should run: if it is marked, has exited
-  and is not being stopped, the crash is logged with its exit code and the process is cleared so the same loop starts
-  it again. Restarts of one process are at least `CRASH_RESTART_MIN_INTERVAL` (2 s) apart, so a UI that crashes at once
-  cannot respawn on every manager loop. Only `ui` is marked (`process_config.py`). Every other process is unchanged.
+  until the manager restarts. Stock `selfdrived` raises `processNotRunning` (no entry, soft disable) for every process
+  that should run and does not, the ui included.
+- Our behavior: a generic opt-in, `ManagerProcess.restart_if_crash` (default False) and a `restart_if_crash` argument on
+  `PythonProcess`; only `ui` uses it (`process_config.py`). `ensure_running` calls `restart_if_crashed()` for each
+  process that should run. When a marked process has exited on its own (any exit code) and is not being stopped, the
+  crash is logged with its exit code and count, and the restart waits `crash_wait_s`: 1, 2, 4, 8 and 16 s, then 30 s
+  (`CRASH_WAIT_MAX_S`) for every further crash, with no limit on the number of restarts. Each restart is logged. A run
+  that stays up for 60 s (`CRASH_COUNT_RESET_S`) starts the count again at 1, and a process that should no longer run
+  has its count cleared. Every other process is unchanged and stays down after it exits. In `selfdrived.py`,
+  `RESTARTED_UI_PROCESSES` (`ui` only) is left out of the `processNotRunning` check, so a ui that is down or waiting
+  for its restart does not block engaging or disengage an engaged drive; it is still logged as `process_not_running`.
+  Every other process that should run and does not still raises `processNotRunning`.
 - Why: on the comma 3 the UI runs on a new display stack (AGNOS 18.4 userspace on the comma 3 kernel); an EGL or
-  display failure would otherwise leave the boot background on screen with no driving UI until a reboot.
-- Safety-relevant: low. The UI shows alerts, so bringing it back is protective; control, panda and alert generation
-  do not depend on the UI process. ui is relaunched at most every 2 s.
-- Tests: `tools/bogpilot/tests/test_c3_ui_restart.py` (crashed ui relaunched; crashed unmarked Python and native
-  processes stay down; rate limit; not restarted when it should not run; running ui untouched; only ui is marked).
+  display failure would otherwise leave the boot background on screen with no driving UI until a reboot. A growing wait
+  keeps a UI that fails at once from respawning on every manager loop.
+- Safety-relevant: yes, the ui is the only process whose absence no longer disengages. The ui only draws: control,
+  panda, alert generation and alert sounds (`soundd`) do not depend on it, so alerts are still sounded while it
+  restarts. A dead controlsd, selfdrived, modeld, camerad, pandad or any other process still soft-disables.
+- Tests: `tools/bogpilot/tests/test_c3_ui_restart.py` (wait sequence and cap; crashed ui restarted after the wait; no
+  restart limit; count reset after 60 s up; any exit code counts; unmarked Python and native processes stay down; not
+  restarted when it should not run or while stopping; running ui untouched; only ui is marked);
+  `tools/bogpilot/tests/test_c3_ui_restart_engaged.py` (a dead ui alone raises no `processNotRunning` and is logged;
+  each dead driving process still raises it, also together with a dead ui; `processNotRunning` is no entry and soft
+  disable).
 - Credits: written for this branch on comma's manager (MIT).
 
 ## Bounded AGNOS updater loop at first boot

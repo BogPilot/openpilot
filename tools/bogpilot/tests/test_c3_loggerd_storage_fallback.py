@@ -468,7 +468,9 @@ def _update_block():
   fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "update_events")
   body = fn.body
   start = next(i for i, n in enumerate(body) if ast.unparse(n).startswith("not_running = {p.name"))
-  block = body[start:start + 4]  # the set, its log line, the driver-alert flag, the processNotRunning if
+  end = next(i for i in range(start, len(body))
+             if isinstance(body[i], ast.If) and "processNotRunning" in ast.unparse(body[i].body))
+  block = body[start:end + 1]  # the set, its log line, the ui exemption, the driver-alert flag, the processNotRunning if
   last = block[-1]
   assert isinstance(last, ast.If) and "processNotRunning" in ast.unparse(last.body)
   block[-1] = copy.deepcopy(last)
@@ -486,7 +488,7 @@ def run_update_block(down, brand="tesla"):
                          sm=type("SM", (), {"recv_frame": {"managerState": 1}, "__getitem__": lambda s, k: sm[k]})())
   ns = {"self": self, "EventName": SimpleNamespace(processNotRunning="processNotRunning"),
         "cloudlog": SimpleNamespace(event=lambda *a, **k: logs.append(k["not_running"])),
-        "ignored_processes": lambda CP: set()}
+        "ignored_processes": lambda CP: set(), "RESTARTED_UI_PROCESSES": frozenset({"ui"})}
   exec(compile(ast.Module(body=_update_block(), type_ignores=[]), "u", "exec"), ns)
   return events, (logs, self.bogpilot_not_running)
 

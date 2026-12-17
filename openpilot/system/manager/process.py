@@ -72,9 +72,12 @@ class ManagerProcess(ABC):
   enabled = True
   name = ""
   shutting_down = False
-  # restart this process when it has exited on its own while it should be running (crash), rate limited
+  # Opt-in: start this process again after it exits on its own while it should run (a crash), with a growing wait.
+  # Off by default; process_config.py turns it on for ui only.
   restart_if_crash = False
-  last_crash_restart = float("-inf")
+  crash_count = 0  # crashes since the process last stayed up for CRASH_COUNT_RESET_S
+  crash_restart_at: float | None = None  # monotonic time of the pending restart, None when none is pending
+  alive_since: float | None = None  # first time the current run was seen alive
 
   @abstractmethod
   def start(self) -> None:
@@ -238,17 +241,45 @@ class DaemonProcess(ManagerProcess):
     pass
 
 
-CRASH_RESTART_MIN_INTERVAL = 2.0  # seconds between two crash restarts of the same process
+CRASH_WAIT_MAX_S = 30.0  # longest wait before a crashed process is started again
+CRASH_COUNT_RESET_S = 60.0  # a run that lasts this long starts the next crash count from 1 again
+
+
+def crash_wait_s(count: int) -> float:
+  """Wait before restart number count (1, 2, 3, ...): 1, 2, 4, 8 and 16 s, then CRASH_WAIT_MAX_S."""
+  return min(2.0 ** (min(max(count, 1), 6) - 1), CRASH_WAIT_MAX_S)
+
+
+def reset_crash_wait(p: ManagerProcess) -> None:
+  p.crash_count = 0
+  p.crash_restart_at = None
+  p.alive_since = None
 
 
 def restart_if_crashed(p: ManagerProcess, now: float) -> bool:
-  """Clear a crashed process so the next start() relaunches it. Only for processes marked restart_if_crash."""
-  if not p.restart_if_crash or p.proc is None or p.proc.exitcode is None or p.shutting_down:
+  """For a process marked restart_if_crash that exited on its own: schedule a restart after crash_wait_s, and once that
+  time has come clear the process so the next start() relaunches it. Every crash and restart is logged. There is no
+  limit on the number of restarts. Returns True when the process was cleared for a restart."""
+  if not p.restart_if_crash or p.proc is None or p.shutting_down:
     return False
-  if now - p.last_crash_restart < CRASH_RESTART_MIN_INTERVAL:
+  if p.proc.exitcode is None:
+    if p.alive_since is None:
+      p.alive_since = now
+    elif p.crash_count and now - p.alive_since >= CRASH_COUNT_RESET_S:
+      cloudlog.info(f"{p.name} up for {now - p.alive_since:.0f} s, crash count reset")
+      p.crash_count = 0
     return False
-  cloudlog.error(f"{p.name} exited with {p.proc.exitcode} while it should run, restarting")
-  p.last_crash_restart = now
+  if p.crash_restart_at is None:
+    p.crash_count += 1
+    wait = crash_wait_s(p.crash_count)
+    p.crash_restart_at = now + wait
+    cloudlog.error(f"{p.name} exited with {p.proc.exitcode} while it should run (crash {p.crash_count}), "
+                   f"restarting in {wait:.0f} s")
+  if now < p.crash_restart_at:
+    return False
+  cloudlog.error(f"restarting {p.name} after crash {p.crash_count}")
+  p.crash_restart_at = None
+  p.alive_since = None
   p.stop(block=False)
   return True
 
@@ -265,6 +296,8 @@ def ensure_running(procs: ValuesView[ManagerProcess], started: bool, params: Par
       running.append(p)
     else:
       p.stop(block=False)
+      if p.restart_if_crash:
+        reset_crash_wait(p)
 
   for p in running:
     p.start()
