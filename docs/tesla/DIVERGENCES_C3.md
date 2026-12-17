@@ -36,7 +36,6 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/ui/lib/application.py`: "UI frame rate on the comma 3".
 - `openpilot/system/ui/tests/__init__.py`: "UI frame rate on the comma 3".
 - `openpilot/system/ui/tests/test_c3_tici_fps.py`: "UI frame rate on the comma 3".
-- `openpilot/selfdrive/ui/soundd.py`: "Alert volume curve on the comma 3".
 - `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py`: "Alert volume curve on the comma 3".
 - `openpilot/common/hardware/comma/amplifier.py`: "Speaker amplifier configuration on the comma 3".
 - `tools/bogpilot/tests/test_c3_amplifier.py`: "Speaker amplifier configuration on the comma 3".
@@ -231,16 +230,14 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 
 ## Alert volume curve on the comma 3
 - Platforms: comma 3.
-- Reference behavior: bogpilot-tesla-fix `openpilot/selfdrive/ui/soundd.py:115-118` uses `AMBIENT_DB = 30` and
-  `VOLUME_BASE = 10` on `tizi`, and 22 / 20 elsewhere. Stock comma 3 (`release-tici` `selfdrive/ui/soundd.py:23,124-125`)
-  uses `AMBIENT_DB = 30`, `DB_SCALE = 30` and `math.pow(10, clip(volume) - 1)`.
-- Our behavior: on `tici` the branch uses `AMBIENT_DB = 30` and `VOLUME_BASE = 10`, so the ambient-to-volume curve is the
-  stock comma 3 curve exactly. BogPilot's per-alert volume settings and safety floors are unchanged.
-- Why: the comma 3 speaker was tuned by comma for that curve; keep the stock driver-audible behaviour.
-- Safety-relevant: yes (alert audibility). It matches stock comma 3; the BogPilot alert safety floors still apply.
-- Tests: `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py` (constants, unchanged defaults, curve equal to the stock
-  formula across 0-85 dB).
-- Credits: comma `release-tici` soundd (MIT).
+- Reference behavior: `bogpilot-tesla` `openpilot/selfdrive/ui/soundd.py` uses `AMBIENT_DB = 22` and `VOLUME_BASE = 20`
+  by default, and `AMBIENT_DB = 30` / `VOLUME_BASE = 10` only on `tizi`.
+- Our behavior: `soundd.py` is the same as the main branch, so the comma 3 (`tici`) uses the main branch curve
+  (22 / 20). BogPilot's per-alert volume settings and safety floors are unchanged.
+- Why: the comma 3 follows the main branch alert volume curve.
+- Safety-relevant: yes (alert audibility). Same curve and safety floors as the main branch.
+- Tests: `openpilot/selfdrive/ui/tests/test_c3_tici_soundd.py` (device branch, comma 3 constants and curve values).
+- Credits: BogPilot `bogpilot-tesla` soundd.
 
 ## Speaker amplifier configuration on the comma 3
 - Platforms: comma 3.

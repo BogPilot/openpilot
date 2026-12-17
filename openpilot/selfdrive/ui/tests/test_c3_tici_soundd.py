@@ -1,61 +1,60 @@
-"""comma 3 branch: soundd uses the stock comma 3 volume curve on the tici (AMBIENT_DB 30, power base 10).
+"""comma 3 branch: soundd keeps the main branch alert volume curve.
 
-Parsed from the source so it runs without audio libraries or a device."""
+The comma 3 (tici) uses the default curve (AMBIENT_DB 22, VOLUME_BASE 20); only the comma 3X (tizi) gets
+AMBIENT_DB 30 and VOLUME_BASE 10, exactly as on the main branch. Parsed from the source so it runs without audio
+libraries or a device."""
 import ast
+import math
 from pathlib import Path
 
 SOUNDD = Path(__file__).resolve().parents[1] / "soundd.py"
+CURVE_NAMES = ("AMBIENT_DB", "DB_SCALE", "VOLUME_BASE", "MIN_VOLUME", "MAX_VOLUME")
 
 
-def _module_ifs():
-  return [n for n in ast.parse(SOUNDD.read_text()).body if isinstance(n, ast.If)]
-
-
-def _device_if():
-  for node in _module_ifs():
-    t = node.test
-    if isinstance(t, ast.Compare) and isinstance(t.left, ast.Call) and getattr(t.left.func, "attr", "") == "get_device_type":
-      return node
-  raise AssertionError("device type branch not found")
+def _tree():
+  return ast.parse(SOUNDD.read_text())
 
 
 def _assigns(body):
-  return {t.id: ast.literal_eval(n.value) for n in body if isinstance(n, ast.Assign) for t in n.targets}
+  return {t.id: ast.literal_eval(n.value) for n in body if isinstance(n, ast.Assign) for t in n.targets
+          if isinstance(t, ast.Name) and t.id in CURVE_NAMES}
 
 
-def test_tici_gets_ambient_30_and_base_10():
-  node = _device_if()
+def _device_ifs():
+  return [n for n in _tree().body if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+          and isinstance(n.test.left, ast.Call) and getattr(n.test.left.func, "attr", "") == "get_device_type"]
+
+
+def _curve(device_type):
+  vals = _assigns(_tree().body)
+  for node in _device_ifs():
+    if isinstance(node.test.ops[0], ast.Eq) and ast.literal_eval(node.test.comparators[0]) == device_type:
+      vals.update(_assigns(node.body))
+  return vals
+
+
+def test_device_branch_matches_main_branch():
+  ifs = _device_ifs()
+  assert len(ifs) == 1
+  node = ifs[0]
   assert isinstance(node.test.ops[0], ast.Eq)
-  assert ast.literal_eval(node.test.comparators[0]) == "tici"
+  assert ast.literal_eval(node.test.comparators[0]) == "tizi"
   assert _assigns(node.body) == {"AMBIENT_DB": 30, "VOLUME_BASE": 10}
   assert not node.orelse
 
 
-def test_defaults_and_curve_unchanged():
-  tree = ast.parse(SOUNDD.read_text())
-  top = _assigns([n for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
-                  and isinstance(n.targets[0], ast.Name) and n.targets[0].id in ("AMBIENT_DB", "DB_SCALE", "VOLUME_BASE",
-                                                                                 "MIN_VOLUME", "MAX_VOLUME")])
-  assert top == {"AMBIENT_DB": 22, "DB_SCALE": 30, "VOLUME_BASE": 20, "MIN_VOLUME": 0.1, "MAX_VOLUME": 1.0}
-  src = SOUNDD.read_text()
-  assert "math.pow(VOLUME_BASE, (np.clip(volume, MIN_VOLUME, MAX_VOLUME) - 1))" in src
+def test_tici_uses_main_branch_defaults():
+  assert _curve("tici") == {"AMBIENT_DB": 22, "DB_SCALE": 30, "VOLUME_BASE": 20, "MIN_VOLUME": 0.1, "MAX_VOLUME": 1.0}
+  assert "math.pow(VOLUME_BASE, (np.clip(volume, MIN_VOLUME, MAX_VOLUME) - 1))" in SOUNDD.read_text()
 
 
-def test_tici_curve_matches_stock_comma3_formula():
-  # stock comma 3 (release-tici 0.10.0 soundd.py): AMBIENT_DB 30, DB_SCALE 30, math.pow(10, clip(v) - 1)
-  import math
+def test_tici_curve_values():
+  c = _curve("tici")
 
-  tici = _assigns(_device_if().body)
-  scale = [ast.literal_eval(n.value) for n in ast.parse(SOUNDD.read_text()).body if isinstance(n, ast.Assign)
-           and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "DB_SCALE"][0]
+  def vol(db):
+    v = ((db - c["AMBIENT_DB"]) / c["DB_SCALE"]) * (c["MAX_VOLUME"] - c["MIN_VOLUME"]) + c["MIN_VOLUME"]
+    return math.pow(c["VOLUME_BASE"], min(max(v, c["MIN_VOLUME"]), c["MAX_VOLUME"]) - 1)
 
-  def ours(db):
-    v = ((db - tici["AMBIENT_DB"]) / scale) * (1.0 - 0.1) + 0.1
-    return math.pow(tici["VOLUME_BASE"], min(max(v, 0.1), 1.0) - 1)
-
-  def stock(db):
-    v = ((db - 30) / 30) * (1.0 - 0.1) + 0.1
-    return math.pow(10, min(max(v, 0.1), 1.0) - 1)
-
-  for db in range(0, 90, 5):
-    assert ours(db) == stock(db)
+  assert math.isclose(vol(22), 20 ** -0.9)
+  assert vol(52) == 1.0
+  assert math.isclose(vol(50), 20 ** (((50 - 22) / 30) * 0.9 + 0.1 - 1))
