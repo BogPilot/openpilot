@@ -107,13 +107,33 @@ def usb_check():
     return None
 
 
+def usb_wait():
+  """usb_access.wait_for_access: wait, bounded, for a panda USB node that is on the bus but not usable yet. Never raises."""
+  try:
+    return usb_access.wait_for_access(cloudlog)
+  except Exception:
+    cloudlog.exception("pandad.usb_access_wait_failed")
+    return None
+
+
 def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow=None) -> str:
   """READY, MISSING, NO_ACCESS, BOOTSTUB, OUT_OF_DATE, UNREADABLE or REFUSED (records what it found for the Vehicle
   screen)."""
   global last_hw_type
   try:
-    if not wait_for_panda(wait_s, alert_after_s, on_slow):
+    found = wait_for_panda(wait_s, alert_after_s, on_slow)
+    if not found:
       access = usb_check()
+      if access is not None and access.state in usb_access.WAITING_STATES:
+        # Newer AGNOS (no udevadm, so no launch-time rule): the panda is on the bus but its node is not usable yet, and
+        # the scan above cannot list a panda it cannot open. Wait, bounded, for the node, then look for the panda again.
+        # On AGNOS 12.8 and 18.4 the node is usable at once, so this never runs. A timeout falls through to the same
+        # NO_ACCESS or MISSING result as before.
+        waited = usb_wait()
+        found = bool(waited is not None and waited.state == usb_access.OK and Panda.wait_for_panda(None, timeout=RETRY_WAIT_S))
+        if not found:
+          access = usb_check()
+    if not found:
       if access is not None and access.state == usb_access.PERMISSION_DENIED:
         cloudlog.error("panda found on USB but permission denied on its device node")
         record_panda_firmware("No USB access (permission denied)")

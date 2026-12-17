@@ -44,7 +44,9 @@ real device.
    ```
    Expected: a `pandad.usb_access` line with `"state": "ok"`, your uid `1000`, a groups list with `0`, and the node
    with `"mode"` `"0664"` or `"0666"` and `"access": true`. A `permission denied` line means the panda is present but
-   openpilot cannot open it (not a missing panda); please report it with the output of step 4.
+   openpilot cannot open it (not a missing panda); please report it with the output of step 4. On an AGNOS newer than
+   18.4 a `pandad.usb_access_wait` line may also appear: pandad waited up to 15 s for the panda's node to become
+   usable (its `result` and `waited_ms` say how it ended); please report it too.
 4. The launch rule (written at every boot, gone at the next):
    ```
    cat /run/udev/rules.d/99-panda-usb.rules

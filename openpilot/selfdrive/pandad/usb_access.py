@@ -7,11 +7,15 @@ This module checks that at runtime, without changing anything when it holds:
 - it tells a panda node that is present but not writable (permission denied) apart from no panda at all,
 - it changes nothing. Access on a device whose image does not already grant it comes from the narrow udev rule the
   launch script applies before pandad starts (c3_panda_usb_rule in launch_env.sh), not from this module.
+- wait_for_access() polls, read only, while a panda is on the bus but its node is not usable yet. Newer AGNOS images
+  have no udevadm, so the launch rule is skipped there and the node can be unusable for a while after the panda
+  enumerates; the wait gives it a bounded time to appear or open up, then lets pandad carry on as before.
 """
 from __future__ import annotations
 
 import os
 import stat
+import time
 from dataclasses import dataclass, field
 
 # panda app and bootstub, current (3801) and older (bbaa) USB vendor ids
@@ -23,6 +27,12 @@ OK = "ok"                                # a panda node is readable and writable
 NO_PANDA = "no_panda"                    # no panda on the USB bus
 NODE_MISSING = "node_missing"            # the panda is on the bus but its /dev node does not exist (yet)
 PERMISSION_DENIED = "permission_denied"  # the node exists but this process cannot open it read-write
+
+# states in which a panda is on the bus and its node may still become usable: worth waiting for
+WAITING_STATES = (NODE_MISSING, PERMISSION_DENIED)
+ACCESS_WAIT_S = 15.0       # the longest one wait lasts; it never blocks longer, whatever the state
+ACCESS_POLL_S = 0.1
+ACCESS_NOTE_EVERY_S = 5.0  # a log line this often while still waiting
 
 
 @dataclass
@@ -117,6 +127,42 @@ def log_probe(p: Probe, log, event: str = "pandad.usb_access") -> None:
     log.error("pandad: permission denied on the panda USB node, the panda is present (not a missing panda): " +
               "; ".join(f"{n.path} mode {n.mode:04o} uid:gid {n.uid}:{n.gid}" for n in bad) +
               f"; process uid {p.uid} gid {p.gid} groups {p.groups}")
+
+
+def wait_for_access(log, timeout_s: float = ACCESS_WAIT_S, poll_s: float = ACCESS_POLL_S, sysfs_root: str = SYSFS_USB,
+                    dev_root: str = DEV_USB, clock=time.monotonic, sleep=time.sleep) -> Probe:
+  """Poll, read only, while a panda is on the bus but this process cannot open its node yet (WAITING_STATES).
+  Returns the last probe as soon as the node is usable (OK), the panda is gone (NO_PANDA), or timeout_s has passed.
+  It never waits when the node is already usable or no panda is on the bus, so a working panda is not delayed and a
+  missing one is left to the caller's own wait. On timeout it only logs: the caller carries on as if it never waited."""
+  p = probe(sysfs_root, dev_root)
+  if p.state not in WAITING_STATES:
+    return p
+  start = clock()
+  deadline = start + timeout_s
+  note_at = start + ACCESS_NOTE_EVERY_S
+  polls = 0
+  log.warning(f"pandad: panda on USB but its device node is not usable yet ({p.state}), waiting up to {timeout_s:g} s")
+  while p.state in WAITING_STATES:
+    now = clock()
+    if now >= deadline:
+      break
+    sleep(max(0.0, min(poll_s, deadline - now)))
+    polls += 1
+    p = probe(sysfs_root, dev_root)
+    now = clock()
+    if p.state in WAITING_STATES and now < deadline and now >= note_at:
+      log.warning(f"pandad: still waiting for panda USB access ({p.state}), {now - start:.0f} s so far")
+      note_at = now + ACCESS_NOTE_EVERY_S
+  waited = clock() - start
+  log.event("pandad.usb_access_wait", result=p.state, waited_ms=round(waited * 1000), polls=polls, timeout_s=timeout_s)
+  if p.state == OK:
+    log.warning(f"pandad: panda USB node usable after {waited:.1f} s")
+  elif p.state in WAITING_STATES:
+    log.error(f"pandad: panda USB node still not usable ({p.state}) after {waited:.1f} s, carrying on without it")
+  else:
+    log.warning(f"pandad: panda left the USB bus while waiting for its node ({waited:.1f} s)")
+  return p
 
 
 _last_logged = {"state": None}

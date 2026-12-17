@@ -816,6 +816,15 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   answers, a panda node that exists but is not readable and writable is a separate state, `no_access` ("No USB access
   (permission denied)" on the Vehicle screen): it is never counted towards the DFU recovery or reflashed, and pandad
   retries at the longest backoff. The probe changes no permission and runs no command.
+- This branch, wait: for newer AGNOS (20.4 and later, which has no `udevadm`, so the launch rule below skips itself) pandad
+  waits for a panda that is on the USB bus but whose device node it cannot open yet. It only runs when the usual scan
+  found no panda and the probe sees a panda node that is missing or not readable and writable. It then polls the probe
+  every 0.1 s for up to 15 s (`wait_for_access` in `usb_access.py`), logging when it starts, every 5 s, and how it ended
+  (`pandad.usb_access_wait`); once the node is usable it looks for the panda again and carries on. It is bounded and
+  fail-open: on timeout (or an error in the wait) it only logs, and the result is the same `no_access` or missing result
+  as without the wait. It does nothing when no panda is on the bus (the normal missing-panda wait covers that) or when
+  the panda already answered, so on AGNOS 12.8 and 18.4, where the node is usable at once, nothing changes. Python only;
+  no committed binary or firmware image changes. Unverified on comma 3 hardware with an image that tightens USB access.
 - This branch, rule: `c3_panda_usb_rule` in `launch_env.sh`, called from `launch_chffrplus.sh` right after the NVMe mount and
   before the manager, writes one udev rule file on the run tmpfs (gone at the next boot) that sets mode 0666 for exactly
   USB 3801:ddcc (panda app) and 3801:ddee (panda bootloader), asks udev to reload, and re-applies it to those two ids
