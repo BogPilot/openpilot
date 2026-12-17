@@ -110,3 +110,56 @@ c3_mount_nvme() {
   fi
   return 0
 }
+
+# comma 3 panda USB permission rule. The panda's USB node has to be readable and writable by the comma user. Stock
+# AGNOS 12.8 and 18.4 already give that (udev's default node mode 664 for group root, and comma is in group root), and
+# AGNOS without udev creates the node the same way, so on those this step changes nothing that matters. On an image
+# whose node is tighter it is what lets pandad open the panda. It writes one rule file on the run tmpfs (gone at
+# the next boot, nothing persistent is touched) that sets mode 0666 for exactly the two comma 3 panda USB ids, vendor
+# 3801 with product ddcc (app) and ddee (bootloader), asks udev to reload its rules, and re-applies them to those two
+# ids only. Fail open, boot always continues: no udevadm (an image without udev), a rule already in place with the same
+# content, or any failing step is logged and skipped.
+# What runs as root, each bounded to 5 s and each with fixed arguments: mkdir -p of the rules directory, install of the
+# rule file into it, udevadm control --reload-rules, and udevadm trigger limited to the two ids. No shell, no chmod.
+# usage: c3_panda_usb_rule [rules_dir]; always returns 0.
+C3_PANDA_USB_IDS="3801:ddcc 3801:ddee"
+
+c3_bounded() {
+  if command -v timeout >/dev/null 2>&1; then timeout -k 1 5 "$@"; else "$@"; fi
+}
+
+c3_panda_usb_rule() {
+  local dir="${1:-/run/udev/rules.d}"
+  local rule="$dir/99-panda-usb.rules"
+  local want="" id tmp
+
+  if ! command -v udevadm >/dev/null 2>&1; then
+    echo "launch: no udevadm, panda USB rule skipped" >&2
+    return 0
+  fi
+  for id in $C3_PANDA_USB_IDS; do
+    want="${want:+$want$'\n'}SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"${id%%:*}\", ATTRS{idProduct}==\"${id##*:}\", MODE=\"0666\""
+  done
+  if [ -f "$rule" ] && [ "$(cat "$rule" 2>/dev/null)" = "$want" ]; then
+    echo "launch: panda USB rule already in place" >&2
+    return 0
+  fi
+
+  tmp="$(mktemp 2>/dev/null)" || { echo "launch: panda USB rule not applied (no temp file); startup continues" >&2; return 0; }
+  printf '%s\n' "$want" > "$tmp"
+  if ! c3_bounded sudo -n mkdir -p "$dir" || ! c3_bounded sudo -n install -m 0644 "$tmp" "$rule"; then
+    echo "launch: panda USB rule not applied (could not write $rule); startup continues" >&2
+    rm -f "$tmp"
+    return 0
+  fi
+  rm -f "$tmp"
+  if ! c3_bounded sudo -n udevadm control --reload-rules; then
+    echo "launch: panda USB rule written but udev did not reload; startup continues" >&2
+    return 0
+  fi
+  for id in $C3_PANDA_USB_IDS; do
+    c3_bounded sudo -n udevadm trigger --subsystem-match=usb --attr-match=idVendor="${id%%:*}" --attr-match=idProduct="${id##*:}" ||
+      echo "launch: panda USB rule not re-applied for $id; startup continues" >&2
+  done
+  return 0
+}

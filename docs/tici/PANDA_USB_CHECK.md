@@ -5,7 +5,7 @@ comma 4 talk to their panda over SPI, so this check does not apply to them. It o
 
 ## Why
 The comma 3's internal panda is a USB device (vendor id `3801`, product `ddcc` when it runs its app, `ddee` in its
-bootloader). AGNOS 18.4 has no udev rule for vendor `3801`; it does not need one. The default rule gives every USB
+bootloader). AGNOS 18.4 has no udev rule for vendor `3801`; it does not need one, and the launch script adds a narrow one anyway. The default rule gives every USB
 device node mode `664`, user `root`, group `root`, and the `comma` user that runs openpilot is a member of group
 `root`, so openpilot can open the panda. comma's own comma 3 release on AGNOS 12.8 worked the same way. The host tests
 check these facts in the 18.4 image (`tools/bogpilot/tests/test_c3_agnos_usb_access.py`); this check confirms them on a
@@ -36,16 +36,22 @@ real device.
    3801:ddcc /dev/bus/usb/001/002
    664 root:root /dev/bus/usb/001/002
    ```
-   `666 root:root` is also fine: openpilot can make the node world-writable once if it could not open it (see step 3).
+   `666 root:root` is also fine: the launch script's rule for the two panda ids (see step 4) sets that mode.
    No output at all means no panda was found on USB; say so in your report.
 3. What openpilot saw at startup:
    ```
-   grep -h 'usb_access\|usb_chmod_fallback\|permission denied' /data/log/swaglog.* | tail -5
+   grep -h 'usb_access\|permission denied' /data/log/swaglog.* | tail -5
    ```
    Expected: a `pandad.usb_access` line with `"state": "ok"`, your uid `1000`, a groups list with `0`, and the node
-   with `"mode": "0664"` and `"access": true`. A `pandad.usb_chmod_fallback` line means openpilot could not open the
-   node at first and ran one `sudo -n chmod 0666` on that node only; please report it, it is not expected on stock
-   AGNOS 18.4. A `permission denied` line means the panda is present but openpilot cannot open it (not a missing panda).
+   with `"mode"` `"0664"` or `"0666"` and `"access": true`. A `permission denied` line means the panda is present but
+   openpilot cannot open it (not a missing panda); please report it with the output of step 4.
+4. The launch rule (written at every boot, gone at the next):
+   ```
+   cat /run/udev/rules.d/99-panda-usb.rules
+   ```
+   Expected: two lines, one for `idVendor 3801` with `idProduct ddcc` and one with `ddee`, both `MODE="0666"`. No file, or
+   a line saying the rule was not applied in the launch output, is worth reporting; the panda can still work through
+   the 0664 default.
 
 ## Send back
-The output of the three steps, with the ET time you ran them. The output has no VIN, GPS or dongle ID; do not add any.
+The output of the four steps, with the ET time you ran them. The output has no VIN, GPS or dongle ID; do not add any.

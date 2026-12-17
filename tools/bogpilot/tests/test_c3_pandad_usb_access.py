@@ -1,6 +1,6 @@
 """comma 3 pandad: the USB access probe (usb_access.py) and how pandad.py uses it.
 
-Host only, no panda: a fake sysfs and /dev tree in tmp_path, a fake log and a fake `run` for the sudo fallback.
+Host only, no panda: a fake sysfs and /dev tree in tmp_path, and a fake log. The probe only reads and logs.
 pandad.py is loaded with stub panda, params, hardware and log modules (the real ones need the device build).
 """
 import __future__
@@ -50,18 +50,6 @@ class Log:
     self.errors.append("exception: " + msg)
 
 
-class Run:
-  """Fake subprocess.run for the fallback: records the call, optionally chmods the file like sudo would."""
-  def __init__(self, returncode=0, fix=True, raises=None):
-    self.calls, self.returncode, self.fix, self.raises = [], returncode, fix, raises
-
-  def __call__(self, cmd, **kw):
-    self.calls.append((cmd, kw))
-    if self.raises is not None:
-      raise self.raises
-    if self.fix and self.returncode == 0:
-      os.chmod(cmd[-1], 0o666)
-    return subprocess.CompletedProcess(cmd, self.returncode, stdout="" if self.returncode == 0 else "sudo: a password is required\n")
 
 
 def add_device(root, name, vid, pid, bus, dev, mode=0o664, node=True):
@@ -89,23 +77,23 @@ def tree(tmp_path):
   ua.reset_for_tests()
 
 
-def check(tree, log, run, **kw):
-  return ua.check(log, run=run, sysfs_root=str(tree / "sys"), dev_root=str(tree / "dev"), require_chardev=False, **kw)
+def check(tree, log):
+  return ua.check(log, sysfs_root=str(tree / "sys"), dev_root=str(tree / "dev"))
 
 
 def test_no_panda_on_the_bus(tree):
   add_device(tree, "1-1", "05c6", "9091", 1, 2)  # some other USB device
-  log, run = Log(), Run()
-  p = check(tree, log, run)
-  assert p.state == ua.NO_PANDA and p.nodes == [] and run.calls == []
+  log = Log()
+  p = check(tree, log)
+  assert p.state == ua.NO_PANDA and p.nodes == []
   assert log.events[0][0] == "pandad.usb_access" and log.events[0][1]["state"] == "no_panda"
 
 
 def test_reachable_panda_logs_identity_and_node(tree):
   path = add_device(tree, "1-1", "3801", "ddcc", 1, 3, 0o664)
-  log, run = Log(), Run()
-  p = check(tree, log, run)
-  assert p.state == ua.OK and run.calls == [] and log.errors == []
+  log = Log()
+  p = check(tree, log)
+  assert p.state == ua.OK and log.errors == []
   name, kw = log.events[0]
   assert name == "pandad.usb_access"
   assert kw["uid"] == os.getuid() and kw["gid"] == os.getgid() and kw["groups"] == sorted(set(os.getgroups()))
@@ -116,7 +104,7 @@ def test_reachable_panda_logs_identity_and_node(tree):
 @pytest.mark.parametrize("vid,pid", [("3801", "ddcc"), ("3801", "ddee"), ("bbaa", "ddcc"), ("bbaa", "ddee")])
 def test_every_panda_id_is_found(tree, vid, pid):
   add_device(tree, "1-1", vid, pid, 1, 4)
-  assert check(tree, Log(), Run()).state == ua.OK
+  assert check(tree, Log()).state == ua.OK
 
 
 def test_interfaces_and_bad_entries_are_skipped(tree):
@@ -124,13 +112,13 @@ def test_interfaces_and_bad_entries_are_skipped(tree):
   bad = tree / "sys" / "1-2"
   bad.mkdir()
   (bad / "idVendor").write_text("zz\n")
-  assert check(tree, Log(), Run()).state == ua.NO_PANDA
+  assert check(tree, Log()).state == ua.NO_PANDA
 
 
 def test_permission_denied_is_not_a_missing_panda(tree):
   path = add_device(tree, "1-1", "3801", "ddcc", 1, 6, 0o000)
   log = Log()
-  p = check(tree, log, Run(), allow_fallback=False)
+  p = check(tree, log)
   assert p.state == ua.PERMISSION_DENIED
   assert p.nodes[0].mode == 0 and not p.nodes[0].access
   assert any("permission denied" in e and path in e and "not a missing panda" in e and f"uid {os.getuid()}" in e for e in log.errors)
@@ -138,77 +126,20 @@ def test_permission_denied_is_not_a_missing_panda(tree):
 
 def test_node_missing_is_its_own_state(tree):
   add_device(tree, "1-1", "3801", "ddcc", 1, 7, node=False)
-  log, run = Log(), Run()
-  p = check(tree, log, run)
-  assert p.state == ua.NODE_MISSING and run.calls == []
+  log = Log()
+  p = check(tree, log)
+  assert p.state == ua.NODE_MISSING
   assert "FileNotFoundError" in p.nodes[0].error
 
 
-def test_fallback_is_one_bounded_chmod_on_that_node_only(tree):
-  add_device(tree, "1-1", "05c6", "9091", 1, 2, 0o000)  # another device, also unreachable: never touched
-  path = add_device(tree, "1-2", "3801", "ddcc", 1, 8, 0o000)
-  log, run = Log(), Run()
-  p = check(tree, log, run)
-  assert len(run.calls) == 1
-  cmd, kw = run.calls[0]
-  assert cmd == ["sudo", "-n", "chmod", "0666", path]
-  assert kw["timeout"] == ua.CHMOD_TIMEOUT_S == 5.0 and kw["check"] is False
-  assert p.state == ua.OK
-  names = [e[0] for e in log.events]
-  assert names == ["pandad.usb_access", "pandad.usb_chmod_fallback", "pandad.usb_access_after_chmod"]
-  fb = dict(log.events[1][1])
-  assert fb["cmd"] == f"sudo -n chmod 0666 {path}" and fb["returncode"] == 0 and fb["access"] is True
-  assert (os.stat(tree / "dev/001/002").st_mode & 0o777) == 0  # the other node is unchanged
 
 
-def test_fallback_runs_at_most_once_per_process(tree):
-  add_device(tree, "1-1", "3801", "ddcc", 1, 9, 0o000)
-  log, run = Log(), Run(returncode=1)
-  for _ in range(5):
-    p = check(tree, log, run)
-  assert len(run.calls) == 1 and p.state == ua.PERMISSION_DENIED
-  assert [e[0] for e in log.events].count("pandad.usb_access") == 1  # logged once, not on every retry
-  fb = [kw for n, kw in log.events if n == "pandad.usb_chmod_fallback"]
-  assert fb[0]["returncode"] == 1 and "password" in fb[0]["output"]
-  assert any("did not give access" in e for e in log.errors)
 
 
-@pytest.mark.parametrize("exc", [subprocess.TimeoutExpired(["sudo"], 5.0), FileNotFoundError("sudo")])
-def test_fallback_survives_timeout_and_missing_sudo(tree, exc):
-  add_device(tree, "1-1", "3801", "ddcc", 1, 10, 0o000)
-  log, run = Log(), Run(raises=exc)
-  p = check(tree, log, run)
-  assert p.state == ua.PERMISSION_DENIED and len(run.calls) == 1
-  fb = [kw for n, kw in log.events if n == "pandad.usb_chmod_fallback"][0]
-  assert fb["returncode"] is None and type(exc).__name__ in fb["output"]
 
 
-def test_fallback_refuses_anything_but_a_usb_device_node(tree):
-  dev = tree / "dev"
-  outside = tree / "elsewhere"
-  outside.write_bytes(b"")
-  (dev / "001").mkdir()
-  link = dev / "001" / "011"
-  link.symlink_to(outside)
-  plain = dev / "001" / "012"
-  plain.write_bytes(b"")
-  log = Log()
-  for path, chardev in ((str(outside), False), (str(link), False), (str(dev / "001/../001/012"), False),
-                        (str(dev / "1/12"), False), (str(plain), True)):
-    ua.Fallback.reset()
-    run = Run()
-    node = ua.PandaNode(0x3801, 0xddcc, path)
-    assert ua.chmod_fallback(node, log, run, dev_root=str(dev), require_chardev=chardev) is False
-    assert run.calls == [], path
-  assert ua.node_path_ok(str(plain), str(dev), require_chardev=False)
-  assert ua.node_path_ok("/dev/bus/usb/001/002", require_chardev=True) in (True, False)  # never raises
 
 
-def test_no_rule_files_and_no_other_writes():
-  src = USB_ACCESS.read_text()
-  for bad in ("rules.d", "udevadm", "/etc/", "0777", "shell=True", "chown"):
-    assert bad not in src, bad
-  assert src.count('"sudo", "-n", "chmod"') == 1
 
 
 # ---- pandad.py: how the probe changes the panda state machine ----
@@ -308,11 +239,25 @@ def test_pandad_main_probes_once_at_startup_before_touching_the_panda(monkeypatc
   assert "backoff_s(len(RETRY_BACKOFF_S)) if state == NO_ACCESS else backoff_s(missing - 1)" in src
 
 
-def test_chmod_fallback_itself_runs_once_even_when_called_directly(tree):
-  path = add_device(tree, "1-1", "3801", "ddcc", 1, 13, 0o000)
-  log, run = Log(), Run(returncode=1)
-  node = ua.PandaNode(0x3801, 0xddcc, path)
+def test_permission_denied_changes_nothing_and_runs_nothing(tree, monkeypatch):
+  """No chmod, no sudo, no rule file: the probe only logs. Access comes from the launch-time rule (test_c3_panda_usb_rule.py)."""
+  path = add_device(tree, "1-1", "3801", "ddcc", 1, 8, 0o000)
+  ran = []
+  monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a))
+  monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: ran.append(a))
+  monkeypatch.setattr(os, "chmod", lambda *a, **k: ran.append(a))
+  log = Log()
   for _ in range(3):
-    ua.chmod_fallback(node, log, run, dev_root=str(tree / "dev"), require_chardev=False)
-  assert len(run.calls) == 1
-  assert any("already used once" in w for w in log.warnings)
+    p = check(tree, log)
+  assert p.state == ua.PERMISSION_DENIED and ran == []
+  assert (os.stat(path).st_mode & 0o777) == 0
+  assert [e[0] for e in log.events] == ["pandad.usb_access"]  # logged once, not on every retry
+  assert sum("permission denied" in e for e in log.errors) == 1
+
+
+def test_probe_module_is_read_only():
+  src = USB_ACCESS.read_text()
+  for bad in ("sudo -n", "chmod(", "import subprocess", "rules.d", "chown", "shell=True", "os.system"):
+    assert bad not in src, bad
+  for gone in ("chmod_fallback", "Fallback", "node_path_ok", "allow_fallback"):
+    assert gone not in src

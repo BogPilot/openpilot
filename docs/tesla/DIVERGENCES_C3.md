@@ -46,7 +46,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/manager/process.py`: "UI restart after a crash".
 - `openpilot/system/manager/process_config.py`: "UI restart after a crash".
 - `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
-- `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot"; the start-up device guard call is in `DIVERGENCES_C3_device_id.md`.
+- `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot"; the start-up device guard call is in `DIVERGENCES_C3_device_id.md`; the panda USB rule call, "pandad: panda USB access probe, narrow USB permission rule, image check".
 - `openpilot/selfdrive/ui/installer/installer.cc`: "Installer refuses every device but the comma 3".
 - `openpilot/selfdrive/ui/installer/installer_logic.h`: "Installer refuses every device but the comma 3".
 - `openpilot/selfdrive/ui/installer/tests/test_installer_logic.cc`: "Installer refuses every device but the comma 3".
@@ -60,7 +60,7 @@ across directories). Each line names the entry that explains the change.
 - `docs/tesla/DIVERGENCES_C3_launch_tici.md`: comma 3 launch scripts and NVMe mount, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`: AR0231 camera, see "Per-feature divergence files".
 - `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad F4 USB gate, see "Per-feature divergence files".
-- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`; `C3_SWAP_MARKER`, "AGNOS start point: any booted AGNOS, one recorded swap attempt".
+- `launch_env.sh`: device identification (`c3_require_tici`), `DIVERGENCES_C3_device_id.md`; `C3_SWAP_MARKER`, "AGNOS start point: any booted AGNOS, one recorded swap attempt". `c3_panda_usb_rule`: "pandad: panda USB access probe, narrow USB permission rule, image check".
 - `tools/bogpilot/tests/test_c3_launch_swap_marker.py`: "AGNOS start point: any booted AGNOS, one recorded swap attempt".
 - `openpilot/common/hardware/comma/device_id.h`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
@@ -75,9 +75,9 @@ across directories). Each line names the entry that explains the change.
 - `tools/bogpilot/tests/test_c3_launch_guard.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/test_c3_manager_gate.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `docs/tici/BETA_TESTING.md`: "Beta-test guide and measurement script".
-- `docs/tici/PANDA_USB_CHECK.md`: "pandad: panda USB access probe, one-node chmod fallback, image check".
-- `tools/bogpilot/agnos_usb_access_evidence.py`: "pandad: panda USB access probe, one-node chmod fallback, image check".
-- `tools/bogpilot/evidence/agnos_18.4_usb_access.json`: "pandad: panda USB access probe, one-node chmod fallback, image check".
+- `docs/tici/PANDA_USB_CHECK.md`: "pandad: panda USB access probe, narrow USB permission rule, image check".
+- `tools/bogpilot/agnos_usb_access_evidence.py`: "pandad: panda USB access probe, narrow USB permission rule, image check".
+- `tools/bogpilot/evidence/agnos_18.4_usb_access.json`: "pandad: panda USB access probe, narrow USB permission rule, image check".
 - `tools/bogpilot/c3_measure.py`: "Beta-test guide and measurement script".
 - `tools/bogpilot/tests/test_c3_measure.py`: "Beta-test guide and measurement script".
 - `tools/bogpilot/rc_package.py`: "Packaging: updater script and gated updater prebuilts".
@@ -94,7 +94,6 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest, bounded updater loop and hold screen, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
 - `openpilot/selfdrive/pandad/**`: pandad F4 USB gate, `DIVERGENCES_C3_pandad_usb.md`.
-- `openpilot/selfdrive/selfdrived/selfdrived.py`: stock process alerts, no loggerd exemption, "Recording storage: internal fallback when the NVMe drive fails".
 - `openpilot/system/manager/storage_fallback.py`: "Recording storage: internal fallback when the NVMe drive fails".
 - `openpilot/system/camerad/**`: AR0231 camera, `DIVERGENCES_C3_camera_ar0231.md`.
 - `tools/bogpilot/rc_build_gate.py`: comma 3 packaging and release gates, `DIVERGENCES_C3_launch_tici.md` and `docs/tici/AGNOS_C3.md`.
@@ -778,25 +777,38 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Why: so the host-side artifact gate can start from a known binary. Drawing under weston is unverified on
   comma 3 hardware.
 
-## pandad: panda USB access probe, one-node chmod fallback, image check
+## pandad: panda USB access probe, narrow USB permission rule, image check
 
 - Reference behavior: comma's comma 3 release (release-tici, AGNOS 12.8) opens the 3801 panda as the comma user with no
   vendor udev rule and no access step; it relies on the udev default (USB nodes 0664, group root) and on comma being in
   group root. A panda node it cannot open looks the same as no panda (it is counted towards the DFU recovery).
-- This branch: the same access model, plus `openpilot/selfdrive/pandad/usb_access.py` (written for this branch). At
-  startup pandad logs its uid, gid and groups and each panda node's mode, user and group (`pandad.usb_access`). When no panda
+- This branch, probe: `openpilot/selfdrive/pandad/usb_access.py` (written for this branch) is read only. At startup
+  pandad logs its uid, gid and groups and each panda node's mode, user and group (`pandad.usb_access`). When no panda
   answers, a panda node that exists but is not readable and writable is a separate state, `no_access` ("No USB access
   (permission denied)" on the Vehicle screen): it is never counted towards the DFU recovery or reflashed, and pandad
-  retries at the longest backoff. In that case only, it runs one `sudo -n chmod 0666` on that one node, at most once per
-  process, with a 5 s timeout, and logs the command and the result. No udev rule is written. The host test
-  `test_c3_agnos_usb_access.py` checks the recorded AGNOS 18.4 image facts (comma in group root, passwordless sudo, USB
-  default 0664 with no tighter rule, comma.service as User=comma, continue.sh not under sudo) from
+  retries at the longest backoff. The probe changes no permission and runs no command.
+- This branch, rule: `c3_panda_usb_rule` in `launch_env.sh`, called from `launch_chffrplus.sh` right after the NVMe mount and
+  before the manager, writes one udev rule file on the run tmpfs (gone at the next boot) that sets mode 0666 for exactly
+  USB 3801:ddcc (panda app) and 3801:ddee (panda bootloader), asks udev to reload, and re-applies it to those two ids
+  only. It replaces an earlier one-node `sudo -n chmod 0666` run from pandad on a node it could not open.
+- Why: newer AGNOS images are built without every rule the comma 3 relied on (vendor 3801 never had its own rule on
+  stock AGNOS 12.8 or 18.4; the node was reachable only through the 0664 root-group default). A rule for the panda's own
+  ids is the narrow way to keep the node reachable on an image that tightens the default, as the project intends to
+  follow newer AGNOS releases on the comma 3. The reason a newer image needs it was not stated by the images' authors
+  and is not proven on a comma 3.
+- Harmless on AGNOS 12.8 and 18.4: the mode only widens from 0664 to 0666 for those two ids. An image with no `udevadm`
+  is skipped with a log line; a rule file already in place with the same content makes no change; any failing step is
+  logged and boot continues. What runs as root, each bounded to 5 s with fixed arguments: `mkdir -p` of the rules
+  directory, `install` of the rule file, `udevadm control --reload-rules`, and `udevadm trigger` limited to the two ids.
+  Not done: batching the image's GPIO udev rules (a bind mount over a file under /etc) is not reproduced; it is not
+  needed on 12.8 or 18.4 and would be a broad root change.
+- The host test `test_c3_agnos_usb_access.py` checks the recorded AGNOS 18.4 image facts (comma in group root,
+  passwordless sudo, USB default 0664 with no tighter rule, comma.service as User=comma, continue.sh not under sudo) from
   `tools/bogpilot/evidence/agnos_18.4_usb_access.json`; `tools/bogpilot/agnos_usb_access_evidence.py refresh` re-collects
-  it from an extracted root filesystem. Beta testers run `docs/tici/PANDA_USB_CHECK.md`.
-- Why: if an image change ever removed the group membership, the failure would otherwise look like a missing panda and
-  start needless DFU reflashes. Unverified on comma 3 hardware.
-- Tests: `test_c3_pandad_usb_access.py` (probe states, logged identity, one bounded chmod on that node only, refusals,
-  pandad state machine), `test_c3_agnos_usb_access.py` (image facts, each broken fact reported, refresh round trip).
+  it from an extracted root filesystem. Beta testers run `docs/tici/PANDA_USB_CHECK.md`. Unverified on comma 3 hardware.
+- Tests: `test_c3_pandad_usb_access.py` (probe states, logged identity, no change and no command, pandad state
+  machine), `test_c3_panda_usb_rule.py` (rule content, exact root commands, already in place, no udevadm, each failing
+  step), `test_c3_agnos_usb_access.py` (image facts, each broken fact reported, refresh round trip).
 
 ## Recording storage: internal fallback when the NVMe drive fails
 

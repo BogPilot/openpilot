@@ -5,7 +5,7 @@ pandad opens the comma 3 panda over USB as the comma user, with no vendor-specif
 because of four facts in the image; this tool records them from an extracted root filesystem into a JSON evidence file
 that the host tests check offline:
   1. the comma user is a member of group root (and of group sudo),
-  2. sudoers gives comma passwordless sudo (needed only for the one-node chmod fallback in pandad),
+  2. sudoers gives comma passwordless sudo (needed by the launch step that applies the narrow panda USB rule),
   3. udev's default rule creates USB device nodes with mode 0664 (user and group root), and no other rule sets a
      stricter mode or another group for every USB device or for a panda vendor id,
   4. comma.service starts the session as User=comma with no SupplementaryGroups=/DevicePolicy= restriction, and

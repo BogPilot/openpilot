@@ -141,6 +141,8 @@ function launch {
     agnos_init
     # comma 3 NVMe on the realdata directory; never formats and never blocks boot (launch_env.sh)
     c3_mount_nvme
+    # narrow USB permission rule for the panda; never blocks boot (launch_env.sh)
+    c3_panda_usb_rule
   fi
 
   # Jetlink, only with its setting on (an install that never turned it on runs nothing here): cut the comma's draw from the
