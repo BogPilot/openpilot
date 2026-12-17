@@ -200,11 +200,13 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - `openpilot/selfdrive/controls/lib/longitudinal_mpc_lib/c_generated_code/libacados_ocp_solver_long.so`: sha256 `d60f7f310f95eb700b0bd688312d830801e88ceb82cacbedef34a123ff37c6f9`
 - `openpilot/selfdrive/locationd/models/generated/libcar.so`: sha256 `7352d8cf738c486d58aedf65bf3a16ecd7f94c7254cff0b7eed5535fc40d5d65`
 - `openpilot/selfdrive/locationd/models/generated/libpose.so`: sha256 `940bc9df65e7095208ae13e3d29ef7999d7ee0cfa32b13b7f784875b9b0f256c`
-- `openpilot/selfdrive/pandad/pandad`: sha256 `436d6e56b232533d5bad3662b859d450a8ab556c4bb60be0c75307ea3b9db120`
+- `openpilot/selfdrive/pandad/pandad`: sha256 `b7cfb632b655ddd5a0d43d911f049bca4427b099dcf3e444f5e31291579dbfe7`
 - `openpilot/system/camerad/camerad`: sha256 `d7592004b8f9c5dab8b751540a85b56cade47fb77a6d53f00d98b259456561d1`
 - `openpilot/system/loggerd/bootlog`: sha256 `368fe8d0d46c7f6fa8881a3b3e1de5dbfa189b39cee5acf392bdd66ad9fdbe3c`
 - `openpilot/system/loggerd/encoderd`: sha256 `c3aa3cabca4abaf4eee08236fb04b092ec5befbb19e0e3d3e4493081ff6acbcc`
 - `openpilot/system/loggerd/loggerd`: sha256 `7ff9135207229b3eab6e57b343649b8ec66d02652759a5e0e5561a87ca9efa02`
+- `panda_tici/board/obj/bootstub.panda.bin`: sha256 `564b181340af96fd3a37fe1b2b7d2c18183c4f2b09e3c12bd9e0e80fa96f491d`
+- `panda_tici/board/obj/panda.bin.signed`: sha256 `8420a2edca2fe0cf169e5f962939b19c691a81b966e412bab9fcc017cc0dda52`
 - `rednose_repo/rednose/helpers/ekf_sym_pyx.so`: sha256 `6bd31f2f237d242f0437cf0991cb2f0359b60472d497a3df03e17ad5d829bbf9`
 
 ## Branch scaffolding: divergence doc, report tool, README section

@@ -29,8 +29,12 @@ entry for `DIVERGENCES_C3.md`.
   short, long or failed replies are refused. On refusal pandad logs the reason (rate limited), the constructor throws
   before any write, no safety mode is set (the panda stays in its power-on SILENT mode), and no panda state is
   published, so openpilot cannot engage. pandad retries every 100 ms as before.
-- Health: `0xd2` must return exactly 58 bytes and `0xc2` exactly 64; any other length is refused (no state that
-  cycle). The panda state fields come from the v16 struct as in release-tici `pandad.cc`: the ignition, controls
+- Health and EP0 control-read invariant: `0xd2` requests exact `HEALTH_PACKET_SIZE` (58 bytes) and must return
+  exactly 58 bytes; `0xc2` requests exact `CAN_HEALTH_PACKET_SIZE` (64 bytes, `USBPACKET_MAX_SIZE`) and must return
+  exactly 64 bytes; any other length is refused (no state that cycle). EP0 control reads must never pad `wLength`
+  past the firmware reply size: on Full-Speed USB EP0 (`wMaxPacketSize = 64`), the F4 USB driver
+  (`panda_tici/board/drivers/usb.h`) sends `MIN(resp_len, wLength)` with no trailing zero-length packet (ZLP), so
+  requesting `wLength > 64` for a 64-byte reply deadlocks `libusb_control_transfer` (`TIMEOUT = 0`). The panda state fields come from the v16 struct as in release-tici `pandad.cc`: the ignition, controls
   allowed, power save, heartbeat lost and rx-checks fields are byte flags, the interrupt load is a float fraction.
   The v16 struct has no NMI, hardfault or sound fields, so those stay at their defaults. The fan stall count is not
   set because this schema only keeps it in a deprecated slot.
@@ -44,7 +48,8 @@ entry for `DIVERGENCES_C3.md`.
   release-tici's IRQ names and its `"tici" in get_device_type()` gate. Other devices are unchanged.
 
 ## Not done / needs a device or build
-- The prebuilt `selfdrive/pandad/pandad` binary is still the old SPI build: it needs an ARM rebuild.
+- Resolved: `openpilot/selfdrive/pandad/pandad` is the checked-in libusb ARM64 build for AGNOS 18.4 userspace
+  (sha256 `b7cfb632b655ddd5a0d43d911f049bca4427b099dcf3e444f5e31291579dbfe7`).
 - libusb must be present on the comma 3 OS image; not checked on a device.
 - The gate, USB transfers, health decoding and IRQ pinning have only been tested on the host with a fake transport.
 - Resolved: `pandad.py` must not flash a comma 3 panda. `flash_panda()` now starts with `require_c3_flasher()`, which
