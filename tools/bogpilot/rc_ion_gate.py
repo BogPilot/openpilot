@@ -8,6 +8,7 @@ builds the shm visionbuf.cc, which the comma's camera kernel driver cannot impor
 Usage: rc_ion_gate.py ARTIFACT_ROOT [--json OUT]    exit 0 pass, 2 fail
 Required artifacts (relative to ARTIFACT_ROOT):
   openpilot/system/camerad/camerad, openpilot/system/loggerd/encoderd, msgq_repo/msgq/visionipc/visionipc_pyx.so
+  (or, on openpilot 1.0, msgq_repo/msgq/visionipc/_visionipc.cpython-312-aarch64-linux-gnu.so)
 Per file: contains b"/dev/ion", contains symbol name "_Z6ion_fdv" (ion_fd()), does NOT contain b"msgq_visionbuf".
 """
 import json, sys, hashlib
@@ -15,10 +16,22 @@ from pathlib import Path
 
 REQUIRED = ["openpilot/system/camerad/camerad", "openpilot/system/loggerd/encoderd",
             "msgq_repo/msgq/visionipc/visionipc_pyx.so"]
+# openpilot 1.0 replaced the Cython visionipc_pyx.so with the nanobind module below; either one satisfies the third slot.
+VISIONIPC_ALTERNATIVES = {"msgq_repo/msgq/visionipc/visionipc_pyx.so":
+                          ["msgq_repo/msgq/visionipc/_visionipc.cpython-312-aarch64-linux-gnu.so"]}
+
+
+def required(root):
+    out = []
+    for rel in REQUIRED:
+        alts = [rel] + VISIONIPC_ALTERNATIVES.get(rel, [])
+        out.append(next((a for a in alts if (Path(root) / a).is_file()), rel))
+    return out
+
 
 def check(root):
     res = []
-    for rel in REQUIRED:
+    for rel in required(root):
         p = Path(root) / rel
         if not p.is_file():
             res.append(dict(path=rel, ok=False, reason="missing")); continue

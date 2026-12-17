@@ -36,7 +36,9 @@ msgq_python = envNanobind.Program(f'msgq/_ipc{python_suffix}', ['msgq/ipc_py.cc'
 
 # Build Vision IPC
 vipc_files = ['visionipc.cc', 'visionipc_server.cc', 'visionipc_client.cc']
-if File('/dev/ion').exists():
+# comma hardware always gets ION buffers: an AGNOS build VM/container has no /dev/ion, and the shm fallback
+# (visionbuf.cc) is rejected by the camera kernel driver, so camerad never delivers a frame.
+if arch == "comma_arm64" or File('/dev/ion').exists():
   vipc_files += ['visionbuf_ion.cc']
 else:
   vipc_files += ['visionbuf.cc']
