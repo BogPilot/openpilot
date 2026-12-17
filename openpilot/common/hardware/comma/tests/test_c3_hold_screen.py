@@ -1,4 +1,4 @@
-"""The comma 3 AGNOS hold screen: its text, how c3_agnos_update.sh picks and starts it, and that the hold holds."""
+"""The comma 3 AGNOS hold screen: its text, how c3_agnos_update.sh picks and starts it, and that the tries go on."""
 import importlib.util
 import os
 import subprocess
@@ -35,12 +35,15 @@ class TestHoldScreenText(unittest.TestCase):
     self.assertIn("A reboot or power-cycle does not clear this.", text)
     self.assertIn("flash.comma.ai", text)
     self.assertIn("a computer with Chrome", text)
-    self.assertNotIn("power-cycle runs the update again", text)
+    self.assertNotIn("power-cycle also runs the update again", text)
+    self.assertIn("every new swap is refused until that earlier attempt is cleared", text)
+    self.assertNotIn("will not run again by itself", text)
 
   def test_update_text(self):
     text = _all_text("update")
     self.assertEqual(hold.screen_text("update")[0], "AGNOS update did not finish")
-    self.assertIn("A power-cycle runs the update again", text)
+    self.assertIn("tried again by itself every few minutes until it succeeds", text)
+    self.assertIn("A power-cycle also runs the update again", text)
     self.assertIn("flash.comma.ai", text)
     self.assertNotIn("does not clear", text)
 
@@ -123,9 +126,14 @@ class TestHoldScreenLaunch(unittest.TestCase):
       with open(swap_marker, "w") as f:
         f.write("2026-01-01T00:00:00+00:00\n")
     self.log_dir = os.path.join(d, "log")
-    env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"], C3_AGNOS_UPDATER_TRIES="3",
-               C3_AGNOS_RETRY_DELAY_S="0", C3_AGNOS_LOG_DIR=self.log_dir, C3_AGNOS_HOLD="1" if hold else "0",
+    # hold=True: the real loop without a stop; else one try, which shows the screen once. One-second waits, so a stub
+    # screen has time to record its arguments before the script stops it.
+    env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"], C3_AGNOS_SCREEN_AFTER="1",
+               C3_AGNOS_RETRY_DELAY_S="0", C3_AGNOS_LONG_DELAY_S="1", C3_AGNOS_LOG_DIR=self.log_dir,
                C3_SWAP_MARKER=swap_marker, C3_AGNOS_HOLD_SCREEN=SCREEN if screen else os.path.join(d, "missing.py"))
+    env.pop("C3_AGNOS_TEST_MAX_TRIES", None)
+    if not hold:
+      env["C3_AGNOS_TEST_MAX_TRIES"] = "1"
     args = ["bash", SCRIPT, "/x/agnos.py", "/x/agnos.json", updater]
     if hold:
       return subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -175,7 +183,7 @@ class TestHoldScreenLaunch(unittest.TestCase):
       self.assertEqual(r.returncode, 1)
       self.assertEqual(self.screen_args(), [], weston)
       self.assertIn("neither pyray nor PyQt5 imports, the hold message is in the logs only", r.stdout)
-      self.assertIn("did not finish after 3 tries", r.stdout)
+      self.assertIn("not finished after 1 tries", r.stdout)
 
   def test_missing_screen_keeps_logs_only(self):
     r = self.run_script(qt=True, screen=False)
@@ -183,17 +191,18 @@ class TestHoldScreenLaunch(unittest.TestCase):
     self.assertEqual(self.screen_args(), [])
     self.assertIn("not found, the hold message is in the logs only", r.stdout)
 
-  def test_screen_failing_to_start_still_holds(self):
+  def test_screen_failing_to_start_and_the_tries_go_on(self):
     for weston, qt, pyray, backend in ((False, False, True, "raylib"), (True, True, True, "raylib"),
                                        (True, True, False, "qt")):
       p = self.run_script(weston=weston, qt=qt, pyray=pyray, marker=True, screen_rc=1, hold=True)
       try:
-        self.assertEqual(self.screen_args(), [[SCREEN, backend, "swap"]], (weston, backend))
-        time.sleep(2)
-        self.assertIsNone(p.poll(), "the hold must go on when the screen exits")
+        self.assertEqual(self.screen_args()[0], [SCREEN, backend, "swap"], (weston, backend))
+        time.sleep(3.5)
+        self.assertIsNone(p.poll(), "the loop never stops by itself")
         with open(self.updater_calls) as f:
-          self.assertEqual(len(f.read().splitlines()), 3, "no retry after the hold starts")
-        self.assertEqual(len(self.screen_args()), 1, "the screen is started once")
+          tries = len(f.read().splitlines())
+        self.assertGreaterEqual(tries, 2, "the update is tried again after a wait")
+        self.assertGreaterEqual(len(self.screen_args()), 2, "the screen is shown again in each wait")
       finally:
         p.kill()
         p.wait(timeout=10)

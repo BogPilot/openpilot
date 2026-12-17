@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-comma 3 AGNOS hold screen. c3_agnos_update.sh starts it once when it gives up on the AGNOS update and holds, so the
-tester sees why the device stopped and the way out without SSH (SSH is turned on from a menu the device never reaches
-during this hold). It only draws text: it has no buttons, never touches the flash, never reboots and never starts the
-update again. If it fails to start or exits, the hold goes on as before.
+comma 3 AGNOS hold screen. c3_agnos_update.sh keeps trying the AGNOS update without a limit; once the first tries have
+failed it shows this screen during each wait between tries and stops it before the next try, so the tester sees why
+the device has not started and the way out without SSH (SSH is turned on from a menu the device never reaches in this
+state). It only draws text: it has no buttons, never touches the flash and never reboots. If it fails to start or
+exits, the tries go on as before.
 
 usage: c3_hold_screen.py <qt|raylib> <swap|update>
   raylib  pyray, picked first. Stock AGNOS 12.8 has no PyQt5; its /usr/local/venv pyray is built as a Wayland client
@@ -30,13 +31,15 @@ FOOTER = "Take a photo of this screen for your beta test report."
 TEXT = {
   "swap": ("AGNOS update stopped", [
     "A swap to the new AGNOS was already tried, and the device is still on its previous AGNOS. "
-    "BogPilot will not start, and the update will not run again by itself.",
+    "BogPilot will not start, and every new swap is refused until that earlier attempt is cleared.",
     "A reboot or power-cycle does not clear this.",
     FLASH,
   ]),
   "update": ("AGNOS update did not finish", [
     "The device is still on its current AGNOS, and BogPilot will not start.",
-    "A power-cycle runs the update again: unplug the device, wait 10 seconds and plug it back in.",
+    "The update is tried again by itself every few minutes until it succeeds. Keep the device powered and "
+    "connected to the internet.",
+    "A power-cycle also runs the update again: unplug the device, wait 10 seconds and plug it back in.",
     "To go back to stock instead, use flash.comma.ai: on a computer with Chrome, open flash.comma.ai and follow "
     "its steps. This erases the device.",
   ]),

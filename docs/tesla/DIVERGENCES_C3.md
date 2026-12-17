@@ -47,7 +47,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/system/manager/process_config.py`: "UI restart after a crash".
 - `tools/bogpilot/tests/test_c3_ui_restart.py`: "UI restart after a crash".
 - `tools/bogpilot/tests/test_c3_ui_restart_engaged.py`: "UI restart after a crash".
-- `launch_chffrplus.sh`: "Bounded AGNOS updater loop at first boot"; the start-up device guard call is in `DIVERGENCES_C3_device_id.md`; the panda USB rule call, "pandad: panda USB access probe, narrow USB permission rule, image check".
+- `launch_chffrplus.sh`: "AGNOS updater loop at first boot: retry until it succeeds"; the start-up device guard call is in `DIVERGENCES_C3_device_id.md`; the panda USB rule call, "pandad: panda USB access probe, narrow USB permission rule, image check".
 - `openpilot/selfdrive/ui/installer/installer.cc`: "Installer refuses every device but the comma 3".
 - `openpilot/selfdrive/ui/installer/installer_logic.h`: "Installer refuses every device but the comma 3".
 - `openpilot/selfdrive/ui/installer/tests/test_installer_logic.cc`: "Installer refuses every device but the comma 3".
@@ -92,7 +92,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/agnos.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/all-partitions.json`: AGNOS 18.4 manifest, `docs/tici/AGNOS_C3.md`; the `userdata_30` row: "AGNOS: userdata_30 row in the composed all-partitions list".
 - `openpilot/common/hardware/comma/agnos.py`: AGNOS swap through the preflight, `docs/tici/AGNOS_C3.md`.
-- `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest, bounded updater loop and hold screen, `docs/tici/AGNOS_C3.md`.
+- `openpilot/common/hardware/comma/c3_*`: AGNOS preflight, manifest and boot chain check, updater loop and hold screen, `docs/tici/AGNOS_C3.md`.
 - `openpilot/common/hardware/comma/tests/**`: AGNOS tests and fixtures, `docs/tici/AGNOS_C3.md`.
 - `openpilot/selfdrive/pandad/**`: pandad F4 USB gate, `DIVERGENCES_C3_pandad_usb.md`.
 - `openpilot/system/manager/storage_fallback.py`: "Recording storage: internal fallback when the NVMe drive fails".
@@ -148,7 +148,7 @@ and their paths are listed in the index above.
 - `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`: AR0231 sensor in the shared camerad (comma `release-tici` registers).
 - `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad accepts only the comma 3 F4 panda over USB, v16 health, IRQ affinity.
 - `docs/tici/AGNOS_C3.md` and `docs/tici/ROLLBACK.md`: AGNOS 18.4 manifest with the 12.8 abl and boot, swap preflight,
-  bounded updater loop, and the way back to stock with flash.comma.ai.
+  boot chain check, updater loop that retries until the update succeeds, and the way back to stock with flash.comma.ai.
 - "Panda (F4)" entries below: the Tesla-only F4 panda firmware source in `panda_tici/`.
 
 ## Committed binaries
@@ -273,7 +273,7 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   runnable, else `updater_magic` when `pyray` imports and it is runnable, else `agnos.py --swap` directly (with
   `agnos_progress.py` reading its log when PyQt5 imports) and a reboot only when `agnos.py` exits 0. Even-numbered tries
   (`C3_AGNOS_TRY`, passed by `c3_agnos_update.sh`) use the direct path, so a screen updater that cannot run on the
-  starting AGNOS does not use up the bounded tries. It requires exactly two arguments. Every path runs this branch's
+  starting AGNOS is not the only path tried. It requires exactly two arguments. Every path runs this branch's
   `agnos.py`, so every flash still goes through the comma 3 checks. The path called by `launch_chffrplus.sh` is
   unchanged.
 - Why: without it the first boot on stock 12.8 shows no update progress, or the update never starts.
@@ -314,29 +314,44 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   disable).
 - Credits: written for this branch on comma's manager (MIT).
 
-## Bounded AGNOS updater loop at first boot
+## AGNOS updater loop at first boot: retry until it succeeds
 - Platforms: comma 3.
-- Reference behavior: bogpilot-tesla-fix `launch_chffrplus.sh` runs the updater in `while true`, with nothing on
-  screen when it keeps failing. Stock comma 3 (`release-tici` `launch_chffrplus.sh`) does the same.
-- Our behavior: `agnos_init` calls `openpilot/common/hardware/comma/c3_agnos_update.sh`, which runs the updater at
-  most 5 times (`C3_AGNOS_UPDATER_TRIES`), 10 s apart, logs each exit and the final failure under `/data/log`, then
-  holds without starting openpilot. When it holds it starts the hold screen `c3_hold_screen.py` once (raylib when pyray
-  imports, with or without weston, else PyQt5, a Wayland client under weston; stock AGNOS 12.8 has no PyQt5 and draws
-  its own `/usr/comma/setup` and `/usr/comma/reset` with raylib under weston), which shows the way out a tester can take
-  without SSH (flash.comma.ai; a power-cycle when no swap was recorded). It only draws text; if it cannot start or
-  exits, the hold goes on with the logs only. The updater it runs is the wrapper script `openpilot/common/hardware/comma/updater`
-  (see "AGNOS update screen on stock AGNOS 12.8 (updater wrapper)"), which picks `updater_weston` or `updater_magic`.
-  The loop and its tests are in the AGNOS work: `docs/tici/AGNOS_C3.md`,
-  `openpilot/common/hardware/comma/tests/test_c3_agnos_update_sh.py`.
-- Why: a first-boot update that cannot run has to stop and leave a log instead of spinning; SSH stays up for diagnosis.
-- Safety-relevant: device bring-up only. Fails closed: no path from a failed update to starting openpilot.
-- Tests: `test_c3_agnos_update_sh.py` (try count, hold, log); `test_c3_hold_screen.py` (screen text, which screen is
-  picked: pyray first with and without weston, PyQt5 only without pyray, logs only with neither; the hold holds when
-  the screen fails; `XDG_RUNTIME_DIR` is set for raylib only under weston; offscreen renders when PyQt5 or pyray is
-  installed);
-  `tools/bogpilot/tests/test_c3_updater_wrapper.py` checks
-  that the launch script hands the wrapper path to the loop.
-- Credits: written for this branch.
+- Reference behavior: stock comma 3 (`release-tici` `launch_chffrplus.sh`) runs the updater once per boot and stays on
+  its "Update failed" screen until a reboot, which runs it again; current stock runs it in `while true`. Neither ever
+  gives up or starts openpilot on a mismatched AGNOS.
+- Our behavior: `agnos_init` calls `openpilot/common/hardware/comma/c3_agnos_update.sh`, which runs the updater again
+  after every failed try, without a limit: 10 s between the first 5 tries (`C3_AGNOS_SCREEN_AFTER`), then 5 minutes
+  (`C3_AGNOS_LONG_DELAY_S`, the stock background updater's wait after a failed update). One failure log per boot under
+  `/data/log` gets a line per try. During each long wait it starts the hold screen `c3_hold_screen.py` (raylib when
+  pyray imports, with or without weston, else PyQt5, a Wayland client under weston; stock AGNOS 12.8 has no PyQt5 and
+  draws its own `/usr/comma/setup` and `/usr/comma/reset` with raylib under weston) and stops it before the next try,
+  so the update screens can draw. The screen shows the way out a tester can take without SSH (it tries again by itself;
+  a power-cycle also runs it; flash.comma.ai to go back to stock). It only draws text; if it cannot start or exits, the
+  tries go on with the logs only. If the loop ever returned, `launch_chffrplus.sh` still waits instead of starting
+  openpilot. The updater it runs is the wrapper script `openpilot/common/hardware/comma/updater` (see "AGNOS update
+  screen on stock AGNOS 12.8 (updater wrapper)"), which picks `updater_weston` or `updater_magic`. Inside one try,
+  `agnos.py` gives each partition 10 download tries, rotating through the partition's URLs (`c3_manifest.image_urls`:
+  the primary on `commadist.azureedge.net` plus optional `mirror_urls` on `OFFICIAL_IMAGE_HOSTS` only; the committed
+  manifest has none, as comma's manifests use one host) and waiting 10 s after each full pass; network errors, a hash
+  or size mismatch and a corrupt xz stream are retried, safety refusals are not. Before any write,
+  `c3_manifest.check_boot_chain` refuses any boot chain other than the pinned one (abl and boot from AGNOS 12.8; xbl,
+  xbl_config, aop and devcfg from AGNOS 18.4). The target slot stays unbootable until a full read-back has passed.
+  Details: `docs/tici/AGNOS_C3.md` (rules 3a, 3b, 7, 7a and 7b).
+- Why: as stock, a device that cannot finish the update keeps trying instead of stopping for good, and never runs
+  openpilot on the wrong AGNOS; the long wait and the single log per boot keep a device left waiting from spinning or
+  filling `/data`.
+- Safety-relevant: device bring-up only. Fails closed: no path from a failed update to starting openpilot, and no
+  bootloader other than the pinned comma 3 chain is ever written.
+- Tests: `test_c3_agnos_update_sh.py` (tries past the old limit of 5; runs until killed; short then long waits; one
+  log per run; messages with and without a recorded swap; the screen stopped before each try; the launcher never
+  starts openpilot on a mismatch); `test_c3_agnos_retry.py` (10 download tries per partition, waits, rotation through
+  mirrors, corrupt downloads retried, safety refusals not retried, no slot switch after failed downloads, the target
+  left unbootable; boot chain refusal before any write, including the stock AGNOS 18.4 abl; only the official host);
+  `test_c3_hold_screen.py` (screen text, which screen is picked: pyray first with and without weston, PyQt5 only
+  without pyray, logs only with neither; the tries go on when the screen fails; `XDG_RUNTIME_DIR` is set for raylib
+  only under weston; offscreen renders when PyQt5 or pyray is installed); `tools/bogpilot/tests/test_c3_updater_wrapper.py`
+  checks that the launch script hands the wrapper path to the loop.
+- Credits: written for this branch; retry behavior as stock openpilot (MIT).
 
 ## Installer refuses every device but the comma 3
 - Platforms: comma 3 (refusal shown on every other device).
@@ -894,9 +909,9 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Our behaviour: (1) `libparams_c.so` stays the AGNOS 18.4 build; `openpilot/common/params_keys.h` has the new keys and
   the library is rebuilt for AGNOS 18.4 from it. Until then a read of a new key raises on a device, so this tree is not
   for a device before that rebuild. (2) The README keeps its comma 3 section. (3) The comma 3 installer list is kept.
-  (4) The AGNOS update keeps the bounded comma 3 path ("Bounded AGNOS updater loop at first boot"): every flash goes
+  (4) The AGNOS update keeps the comma 3 path ("AGNOS updater loop at first boot: retry until it succeeds"): every flash goes
   through the comma 3 checks. The updater wrapper now has the same direct `agnos.py --swap` fallback with
-  `agnos_progress.py`, but inside the bounded loop and through this branch's `agnos.py` (see "AGNOS update screen on
+  `agnos_progress.py`, but inside the comma 3 updater loop and through this branch's `agnos.py` (see "AGNOS update screen on
   stock AGNOS 12.8 (updater wrapper)"). This tree's `agnos_progress.py` is the older copy without the panel rotation
   handling, so its screen may be rotated on an earlier AGNOS (display only). The first-boot status screen
   and the Jetlink boot hook from the same file are taken, after the comma 3 device check.
@@ -915,10 +930,10 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   refuses an unreadable version before any write. Before `--set_active`, `agnos.py` records one swap attempt in
   `/data/log/agnos_c3_swap_attempted` (`C3_SWAP_MARKER` in `launch_env.sh`); while it exists every flash and swap is
   refused, and `launch_chffrplus.sh` renames it once the target AGNOS has booted. After a fallback the record stays and
-  the device holds; the hold message in the logs names the three ways out (remove the record by hand after reading the
-  logs, a factory reset, or flash.comma.ai back to stock), the hold screen shows the one a tester without SSH can take
-  (flash.comma.ai), and nothing retries by itself. The device gate, pinned manifest,
-  inactive-slot writes, full read-back, checked `--set_active` and bounded tries are unchanged. Only
+  every try of the updater loop is refused while it exists; the message in the logs names the three ways out (remove
+  the record by hand after reading the logs, a factory reset, or flash.comma.ai back to stock), and the hold screen
+  shows the one a tester without SSH can take (flash.comma.ai). The device gate, pinned manifest,
+  inactive-slot writes, full read-back and checked `--set_active` are unchanged. Only
   `comma tici` passes.
 - Why: the target slot gets the complete pinned set, so it does not depend on the old chain; the same pinned set
   has installed from AGNOS 10.1 and booted to the UI on a comma 3X. A comma 3 can run newer AGNOS versions (up

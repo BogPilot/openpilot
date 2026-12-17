@@ -129,11 +129,25 @@ class FakeDevice:
       raise agnos.c3_manifest.C3ManifestError("not the pinned test manifest")
     return update
 
+  def check_boot_chain(self, update):
+    # stand-in for c3_manifest.check_boot_chain against this fake device's pinned rows
+    pinned = {r["name"]: r["hash_raw"] for r in self.rows}
+    got = {p.get("name"): p.get("hash_raw") for p in update}
+    for name in agnos.c3_manifest.BOOT_CHAIN:
+      if got.get(name) != pinned[name]:
+        raise agnos.c3_manifest.C3ManifestError(f"{name} is not the comma 3 boot chain this branch runs")
+
+  @staticmethod
+  def image_urls(p):
+    return [p["url"], *p.get("mirror_urls", [])]
+
   def patches(self):
     rows = {r["name"]: r for r in self.rows}
     return [mock.patch.object(agnos, "PARTLABEL_DIR", self.parts), mock.patch.object(agnos, "MODEL_PATH", self.model),
             mock.patch.object(agnos, "VERSION_PATH", self.version), mock.patch.object(agnos, "LOG_DIR", self.logs),
             mock.patch.object(agnos, "ABCTL_RUNNER", self.abctl), mock.patch.object(agnos, "CHECK_MANIFEST", self.check_manifest),
+            mock.patch.object(agnos, "CHECK_BOOT_CHAIN", self.check_boot_chain),
+            mock.patch.object(agnos, "IMAGE_URLS", self.image_urls),
             mock.patch.object(agnos, "STOCK_ABL_HASH", rows["abl"]["hash_raw"]),
             mock.patch.object(agnos, "STOCK_BOOT_HASH", rows["boot"]["hash_raw"]),
             mock.patch.object(agnos.requests, "get", self.fake_get),

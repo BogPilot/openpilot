@@ -72,7 +72,7 @@ function agnos_init {
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
-    # bounded retries, then hold on the error (no endless relaunch, no reboot loop)
+    # tries again until the update succeeds (it reboots from inside); waits between tries, hold screen and logs
     "$DIR/openpilot/common/hardware/comma/c3_agnos_update.sh" "$AGNOS_PY" "$MANIFEST" \
       "$DIR/openpilot/common/hardware/comma/updater"
     # never start openpilot on a mismatched AGNOS, even if the helper above is missing

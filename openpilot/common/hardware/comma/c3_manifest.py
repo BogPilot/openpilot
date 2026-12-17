@@ -31,6 +31,12 @@ SHA256_ALL_PARTITIONS_12_8 = "2b012c71d7fc88d1a549965e820819c05e9ca5fbbf800a55c6
 FROM_12_8 = ("abl", "boot")
 
 CDN = "https://commadist.azureedge.net/agnosupdate/"
+# Download hosts a partition image may come from: the primary "url" must be on CDN, and the optional "mirror_urls" list
+# may only name these. comma's AGNOS manifests (this branch's sources and current upstream) use this one host only, so
+# the committed manifest has no mirror_urls and the download rotation has a single entry.
+OFFICIAL_IMAGE_HOSTS = (CDN,)
+# The low-level boot chain this branch runs on a comma 3: abl and boot from AGNOS 12.8, the rest from AGNOS 18.4.
+BOOT_CHAIN = ("xbl", "xbl_config", "abl", "aop", "devcfg", "boot")
 
 # name -> (size, hash_raw, source version); order is the stock flash order
 PINNED = {
@@ -91,10 +97,46 @@ def compose_all_partitions(base_18_4: list, stock_12_8: list) -> list:
   return out
 
 
+def check_boot_chain(update: list) -> None:
+  """Raise C3ManifestError unless every boot chain row is the pinned comma 3 image (abl and boot from AGNOS 12.8).
+
+  Any other bootloader, including a newer AGNOS abl, is refused before anything is written."""
+  if not isinstance(update, list):
+    raise C3ManifestError("manifest is not a list")
+  rows = {p.get("name"): p for p in update if isinstance(p, dict)}
+  for name in BOOT_CHAIN:
+    p = rows.get(name)
+    if p is None:
+      raise C3ManifestError(f"boot chain image {name} missing; refusing before any write")
+    hash_raw = str(p.get("hash_raw", "")).lower()
+    if hash_raw != PINNED[name][1]:
+      raise C3ManifestError(f"{name} {hash_raw or '(none)'} is not the comma 3 boot chain this branch runs "
+                            f"(expected {PINNED[name][1]}); refusing before any write")
+
+
+def image_urls(p: dict) -> list:
+  """The download URLs of one partition image, primary first, each checked against OFFICIAL_IMAGE_HOSTS."""
+  hash_raw = str(p.get("hash_raw", "")).lower()
+  url = str(p.get("url", ""))
+  if not url.startswith(CDN) or not hash_raw or hash_raw not in url:
+    raise C3ManifestError(f"{p.get('name')}: url is not the pinned CDN image")
+  mirrors = p.get("mirror_urls", [])
+  if not isinstance(mirrors, list):
+    raise C3ManifestError(f"{p.get('name')}: mirror_urls is not a list")
+  urls = [url]
+  for m in mirrors:
+    if not isinstance(m, str) or not m.startswith(OFFICIAL_IMAGE_HOSTS) or hash_raw not in m:
+      raise C3ManifestError(f"{p.get('name')}: mirror {m!r} is not an official image host")
+    if m not in urls:
+      urls.append(m)
+  return urls
+
+
 def check_manifest(update: list) -> None:
   """Raise C3ManifestError unless update is exactly the pinned composed manifest."""
   if not isinstance(update, list):
     raise C3ManifestError("manifest is not a list")
+  check_boot_chain(update)
   names = tuple(p.get("name") for p in update if isinstance(p, dict))
   if names != PINNED_ORDER or len(update) != len(PINNED_ORDER):
     raise C3ManifestError(f"manifest partitions {names} != pinned {PINNED_ORDER}")
@@ -106,9 +148,7 @@ def check_manifest(update: list) -> None:
       raise C3ManifestError(f"{p['name']}: hash_raw != pinned {hash_raw}")
     if p.get("has_ab") is not True:
       raise C3ManifestError(f"{p['name']}: has_ab must be true (inactive slot only)")
-    url = str(p.get("url", ""))
-    if not url.startswith(CDN) or hash_raw not in url:
-      raise C3ManifestError(f"{p['name']}: url is not the pinned CDN image")
+    image_urls(p)
     if p["name"] == "system":
       if p.get("hash") != PINNED_SYSTEM_STREAM_HASH or p.get("sparse") is not True:
         raise C3ManifestError("system: stream hash or sparse flag != pinned")

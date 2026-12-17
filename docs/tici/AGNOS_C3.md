@@ -74,22 +74,25 @@ script and from the background updater (`updated.py` calls
    creates `/data/log/agnos_c3_swap_attempted` (exclusive create; it does not switch
    slots if it cannot write it). While that file exists, every flash, verify-swap
    and swap is refused before any write, so after a fallback to the old slot the
-   device holds instead of flashing and swapping on every boot. When the target
+   device does not flash and swap again on every boot. When the target
    AGNOS boots, `launch_chffrplus.sh` renames it to `...booted-<UTC time>`. After a
    fallback (or a `--set_active` that did not apply) it stays, and a reboot or
-   power-cycle does not clear it: the swap stays refused and the device holds. The
-   hold message in the logs (echoed, and written to
+   power-cycle does not clear it: the swap stays refused and BogPilot does not start.
+   The update loop keeps trying (rule 7), so each try is refused until the record is
+   gone. The message in the logs (echoed, and written to
    `agnos_c3_updater_failed_<UTC>_<pid>.log`) names the three ways out:
    1. Over SSH, read the run logs in `/data/log` (`agnos_c3_*.log`) first, then
-      remove `/data/log/agnos_c3_swap_attempted` by hand and reboot. That allows
-      one more flash and swap attempt.
+      remove `/data/log/agnos_c3_swap_attempted` by hand. The next try of the
+      update loop (at most 5 minutes later) or a reboot then makes one more flash
+      and swap attempt.
    2. A factory reset, which wipes `/data` and the record with it.
    3. flash.comma.ai back to stock (this also wipes `/data`).
-   There is no automatic retry. When no swap was recorded, the hold message says so,
-   and a power-cycle runs the bounded updater again.
-3b. **Hold screen.** When it holds, `c3_agnos_update.sh` also starts
-   `c3_hold_screen.py` once, because a tester on a first install has no SSH (SSH is
-   turned on from a menu the device never reaches during this hold). raylib comes
+   When no swap was recorded, the message says so: the update is tried again every
+   5 minutes until it succeeds, and a power-cycle also runs it again.
+3b. **Hold screen.** From the 5th failed try on, `c3_agnos_update.sh` starts
+   `c3_hold_screen.py` for each 5-minute wait between tries and stops it before the
+   next try, so the update screens can draw. A tester on a first install has no SSH
+   (SSH is turned on from a menu the device never reaches in this state). raylib comes
    first, with or without weston: pyray imports, raylib; else PyQt5 imports, PyQt5
    (a Wayland client under weston). Stock AGNOS 12.8 runs weston and has no PyQt5;
    its `/usr/local/venv` pyray (raylib 5.5) is built as a Wayland client, and comma's
@@ -98,21 +101,23 @@ script and from the background updater (`updated.py` calls
    (display from `magic`, no weston). When `weston-ready` is active the script passes
    `C3_HOLD_SCREEN_WESTON=1` and the raylib screen sets `XDG_RUNTIME_DIR=/var/tmp/weston`
    only if it is not set already (`/etc/profile` on 12.8 sets the same); without weston
-   it sets nothing. If neither imports, or the screen fails or exits, the hold goes
+   it sets nothing. If neither imports, or the screen fails or exits, the tries go
    on with the logs only. The
-   screen only draws text: no buttons, no reboot, no retry, no flash access, and it
+   screen only draws text: no buttons, no reboot, no flash access, and it
    leaves when `c3_agnos_update.sh` is gone. Its output goes to
    `agnos_c3_updater_failed_<UTC>_<pid>_screen.log`. It names only the steps a
    tester can take there:
    - Swap recorded: "AGNOS update stopped"; a swap to the new AGNOS was already
-     tried and the device is still on its previous AGNOS; a reboot or power-cycle
-     does not clear this; the way back is flash.comma.ai from a computer with
-     Chrome (this erases the device).
-   - No swap recorded: "AGNOS update did not finish"; a power-cycle runs the update
-     again; to go back to stock instead, use flash.comma.ai from a computer with
-     Chrome.
+     tried and the device is still on its previous AGNOS; every new swap is
+     refused until that earlier attempt is cleared; a reboot or power-cycle does
+     not clear this; the way back is flash.comma.ai from a computer with Chrome
+     (this erases the device).
+   - No swap recorded: "AGNOS update did not finish"; the update is tried again
+     by itself every few minutes until it succeeds (keep the device powered and
+     connected); a power-cycle also runs it again; to go back to stock instead,
+     use flash.comma.ai from a computer with Chrome.
    It does not mention SSH, removing the record or a factory reset (Settings is not
-   reachable during the hold). updater_weston is a compiled binary that only shows
+   reachable in this state). updater_weston is a compiled binary that only shows
    "Update failed" and is not changed, so an AGNOS without pyray or PyQt5 keeps the
    logs only. Rendered on a host (PyQt5 offscreen and a hidden raylib window); in a
    stock 12.8 rootfs container the selection picks raylib and pyray imports, but it
@@ -129,14 +134,33 @@ script and from the background updater (`updated.py` calls
    `error` (case-insensitive), and the running slot then reads back unchanged.
    Up to 5 tries, 2 s apart; then the device stays on its running slot and
    `agnos.py` exits 2 so the caller does not reboot.
-7. **Bounded loops.** `swap()` no longer loops forever; `--swap` stops after 3 flash
-   rounds; `launch_chffrplus.sh` runs the updater at most 5 times through
-   `c3_agnos_update.sh` and then holds on an error instead of relaunching,
-   starting openpilot on the wrong AGNOS or rebooting.
+7. **Retry until it succeeds.** As in stock openpilot, the update never gives up
+   and openpilot never starts on a mismatched AGNOS. `launch_chffrplus.sh` runs
+   `c3_agnos_update.sh`, which runs the updater again after every failed try, with
+   no limit: 10 s between the first 5 tries, then 5 minutes (the stock background
+   updater's wait after a failed update), with the hold screen during each long
+   wait. If the loop ever returned, the launcher still waits instead of starting
+   openpilot. Inside one try, each partition download gets 10 tries, rotating
+   through the partition's download URLs and waiting 10 s after each full pass;
+   network errors, a hash or size mismatch and a corrupt xz stream are retried, a
+   safety refusal is not. `--swap` stops after 3 flash rounds, and `swap()` does not
+   loop. The target slot stays unbootable until a full read-back has passed, so an
+   unfinished try never leaves a bootable half-written slot.
+7a. **Boot chain check.** Before any write, `agnos.py` checks the manifest's boot
+   chain (xbl, xbl_config, abl, aop, devcfg and boot) against the pins in
+   `c3_manifest.py`: abl and boot must be the AGNOS 12.8 images and the rest the
+   AGNOS 18.4 images. Any other bootloader, such as the AGNOS 18.4 or a newer abl, is
+   refused with nothing written. This is on top of the full manifest pin.
+7b. **Download hosts.** A partition's primary URL must be on
+   `commadist.azureedge.net/agnosupdate/`, and an optional `mirror_urls` list may
+   only name hosts in `OFFICIAL_IMAGE_HOSTS`. comma's AGNOS manifests use that one
+   host only, so the committed manifest has no mirrors and the rotation has a single
+   entry.
 8. **Logs.** Each run writes a new file `/data/log/agnos_c3_<UTC>.log` (opened
    exclusively, never overwritten): model, `/VERSION`, slots, running abl/boot
    hashes, the target's state before writing, read-back results, raw abctl output
-   and the decision. The updater loop writes `agnos_c3_updater_failed_<UTC>_<pid>.log`.
+   and the decision. The updater loop writes one `agnos_c3_updater_failed_<UTC>_<pid>.log`
+   per boot, with one line per failed try.
 9. **Power loss.** The target is marked unbootable first, system's trailer is
    cleared before writing, and finished partitions are skipped on the next run, so
    a rerun resumes and the running slot is untouched.
@@ -212,7 +236,8 @@ node), earlier-AGNOS starts and the one recorded swap attempt and the import che
 - `agnos.json`, `all-partitions.json`: 19.9 → composed 18.4 + 12.8 abl/boot.
 - `agnos.py`: comma 3 checks above; strict slot read; partitions opened `r+b`;
   `main()` with exit codes; `from __future__ import annotations`.
-- `launch_chffrplus.sh`: bounded updater loop via `c3_agnos_update.sh`; retires the
+- `launch_chffrplus.sh`: updater loop via `c3_agnos_update.sh` (retries until the
+  update succeeds); retires the
   swap record once the target AGNOS has booted.
 - `updater`: update screen picked by what the running AGNOS can draw (weston
   updater, raylib updater, or `agnos.py --swap` with `agnos_progress.py`).

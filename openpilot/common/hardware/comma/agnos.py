@@ -40,12 +40,24 @@ VERSION_PATH = "/VERSION"
 LOG_DIR = c3.LOG_DIR
 ABCTL_RUNNER = subprocess.run
 CHECK_MANIFEST = c3_manifest.load_checked
+CHECK_BOOT_CHAIN = c3_manifest.check_boot_chain
+IMAGE_URLS = c3_manifest.image_urls
 STOCK_ABL_HASH = c3_manifest.STOCK_TICI_ABL_HASH
 STOCK_BOOT_HASH = c3_manifest.STOCK_TICI_BOOT_HASH
 TARGET_VERSION = c3_manifest.AGNOS_VERSION
 SWAP_ATTEMPT_MARKER = c3.SWAP_ATTEMPT_MARKER
 MAX_FLASH_ROUNDS = 3
+DOWNLOAD_TRIES = 10  # per partition, rotating through its download URLs
+DOWNLOAD_RETRY_DELAY_S = 10  # after each pass through the URL list, before the next try
 C3Error = (c3.C3SafetyError, c3_manifest.C3ManifestError)
+
+
+class AgnosImageError(Exception):
+  """A downloaded image did not match its manifest row (hash or size); the download is tried again."""
+
+
+# errors of one download that are worth another try; safety refusals (C3Error) are never retried here
+RETRYABLE_DOWNLOAD_ERRORS = (requests.exceptions.RequestException, AgnosImageError, lzma.LZMAError, struct.error)
 
 
 class StreamingDecompressor:
@@ -188,9 +200,9 @@ def clear_partition_hash(target_slot_number: int, partition: dict) -> None:
     os.sync()
 
 
-def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog):
+def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog, url: str | None = None):
   path = get_partition_path(target_slot_number, partition)
-  downloader = StreamingDecompressor(partition['url'])
+  downloader = StreamingDecompressor(url or partition['url'])
 
   with open(path, 'r+b') as out:
     # Flash partition
@@ -206,18 +218,18 @@ def extract_compressed_image(target_slot_number: int, partition: dict, cloudlog)
         print(f"Installing {partition['name']}: {p}", flush=True)
 
     if raw_hash.hexdigest().lower() != partition['hash_raw'].lower():
-      raise Exception(f"Raw hash mismatch '{raw_hash.hexdigest().lower()}'")
+      raise AgnosImageError(f"Raw hash mismatch '{raw_hash.hexdigest().lower()}'")
 
     if downloader.sha256.hexdigest().lower() != partition['hash'].lower():
-      raise Exception("Uncompressed hash mismatch")
+      raise AgnosImageError("Uncompressed hash mismatch")
 
     if out.tell() != partition['size']:
-      raise Exception("Uncompressed size mismatch")
+      raise AgnosImageError("Uncompressed size mismatch")
 
     os.sync()
 
 
-def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalone=False):
+def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalone=False, url: str | None = None):
   cloudlog.info(f"Downloading and writing {partition['name']}")
 
   if verify_partition(target_slot_number, partition):
@@ -231,7 +243,7 @@ def flash_partition(target_slot_number: int, partition: dict, cloudlog, standalo
 
   path = get_partition_path(target_slot_number, partition)
 
-  extract_compressed_image(target_slot_number, partition, cloudlog)
+  extract_compressed_image(target_slot_number, partition, cloudlog, url)
 
   # Write hash after successful flash
   if not full_check:
@@ -244,6 +256,8 @@ def c3_checked_update(manifest_path: str, target_slot_number: int, log) -> tuple
   """comma 3 gate before any write: model, pinned manifest, inactive target, readable start version."""
   c3.require_tici(MODEL_PATH)
   update = CHECK_MANIFEST(manifest_path)
+  # explicit: never write a bootloader other than the comma 3 boot chain this branch runs (CHECK_MANIFEST pins it too)
+  CHECK_BOOT_CHAIN(update)
   running = c3.require_inactive(target_slot_number, ABCTL_RUNNER)
   rows = {p['name']: p for p in update}
   running_number = c3.slot_number(running)
@@ -326,22 +340,25 @@ def _flash_agnos_update(manifest_path: str, target_slot_number: int, cloudlog, l
   c3.set_unbootable_checked(target_slot_number, ABCTL_RUNNER, log)
 
   for partition in update:
+    urls = IMAGE_URLS(partition)
     success = False
-
-    for retries in range(10):
+    for attempt in range(DOWNLOAD_TRIES):
+      url = urls[attempt % len(urls)]
       try:
         c3.require_inactive(target_slot_number, ABCTL_RUNNER)
-        flash_partition(target_slot_number, partition, cloudlog, standalone)
+        flash_partition(target_slot_number, partition, cloudlog, standalone, url=url)
         success = True
         break
-
-      except requests.exceptions.RequestException:
+      except RETRYABLE_DOWNLOAD_ERRORS as e:
         cloudlog.exception("Failed")
-        cloudlog.info(f"Failed to download {partition['name']}, retrying ({retries})")
-        time.sleep(10)
-
+        log(f"download of {partition['name']} from {url} failed (try {attempt + 1}/{DOWNLOAD_TRIES}): {e!r}")
+        # after a full pass through the URLs, wait before the next pass; no wait after the last try
+        if (attempt + 1) % len(urls) == 0 and attempt + 1 < DOWNLOAD_TRIES:
+          time.sleep(DOWNLOAD_RETRY_DELAY_S)
     if not success:
       cloudlog.info(f"Failed to flash {partition['name']}, aborting")
+      log(f"{partition['name']}: {DOWNLOAD_TRIES} download tries failed; this update try ends, the target slot stays "
+          "unbootable and the launcher runs the update again")
       raise Exception("Maximum retries exceeded")
 
   if not full_readback(update, target_slot_number, log):

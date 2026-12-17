@@ -10,8 +10,8 @@
 #      reads the log, so the flash runs the same if it fails to start or exits.
 #
 # C3_AGNOS_TRY is the try number c3_agnos_update.sh passes in. On an even try the direct path is used even when a
-# screen updater was picked, so a screen updater that cannot run on this AGNOS does not use up every try. The try
-# limit, the hold after the last try and every flash check stay in c3_agnos_update.sh and agnos.py.
+# screen updater was picked, so a screen updater that cannot run on this AGNOS is not the only path tried. The retry
+# loop, its waits and hold screen, and every flash check stay in c3_agnos_update.sh and agnos.py.
 #
 # usage: updater <agnos.py> <manifest>
 set -u
