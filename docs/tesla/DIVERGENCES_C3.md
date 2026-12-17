@@ -135,6 +135,10 @@ across directories). Each line names the entry that explains the change.
 - `panda/tests/libpanda/libpanda.so`: "Upstream commits left out on the comma 3".
 - `openpilot/selfdrive/controls/tests/test_params_flash_writes.py`: "Upstream tests: neutral temp dir prefix".
 - `openpilot/selfdrive/controls/tests/test_phase3_speed_control.py`: "Upstream tests: neutral temp dir prefix".
+- `openpilot/selfdrive/controls/lib/stop_hold.py`: "Stop release after 0.35 s of continuous launch request".
+- `openpilot/selfdrive/controls/lib/longitudinal_planner.py`: "Stop release after 0.35 s of continuous launch request".
+- `openpilot/selfdrive/controls/tests/test_stop_hold.py`: "Stop release after 0.35 s of continuous launch request".
+- `RELEASES.md`: "Stop release after 0.35 s of continuous launch request".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -970,4 +974,19 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Safety-relevant: no driving code. Driver monitoring itself is unchanged; only the recording choice moves to Settings.
 - Tests: `openpilot/selfdrive/ui/tests/test_onboarding_training_pages.py` (one tap area per image, page gone, step taps
   never write `RecordFront`, `RecordFront` off after onboarding and not forced each boot).
+- Credits: written for this branch.
+
+## Stop release after 0.35 s of continuous launch request
+- Platforms: comma 3.
+- Reference behavior: the base `openpilot/selfdrive/controls/lib/stop_hold.py` sets `STOP_HOLD_S = 0.45`, so a stop in
+  force is released only after 0.45 s (9 frames at 20 Hz) of continuous launch request.
+- Our behavior: `STOP_HOLD_S = 0.35`, so a stop in force is released after 0.35 s (7 frames at 20 Hz) of continuous
+  launch request. The stop hold logic is otherwise unchanged: it only delays the release of an existing stop, cannot
+  start a stop, cannot raise any acceleration and has no effect once the car is moving. The planner comment and the
+  release note state the new value.
+- Why: a shorter wait before launching from a stop, while still filtering the brief false releases caused by lead
+  speed noise.
+- Safety-relevant: yes (launch timing from a stop). It only shortens the delay before an already requested launch;
+  no braking, acceleration limit or panda change.
+- Tests: `openpilot/selfdrive/controls/tests/test_stop_hold.py` (0.35 s and 7 frames, release waits for the hold time).
 - Credits: written for this branch.
