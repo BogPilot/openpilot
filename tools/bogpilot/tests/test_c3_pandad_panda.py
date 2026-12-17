@@ -107,22 +107,45 @@ def test_refusal_sends_nothing(exe, case):
   assert set(calls(r)) <= {"rc1", "rdd"}
 
 
-@pytest.mark.parametrize("n, ok", [(58, True), (57, False), (59, False), (0, False), (-1, False), (64, False), (66, False)])
+@pytest.mark.parametrize("n, ok", [(58, True), (57, False), (0, False), (-1, False)])
 def test_health_reply_must_be_58_bytes(exe, n, ok):
   r = run(exe, "health", n)
+  assert r["wlen"] == "58"
   assert r["has"] == ("1" if ok else "0")
   if ok:  # whole struct copied: byte k holds k+1
     assert r["uptime"] == str(0x04030201) and r["safety_mode"] == str(37) and r["safety_param"] == str(0x2726)
     assert r["som_reset"] == str(58)
 
 
-@pytest.mark.parametrize("n, ok", [(64, True), (63, False), (65, False), (58, False), (0, False), (-1, False)])
+@pytest.mark.parametrize("n, ok", [(64, True), (63, False), (58, False), (0, False), (-1, False)])
 def test_can_health_reply_must_be_64_bytes(exe, n, ok):
   r = run(exe, "can_health", n)
+  assert r["wlen"] == "64"
   assert r["has"] == ("1" if ok else "0")
   if ok:
     assert r["bus_off"] == "1" and r["can_core_reset_cnt"] == str(0x403F3E3D)
   assert calls(r)[0] == "rc2"
+
+
+def test_ep0_control_reads_fit_full_speed_packet_without_zlp_hang(exe):
+  r = run(exe, "ep0_audit")
+  assert r["ok"] == "1"
+  reads = r["read"] if isinstance(r["read"], list) else [r["read"]]
+  by_req = {}
+  for entry in reads:
+    req, wlen = entry.split(":")
+    wlen_i = int(wlen)
+    assert wlen_i <= 64, f"EP0 control_read 0x{req} requests wLength={wlen_i} > 64"
+    by_req[req] = wlen_i
+  assert by_req["d2"] == 58
+  assert by_req["c2"] == 64
+  assert by_req["d3"] == 64 and by_req["d4"] == 64
+
+
+def test_ep0_zlp_guard_catches_overread(exe):
+  proc = subprocess.run([str(exe), "ep0_zlp_selftest"], capture_output=True, text=True)
+  assert proc.returncode == 2
+  assert "EP0 ZLP deadlock" in proc.stderr
 
 
 def test_no_can_fd_request_is_ever_sent(exe):

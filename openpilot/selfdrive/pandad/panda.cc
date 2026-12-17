@@ -108,8 +108,8 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
 }
 
 std::optional<health_t> Panda::get_state() {
-  // the whole v16 struct or nothing: a reply of any other length is refused
-  uint8_t buf[HEALTH_PACKET_SIZE + 8] = {0};
+  // the whole v16 struct or nothing: request exact HEALTH_PACKET_SIZE (<= 64-byte EP0 packet)
+  uint8_t buf[HEALTH_PACKET_SIZE] = {0};
   int len = handle->control_read(0xd2, 0, 0, buf, sizeof(buf));
   if (!f4_health_len_ok(len)) {
     LOGE_100("panda health reply refused: %d bytes", len);
@@ -121,8 +121,9 @@ std::optional<health_t> Panda::get_state() {
 }
 
 std::optional<can_health_t> Panda::get_can_state(uint16_t can_number) {
-  // the whole v5 struct or nothing: a reply of any other length is refused
-  uint8_t buf[CAN_HEALTH_PACKET_SIZE + 8] = {0};
+  // the whole v5 struct or nothing: request exact CAN_HEALTH_PACKET_SIZE (64 bytes, Full-Speed EP0
+  // wMaxPacketSize). The F4 USB driver sends no trailing ZLP, so wLength > 64 deadlocks EP0.
+  uint8_t buf[CAN_HEALTH_PACKET_SIZE] = {0};
   int len = handle->control_read(0xc2, can_number, 0, buf, sizeof(buf));
   if (!f4_can_health_len_ok(len)) {
     LOGE_100("panda CAN health reply refused: bus %u, %d bytes", can_number, len);
