@@ -43,6 +43,16 @@ def manager_init() -> None:
 
   save_bootlog()
 
+  # BogPilot: startup backup of the BogPilot boot image on /usr/comma/bg.png (shown by magic on AGNOS 19.x/20.x)
+  # and the older /usr/comma/bg.jpg. The installer writes it at install time; this repeats it as a backup and is a
+  # no-op when the image is already current. Userspace file copy only; the bootloader splash partition is never touched.
+  try:
+    from openpilot.system.bogpilot.boot_logo import install_boot_logo, install_boot_bg_png
+    install_boot_logo()
+    install_boot_bg_png()
+  except Exception:
+    pass
+
   build_metadata = get_build_metadata()
 
   params = Params()
