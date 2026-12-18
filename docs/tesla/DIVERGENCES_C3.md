@@ -833,17 +833,18 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   no committed binary or firmware image changes. Unverified on comma 3 hardware with an image that tightens USB access.
 - This branch, rule: `c3_panda_usb_rule` in `launch_env.sh`, called from `launch_chffrplus.sh` right after the NVMe mount and
   before the manager, writes one udev rule file on the run tmpfs (gone at the next boot) that sets mode 0666 for exactly
-  USB 3801:ddcc (panda app) and 3801:ddee (panda bootloader), asks udev to reload, and re-applies it to those two ids
-  only. It replaces an earlier one-node `sudo -n chmod 0666` run from pandad on a node it could not open.
+  USB 3801:ddcc (panda app) and 3801:ddee (panda bootloader), and also for the older panda vendor id, bbaa:ddcc and
+  bbaa:ddee, and for the panda in the ST bootloader, 0483:df11, asks udev to reload, and re-applies it to those five
+  ids only. It replaces an earlier one-node `sudo -n chmod 0666` run from pandad on a node it could not open.
 - Why: newer AGNOS images are built without every rule the comma 3 relied on (vendor 3801 never had its own rule on
   stock AGNOS 12.8 or 18.4; the node was reachable only through the 0664 root-group default). A rule for the panda's own
   ids is the narrow way to keep the node reachable on an image that tightens the default, as the project intends to
   follow newer AGNOS releases on the comma 3. The reason a newer image needs it was not stated by the images' authors
   and is not proven on a comma 3.
-- Harmless on AGNOS 12.8 and 18.4: the mode only widens from 0664 to 0666 for those two ids. An image with no `udevadm`
+- Harmless on AGNOS 12.8 and 18.4: the mode only widens from 0664 to 0666 for those five ids. An image with no `udevadm`
   is skipped with a log line; a rule file already in place with the same content makes no change; any failing step is
   logged and boot continues. What runs as root, each bounded to 5 s with fixed arguments: `mkdir -p` of the rules
-  directory, `install` of the rule file, `udevadm control --reload-rules`, and `udevadm trigger` limited to the two ids.
+  directory, `install` of the rule file, `udevadm control --reload-rules`, and `udevadm trigger` limited to the five ids.
   Not done: batching the image's GPIO udev rules (a bind mount over a file under /etc) is not reproduced; it is not
   needed on 12.8 or 18.4 and would be a broad root change.
 - The host test `test_c3_agnos_usb_access.py` checks the recorded AGNOS 18.4 image facts (comma in group root,

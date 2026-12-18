@@ -36,7 +36,7 @@ real device.
    3801:ddcc /dev/bus/usb/001/002
    664 root:root /dev/bus/usb/001/002
    ```
-   `666 root:root` is also fine: the launch script's rule for the two panda ids (see step 4) sets that mode.
+   `666 root:root` is also fine: the launch script's rule for the panda ids (see step 4) sets that mode.
    No output at all means no panda was found on USB; say so in your report.
 3. What openpilot saw at startup:
    ```
@@ -51,7 +51,8 @@ real device.
    ```
    cat /run/udev/rules.d/99-panda-usb.rules
    ```
-   Expected: two lines, one for `idVendor 3801` with `idProduct ddcc` and one with `ddee`, both `MODE="0666"`. No file, or
+   Expected: five lines, all `MODE="0666"`: `idVendor 3801` with `idProduct ddcc` and with `ddee`, `idVendor bbaa`
+   with `ddcc` and with `ddee`, and `idVendor 0483` with `df11`. No file, or
    a line saying the rule was not applied in the launch output, is worth reporting; the panda can still work through
    the 0664 default.
 

@@ -13,8 +13,10 @@ sb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sb)
 ROOT = sb.ROOT
 BASHES = [b for b in ("/bin/bash", "/opt/homebrew/bin/bash") if Path(b).exists()]
-RULE = 'SUBSYSTEM=="usb", ATTRS{idVendor}=="3801", ATTRS{idProduct}=="%s", MODE="0666"'
-WANT = RULE % "ddcc" + "\n" + RULE % "ddee" + "\n"
+IDS = (("3801", "ddcc"), ("3801", "ddee"), ("bbaa", "ddcc"), ("bbaa", "ddee"), ("0483", "df11"))
+WANT = "".join(f'SUBSYSTEM=="usb", ATTRS{{idVendor}}=="{v}", ATTRS{{idProduct}}=="{p}", MODE="0666"\n' for v, p in IDS)
+TRIGGERS = [f"sudo -n udevadm trigger --subsystem-match=usb --attr-match=idVendor={v} --attr-match=idProduct={p}"
+            for v, p in IDS]
 
 # sudo acts like the two file commands it is allowed to run, inside the temp rules directory, and can be told to fail
 SUDO = r'''
@@ -52,29 +54,28 @@ def _sudo(calls):
 
 
 @pytest.mark.parametrize("bash", BASHES)
-def test_fresh_boot_writes_one_rule_for_the_two_panda_ids_and_reapplies_only_those(tmp_path, bash):
+def test_fresh_boot_writes_one_rule_for_the_five_panda_ids_and_reapplies_only_those(tmp_path, bash):
   box, calls = _box(tmp_path)
   rules = tmp_path / "rules.d"
   p = _call(bash, box, rules)
   assert p.returncode == 0 and "rc=0" in p.stdout, p.stderr
   assert (rules / "99-panda-usb.rules").read_text() == WANT
   sudo = _sudo(calls)
-  assert len(sudo) == 5
+  assert len(sudo) == 8
   assert sudo[0] == f"sudo -n mkdir -p {rules}"
   assert sudo[1].startswith("sudo -n install -m 0644 ") and sudo[1].endswith(f" {rules}/99-panda-usb.rules")
-  assert sudo[2:] == ["sudo -n udevadm control --reload-rules",
-                      "sudo -n udevadm trigger --subsystem-match=usb --attr-match=idVendor=3801 --attr-match=idProduct=ddcc",
-                      "sudo -n udevadm trigger --subsystem-match=usb --attr-match=idVendor=3801 --attr-match=idProduct=ddee"]
+  assert sudo[2:] == ["sudo -n udevadm control --reload-rules", *TRIGGERS]
 
 
 @pytest.mark.parametrize("bash", BASHES)
-def test_the_rule_names_nothing_but_the_two_ids(tmp_path, bash):
+def test_the_rule_names_nothing_but_the_five_ids(tmp_path, bash):
   box, calls = _box(tmp_path)
   _call(bash, box, tmp_path / "r")
   text = (tmp_path / "r" / "99-panda-usb.rules").read_text()
   lines = text.splitlines()
-  assert len(lines) == 2 and all('SUBSYSTEM=="usb"' in l and 'idVendor}=="3801"' in l and l.endswith('MODE="0666"') for l in lines)
-  assert "bbaa" not in text and "*" not in text and "spidev" not in text and "0483" not in text
+  assert len(lines) == 5 and all('SUBSYSTEM=="usb"' in l and l.endswith('MODE="0666"') for l in lines)
+  assert "*" not in text and "spidev" not in text
+  assert [(l.split('idVendor}=="')[1][:4], l.split('idProduct}=="')[1][:4]) for l in lines] == list(IDS)
 
 
 @pytest.mark.parametrize("bash", BASHES)
@@ -95,7 +96,7 @@ def test_a_different_rule_file_is_replaced(tmp_path, bash):
   rules.mkdir()
   (rules / "99-panda-usb.rules").write_text("old\n")
   _call(bash, box, rules)
-  assert (rules / "99-panda-usb.rules").read_text() == WANT and len(_sudo(calls)) == 5
+  assert (rules / "99-panda-usb.rules").read_text() == WANT and len(_sudo(calls)) == 8
 
 
 @pytest.mark.parametrize("bash", BASHES)
@@ -109,7 +110,7 @@ def test_an_image_without_udev_is_left_alone(tmp_path, bash):
 @pytest.mark.parametrize("bash", BASHES)
 @pytest.mark.parametrize("fail,expected_sudo,message", [("sudo_all", 1, "could not write"), ("mkdir", 1, "could not write"),
                                                         ("install", 2, "could not write"), ("udevadm_control", 3, "did not reload"),
-                                                        ("udevadm_trigger", 5, "not re-applied")])
+                                                        ("udevadm_trigger", 8, "not re-applied")])
 def test_every_failing_step_is_logged_and_boot_continues(tmp_path, bash, fail, expected_sudo, message):
   box, calls = _box(tmp_path, fail=(fail,))
   p = _call(bash, box, tmp_path / "rules.d", script=f'c3_panda_usb_rule "{tmp_path / "rules.d"}"; echo rc=$?')
@@ -123,7 +124,7 @@ def test_each_privileged_step_is_time_bounded_when_timeout_exists(tmp_path, bash
   sb.write_stub(box, "timeout", calls, 'shift 3; exec "$@"\n')
   _call(bash, box, tmp_path / "rules.d")
   lines = calls.read_text().splitlines()
-  assert len([l for l in lines if l.startswith("timeout -k 1 5 sudo -n ")]) == 5
+  assert len([l for l in lines if l.startswith("timeout -k 1 5 sudo -n ")]) == 8
 
 
 @pytest.mark.parametrize("bash", BASHES)
@@ -143,5 +144,5 @@ def test_the_launcher_calls_it_after_the_nvme_mount_and_before_the_manager():
   assert block.index("c3_panda_usb_rule") < block.index("fi\n")
 
 
-def test_ids_are_the_two_comma_3_panda_ids():
-  assert 'C3_PANDA_USB_IDS="3801:ddcc 3801:ddee"' in (ROOT / "launch_env.sh").read_text()
+def test_ids_are_the_comma_3_panda_ids_legacy_ids_and_the_st_bootloader():
+  assert 'C3_PANDA_USB_IDS="3801:ddcc 3801:ddee bbaa:ddcc bbaa:ddee 0483:df11"' in (ROOT / "launch_env.sh").read_text()

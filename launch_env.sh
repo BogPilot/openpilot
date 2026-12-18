@@ -119,10 +119,12 @@ c3_mount_nvme() {
 # 3801 with product ddcc (app) and ddee (bootloader), asks udev to reload its rules, and re-applies them to those two
 # ids only. Fail open, boot always continues: no udevadm (an image without udev), a rule already in place with the same
 # content, or any failing step is logged and skipped.
+# The same mode is set for the older panda vendor id bbaa (app ddcc, bootloader ddee) and for the panda in the ST
+# bootloader (0483:df11), so a panda on older firmware and a panda being reflashed can be opened as well.
 # What runs as root, each bounded to 5 s and each with fixed arguments: mkdir -p of the rules directory, install of the
-# rule file into it, udevadm control --reload-rules, and udevadm trigger limited to the two ids. No shell, no chmod.
+# rule file into it, udevadm control --reload-rules, and udevadm trigger limited to those five ids. No shell, no chmod.
 # usage: c3_panda_usb_rule [rules_dir]; always returns 0.
-C3_PANDA_USB_IDS="3801:ddcc 3801:ddee"
+C3_PANDA_USB_IDS="3801:ddcc 3801:ddee bbaa:ddcc bbaa:ddee 0483:df11"
 
 c3_bounded() {
   if command -v timeout >/dev/null 2>&1; then timeout -k 1 5 "$@"; else "$@"; fi
