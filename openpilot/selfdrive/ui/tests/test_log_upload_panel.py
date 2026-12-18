@@ -37,7 +37,7 @@ def test_labels_and_options(env):
   (label,) = opts
   assert "2 min" in label and "18.5 MB" in label and "Nov 16" in label
   segs = L.segment_options(opts[label])
-  assert list(segs) == [f"Part 0  ·  {C.fmt_time(t - 60)}  ·  9.0 MB", f"Part 1  ·  {C.fmt_time(t)}  ·  9.5 MB"]
+  assert list(segs) == [f"Part 0  -  {C.fmt_time(t - 60)}  -  9.0 MB", f"Part 1  -  {C.fmt_time(t)}  -  9.5 MB"]
   assert L.WHAT_OPTIONS == ("Error logs", "All rlogs", "One rlog")
   assert [L.WHAT_TO_KIND[o] for o in L.WHAT_OPTIONS] == ["errorlogs", "all_rlogs", "rlog"]
   txt = L.all_rlogs_confirm_text(C.list_segments())
@@ -49,7 +49,7 @@ def test_status_and_link_text():
   from openpilot.selfdrive.ui.bogpilot import log_upload_logic as L
   assert L.status_text({}).startswith("Not running")
   s = L.status_text({"state": "uploading", "message": "Uploading 2/5", "items_total": 5, "items_done": 1, "item_progress": 0.42})
-  assert s == "Uploading 2/5  ·  1/5 sent  ·  42 % of this part"
+  assert s == "Uploading 2/5  -  1/5 sent  -  42 % of this part"
   assert L.link_text(None) == "Not linked" and L.link_text({"label": "tester-2"}) == "Linked as tester-2"
 
 
