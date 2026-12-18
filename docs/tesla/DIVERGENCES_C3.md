@@ -33,6 +33,7 @@ across directories). Each line names the entry that explains the change.
 - `README.md`: "Branch scaffolding".
 - `opendbc_repo/opendbc/car/tesla_ap1/preap/detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `opendbc_repo/opendbc/car/car_helpers.py`: "Legacy Tesla CarParams cache check: no-pedal Pre-AP".
+- `openpilot/common/bogpilot_models/__init__.py`: "Comment wording".
 - `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `tools/bogpilot/c3_divergence_report.py`: "Branch scaffolding".
 - `tools/bogpilot/tests/test_c3_divergence_report.py`: "Branch scaffolding".
@@ -1043,3 +1044,8 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py` (cached boot with 0x398 reuses the
   cache; no 0x398, an AP1 gateway configuration, or DAS frames do not).
 - Credits: BogPilot.
+
+## Comment wording
+- `openpilot/common/bogpilot_models/__init__.py`: the module docstring now reads "BogPilot driving-model registry and
+  selector runtime, written for openpilot 0.11.2." Only the docstring changed; the code is unchanged.
+- `launch_env.sh`: the NVMe comment says the mount follows the stock fstab line. Only the comment changed.
