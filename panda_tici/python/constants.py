@@ -16,6 +16,8 @@ VERSION_FILE = os.path.join(FW_DIR, VERSION_FN)
 
 # USB identity (board/config.h)
 USB_VID = 0x3801
+USB_VID_LEGACY = 0xBBAA            # older panda firmware enumerates with this vendor id
+USB_VIDS = (USB_VID, USB_VID_LEGACY)  # discovery accepts both; a legacy panda is then reflashed
 USB_PID_APP = 0xDDCC
 USB_PID_BOOTSTUB = 0xDDEE
 ST_DFU_VID = 0x0483

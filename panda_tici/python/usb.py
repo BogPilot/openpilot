@@ -6,7 +6,7 @@ import struct
 import sys
 
 from .constants import (DFU_BLOCK_SIZE, DFU_FLASH_LAYOUT, SECTOR_SIZES, BOOTSTUB_ADDRESS, ST_DFU_PID, ST_DFU_VID,
-                        USB_PID_APP, USB_PID_BOOTSTUB, USB_VID)
+                        USB_PID_APP, USB_PID_BOOTSTUB, USB_VIDS)
 
 TIMEOUT_MS = 15000
 
@@ -46,7 +46,7 @@ def usb_connect(serial: str | None, claim: bool = True):
   context = usb1.USBContext()
   context.open()
   for device in context.getDeviceList(skip_on_error=True):
-    if device.getVendorID() != USB_VID or device.getProductID() not in (USB_PID_APP, USB_PID_BOOTSTUB):
+    if device.getVendorID() not in USB_VIDS or device.getProductID() not in (USB_PID_APP, USB_PID_BOOTSTUB):
       continue
     try:
       this_serial = device.getSerialNumber()
@@ -81,7 +81,7 @@ def usb_list() -> list:
   try:
     with _usb1().USBContext() as context:
       for device in context.getDeviceList(skip_on_error=True):
-        if device.getVendorID() == USB_VID and device.getProductID() in (USB_PID_APP, USB_PID_BOOTSTUB):
+        if device.getVendorID() in USB_VIDS and device.getProductID() in (USB_PID_APP, USB_PID_BOOTSTUB):
           try:
             serials.append(device.getSerialNumber())
           except Exception:
