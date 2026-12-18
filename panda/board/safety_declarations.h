@@ -144,7 +144,6 @@ typedef struct {
   int rx_checks_len;
   const CanMsg *tx_msgs;
   int tx_msgs_len;
-  bool disable_forwarding;  // set by a mode whose init blocks all forwarding (Pre-AP Tesla)
 } safety_config;
 
 typedef uint32_t (*get_checksum_t)(const CANPacket_t *to_push);
@@ -279,3 +278,5 @@ const uint32_t RELAY_TRNS_TIMEOUT = 1U;
 
 // Always on Lateral
 #define ALT_EXP_ALWAYS_ON_LATERAL 32
+
+extern bool safety_disable_forwarding;

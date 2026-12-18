@@ -316,7 +316,7 @@ void FrogPilotSettingsWindow::updateVariables() {
     isHonda = carMake == "honda";
     isHondaNidec = isHonda && safetyModel == cereal::CarParams::SafetyModel::HONDA_NIDEC;
     isSubaru = carMake == "subaru";
-    isTeslaAP1 = carFingerprint == "TESLA_AP1_MODELS";
+    isTeslaAP1 = (carFingerprint == "TESLA_AP1_MODELS" || carFingerprint == "TESLA_AP1_MODELX" || carFingerprint == "TESLA_PREAP_MODELS");
     isTorqueCar = CP.getLateralTuning().which() == cereal::CarParams::LateralTuning::TORQUE;
     isToyota = carMake == "toyota";
     isTSK = CP.getSecOcRequired();

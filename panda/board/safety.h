@@ -2,10 +2,15 @@
 #include "can_definitions.h"
 
 // include the safety policies.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "safety/safety_defaults.h"
 #include "safety/safety_honda.h"
 #include "safety/safety_toyota.h"
+#pragma GCC diagnostic pop
 #include "safety/safety_tesla.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "safety/safety_gm.h"
 #include "safety/safety_ford.h"
 #include "safety/safety_hyundai.h"
@@ -22,6 +27,7 @@
 // CAN-FD only safety modes
 #ifdef CANFD
 #include "safety/safety_hyundai_canfd.h"
+#pragma GCC diagnostic pop
 #endif
 
 // from cereal.car.CarParams.SafetyModel
@@ -56,6 +62,7 @@ uint16_t current_safety_mode = SAFETY_SILENT;
 uint16_t current_safety_param = 0;
 const safety_hooks *current_hooks = &nooutput_hooks;
 safety_config current_safety_config;
+bool safety_disable_forwarding = false;
 
 bool safety_rx_hook(const CANPacket_t *to_push) {
   bool controls_allowed_prev = controls_allowed;
@@ -122,13 +129,13 @@ static int tesla_fwd_destination_bus(int bus_num) {
 }
 
 int safety_fwd_hook(int bus_num, int addr) {
-  bool blocked = relay_malfunction || current_safety_config.disable_forwarding;
+  bool blocked = relay_malfunction || safety_disable_forwarding;
   if (current_safety_mode == SAFETY_TESLA) {
     const int destination_bus = tesla_fwd_destination_bus(bus_num);
     if (!blocked) {
       for (int i = 0; i < current_safety_config.tx_msgs_len; i++) {
         const CanMsg *m = &current_safety_config.tx_msgs[i];
-        if (m->check_relay && !m->disable_static_blocking && (m->addr == addr) && (m->bus == (unsigned int)destination_bus)) {
+        if (m->check_relay && !m->disable_static_blocking && (m->addr == addr) && (m->bus == destination_bus)) {
           blocked = true;
           break;
         }

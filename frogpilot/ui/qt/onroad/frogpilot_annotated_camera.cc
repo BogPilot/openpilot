@@ -986,7 +986,8 @@ void FrogPilotAnnotatedCameraWidget::paintRainbowPath(QPainter &p, QLinearGradie
 // centred over the DM circle in the record button's row. The red slash blinks 1 s on / 1 s off (record pulse period).
 void FrogPilotAnnotatedCameraWidget::paintNoGps(QPainter &p, SubMaster &sm) {
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
-  if (lastGpsOkMs == 0 || sm["liveLocationKalman"].getLiveLocationKalman().getGpsOK()) {
+  const bool car_gps_ok = sm.rcv_frame("carState") > 0 && sm["carState"].getCarState().getBogpilot().getCarGpsOk();
+  if (lastGpsOkMs == 0 || sm["liveLocationKalman"].getLiveLocationKalman().getGpsOK() || car_gps_ok) {
     lastGpsOkMs = now;
   }
   noGpsShown = redesign && !bigMapOpen && !hideBottomIcons && now - lastGpsOkMs >= bogpilot::NOGPS_DEBOUNCE_MS;

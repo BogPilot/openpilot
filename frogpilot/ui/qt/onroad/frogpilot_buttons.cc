@@ -51,7 +51,7 @@ void DistanceButton::mouseReleaseEvent(QMouseEvent *event) {
     return;
   }
   // Preview only: controlsd writes LongitudinalPersonality. Skip after a Traffic Mode hold or while in Traffic Mode.
-  if (traffic_mode_active || (press_timer.isValid() && press_timer.elapsed() >= 2500)) {
+  if (traffic_mode_active || (press_timer.isValid() && press_timer.elapsed() >= 1000)) {
     return;
   }
   const int selected = bogpilot::personalityAt(pillRect(), event->pos(), personality - 1);
@@ -99,7 +99,8 @@ void DistanceButton::updateTheme() {
 int DistanceButton::livePersonality(const UIScene &scene) {
   const int cs_personality = static_cast<int>(scene.personality);
   const SubMaster &sm = *(uiState()->sm);
-  if (sm.rcv_frame("carParams") > 0 && sm["carParams"].getCarParams().getCarFingerprint() == "TESLA_AP1_MODELS") {
+  const auto fp = sm.rcv_frame("carParams") > 0 ? sm["carParams"].getCarParams().getCarFingerprint() : "";
+  if (fp == "TESLA_AP1_MODELS" || fp == "TESLA_AP1_MODELX") {
     const float follow_s = sm["carState"].getCarState().getCruiseState().getSpeedOffset();
     if (std::abs(follow_s - stalk_follow_s) > 1e-3) {
       stalk_follow_s = follow_s;

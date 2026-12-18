@@ -776,4 +776,6 @@ struct BogPilotCarState {
   # AP1 steering handover (tesla_ap1/steer_handover.py): quiet-hands wait, measured-angle soft-start or engage ramp,
   # plus 0.5 s. controlsd does not count steer saturation while it is true. False on every other car.
   ap1SteerHandover @51 :Bool;
+  # Legacy Tesla chassis CAN GPS is fresh (car_gps.py / CarGpsLive); clears the onroad no-GPS icon.
+  carGpsOk @52 :Bool;
 }

@@ -55,7 +55,7 @@ static const float AVERAGE_ROAD_ROLL = 0.06;  // ~3.4 degrees, 6% superelevation
 #define SAFETY_UNUSED(x) ((void)(x))
 
 // Update an MSB-first CRC8 with one byte; callers choose the initial value and final XOR.
-static uint8_t crc8_update(uint8_t initial_crc, uint8_t data, uint8_t poly) {
+static inline uint8_t crc8_update(uint8_t initial_crc, uint8_t data, uint8_t poly) {
   uint8_t crc = initial_crc ^ data;
   for (int i = 0; i < 8; i++) {
     if ((crc & 0x80U) != 0U) {
@@ -348,3 +348,6 @@ static void speed_mismatch_check(const float speed_2) {
     controls_allowed = false;
   }
 }
+
+void can_set_checksum(CANPacket_t *packet);
+void can_send(CANPacket_t *to_push, uint8_t bus_number, bool skip_tx_hook);

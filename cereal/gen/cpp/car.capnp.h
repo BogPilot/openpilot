@@ -4109,6 +4109,8 @@ public:
 
   inline bool getAp1SteerHandover() const;
 
+  inline bool getCarGpsOk() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -4292,6 +4294,9 @@ public:
 
   inline bool getAp1SteerHandover();
   inline void setAp1SteerHandover(bool value);
+
+  inline bool getCarGpsOk();
+  inline void setCarGpsOk(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -10296,6 +10301,20 @@ inline bool BogPilotCarState::Builder::getAp1SteerHandover() {
 inline void BogPilotCarState::Builder::setAp1SteerHandover(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<386>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool BogPilotCarState::Reader::getCarGpsOk() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<387>() * ::capnp::ELEMENTS);
+}
+
+inline bool BogPilotCarState::Builder::getCarGpsOk() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<387>() * ::capnp::ELEMENTS);
+}
+inline void BogPilotCarState::Builder::setCarGpsOk(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<387>() * ::capnp::ELEMENTS, value);
 }
 
 }  // namespace

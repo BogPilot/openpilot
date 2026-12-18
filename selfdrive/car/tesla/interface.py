@@ -47,6 +47,8 @@ class CarInterface(CarInterfaceBase):
     if is_preap(candidate):
       return CarInterface._get_preap_params(ret, candidate, fingerprint, docs)
 
+    ret.enableBsm = candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX)
+
     # There is no safe way to do steer blending with user torque, so the
     # steering behaves like autopilot. AP1 is an explicit user exception for
     # the Mobileye chassis port (HSO pause instead of blending).

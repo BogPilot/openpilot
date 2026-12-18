@@ -520,7 +520,7 @@ static safety_config tesla_preap_init_config(uint16_t param) {
     };
     ret = BUILD_SAFETY_CFG(tesla_preap_rx_checks, TESLA_PREAP_TX_MSGS);
   }
-  ret.disable_forwarding = true;  // no harness relay on Pre-AP: nothing is ever forwarded
+  safety_disable_forwarding = true;  // no harness relay on Pre-AP: nothing is ever forwarded
   return ret;
 }
 
