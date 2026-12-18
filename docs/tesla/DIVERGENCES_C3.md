@@ -30,6 +30,14 @@ Every path changed since the sync commit must be covered by one of these lines (
 across directories). Each line names the entry that explains the change.
 
 - `docs/tesla/DIVERGENCES_C3.md`: this file.
+- `docs/tesla/DIVERGENCES_log_upload.md`: "BogPilot Log Upload on the comma 3".
+- `openpilot/system/bogpilot/log_upload/**`: "BogPilot Log Upload on the comma 3".
+- `openpilot/selfdrive/ui/bogpilot/log_upload_logic.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/selfdrive/ui/bogpilot/log_upload_panel.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/selfdrive/ui/layouts/settings/developer.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/system/manager/process_config.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/selfdrive/ui/tests/test_log_upload_panel.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/system/manager/test/test_log_upload_gate.py`: "BogPilot Log Upload on the comma 3".
 - `README.md`: "Branch scaffolding".
 - `opendbc_repo/opendbc/car/tesla_ap1/preap/detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `opendbc_repo/opendbc/car/car_helpers.py`: "Legacy Tesla CarParams cache check: no-pedal Pre-AP".
@@ -1050,3 +1058,17 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - `openpilot/common/bogpilot_models/__init__.py`: the module docstring now reads "BogPilot driving-model registry and
   selector runtime, written for openpilot 0.11.2." Only the docstring changed; the code is unchanged.
 - `launch_env.sh`: the NVMe comment says the mount follows the stock fstab line. Only the comment changed.
+
+## BogPilot Log Upload on the comma 3
+- Platforms: comma 3.
+- Reference behavior: the base has no on-device log upload; drive logs leave the device only by copying them off.
+- Our behavior: adds the opt-in BogPilot Log Upload described in `docs/tesla/DIVERGENCES_log_upload.md`. The rows
+  `Enable BogPilot Log Upload`, link (invite code), `Upload`, pause / cancel and status are added at the end of
+  `Settings > Developer` (`openpilot/selfdrive/ui/layouts/settings/developer.py`). The manager starts
+  `bogpilot_log_uploadd` only offroad and only while the toggle is on (off by default). The feature is Python only; no
+  native binary, params key, panda, safety or cereal change. The comma 4 card page is not included.
+- Why: testers can send drive logs cleaned on the device, without copying files off by hand.
+- Safety-relevant: no; the process runs only while the car is off.
+- Tests: `openpilot/system/bogpilot/log_upload/tests/`, `openpilot/selfdrive/ui/tests/test_log_upload_panel.py`,
+  `openpilot/system/manager/test/test_log_upload_gate.py`.
+- Credits: BogPilot.
