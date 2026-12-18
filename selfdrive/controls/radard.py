@@ -410,12 +410,14 @@ def main():
   RI = RadarInterface(CP)
 
   rk = Ratekeeper(1.0 / CP.radarTimeStep, print_delay_threshold=None)
-  RD = RadarD(CP.radarTimeStep, RI.delay, ap1_lead_filter=CP.carFingerprint == "TESLA_AP1_MODELS")
+  RD = RadarD(CP.radarTimeStep, RI.delay, ap1_lead_filter=CP.carFingerprint in ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX"))
 
   while 1:
     can_strings = messaging.drain_sock_raw(can_sock, wait_for_one=True)
-    rr = RI.update(can_strings)
     sm.update(0)
+    if hasattr(RI, "preap_v_ego"):
+      RI.preap_v_ego = float(sm['carState'].vEgo)
+    rr = RI.update(can_strings)
     if rr is None:
       continue
 

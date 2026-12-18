@@ -249,7 +249,7 @@ class FrogPilotCard:
 
     # BogPilot: 1.0 s hold on the on-screen personality button toggles Traffic Mode (engaged or disengaged).
     onroad_pressed = params_memory.get_bool("OnroadDistanceButtonPressed")
-    self.traffic_mode_hold.update(onroad_pressed, time.monotonic())
+    self.traffic_mode_hold.update_button(onroad_pressed, time.monotonic())
     self.traffic_mode_enabled = self.traffic_mode_hold.enabled
 
     if frogpilotCarState.distancePressed:
@@ -291,7 +291,11 @@ class FrogPilotCard:
     cs = getattr(getattr(self.car, "CI", None), "CS", None)
     cg = getattr(cs, "car_gps", None) if cs is not None else None
     if cg is not None and hasattr(carState, "bogpilot"):
-      carState.bogpilot.carGpsOk = bool(self.car_gps_live.update(cg, time.monotonic()))
+      ok = bool(self.car_gps_live.update(cg, time.monotonic()))
+      carState.bogpilot.carGpsOk = ok
+      if ok:
+        import json
+        params_memory.put("LastCarGPSPosition", json.dumps({"latitude": cg.latitude, "longitude": cg.longitude, "bearing": cg.heading}))
     if hasattr(carState, "bogpilot"):
       bp = carState.bogpilot
       frogpilotCarState.ap1BrakePedalState = bp.ap1BrakePedalState

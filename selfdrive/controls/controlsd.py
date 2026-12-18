@@ -69,7 +69,7 @@ ENABLED_STATES = (State.preEnabled, *ACTIVE_STATES)
 
 
 from openpilot.common.traffic_mode_hold import ONROAD_TRAFFIC_HOLD  # 1.0 s on-screen hold
-from openpilot.selfdrive.selfdrived.preap_brake import PreapHeldBrake, brake_disengages, controls_mismatch_exempt
+from openpilot.selfdrive.selfdrived.preap_brake import PreapHeldBrake, brake_disengages, panda_controls_dropped_on_purpose
 from openpilot.selfdrive.car.tesla.phase3_stalk_controls import PendingExperimental
 
 
@@ -203,7 +203,7 @@ class Controls:
 
     self.display_timer = 0
     self.onroad_press_start = None
-    self.preap_held_brake = PreapHeldBrake()
+    self.preap_held_brake = PreapHeldBrake(self.CP)
     self.experimental_pending = PendingExperimental()
 
     self.frogpilot_events_prev = []
@@ -347,7 +347,7 @@ class Controls:
         safety_mismatch = pandaState.safetyModel not in IGNORED_SAFETY_MODES
 
       # safety mismatch allows some time for pandad to set the safety mode and publish it back from panda
-      if (safety_mismatch and self.sm.frame*DT_CTRL > 10.) or pandaState.safetyRxChecksInvalid or (self.mismatch_counter >= 200 and not controls_mismatch_exempt(CS)):
+      if (safety_mismatch and self.sm.frame*DT_CTRL > 10.) or pandaState.safetyRxChecksInvalid or (self.mismatch_counter >= 200 and not panda_controls_dropped_on_purpose(CS)):
         self.events.add(EventName.controlsMismatch)
 
       if log.PandaState.FaultType.relayMalfunction in pandaState.faults:
@@ -1036,7 +1036,7 @@ class Controls:
       self.is_metric = self.params.get_bool("IsMetric")
       if not (self.frogpilot_toggles.conditional_experimental_mode or self.frogpilot_toggles.slc_fallback_experimental_mode):
         raw_exp = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
-        self.experimental_mode = self.experimental_pending.resolve(raw_exp)
+        self.experimental_pending.resolve_into(raw_exp, self, "experimental_mode")
       self.personality = self.read_personality_param()
       if self.CP.notCar:
         self.joystick_mode = self.params.get_bool("JoystickDebugMode")
