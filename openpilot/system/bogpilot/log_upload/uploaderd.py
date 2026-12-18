@@ -99,12 +99,16 @@ def network_ok_from_device_state(ds) -> tuple[bool, str]:
   return True, ""
 
 
-def _child_setup() -> None:
-  """In the scrub child before exec: die if the uploader dies (even on SIGKILL), and stay low priority."""
+def _child_setup(parent_pid: int) -> None:
+  """In the scrub child before exec: die if the uploader dies (even on SIGKILL), and stay low priority.
+
+  The parent is gone if our parent pid is no longer the uploader's pid (re-parented to init or a subreaper).
+  Comparing with the saved pid also works when the uploader itself is PID 1 (container without an init),
+  where the old 'getppid() == 1' check made every scrub exit."""
   try:
     import ctypes
     ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0)   # PR_SET_PDEATHSIG
-    if os.getppid() == 1:
+    if os.getppid() != parent_pid:
       os._exit(1)
   except Exception:
     pass
@@ -127,8 +131,10 @@ def _parse_scrub_output(stdout: str | None, returncode: int | None) -> dict:
 
 def run_scrub_child(args: list[str]) -> dict:
   cmd = [sys.executable, "-m", "openpilot.system.bogpilot.log_upload.scrub", *args]
+  parent_pid = os.getpid()
   try:
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=SCRUB_TIMEOUT_S, preexec_fn=_child_setup)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=SCRUB_TIMEOUT_S,
+                       preexec_fn=lambda: _child_setup(parent_pid))
   except subprocess.TimeoutExpired:
     return {"ok": False, "error": "scrub timed out"}
   return _parse_scrub_output(p.stdout, p.returncode)
@@ -146,8 +152,9 @@ class ScrubHandle:
     self._collected = False
     if scrub is run_scrub_child:
       cmd = [sys.executable, "-m", "openpilot.system.bogpilot.log_upload.scrub", *args]
+      parent_pid = os.getpid()
       self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                                   preexec_fn=_child_setup)
+                                   preexec_fn=lambda: _child_setup(parent_pid))
     else:
       import threading
       def target():
@@ -221,6 +228,7 @@ class Uploader:
     self.fail_count = 0
     self._build = None
     self._profile = None
+    self._rate_bps: float | None = None    # EWMA of effective upload speed over chunk sends (incl. rate-cap pacing)
 
   # ------------------------------------------------------------ status / small helpers
   def set_status(self, state: str, message: str = "", **kw) -> None:
@@ -269,6 +277,7 @@ class Uploader:
     self.clear_job(cancel_remote=False)
     C.remove_quiet(C.token_path())
     C.remove_quiet(C.device_path())
+    C.clear_uploaded()   # a new link gets a new token; the server check rebuilds what is already uploaded
     C.remove_quiet(C.unlink_request_path())
     self.set_status("idle", "Unlinked")
     return True
@@ -328,6 +337,7 @@ class Uploader:
   def expand(self, q: dict) -> dict:
     kind = q.get("kind")
     items = []
+    already = 0
     if kind == "errorlogs":
       logs = C.list_error_logs()
       if logs:
@@ -335,9 +345,54 @@ class Uploader:
     elif kind in ("all_rlogs", "rlog"):
       segs = {s.name: s for s in C.list_segments()}
       names = list(segs) if kind == "all_rlogs" else [n for n in q.get("segments", []) if n in segs]
+      ledger = C.load_uploaded() if kind == "all_rlogs" else {}
+      on_server = self.server_uploaded() if kind == "all_rlogs" else None
+      token = self.token() if on_server else None
+      backfill = []
       for n in names:
-        items.append({"type": "rlog", "segment": n, "rlog": segs[n].rlog, "state": "pending"})
-    return {"id": q.get("id"), "kind": kind, "items": items, "created": q.get("created", int(self.clock()))}
+        s = segs[n]
+        if kind == "all_rlogs":
+          # an explicit single-segment pick (kind "rlog") is never skipped: the user asked for that segment
+          if C.already_uploaded(ledger, n, s.size, s.end_time):
+            already += 1
+            continue
+          if on_server is not None and token and not C.changed_since_upload(ledger, n, s.size, s.end_time):
+            key = (hmac.new(token.encode(), s.route.encode(), hashlib.sha256).hexdigest()[:16], s.number)
+            if key in on_server:
+              already += 1
+              backfill.append((n, s.size, s.end_time))
+              continue
+        items.append({"type": "rlog", "segment": n, "rlog": s.rlog, "state": "pending",
+                      "src_size": s.size, "src_mtime": s.end_time})
+      C.record_uploaded(backfill, self.clock())
+    self._rate_bps = None
+    return {"id": q.get("id"), "kind": kind, "items": items, "already_uploaded": already,
+            "created": q.get("created", int(self.clock()))}
+
+  def server_uploaded(self) -> set[tuple[str, int]] | None:
+    """(route_key, segment) pairs this device already completed on the server, or None if unknown.
+
+    Needs a token and a usable network. An older server without GET /v1/uploads (404/405), a network error or
+    any other failure just means None: the local ledger is used and the upload is never blocked."""
+    token = self.token()
+    if not token:
+      return None
+    try:
+      ok, _ = self.network()
+      if not ok:
+        return None
+      doc = self.client_factory(token).list_uploads()
+    except Exception:
+      return None   # nothing from the error is logged or shown (it could not contain secrets, but keep it quiet)
+    ups = doc.get("uploads") if isinstance(doc, dict) else None
+    if not isinstance(ups, list):
+      return None
+    out: set[tuple[str, int]] = set()
+    for u in ups[:C.LEDGER_MAX * 2]:
+      if isinstance(u, dict) and isinstance(u.get("route_key"), str) and isinstance(u.get("segment"), int) \
+          and not isinstance(u.get("segment"), bool):
+        out.add((u["route_key"], u["segment"]))
+    return out
 
   def save_job(self, job: dict) -> None:
     C.write_json_atomic(C.journal_path(), job)
@@ -531,8 +586,14 @@ class Uploader:
           dt = time.monotonic() - t0
           if self.rate_cap:
             self.sleep(max(0.0, len(data) / self.rate_cap - dt))
-          self.set_status("uploading", f"Uploading {idx + 1}/{len(job['items'])}", item_progress=round((n + 1) / n_chunks, 3),
-                          **self.summary(job))
+          self._note_rate(len(data), time.monotonic() - t0)
+          msg = f"Uploading {idx + 1}/{len(job['items'])}"
+          extra = {}
+          if self._rate_bps:
+            msg += f" ({C.fmt_rate(self._rate_bps)})"
+            extra["rate_bps"] = int(self._rate_bps)
+          self.set_status("uploading", msg, item_progress=round((n + 1) / n_chunks, 3),
+                          **extra, **self.summary(job))
       cl.complete(up_id)
     except self.client_mod.UploadError as e:
       if e.status == 401:
@@ -547,8 +608,30 @@ class Uploader:
       return "sent"
     it["state"] = "done"
     self.fail_count = 0
+    if it.get("type") == "rlog":
+      self.record_uploaded(it)
     self.finish_item(it)
     return "sent"
+
+  def _note_rate(self, nbytes: int, secs: float) -> None:
+    """Effective speed of one chunk (bytes / time from send start until pacing sleep ended), smoothed by EWMA."""
+    if nbytes <= 0 or secs <= 0:
+      return
+    inst = nbytes / secs
+    self._rate_bps = inst if self._rate_bps is None else 0.3 * inst + 0.7 * self._rate_bps
+
+  def record_uploaded(self, it: dict) -> None:
+    """Remember a finished rlog segment (raw size + mtime as queued) in uploaded.json."""
+    name = it.get("segment", "")
+    if not C.SEGMENT_RE.match(name or ""):
+      return
+    size, mtime = it.get("src_size"), it.get("src_mtime")
+    if size is None or mtime is None:   # journal written by an older version: use the file as it is now
+      seg = next((s for s in C.list_segments() if s.name == name), None)
+      if seg is None:
+        return
+      size, mtime = seg.size, seg.end_time
+    C.record_uploaded([(name, size, mtime)], self.clock())
 
   def finish_item(self, it: dict) -> None:
     if it.get("staged"):
@@ -590,10 +673,16 @@ class Uploader:
       last_error = safe_error(failed[-1].get("error", "")) if failed else ""
       for p in (C.queue_path(), C.journal_path()):
         C.remove_quiet(p)
+      already = int(job.get("already_uploaded") or 0)
       if s["items_failed"] == 0:
         msg = "Done"
       else:
         msg = f"Done, {s['items_failed']} not sent" + (f": {last_error}" if last_error else "")
+      if already and not job.get("items"):
+        msg = "All logs already uploaded"
+      elif already:
+        msg += f" ({already} already uploaded)"
+      s["already_uploaded"] = already
       self.set_status("done", msg, last_error=last_error, **s)
       return "done"
     if self.clock() < self.retry_at:

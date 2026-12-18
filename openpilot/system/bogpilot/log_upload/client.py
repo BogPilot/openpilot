@@ -88,6 +88,10 @@ class Client:
   def quota(self) -> dict:
     return self._call("GET", "/quota")
 
+  def list_uploads(self) -> dict:
+    """This device's completed rlog uploads as {ok, uploads: [{route_key, segment}]}. Older servers answer 404/405."""
+    return self._call("GET", "/uploads")
+
   # ---- uploads
   def init_upload(self, kind: str, size: int, sha256: str, chunk_size: int, meta: dict) -> dict:
     return self._call("POST", "/uploads", json_body={"kind": kind, "size": size, "sha256": sha256,
