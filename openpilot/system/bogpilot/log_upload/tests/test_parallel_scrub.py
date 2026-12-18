@@ -2,6 +2,7 @@
 import io
 import os
 import signal
+import threading
 import subprocess
 import sys
 import time
@@ -79,12 +80,41 @@ def test_parallel_scrub_ahead_uploads_all_segments_in_order(env):
   link(up, clock)
   peak = []
   orig = up.send
+  gate = threading.Event()          # opened by the first upload; holds the background scrubs until then
+  bg_started = []
+  bg_held = []
+  real_init = U.ScrubHandle.__init__
+  n_created = [0]
+
+  def held_init(self, args, scrub):
+    real_init(self, args, scrub)
+    n_created[0] += 1
+    if n_created[0] == 1:
+      return                       # the first scrub is the current item: it must finish before the first upload
+    bg_started.append(args[1])
+    real_result = self.result
+
+    def result():
+      if not gate.is_set():        # still held: report "running" so it stays in up._bg (never block here: no deadlock)
+        return None
+      res = real_result()
+      if res is not None and args[1] not in bg_held:
+        bg_held.append(args[1])
+      return res
+    self.result = result
+  U.ScrubHandle.__init__ = held_init
+
   def spy(*a, **k):
     peak.append(len(up._bg))
+    gate.set()
     return orig(*a, **k)
   up.send = spy
   C.queue_upload("all_rlogs")
-  r = run(up, clock, 30, until="done")
+  try:
+    r = run(up, clock, 30, until="done")
+  finally:
+    gate.set()
+    U.ScrubHandle.__init__ = real_init
   assert r[-1] == "done"
   status = C.read_status()
   assert status["items_done"] == 4 and status["items_failed"] == 0 and status["message"] == "Done"
@@ -92,6 +122,8 @@ def test_parallel_scrub_ahead_uploads_all_segments_in_order(env):
   segs = [u["meta"]["segment"] for u in st.uploads.values()]
   assert sorted(segs) == [0, 1, 2, 3]
   assert max(peak) >= 1                      # scrub-ahead really ran during uploads
+  assert len(bg_started) == 3                # the other 3 segments were scrubbed ahead in the background
+  assert len(bg_held) >= 1                   # at least one background scrub was still held when the first upload began
   assert up._bg == {} and _scrub_children() == []
   assert not any((tmp / "realdata").rglob(C.UPLOAD_LOCK))
   assert not C.staging_dir().exists() or not any(C.staging_dir().iterdir())

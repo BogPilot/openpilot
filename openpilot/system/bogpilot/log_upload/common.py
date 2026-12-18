@@ -77,6 +77,10 @@ def journal_path() -> Path:
   return upload_root() / "journal.json"
 
 
+def uploaded_path() -> Path:
+  return upload_root() / "uploaded.json"
+
+
 def staging_dir() -> Path:
   return upload_root() / "staging"
 
@@ -263,6 +267,66 @@ def list_error_logs(errors_root: Path | None = None, crash_root: Path | None = N
   return out
 
 
+# ---------------------------------------------------------------- uploaded-segments ledger
+# uploaded.json remembers which rlog segments were already sent (by segment dir name, raw size and mtime), so a later
+# "Upload all rlogs" does not scrub and send them again. It holds no route keys, tokens or server ids. It is cleared
+# when the device is unlinked, because a new link gets a new device token with its own server state.
+
+LEDGER_MAX = 5000
+
+
+def mtime_key(mtime: float) -> int:
+  return int(round(float(mtime) * 1000))   # milliseconds: stable across float round-trips
+
+
+def load_uploaded() -> dict:
+  doc = read_json(uploaded_path(), default=None, max_bytes=4 << 20)
+  segs = doc.get("segments") if isinstance(doc, dict) else None
+  if not isinstance(segs, dict):
+    return {}
+  return {k: v for k, v in segs.items() if isinstance(k, str) and isinstance(v, dict)}
+
+
+def already_uploaded(ledger: dict, name: str, size: int, mtime: float) -> bool:
+  """True only if this segment was uploaded and the raw rlog has not changed since (same size and mtime)."""
+  e = ledger.get(name)
+  if not isinstance(e, dict):
+    return False
+  try:
+    return int(e.get("size", -1)) == int(size) and int(e.get("mtime", -1)) == mtime_key(mtime)
+  except (TypeError, ValueError):
+    return False
+
+
+def changed_since_upload(ledger: dict, name: str, size: int, mtime: float) -> bool:
+  """True if the segment is in the ledger but the raw rlog grew or changed afterwards (e.g. it was incomplete)."""
+  return name in ledger and not already_uploaded(ledger, name, size, mtime)
+
+
+def record_uploaded(entries: list[tuple[str, int, float]], when: float | None = None) -> None:
+  """Add/refresh entries [(segment name, raw size, raw mtime)] and keep the most recent LEDGER_MAX."""
+  if not entries:
+    return
+  ledger = load_uploaded()
+  t = int(time.time() if when is None else when)
+  for name, size, mtime in entries:
+    if SEGMENT_RE.match(name or ""):
+      ledger.pop(name, None)
+      ledger[name] = {"size": int(size), "mtime": mtime_key(mtime), "uploaded_at": t}
+  if len(ledger) > LEDGER_MAX:
+    keep = sorted(ledger.items(), key=lambda kv: int(kv[1].get("uploaded_at", 0) or 0))[-LEDGER_MAX:]
+    ledger = dict(keep)
+  try:
+    write_json_atomic(uploaded_path(), {"segments": ledger}, mode=0o600)
+    os.chmod(uploaded_path(), 0o600)
+  except OSError:
+    pass
+
+
+def clear_uploaded() -> None:
+  remove_quiet(uploaded_path())
+
+
 # ---------------------------------------------------------------- formatting (shown on the device screen)
 
 def fmt_size(n: int) -> str:
@@ -271,6 +335,14 @@ def fmt_size(n: int) -> str:
   if n >= 1e6:
     return f"{n / 1e6:.1f} MB"
   return f"{max(n, 0) / 1e3:.0f} KB"
+
+
+def fmt_rate(bps: float) -> str:
+  """Upload speed for the status line, plain ASCII: '1.4 MB/s' at or above 1 MB/s, else '640 KB/s'."""
+  bps = max(float(bps or 0), 0.0)
+  if bps >= 1e6:
+    return f"{bps / 1e6:.1f} MB/s"
+  return f"{bps / 1e3:.0f} KB/s"
 
 
 def fmt_duration(s: int) -> str:

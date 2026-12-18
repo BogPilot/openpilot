@@ -28,6 +28,10 @@ class State:
     self.chunk_posts = 0
     self.fail_chunk_once: int | None = None
     self.status_override: int | None = None
+    self.done_meta: dict[str, tuple[str, dict]] = {}   # upload_id -> (device_id, meta) of completed uploads
+    self.list_status: int | None = None                 # force GET /v1/uploads to answer this status (e.g. 405: old server)
+    self.list_calls = 0
+    self.completes = 0                                 # successful complete calls (re-completing the same upload counts)
     self.lock = threading.Lock()
 
 
@@ -58,6 +62,16 @@ def make_handler(st: State):
       st.requests.append(("GET", self.path))
       if self.path == "/v1/quota" and self._device():
         return self._reply(200, {"ok": True, "bytes_left_today": 1, "bytes_left_total": 1})
+      if self.path == "/v1/uploads":
+        st.list_calls += 1
+        if st.list_status:
+          return self._reply(st.list_status, {"ok": False, "error": "method not allowed"})
+        dev = self._device()
+        if dev is None:
+          return self._reply(401, {"ok": False, "error": "unauthorized"})
+        ups = [{"route_key": m.get("route_key"), "segment": m.get("segment")}
+               for d, m in st.done_meta.values() if d == dev and "route_key" in m]
+        return self._reply(200, {"ok": True, "uploads": ups})
       return self._reply(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
@@ -120,6 +134,9 @@ def make_handler(st: State):
         if len(data) != u["size"] or hashlib.sha256(data).hexdigest() != u["key"][1]:
           return self._reply(409, {"ok": False, "error": "incomplete"})
         st.done[m.group(1)] = data
+        st.completes += 1
+        if u["kind"] == "rlog":
+          st.done_meta[m.group(1)] = (dev, dict(u["meta"]))
         return self._reply(200, {"ok": True, "status": "received"})
       return self._reply(404, {"ok": False, "error": "not found"})
   return H
