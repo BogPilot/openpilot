@@ -205,8 +205,8 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - `openpilot/system/loggerd/bootlog`: sha256 `368fe8d0d46c7f6fa8881a3b3e1de5dbfa189b39cee5acf392bdd66ad9fdbe3c`
 - `openpilot/system/loggerd/encoderd`: sha256 `c3aa3cabca4abaf4eee08236fb04b092ec5befbb19e0e3d3e4493081ff6acbcc`
 - `openpilot/system/loggerd/loggerd`: sha256 `7ff9135207229b3eab6e57b343649b8ec66d02652759a5e0e5561a87ca9efa02`
-- `panda_tici/board/obj/bootstub.panda.bin`: sha256 `564b181340af96fd3a37fe1b2b7d2c18183c4f2b09e3c12bd9e0e80fa96f491d`
-- `panda_tici/board/obj/panda.bin.signed`: sha256 `8420a2edca2fe0cf169e5f962939b19c691a81b966e412bab9fcc017cc0dda52`
+- `panda_tici/board/obj/bootstub.panda.bin`: sha256 `4301935346dd910ac22cddc60db4990e74a422ca297cf7473e57ffb3efe74295`
+- `panda_tici/board/obj/panda.bin.signed`: sha256 `ca1a2840f982743b889422d8e235d7952b37d01858d60e272a870b333fe73c07`
 - `rednose_repo/rednose/helpers/ekf_sym_pyx.so`: sha256 `6bd31f2f237d242f0437cf0991cb2f0359b60472d497a3df03e17ad5d829bbf9`
 
 ## Branch scaffolding: divergence doc, report tool, README section
