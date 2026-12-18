@@ -68,26 +68,62 @@ C3_SWAP_MARKER="${C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"
 
 # comma 3 NVMe. The 18.4 userspace dropped the NVMe line stock 12.8 had in /etc/fstab
 # (`/dev/nvme0n1 /data/media auto discard,nosuid,nodev,nofail,x-systemd.device-timeout=5s`), so nothing mounts the
-# drive and drive logs would fill internal storage. This mounts partition 1 on the realdata directory instead
-# (whole-disk mount on /data/media is not used), with the same mount options as stock. Clean-room from that fstab
-# line and from the documented behaviour: wait a short while for the device, mount it unless it is already mounted,
-# then make the mount point comma:comma 755.
-# Fail closed, boot always continues: a missing drive, a failed mount or a partition without a recognised
-# filesystem leaves logging on internal storage. The only privileged commands are mount, chown and chmod on the
-# mount point; nothing here formats, partitions, discards or writes to the drive or to /persist.
-# usage: c3_mount_nvme [device] [mount_point] [wait_seconds]; always returns 0.
+# drive and drive logs would fill internal storage. Stock AGNOS 12.6/12.8 formatted the comma 3 NVMe drive as ext4 on
+# the whole disk (/dev/nvme0n1, no partition table); a drive partitioned later has the filesystem on partition 1.
+# This mounts partition 1 when it exists, otherwise the whole disk when it holds ext4, on the realdata directory
+# (not on /data/media), with the same mount options as stock. Clean-room from that fstab line and from the documented
+# behaviour: wait a short while for the device, mount it unless it is already mounted, then make the mount point
+# comma:comma 755.
+# Fail open, boot always continues: a missing drive, a failed mount, a partition without a recognised filesystem or a
+# whole disk that is not ext4 leaves logging on internal storage. The only privileged commands are mount, chown and
+# chmod on the mount point; the filesystem check reads the whole disk with blkid and writes nothing. Nothing here
+# formats, partitions, discards or writes to the drive or to /persist.
+# usage: c3_mount_nvme [device] [mount_point] [wait_seconds]; always returns 0. With no device (or the default
+# partition 1) the partition / whole-disk choice above is made; any other device is used as given.
 c3_nvme_present() { [ -b "$1" ]; }
 
+# True when the whole disk holds an ext4 filesystem and no partition table (read-only probe).
+c3_nvme_whole_disk_ext4() {
+  [ "$(blkid -o value -s TYPE "$1" 2>/dev/null)" = "ext4" ] || return 1
+  [ -z "$(blkid -o value -s PTTYPE "$1" 2>/dev/null)" ]
+}
+
 c3_mount_nvme() {
-  local dev="${1:-/dev/nvme0n1p1}"
+  local req="${1:-}"
   local mnt="${2:-/data/media/0/realdata}"
   local wait_s="${3:-10}"
+  local part="/dev/nvme0n1p1"
+  local whole="/dev/nvme0n1"
   case "$wait_s" in ''|*[!0-9]*) wait_s=10 ;; esac
 
+  # auto: choose partition 1, or the whole disk when it is ext4 and there is no partition 1
+  local auto=0
+  if [ -z "$req" ] || [ "$req" = "$part" ]; then
+    auto=1
+  fi
+  local dev="$req"
+
   local waited=0
-  while ! c3_nvme_present "$dev"; do
+  while :; do
+    if [ "$auto" = "1" ]; then
+      if c3_nvme_present "$part"; then
+        dev="$part"
+        break
+      fi
+      # a whole-disk ext4 filesystem has no partitions, so there is nothing to wait for
+      if c3_nvme_present "$whole" && c3_nvme_whole_disk_ext4 "$whole"; then
+        dev="$whole"
+        break
+      fi
+    elif c3_nvme_present "$dev"; then
+      break
+    fi
     if [ "$waited" -ge "$wait_s" ]; then
-      echo "launch: NVMe $dev not present after ${wait_s}s, drive logs stay on internal storage" >&2
+      if [ "$auto" = "1" ]; then
+        echo "launch: NVMe $part not present after ${wait_s}s and $whole is not an ext4 whole disk, drive logs stay on internal storage" >&2
+      else
+        echo "launch: NVMe $dev not present after ${wait_s}s, drive logs stay on internal storage" >&2
+      fi
       return 0
     fi
     sleep 1

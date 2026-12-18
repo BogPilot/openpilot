@@ -448,23 +448,28 @@ class HardwareComma(HardwareBase):
     return ms.get('tx_bytes', -1), ms.get('rx_bytes', -1)
 
   def reset_internal_panda(self):
+    # comma 3: hold the panda in reset for 1 s, as the comma 3 release did, so the USB disconnect completes
+    # before the panda is released
+    hold = 1.0 if self.get_device_type() == "tici" else 0.01
     gpio_init(GPIO.STM_RST_N, True)
     gpio_init(GPIO.STM_BOOT0, True)
 
     gpio_set(GPIO.STM_RST_N, True)
     gpio_set(GPIO.STM_BOOT0, False)
-    time.sleep(0.01)
+    time.sleep(hold)
     gpio_set(GPIO.STM_RST_N, False)
 
   def recover_internal_panda(self):
+    # comma 3: 0.5 s holds, as the comma 3 release did, so the STM32F413 bootloader re-enumerates in DFU
+    hold = 0.5 if self.get_device_type() == "tici" else 0.01
     gpio_init(GPIO.STM_RST_N, True)
     gpio_init(GPIO.STM_BOOT0, True)
 
     gpio_set(GPIO.STM_RST_N, True)
     gpio_set(GPIO.STM_BOOT0, True)
-    time.sleep(0.01)
+    time.sleep(hold)
     gpio_set(GPIO.STM_RST_N, False)
-    time.sleep(0.01)
+    time.sleep(hold)
     gpio_set(GPIO.STM_BOOT0, False)
 
   def booted(self):

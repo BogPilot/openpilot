@@ -93,11 +93,13 @@ def legacy_tesla_can_platform(finger, car_fw) -> str | None:
   """Platform name the live CAN fingerprint selects for a legacy Tesla, the same order get_car uses: AP1 Model X/S
   (car_fw only adds Model X EPS evidence), then Pre-AP Model S. None when neither matches."""
   from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
-  from opendbc.car.tesla_ap1.preap.detection import detect_preap_candidate
+  from opendbc.car.tesla_ap1.preap.detection import car_config, detect_preap_candidate
   try:
     candidate = detect_ap1_candidate(finger, car_fw)
     if candidate is None:
-      candidate = detect_preap_candidate(finger)
+      # same gateway car configuration (0x398) as the full fingerprinting path in get_car, so a no-pedal Pre-AP
+      # Model S is recognised here too and its cached CarParams can be reused
+      candidate = detect_preap_candidate(finger, car_config(LAST_CAR_CONFIG) if LAST_CAR_CONFIG else None)
   except Exception:
     return None
   return None if candidate is None else str(candidate)

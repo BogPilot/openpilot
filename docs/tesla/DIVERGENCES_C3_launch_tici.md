@@ -17,12 +17,19 @@ has no NVMe step and, in the overlay swap, runs the previous tree's `agnos.py`. 
 - `launch_env.sh` `c3_mount_nvme [device] [mount_point] [wait_seconds]`, defaults `/dev/nvme0n1p1`,
   `/data/media/0/realdata`, 10 s:
   - waits up to the limit for the block device; if it never appears, says so and returns;
+  - with no device argument (the launcher call) or with `/dev/nvme0n1p1`, mounts partition 1 when it exists; while
+    partition 1 is absent and `/dev/nvme0n1` holds ext4 with no partition table (checked with
+    `blkid -o value -s TYPE` and `-s PTTYPE`, read-only), mounts the whole disk `/dev/nvme0n1` at once, without waiting
+    out the limit. Stock AGNOS 12.6/12.8 formatted the comma 3 NVMe drive as whole-disk ext4. A whole disk that is not
+    ext4, or that has a partition table, is never mounted; the wait continues for partition 1 and then gives up. Any
+    other device argument is used as given;
   - if the mount point is not already a mount point, creates it and runs
     `sudo mount -o discard,nosuid,nodev <device> <mount_point>` (stock options, no `-t`, no `nofail`);
   - if mounted afterwards, `sudo chown comma:comma` and `sudo chmod 755` on the mount point only;
   - always returns 0, so boot continues; a failed mount or a partition with no recognised filesystem leaves logging on
     internal storage and says "it was not formatted".
-- Partition 1 on the realdata directory, not the whole disk on `/data/media` as stock 12.8 mounted it. Other
+- The filesystem on the realdata directory, not on `/data/media` as stock 12.8 mounted the whole disk there.
+  Partition 1 is preferred; the whole disk is used only when there is no partition 1 and it is ext4. Other
   `/data/media` content (offline maps, screen recordings) stays on internal storage.
 - The launcher calls it inside the `/AGNOS` block, after `agnos_init` (so `abctl --set_success` and any AGNOS update keep
   their place) and before the manager. The comma 3 gate stays the first statement after the environment.

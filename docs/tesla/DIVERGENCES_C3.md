@@ -68,7 +68,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/hardware/comma/device_id.h`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/device_id.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `openpilot/common/hardware/comma/hardware.h`: device identification, `DIVERGENCES_C3_device_id.md`.
-- `openpilot/common/hardware/comma/hardware.py`: device identification, `DIVERGENCES_C3_device_id.md`.
+- `openpilot/common/hardware/comma/hardware.py`: device identification, `DIVERGENCES_C3_device_id.md`. Panda reset and DFU recovery hold times: "Panda reset and DFU recovery hold times on the comma 3".
 - `openpilot/system/manager/manager.py`: device identification, `DIVERGENCES_C3_device_id.md`; the storage watcher call, "Recording storage: internal fallback when the NVMe drive fails".
 - `openpilot/system/manager/test/test_manager.py`: device identification, `DIVERGENCES_C3_device_id.md`.
 - `tools/bogpilot/tests/c3_device_id_test.cc`: device identification, `DIVERGENCES_C3_device_id.md`.
@@ -1011,4 +1011,34 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py` (default on, gateway config match,
   missing config, AP1 with the camera unplugged, any DAS frame, wrong chassis, switch off restores the old rule,
   fingerprint wait and 2 s cap).
+- Credits: BogPilot.
+
+## Panda reset and DFU recovery hold times on the comma 3
+- Platforms: comma 3.
+- Reference behavior: the base `openpilot/common/hardware/comma/hardware.py` waits 0.01 s between the `STM_RST_N` /
+  `STM_BOOT0` transitions in `reset_internal_panda()` and `recover_internal_panda()`. The comma 3 release held reset for
+  1 s in `reset_internal_panda()` and used 0.5 s holds in `recover_internal_panda()`.
+- Our behavior: on a comma 3 (`get_device_type() == "tici"`) `reset_internal_panda()` holds the panda in reset for 1.0 s,
+  and `recover_internal_panda()` holds 0.5 s with reset and BOOT0 asserted and 0.5 s after reset is released before
+  BOOT0 is cleared. The pin order is unchanged: reset also drives BOOT0 low first, so a panda left in DFU boots its
+  firmware. On any other device type the 0.01 s waits stay.
+- Why: with 10 ms holds the USB disconnect and the STM32F413 DFU re-enumeration can race on a comma 3.
+- Safety-relevant: no; this only changes how pandad resets or recovers the internal panda.
+- Tests: `tools/bogpilot/tests/test_c3_panda_reset_timing.py` (pin order and hold times for reset and recovery, on a
+  comma 3 and on other device types; GPIO and sleep are recorded).
+- Credits: comma.
+
+## Legacy Tesla CarParams cache check: no-pedal Pre-AP
+- Platforms: comma 3.
+- Reference behavior: `legacy_tesla_can_platform()` in `opendbc_repo/opendbc/car/car_helpers.py` called
+  `detect_preap_candidate(finger)` without the gateway car configuration, so on a Pre-AP Model S without a Comma Pedal
+  the live platform was never Pre-AP and the cached CarParams were not reused; every later onroad start ran the full
+  VIN and firmware query.
+- Our behavior: it passes `car_config(LAST_CAR_CONFIG)` when 0x398 was seen, the same as the full fingerprinting path in
+  `get_car()`. A no-pedal Pre-AP Model S whose 0x398 matches is recognised and its cached CarParams are reused. Without
+  0x398, or with a gateway configuration that does not match, the result is unchanged and the full query runs.
+- Why: saves the full query (about 5 s) on later onroad starts in the same boot.
+- Safety-relevant: detection only; the cached platform is reused only when it equals the live one.
+- Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py` (cached boot with 0x398 reuses the
+  cache; no 0x398, an AP1 gateway configuration, or DAS frames do not).
 - Credits: BogPilot.

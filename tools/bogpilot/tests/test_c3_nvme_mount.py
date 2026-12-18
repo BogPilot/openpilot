@@ -44,7 +44,8 @@ def _present_after(n, state):
   """c3_nvme_present stand-in: the device shows up on the n-th poll (n=0: already there, None: never)."""
   if n is None:
     return "c3_nvme_present() { return 1; }"
-  return f'c3_nvme_present() {{ local c; c=$(cat "{state}/polls" 2>/dev/null || echo 0); echo $((c + 1)) > "{state}/polls"; [ "$c" -ge {n} ]; }}'
+  # only partition 1 is modelled: the whole disk never shows up in these cases
+  return f'c3_nvme_present() {{ [ "$1" = "{DEV}" ] || return 1; local c; c=$(cat "{state}/polls" 2>/dev/null || echo 0); echo $((c + 1)) > "{state}/polls"; [ "$c" -ge {n} ]; }}'
 
 
 @pytest.mark.parametrize("bash", BASHES)
@@ -136,7 +137,7 @@ def test_only_mount_chown_chmod_are_ever_run_and_nothing_formats(tmp_path, bash,
 
 def test_defaults_are_partition_one_on_the_realdata_directory():
   src = (ROOT / "launch_env.sh").read_text()
-  assert f'local dev="${{1:-{DEV}}}"' in src
+  assert f'local part="{DEV}"' in src
   assert f'local mnt="${{2:-{MNT}}}"' in src
   assert "mount -o discard,nosuid,nodev" in src
   # the same directory loggerd writes to
@@ -225,3 +226,127 @@ def test_refused_device_never_reaches_the_mount(tmp_path, model):
   box, calls, dev, mnt = _agnos_box(tmp_path, model)
   rc, out, err = sb.run_launcher(box, timeout=10)
   assert rc == 1 and not calls.exists(), _lines(calls)
+
+
+# --- whole-disk ext4 fallback (stock AGNOS 12.6/12.8 formatted the comma 3 NVMe drive without a partition table) ---
+
+WHOLE = "/dev/nvme0n1"
+
+
+def _devices(state, part=False, whole=False, part_after=None):
+  """c3_nvme_present stand-in per device. part_after: partition 1 shows up on that poll."""
+  rules = []
+  if part:
+    rules.append(f'[ "$1" = "{DEV}" ] && return 0')
+  if part_after is not None:
+    rules.append(f'if [ "$1" = "{DEV}" ]; then c=$(cat "{state}/polls" 2>/dev/null || echo 0); echo $((c + 1)) > "{state}/polls"; '
+                 f'[ "$c" -ge {part_after} ] && return 0; fi')
+  if whole:
+    rules.append(f'[ "$1" = "{WHOLE}" ] && return 0')
+  return "c3_nvme_present() { " + "; ".join(rules + ["return 1"]) + "; }"
+
+
+def _blkid(box, calls, types):
+  """blkid stand-in: types maps a device to (TYPE, PTTYPE); unknown devices print nothing, like a raw drive."""
+  body = 'dev=""; tag=""; while [ $# -gt 0 ]; do case "$1" in -o|-s) shift; [ "$1" = TYPE ] && tag=TYPE; [ "$1" = PTTYPE ] && tag=PTTYPE ;; -*) ;; *) dev="$1" ;; esac; shift; done\n'
+  for dev, (t, pt) in types.items():
+    body += f'[ "$dev" = "{dev}" ] && [ "$tag" = TYPE ] && [ -n "{t}" ] && echo "{t}"\n'
+    body += f'[ "$dev" = "{dev}" ] && [ "$tag" = PTTYPE ] && [ -n "{pt}" ] && echo "{pt}"\n'
+  body += "exit 2\n"
+  sb.write_stub(box, "blkid", calls, body)
+
+
+def _mounts(calls):
+  return [l for l in _lines(calls) if l.startswith("sudo mount ")]
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize("args", ["", DEV], ids=["no_device_arg", "explicit_partition_arg"])
+def test_partitioned_drive_mounts_partition_one(tmp_path, bash, args):
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {DEV: ("ext4", ""), WHOLE: ("", "gpt")})
+  mnt = tmp_path / "realdata"
+  p = _call(bash, box, mnt, f'{_devices(state, part=True, whole=True)}; c3_mount_nvme "{args}" {mnt}')
+  assert p.returncode == 0, p.stderr
+  assert _mounts(calls) == [f"sudo mount -o discard,nosuid,nodev {DEV} {mnt}"]
+  assert "sleep 1" not in _lines(calls)
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize("args", ["", DEV], ids=["no_device_arg", "explicit_partition_arg"])
+def test_whole_disk_ext4_is_mounted_without_waiting(tmp_path, bash, args):
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {WHOLE: ("ext4", "")})
+  mnt = tmp_path / "realdata"
+  p = _call(bash, box, mnt, f'{_devices(state, whole=True)}; c3_mount_nvme "{args}" {mnt}')
+  assert p.returncode == 0, p.stderr
+  assert _mounts(calls) == [f"sudo mount -o discard,nosuid,nodev {WHOLE} {mnt}"]
+  assert "sleep 1" not in _lines(calls)  # no 10 s wait for a partition that cannot exist
+  assert [l for l in _lines(calls) if l.startswith("sudo")][-2:] == [f"sudo chown comma:comma {mnt}", f"sudo chmod 755 {mnt}"]
+
+
+@pytest.mark.parametrize("bash", BASHES)
+@pytest.mark.parametrize("fs", [("", ""), ("vfat", ""), ("ext4", "gpt"), ("LVM2_member", "")],
+                         ids=["raw", "vfat", "ext4_with_partition_table", "lvm"])
+def test_whole_disk_that_is_not_plain_ext4_is_never_mounted(tmp_path, bash, fs):
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {WHOLE: fs})
+  mnt = tmp_path / "realdata"
+  p = _call(bash, box, mnt, f'{_devices(state, whole=True)}; c3_mount_nvme "" {mnt}; echo after=$?')
+  assert "after=0" in p.stdout and "not present after 10s" in p.stderr, p.stderr
+  lines = _lines(calls)
+  assert lines.count("sleep 1") == 10
+  assert not any(l.startswith("sudo") for l in lines)
+  assert not any(l.split()[0] in FORMATTERS for l in lines)
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_no_nvme_device_fails_open_without_blkid_or_mount(tmp_path, bash):
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {})
+  mnt = tmp_path / "realdata"
+  p = _call(bash, box, mnt, f'{_devices(state)}; c3_mount_nvme "" {mnt}; echo after=$?')
+  assert "after=0" in p.stdout and "drive logs stay on internal storage" in p.stderr
+  lines = _lines(calls)
+  assert lines.count("sleep 1") == 10
+  assert not any(l.startswith("sudo") or l.startswith("blkid") for l in lines)
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_partition_one_appearing_late_wins_over_the_whole_disk(tmp_path, bash):
+  # a partitioned drive whose whole disk carries an ext4 signature is still mounted by its partition
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {WHOLE: ("ext4", "gpt")})
+  mnt = tmp_path / "realdata"
+  p = _call(bash, box, mnt, f'{_devices(state, whole=True, part_after=3)}; c3_mount_nvme "" {mnt}')
+  assert p.returncode == 0, p.stderr
+  assert _mounts(calls) == [f"sudo mount -o discard,nosuid,nodev {DEV} {mnt}"]
+  assert _lines(calls).count("sleep 1") == 3
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_explicit_other_device_is_used_as_given(tmp_path, bash):
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {WHOLE: ("ext4", "")})
+  mnt = tmp_path / "realdata"
+  other = "/dev/nvme1n1p1"
+  p = _call(bash, box, mnt, f'c3_nvme_present() {{ [ "$1" = "{other}" ] || [ "$1" = "{WHOLE}" ]; }}; c3_mount_nvme {other} {mnt}')
+  assert p.returncode == 0, p.stderr
+  assert _mounts(calls) == [f"sudo mount -o discard,nosuid,nodev {other} {mnt}"]
+
+
+@pytest.mark.parametrize("bash", BASHES)
+def test_whole_disk_check_only_reads_with_blkid(tmp_path, bash):
+  box, calls, state = _stubs(tmp_path)
+  _blkid(box, calls, {WHOLE: ("ext4", "")})
+  mnt = tmp_path / "realdata"
+  _call(bash, box, mnt, f'{_devices(state, whole=True)}; c3_mount_nvme "" {mnt}')
+  for line in _lines(calls):
+    name, _, rest = line.partition(" ")
+    assert name not in FORMATTERS, line
+    if name == "sudo":
+      assert rest.split()[0] in ("mount", "chown", "chmod") and mnt.as_posix() in rest, line
+    elif name == "blkid":
+      assert rest.endswith(WHOLE) and ("-s TYPE" in rest or "-s PTTYPE" in rest), line
+    else:
+      assert name in ("mountpoint", "sleep"), line

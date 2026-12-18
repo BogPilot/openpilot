@@ -120,3 +120,89 @@ def test_other_cars_do_not_wait():
   can_recv, sent = _feed(1, 400, chassis=False)
   car_helpers.can_fingerprint(can_recv)
   assert sent["k"] <= 105
+
+
+# --- cached CarParams on a later onroad start (legacy_tesla_can_platform in the legacy Tesla cache check) ---
+
+from opendbc.car import structs  # noqa: E402
+from opendbc.car.can_definitions import CanData  # noqa: E402
+from opendbc.car.vin import VIN_UNKNOWN  # noqa: E402
+
+
+def _live_can(finger, cfg_dat=None):
+  """Every frame in finger on every packet; 0x398 carries cfg_dat when given."""
+  packet = [CanData(addr, cfg_dat if (addr == 0x398 and cfg_dat is not None) else b"\x00" * length, bus)
+            for bus, msgs in finger.items() for addr, length in msgs.items()]
+  def can_recv(wait_for_one=False):
+    return [packet]
+  return can_recv
+
+
+def _cached(platform):
+  cp = structs.CarParams()
+  cp.brand = "tesla_ap1"
+  cp.carFingerprint = str(platform)
+  cp.carVin = VIN_UNKNOWN
+  cp.carFw = [structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.eps, address=0x730, fwVersion=b"fw-a")]
+  return cp
+
+
+@pytest.fixture
+def fw_query(monkeypatch):
+  calls = []
+  monkeypatch.setattr(car_helpers, "get_vin", lambda *a, **k: (calls.append("vin") or (-1, -1, VIN_UNKNOWN)))
+  monkeypatch.setattr(car_helpers, "get_present_ecus", lambda *a, **k: (calls.append("ecus") or set()))
+  monkeypatch.setattr(car_helpers, "get_fw_versions_ordered", lambda *a, **k: (calls.append("fw") or []))
+  for env in ("FINGERPRINT", "SKIP_FW_QUERY", "DISABLE_FW_CACHE", "REPLAY"):
+    monkeypatch.delenv(env, raising=False)
+  return calls
+
+
+def _cached_boot(finger, cfg_dat, cp):
+  obd = []
+  out = car_helpers.fingerprint(_live_can(finger, cfg_dat), lambda msgs: None, obd.append, cp)
+  return out, obd
+
+
+def _nopedal_fp():
+  f = fp()
+  f[1] = dict(f[CANBUS.chassis])  # bus 1 carries the same chassis frames, as on the car
+  return f
+
+
+def test_cached_boot_reuses_carparams_on_a_no_pedal_preap_with_0x398(autodetect_on, fw_query):
+  (candidate, finger, _, _, _, _), obd = _cached_boot(_nopedal_fp(), payload(PREAP_CFG), _cached(CAR.TESLA_PREAP_MODELS))
+  assert fw_query == []                       # cache hit: no VIN / FW query
+  assert True not in obd                      # OBD multiplexing never switched on
+  assert car_helpers.LAST_CAR_CONFIG == payload(PREAP_CFG)
+  assert car_helpers.legacy_tesla_can_platform(finger, []) == str(CAR.TESLA_PREAP_MODELS)
+
+
+def test_cached_boot_without_0x398_does_not_reuse_the_preap_cache(autodetect_on, fw_query):
+  f = _nopedal_fp()
+  for bus in f.values():
+    bus.pop(0x398, None)
+  (_, finger, _, _, _, _), _ = _cached_boot(f, None, _cached(CAR.TESLA_PREAP_MODELS))
+  assert car_helpers.LAST_CAR_CONFIG is None
+  assert car_helpers.legacy_tesla_can_platform(finger, []) is None
+  assert fw_query == ["vin", "ecus", "fw"]    # full query, as before
+
+
+def test_cached_boot_with_an_ap1_gateway_config_is_not_taken_for_preap(autodetect_on, fw_query):
+  # an AP1 car with its camera unplugged: same chassis frames, but 0x398 says radar + AP1 brake
+  (_, finger, _, _, _, _), _ = _cached_boot(_nopedal_fp(), payload(AP1_CFG), _cached(CAR.TESLA_PREAP_MODELS))
+  assert car_helpers.legacy_tesla_can_platform(finger, []) is None
+  assert fw_query == ["vin", "ecus", "fw"]
+
+
+def test_cached_boot_with_das_frames_is_not_taken_for_preap(autodetect_on, fw_query):
+  (_, finger, _, _, _, _), _ = _cached_boot(fp(bus2=DAS_BUS2), payload(PREAP_CFG), _cached(CAR.TESLA_PREAP_MODELS))
+  # DAS frames make it an AP1 car, never Pre-AP, so the Pre-AP cache is not reused
+  assert car_helpers.legacy_tesla_can_platform(finger, []) != str(CAR.TESLA_PREAP_MODELS)
+  assert fw_query == ["vin", "ecus", "fw"]
+
+
+def test_cached_boot_pedal_preap_and_ap1_still_reuse_cache(fw_query):
+  pedal = {CANBUS.chassis: dict(AP1_CHASSIS_SIGNATURE), CANBUS.autopilot_chassis: {0x552: 6}}
+  _cached_boot(pedal, None, _cached(CAR.TESLA_PREAP_MODELS))
+  assert fw_query == []
