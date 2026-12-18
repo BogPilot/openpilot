@@ -60,6 +60,16 @@ def car_profile() -> str:
   return "unknown"
 
 
+def safe_error(text) -> str:
+  """Short, privacy-safe failure reason for the status screen: plain ASCII words, no paths, addresses or tokens."""
+  s = " ".join(str(text or "").split())
+  s = re.sub(r"\S*/\S*", "<path>", s)                                  # anything with a slash (paths, URLs)
+  s = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+", "<redacted>", s)      # e-mail / SSH remote shapes
+  s = re.sub(r"[A-Za-z0-9_-]{24,}", "<redacted>", s)                    # tokens, hashes, ids
+  s = "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in s)
+  return s[:80].strip()
+
+
 def sha256_file(p: Path) -> str:
   h = hashlib.sha256()
   with open(p, "rb") as f:
@@ -402,9 +412,15 @@ class Uploader:
     pending = [(i, it) for i, it in enumerate(job["items"]) if it.get("state") in ("pending", "staged")]
     if not pending:
       s = self.summary(job)
+      failed = [i for i in job.get("items", []) if i.get("state") in ("failed", "skipped")]
+      last_error = safe_error(failed[-1].get("error", "")) if failed else ""
       for p in (C.queue_path(), C.journal_path()):
         C.remove_quiet(p)
-      self.set_status("done", "Done" if s["items_failed"] == 0 else f"Done, {s['items_failed']} not sent", **s)
+      if s["items_failed"] == 0:
+        msg = "Done"
+      else:
+        msg = f"Done, {s['items_failed']} not sent" + (f": {last_error}" if last_error else "")
+      self.set_status("done", msg, last_error=last_error, **s)
       return "done"
     if self.clock() < self.retry_at:
       return "backoff"

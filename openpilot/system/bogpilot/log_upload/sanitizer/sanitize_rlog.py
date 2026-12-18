@@ -434,7 +434,9 @@ def decompress(path: Path) -> tuple[bytes, str]:
                 return zstd.decompress(data), "zst"
             except Exception as e:
                 raise SystemExit("zstandard required to read .zst rlogs: %s" % e)
-        return zstd.ZstdDecompressor().decompress(data), "zst"
+        # loggerd writes streaming frames without the content size in the frame header, so read through a stream
+        with zstd.ZstdDecompressor().stream_reader(io.BytesIO(data)) as r:
+            return r.read(), "zst"
     return data, "raw"
 
 
@@ -913,6 +915,12 @@ def _scrub_params(init_b, secrets: list[str], stats: Optional[dict] = None) -> t
                 raw = b""
             if param_value_is_text(raw):
                 text = raw.decode("utf-8")
+                if key == "GitRemote":
+                    fixed = normalize_git_remote(text)
+                    if fixed != text and stats is not None:
+                        stats["fields_cleared"]["params.GitRemote.ssh_normalized"] += 1
+                    text = fixed
+                    raw = fixed.encode("utf-8")
                 red, notes = redact_text(text, secrets)
                 if notes and red != text:
                     # keep the key with a redacted value
@@ -940,8 +948,37 @@ def _scrub_params(init_b, secrets: list[str], stats: Optional[dict] = None) -> t
     return kept, dropped
 
 
+# SSH git remotes ("git@github.com:Org/Repo.git", "ssh://git@host/Org/Repo.git") look like an e-mail address to the
+# privacy self-check. Rewrite them to the https form, which keeps the host and repository.
+SSH_URL_REMOTE_RE = re.compile(r"\Assh://(?:[^@/\s]+@)?([^/:\s]+)(?::\d+)?/(.+)\Z", re.I)
+SCP_REMOTE_RE = re.compile(r"\A(?:[^@/:\s]+@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,}):(?!/)(.+)\Z")
+HTTP_USERINFO_REMOTE_RE = re.compile(r"\A(https?://)[^/@\s]+@(.+)\Z", re.I)
+
+
+def normalize_git_remote(remote: str) -> str:
+    s = "" if remote is None else str(remote)
+    m = SSH_URL_REMOTE_RE.match(s)
+    if m:
+        return f"https://{m.group(1)}/{m.group(2)}"
+    m = SCP_REMOTE_RE.match(s)
+    if m:
+        return f"https://{m.group(1)}/{m.group(2)}"
+    m = HTTP_USERINFO_REMOTE_RE.match(s)   # https://user[:token]@host/... : drop the user info
+    if m:
+        return m.group(1) + m.group(2)
+    return s
+
+
 def scrub_init_data(ev_b, secrets: list[str], stats: dict) -> None:
     d = ev_b.initData
+    try:
+        if d._has("gitRemote") and d.gitRemote:
+            fixed = normalize_git_remote(str(d.gitRemote))
+            if fixed != d.gitRemote:
+                d.gitRemote = fixed
+                stats["fields_cleared"]["gitRemote.ssh_normalized"] += 1
+    except Exception:
+        pass
     for field in INIT_CLEAR_TEXT:
         if _clear_text_field(d, field, ""):
             stats["fields_cleared"][field] += 1

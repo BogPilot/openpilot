@@ -28,12 +28,12 @@ STATE_TEXT = {
 
 
 def route_label(r: C.Route) -> str:
-  return f"{C.fmt_time(r.start_time)}  ·  {C.fmt_duration(r.duration_s)}  ·  {C.fmt_size(r.size)}"
+  return f"{C.fmt_time(r.start_time)}  -  {C.fmt_duration(r.duration_s)}  -  {C.fmt_size(r.size)}"
 
 
 def segment_label(s: C.Segment) -> str:
   inc = "  (incomplete)" if s.incomplete else ""
-  return f"Part {s.number}  ·  {C.fmt_time(s.start_time)}  ·  {C.fmt_size(s.size)}{inc}"
+  return f"Part {s.number}  -  {C.fmt_time(s.start_time)}  -  {C.fmt_size(s.size)}{inc}"
 
 
 def route_options(routes: list[C.Route]) -> dict[str, C.Route]:
@@ -76,9 +76,10 @@ def status_text(st: dict) -> str:
     parts.append(f"{st.get('items_done', 0)}/{st['items_total']} sent")
   if st.get("state") == "uploading" and st.get("item_progress") is not None:
     parts.append(f"{int(float(st['item_progress']) * 100)} % of this part")
-  if st.get("items_failed"):
+  # the finished message already says "Done, N not sent[: reason]", so do not repeat the count
+  if st.get("items_failed") and "not sent" not in parts[0]:
     parts.append(f"{st['items_failed']} not sent")
-  return "  ·  ".join(parts)[:120]
+  return "  -  ".join(parts)[:160]
 
 
 def link_text(dev: dict | None) -> str:
