@@ -75,8 +75,8 @@ C3_SWAP_MARKER="${C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"
 # the device, mount it unless it is already mounted, then make the mount point
 # comma:comma 755.
 # Fail open, boot always continues: a missing drive, a failed mount, a partition without a recognised filesystem or a
-# whole disk that is not ext4 leaves logging on internal storage. The only privileged commands are mount, chown and
-# chmod on the mount point; the filesystem check reads the whole disk with blkid and writes nothing. Nothing here
+# whole disk that is not ext4 leaves logging on internal storage. The only privileged commands are read-only blkid on
+# the whole disk and mount, chown and chmod on the mount point. Nothing here
 # formats, partitions, discards or writes to the drive or to /persist.
 # usage: c3_mount_nvme [device] [mount_point] [wait_seconds]; always returns 0. With no device (or the default
 # partition 1) the partition / whole-disk choice above is made; any other device is used as given.
@@ -84,8 +84,8 @@ c3_nvme_present() { [ -b "$1" ]; }
 
 # True when the whole disk holds an ext4 filesystem and no partition table (read-only probe).
 c3_nvme_whole_disk_ext4() {
-  [ "$(blkid -o value -s TYPE "$1" 2>/dev/null)" = "ext4" ] || return 1
-  [ -z "$(blkid -o value -s PTTYPE "$1" 2>/dev/null)" ]
+  [ "$(sudo blkid -o value -s TYPE "$1" 2>/dev/null)" = "ext4" ] || return 1
+  [ -z "$(sudo blkid -o value -s PTTYPE "$1" 2>/dev/null)" ]
 }
 
 c3_mount_nvme() {

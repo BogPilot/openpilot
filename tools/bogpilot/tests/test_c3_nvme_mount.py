@@ -25,7 +25,8 @@ def _stubs(tmp_path, mount_fails=False, mounted_at_start=False):
   if mounted_at_start:
     (state / "mounted").write_text("")
   fail = "exit 32" if mount_fails else f'touch "{state}/mounted"'
-  sb.write_stub(box, "sudo", calls, f'[ "$1" = mount ] && {{ {fail}; }}\nexit 0\n' if mount_fails else f'[ "$1" = mount ] && touch "{state}/mounted"\nexit 0\n')
+  blkid_dispatch = f'[ "$1" = blkid ] && {{ shift; [ -x "{box}/blkid" ] && exec "{box}/blkid" "$@"; exit 2; }}\n'
+  sb.write_stub(box, "sudo", calls, blkid_dispatch + (f'[ "$1" = mount ] && {{ {fail}; }}\nexit 0\n' if mount_fails else f'[ "$1" = mount ] && touch "{state}/mounted"\nexit 0\n'))
   sb.write_stub(box, "mountpoint", calls, f'[ -e "{state}/mounted" ] && exit 0\nexit 1\n')
   return box, calls, state
 
@@ -247,13 +248,15 @@ def _devices(state, part=False, whole=False, part_after=None):
 
 
 def _blkid(box, calls, types):
-  """blkid stand-in: types maps a device to (TYPE, PTTYPE); unknown devices print nothing, like a raw drive."""
-  body = 'dev=""; tag=""; while [ $# -gt 0 ]; do case "$1" in -o|-s) shift; [ "$1" = TYPE ] && tag=TYPE; [ "$1" = PTTYPE ] && tag=PTTYPE ;; -*) ;; *) dev="$1" ;; esac; shift; done\n'
+  """blkid stand-in invoked via sudo; unprivileged direct calls would bypass sudo and fail sudo-blkid assertions."""
+  body = '#!/bin/sh\ndev=""; tag=""; while [ $# -gt 0 ]; do case "$1" in -o|-s) shift; [ "$1" = TYPE ] && tag=TYPE; [ "$1" = PTTYPE ] && tag=PTTYPE ;; -*) ;; *) dev="$1" ;; esac; shift; done\n'
   for dev, (t, pt) in types.items():
     body += f'[ "$dev" = "{dev}" ] && [ "$tag" = TYPE ] && [ -n "{t}" ] && echo "{t}"\n'
     body += f'[ "$dev" = "{dev}" ] && [ "$tag" = PTTYPE ] && [ -n "{pt}" ] && echo "{pt}"\n'
   body += "exit 2\n"
-  sb.write_stub(box, "blkid", calls, body)
+  p = box / "blkid"
+  p.write_text(body)
+  p.chmod(0o755)
 
 
 def _mounts(calls):
@@ -296,7 +299,8 @@ def test_whole_disk_that_is_not_plain_ext4_is_never_mounted(tmp_path, bash, fs):
   assert "after=0" in p.stdout and "not present after 10s" in p.stderr, p.stderr
   lines = _lines(calls)
   assert lines.count("sleep 1") == 10
-  assert not any(l.startswith("sudo") for l in lines)
+  assert any(l.startswith("sudo blkid ") for l in lines)
+  assert not any(l.startswith(("sudo mount", "sudo chown", "sudo chmod")) for l in lines)
   assert not any(l.split()[0] in FORMATTERS for l in lines)
 
 
@@ -341,12 +345,16 @@ def test_whole_disk_check_only_reads_with_blkid(tmp_path, bash):
   _blkid(box, calls, {WHOLE: ("ext4", "")})
   mnt = tmp_path / "realdata"
   _call(bash, box, mnt, f'{_devices(state, whole=True)}; c3_mount_nvme "" {mnt}')
-  for line in _lines(calls):
+  lines = _lines(calls)
+  assert any(l.startswith("sudo blkid ") for l in lines)
+  for line in lines:
     name, _, rest = line.partition(" ")
     assert name not in FORMATTERS, line
     if name == "sudo":
-      assert rest.split()[0] in ("mount", "chown", "chmod") and mnt.as_posix() in rest, line
-    elif name == "blkid":
-      assert rest.endswith(WHOLE) and ("-s TYPE" in rest or "-s PTTYPE" in rest), line
+      verb = rest.split()[0]
+      if verb == "blkid":
+        assert rest.endswith(WHOLE) and ("-s TYPE" in rest or "-s PTTYPE" in rest), line
+      else:
+        assert verb in ("mount", "chown", "chmod") and mnt.as_posix() in rest, line
     else:
       assert name in ("mountpoint", "sleep"), line

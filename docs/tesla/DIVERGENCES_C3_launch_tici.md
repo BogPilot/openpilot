@@ -19,7 +19,7 @@ has no NVMe step and, in the overlay swap, runs the previous tree's `agnos.py`. 
   - waits up to the limit for the block device; if it never appears, says so and returns;
   - with no device argument (the launcher call) or with `/dev/nvme0n1p1`, mounts partition 1 when it exists; while
     partition 1 is absent and `/dev/nvme0n1` holds ext4 with no partition table (checked with
-    `blkid -o value -s TYPE` and `-s PTTYPE`, read-only), mounts the whole disk `/dev/nvme0n1` at once, without waiting
+    `sudo blkid -o value -s TYPE` and `-s PTTYPE`, read-only), mounts the whole disk `/dev/nvme0n1` at once, without waiting
     out the limit. Stock AGNOS 12.6/12.8 formatted the comma 3 NVMe drive as whole-disk ext4. A whole disk that is not
     ext4, or that has a partition table, is never mounted; the wait continues for partition 1 and then gives up. Any
     other device argument is used as given;
