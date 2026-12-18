@@ -32,20 +32,25 @@ ENABLED = 2
 # up 4.0 deg/frame, down 5.0 deg/frame. In 0.1 deg CAN units with the +1
 # fudge from steer_angle_cmd_checks: 41 up and 51 down.
 SPEED_MPS = 8.0
-DELTA_UP = 41
-DELTA_DOWN = 51
+# 0.11.2 adds the lateral-jerk bound (stage 2), which is tighter than the Tinkla table step at 8 m/s:
+# 39 counts both ways (see opendbc/safety/tests/test_tesla_ap1_angle_resync.py).
+DELTA_UP = 39
+DELTA_DOWN = 39
 
 
 def pkt(addr, dat, bus=0):
   return libpanda_py.make_CANPacket(addr, bus, bytes(dat))
 
 
-def epas_status(angle_deg):
+def epas_status(angle_deg, eac_status=1):
   # EPAS_internalSAS: (0.1 * raw) - 819.2, 14 bits in byte 4 [5:0] and byte 5.
+  # 0.11.2 AP1 safety blocks ANGLE frames while the EPAS reports INHIBITED (eacStatus 0),
+  # so the frame says AVAILABLE (1) unless a test asks otherwise.
   raw = int(round(angle_deg * 10)) + 8192
   dat = bytearray(8)
   dat[4] = (raw >> 8) & 0x3F
   dat[5] = raw & 0xFF
+  dat[6] = (eac_status & 0x07) << 5
   return pkt(0x370, dat)
 
 
@@ -159,13 +164,15 @@ class TestTeslaAp1AngleResync(unittest.TestCase):
     self.assertTrue(self.tx(DELTA_DOWN))  # from 0, the <=0 side uses the down rate going positive
     self.assertFalse(self.tx(200))
 
-  def test_no_resync_with_always_on_lateral(self):
+  def test_resync_with_always_on_lateral_while_not_steering(self):
+    # 0.11.2 session start: while openpilot is not steering (no ANGLE frame, or none for 250 ms) the
+    # reference follows the measured wheel even with always-on lateral, so the next session starts there.
     self.init()
     l.set_alternative_experience(ALT_EXP_ALWAYS_ON_LATERAL)
     self.assertTrue(l.get_acc_main_on())
     l.set_desired_angle_last(50)
     self.wheel(-30.0)
-    self.assertEqual(l.get_desired_angle_last(), 50)
+    self.assertEqual(l.get_desired_angle_last(), -300)
 
   def test_resync_with_aol_flag_but_main_off(self):
     # AOL only gates the rate check when acc main (or lkas) is on; same gate here.
@@ -179,9 +186,15 @@ class TestTeslaAp1AngleResync(unittest.TestCase):
 
   def test_no_resync_without_ap1_flag(self):
     for param in (0, Panda.FLAG_TESLA_LONG_CONTROL):
-      self.init(param)
+      # Model 3/Y path reads speed from DI_speed (0x257), not DI_torque2, so skip the AP1 speed check.
+      self.assertEqual(l.set_safety_hooks(Panda.SAFETY_TESLA, param), 0)
+      l.init_tests()
+      l.set_timer(1000)
       l.set_desired_angle_last(50)
-      self.wheel(-30.0)
+      # Model 3/Y RX checks enforce the 0x370 checksum, so this AP1-packed frame may be marked invalid;
+      # it still must not resync desired_angle_last when the AP1 flag is clear.
+      for _ in range(6):
+        l.safety_rx_hook(epas_status(-30.0))
       self.assertEqual(l.get_desired_angle_last(), 50, param)
 
   def test_angle_control_still_rejected_while_disengaged(self):

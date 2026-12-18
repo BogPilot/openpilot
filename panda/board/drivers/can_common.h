@@ -208,11 +208,32 @@ void ignition_can_hook(CANPacket_t *to_push) {
       ignition_can_cnt = 0U;
     }
 
+    // Tesla Model 3/Y exception, from 0.11.2
+    if ((addr == 0x221) && (len == 8)) {
+      // 0x221 overlaps with Rivian which has random data on byte 0
+      int counter = GET_BYTE(to_push, 6) >> 4;
+      static int prev_counter_tesla = -1;
+      if ((counter == ((prev_counter_tesla + 1) % 16)) && (prev_counter_tesla != -1)) {
+        // VCFRONT_LVPowerState->VCFRONT_vehiclePowerState
+        int power_state = (GET_BYTE(to_push, 0) >> 5U) & 0x3U;
+        ignition_can = power_state == 0x3;  // VEHICLE_POWER_STATE_DRIVE=3
+        ignition_can_cnt = 0U;
+      }
+      prev_counter_tesla = counter;
+    }
+
     // Tesla exception
     if ((addr == 0x348) && (len == 8)) {
-      // GTW_status
-      ignition_can = (GET_BYTE(to_push, 0) & 0x1U) != 0U;
-      ignition_can_cnt = 0U;
+      // GTW_status. Legacy Tesla Model S/X (AP1, AP2 and Pre-AP), from 0.11.2: 0x348 overlaps with
+      // PSA Dyn2_CMM, whose byte 6 is not a rolling counter, so only a frame whose byte 6 low nibble
+      // counter steps by one from the previous 0x348 frame updates ignition.
+      int counter = GET_BYTE(to_push, 6) & 0xFU;
+      static int prev_counter_tesla_legacy = -1;
+      if ((counter == ((prev_counter_tesla_legacy + 1) % 16)) && (prev_counter_tesla_legacy != -1)) {
+        ignition_can = (GET_BYTE(to_push, 0) & 0x1U) != 0U;
+        ignition_can_cnt = 0U;
+      }
+      prev_counter_tesla_legacy = counter;
     }
 
     // Mazda exception

@@ -46,6 +46,8 @@ typedef struct {
   int addr;
   int bus;
   int len;
+  bool check_relay;              // 0.11.2 tx-msg relay flag; accepted here so ported Tesla tables compile (0.9.7 relay check is unchanged)
+  bool disable_static_blocking;  // 0.11.2 flag, accepted for the same reason
 } CanMsg;
 
 typedef enum {
@@ -142,6 +144,7 @@ typedef struct {
   int rx_checks_len;
   const CanMsg *tx_msgs;
   int tx_msgs_len;
+  bool disable_forwarding;  // set by a mode whose init blocks all forwarding (Pre-AP Tesla)
 } safety_config;
 
 typedef uint32_t (*get_checksum_t)(const CANPacket_t *to_push);
@@ -163,6 +166,7 @@ typedef struct {
   compute_checksum_t compute_checksum;
   get_counter_t get_counter;
   get_quality_flag_valid_t get_quality_flag_valid;
+  rx_hook rx_all;  // optional, NULL in most modes: called for every received message, before the RX-check whitelist
 } safety_hooks;
 
 bool safety_rx_hook(const CANPacket_t *to_push);

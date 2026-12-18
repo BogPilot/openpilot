@@ -60,8 +60,31 @@ safety_config current_safety_config;
 bool safety_rx_hook(const CANPacket_t *to_push) {
   bool controls_allowed_prev = controls_allowed;
 
+  // rx_all hook: every message, before the whitelist check, so a mode can watch a message
+  // without making it an RX check. It must not change controls_allowed.
+  if (current_hooks->rx_all != NULL) {
+    current_hooks->rx_all(to_push);
+  }
+
   bool valid = rx_msg_safety_check(to_push, &current_safety_config, current_hooks);
-  if (valid) {
+  if (current_safety_mode == SAFETY_TESLA) {
+    // 0.11.2 safety core, used by the ported legacy Tesla modes: the mode rx hook only sees
+    // messages that are in its RX checks, then the shared gas/brake/regen/steering checks and
+    // the relay check (tx messages flagged check_relay) run on every message.
+    const bool whitelisted = get_addr_check_index(to_push, current_safety_config.rx_checks, current_safety_config.rx_checks_len) != -1;
+    if (valid && whitelisted) {
+      current_hooks->rx(to_push);
+    }
+    generic_rx_checks(false);
+    const int rx_addr = to_push->addr;
+    for (int i = 0; i < current_safety_config.tx_msgs_len; i++) {
+      const CanMsg *m = &current_safety_config.tx_msgs[i];
+      if (m->check_relay && (m->addr == rx_addr) && (m->bus == to_push->bus) &&
+          (safety_mode_cnt > 1U) && !gm_skip_relay_check) {
+        relay_malfunction_set();
+      }
+    }
+  } else if (valid) {
     current_hooks->rx(to_push);
   }
 
@@ -83,8 +106,40 @@ bool safety_tx_hook(CANPacket_t *to_send) {
   return !relay_malfunction && whitelisted && safety_allowed;
 }
 
+// 0.11.2 Tesla safety: its fwd hook returns true to block, and the wrapper picks the
+// destination bus (0 <-> 2) and applies the relay static-blocking rule. Other modes keep
+// the 0.9.7 convention where the fwd hook returns the destination bus itself.
+static int tesla_fwd_destination_bus(int bus_num) {
+  int destination_bus;
+  if (bus_num == 0) {
+    destination_bus = 2;
+  } else if (bus_num == 2) {
+    destination_bus = 0;
+  } else {
+    destination_bus = -1;
+  }
+  return destination_bus;
+}
+
 int safety_fwd_hook(int bus_num, int addr) {
-  return (relay_malfunction ? -1 : current_hooks->fwd(bus_num, addr));
+  bool blocked = relay_malfunction || current_safety_config.disable_forwarding;
+  if (current_safety_mode == SAFETY_TESLA) {
+    const int destination_bus = tesla_fwd_destination_bus(bus_num);
+    if (!blocked) {
+      for (int i = 0; i < current_safety_config.tx_msgs_len; i++) {
+        const CanMsg *m = &current_safety_config.tx_msgs[i];
+        if (m->check_relay && !m->disable_static_blocking && (m->addr == addr) && (m->bus == (unsigned int)destination_bus)) {
+          blocked = true;
+          break;
+        }
+      }
+    }
+    if (!blocked && (current_hooks->fwd != NULL)) {
+      blocked = current_hooks->fwd(bus_num, addr) != 0;
+    }
+    return blocked ? -1 : destination_bus;
+  }
+  return (blocked ? -1 : current_hooks->fwd(bus_num, addr));
 }
 
 bool get_longitudinal_allowed(void) {
@@ -256,8 +311,10 @@ bool rx_msg_safety_check(const CANPacket_t *to_push,
 }
 
 void generic_rx_checks(bool stock_ecu_detected) {
-  // exit controls on rising edge of gas press
-  if (gas_pressed && !gas_pressed_prev && !(alternative_experience & ALT_EXP_DISABLE_DISENGAGE_ON_GAS)) {
+  // exit controls on rising edge of gas press. The 0.11.2 safety core, used by the ported legacy
+  // Tesla modes, does not disengage on gas: gas only inhibits longitudinal (get_longitudinal_allowed).
+  if ((current_safety_mode != SAFETY_TESLA) &&
+      gas_pressed && !gas_pressed_prev && !(alternative_experience & ALT_EXP_DISABLE_DISENGAGE_ON_GAS)) {
     controls_allowed = false;
   }
   gas_pressed_prev = gas_pressed;
@@ -273,6 +330,12 @@ void generic_rx_checks(bool stock_ecu_detected) {
     controls_allowed = false;
   }
   regen_braking_prev = regen_braking;
+
+  // exit controls on rising edge of steering override/disengage (0.11.2 safety core; set by legacy Tesla modes)
+  if (steering_disengage && !steering_disengage_prev) {
+    controls_allowed = false;
+  }
+  steering_disengage_prev = steering_disengage;
 
   // check if stock ECU is on bus broken by car harness
   if ((safety_mode_cnt > RELAY_TRNS_TIMEOUT) && stock_ecu_detected && !gm_skip_relay_check) {
@@ -343,6 +406,8 @@ int set_safety_hooks(uint16_t mode, uint16_t param) {
   desired_torque_last = 0;
   rt_torque_last = 0;
   ts_angle_last = 0;
+  rt_angle_msgs = 0;  // 0.11.2 resets the angle real-time message counter on safety mode init
+  ts_angle_check_last = 0;
   desired_angle_last = 0;
   ts_torque_check_last = 0;
   ts_steer_req_mismatch_last = 0;

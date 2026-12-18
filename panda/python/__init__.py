@@ -214,7 +214,7 @@ class Panda:
   FLAG_HYUNDAI_TACO_TUNE_HACK = 512
 
   FLAG_TESLA_POWERTRAIN = 1
-  FLAG_TESLA_LONG_CONTROL = 2
+  FLAG_TESLA_LONG_CONTROL = 1  # bit 0, matches the 0.11.2 legacy Tesla safety header (bit 1 is deprecated)
   FLAG_TESLA_RAVEN = 4
   # Bit 3, value 8. Matches TESLA_FLAG_AP1. interface.py sets it only for TESLA_AP1_MODELS.
   FLAG_TESLA_AP1 = 8

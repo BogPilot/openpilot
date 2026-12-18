@@ -80,6 +80,7 @@ enum class EventName_aedffd8f31e7b55d: uint16_t {
   V_CRUISE69,
   YOUR_FROG_TRIED_TO_KILL_ME,
   YOUVE_GOT_MAIL,
+  AP1_FOLLOW_DISTANCE_CHANGED,
 };
 CAPNP_DECLARE_ENUM(EventName, aedffd8f31e7b55d);
 CAPNP_DECLARE_SCHEMA(f35cc4560bbf6ec2);
@@ -217,7 +218,7 @@ struct FrogPilotCarState {
   struct ButtonEvent;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(da96579883444c35, 1, 0)
+    CAPNP_DECLARE_STRUCT_HEADER(da96579883444c35, 5, 0)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -870,6 +871,34 @@ public:
 
   inline bool getTrafficModeEnabled() const;
 
+  inline bool getResumePressed() const;
+
+  inline  ::uint8_t getSpdCtrlLvr() const;
+
+  inline float getAp1AmbientTempC() const;
+
+  inline float getAp1MotorTorqueNm() const;
+
+  inline float getAp1MotorRpm() const;
+
+  inline  ::uint8_t getAp1BrakePedalState() const;
+
+  inline float getAp1FrontMotorTorqueNm() const;
+
+  inline float getAp1FrontMotorRpm() const;
+
+  inline  ::uint8_t getAp1DriveLayout() const;
+
+  inline  ::uint8_t getAp1PerfRear() const;
+
+  inline float getAp1RearRpmPerMs() const;
+
+  inline float getAp1FrontRpmPerMs() const;
+
+  inline bool getAp1RpmPerMsMeasured() const;
+
+  inline bool getCarGpsOk() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -945,6 +974,48 @@ public:
 
   inline bool getTrafficModeEnabled();
   inline void setTrafficModeEnabled(bool value);
+
+  inline bool getResumePressed();
+  inline void setResumePressed(bool value);
+
+  inline  ::uint8_t getSpdCtrlLvr();
+  inline void setSpdCtrlLvr( ::uint8_t value);
+
+  inline float getAp1AmbientTempC();
+  inline void setAp1AmbientTempC(float value);
+
+  inline float getAp1MotorTorqueNm();
+  inline void setAp1MotorTorqueNm(float value);
+
+  inline float getAp1MotorRpm();
+  inline void setAp1MotorRpm(float value);
+
+  inline  ::uint8_t getAp1BrakePedalState();
+  inline void setAp1BrakePedalState( ::uint8_t value);
+
+  inline float getAp1FrontMotorTorqueNm();
+  inline void setAp1FrontMotorTorqueNm(float value);
+
+  inline float getAp1FrontMotorRpm();
+  inline void setAp1FrontMotorRpm(float value);
+
+  inline  ::uint8_t getAp1DriveLayout();
+  inline void setAp1DriveLayout( ::uint8_t value);
+
+  inline  ::uint8_t getAp1PerfRear();
+  inline void setAp1PerfRear( ::uint8_t value);
+
+  inline float getAp1RearRpmPerMs();
+  inline void setAp1RearRpmPerMs(float value);
+
+  inline float getAp1FrontRpmPerMs();
+  inline void setAp1FrontRpmPerMs(float value);
+
+  inline bool getAp1RpmPerMsMeasured();
+  inline void setAp1RpmPerMsMeasured(bool value);
+
+  inline bool getCarGpsOk();
+  inline void setCarGpsOk(bool value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -2466,6 +2537,202 @@ inline bool FrogPilotCarState::Builder::getTrafficModeEnabled() {
 inline void FrogPilotCarState::Builder::setTrafficModeEnabled(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<14>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool FrogPilotCarState::Reader::getResumePressed() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<15>() * ::capnp::ELEMENTS);
+}
+
+inline bool FrogPilotCarState::Builder::getResumePressed() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<15>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setResumePressed(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<15>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t FrogPilotCarState::Reader::getSpdCtrlLvr() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t FrogPilotCarState::Builder::getSpdCtrlLvr() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setSpdCtrlLvr( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
+inline float FrogPilotCarState::Reader::getAp1AmbientTempC() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1AmbientTempC() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1AmbientTempC(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
+}
+
+inline float FrogPilotCarState::Reader::getAp1MotorTorqueNm() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1MotorTorqueNm() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1MotorTorqueNm(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, value);
+}
+
+inline float FrogPilotCarState::Reader::getAp1MotorRpm() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1MotorRpm() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1MotorRpm(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<4>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t FrogPilotCarState::Reader::getAp1BrakePedalState() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, 3u);
+}
+
+inline  ::uint8_t FrogPilotCarState::Builder::getAp1BrakePedalState() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, 3u);
+}
+inline void FrogPilotCarState::Builder::setAp1BrakePedalState( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<3>() * ::capnp::ELEMENTS, value, 3u);
+}
+
+inline float FrogPilotCarState::Reader::getAp1FrontMotorTorqueNm() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1FrontMotorTorqueNm() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1FrontMotorTorqueNm(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
+}
+
+inline float FrogPilotCarState::Reader::getAp1FrontMotorRpm() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1FrontMotorRpm() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1FrontMotorRpm(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<6>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t FrogPilotCarState::Reader::getAp1DriveLayout() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<28>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t FrogPilotCarState::Builder::getAp1DriveLayout() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<28>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1DriveLayout( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<28>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::uint8_t FrogPilotCarState::Reader::getAp1PerfRear() const {
+  return _reader.getDataField< ::uint8_t>(
+      ::capnp::bounded<29>() * ::capnp::ELEMENTS);
+}
+
+inline  ::uint8_t FrogPilotCarState::Builder::getAp1PerfRear() {
+  return _builder.getDataField< ::uint8_t>(
+      ::capnp::bounded<29>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1PerfRear( ::uint8_t value) {
+  _builder.setDataField< ::uint8_t>(
+      ::capnp::bounded<29>() * ::capnp::ELEMENTS, value);
+}
+
+inline float FrogPilotCarState::Reader::getAp1RearRpmPerMs() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1RearRpmPerMs() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1RearRpmPerMs(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<8>() * ::capnp::ELEMENTS, value);
+}
+
+inline float FrogPilotCarState::Reader::getAp1FrontRpmPerMs() const {
+  return _reader.getDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS);
+}
+
+inline float FrogPilotCarState::Builder::getAp1FrontRpmPerMs() {
+  return _builder.getDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1FrontRpmPerMs(float value) {
+  _builder.setDataField<float>(
+      ::capnp::bounded<9>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool FrogPilotCarState::Reader::getAp1RpmPerMsMeasured() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<240>() * ::capnp::ELEMENTS);
+}
+
+inline bool FrogPilotCarState::Builder::getAp1RpmPerMsMeasured() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<240>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setAp1RpmPerMsMeasured(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<240>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool FrogPilotCarState::Reader::getCarGpsOk() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<241>() * ::capnp::ELEMENTS);
+}
+
+inline bool FrogPilotCarState::Builder::getCarGpsOk() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<241>() * ::capnp::ELEMENTS);
+}
+inline void FrogPilotCarState::Builder::setCarGpsOk(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<241>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::cereal::FrogPilotControlsState::AlertStatus FrogPilotControlsState::Reader::getAlertStatus() const {

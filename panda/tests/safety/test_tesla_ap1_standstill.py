@@ -67,8 +67,11 @@ class TestTeslaAp1Standstill(unittest.TestCase):
     ]
     for d in bad:
       self.assertFalse(self.tx(d), d.hex())
-    for d in (das_control(accel_min=-3.5), das_control(accel_min=0.0, accel_max=0.0), das_control(accel_min=-1.4, accel_max=-0.2)):
+    # 0.11.2 standby shape: accelMin must be within [-1.52, 0.0] m/s^2 (was down to the panda min -3.52).
+    for d in (das_control(accel_min=-1.52), das_control(accel_min=-1.5), das_control(accel_min=0.0, accel_max=0.0)):
       self.assertTrue(self.tx(d), d.hex())
+    for d in (das_control(accel_min=-3.5), das_control(accel_min=-1.4, accel_max=-0.2)):  # rejected by the 0.11.2 standby shape
+      self.assertFalse(self.tx(d), d.hex())
 
   def test_standby_rejected_during_stock_aeb(self):
     self.init(AP1_SS)

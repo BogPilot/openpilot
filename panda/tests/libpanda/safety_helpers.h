@@ -192,4 +192,91 @@ void init_tests(void){
   ts_steer_req_mismatch_last = 0;
   valid_steer_req_count = 0;
   invalid_steer_req_count = 0;
+
+  ignition_can = false;
+
+  // assumes autopark on safety mode init to avoid a fault. get rid of that for testing
+  tesla_autopark = false;
+  ignition_can_cnt = 0U;
+}
+
+// BogPilot 0.9.7: test helpers matching the 0.11.2 libsafety test build, so the ported
+// legacy Tesla safety tests can run against tests/libpanda/libpanda.so.
+bool get_steering_disengage_prev(void) {
+  return steering_disengage_prev;
+}
+
+// Recording of frames the safety code queued with can_send (Pre-AP radar GTW sends on bus 1).
+// The fake board never drains the TX queues (process_can is a stub), so queued frames stay put.
+#define SAFETY_CAN_SEND_LOG_MAX 512
+static CANPacket_t safety_can_send_log[SAFETY_CAN_SEND_LOG_MAX];
+static int safety_can_send_log_n = 0;
+static uint32_t safety_can_send_seen[3] = {0U, 0U, 0U};
+
+static uint32_t safety_ring_count(const can_ring *q) {
+  uint32_t w = q->w_ptr;
+  uint32_t r = q->r_ptr;
+  return (w >= r) ? (w - r) : (q->fifo_size - r + w);
+}
+
+static void safety_can_send_log_update(void) {
+  for (int b = 0; b < 3; b++) {
+    const can_ring *q = can_queues[b];
+    uint32_t queued = safety_ring_count(q);
+    while (safety_can_send_seen[b] < queued) {
+      uint32_t idx = (q->r_ptr + safety_can_send_seen[b]) % q->fifo_size;
+      if (safety_can_send_log_n < SAFETY_CAN_SEND_LOG_MAX) {
+        safety_can_send_log[safety_can_send_log_n] = q->elems[idx];
+        safety_can_send_log[safety_can_send_log_n].bus = (unsigned char)b;
+        safety_can_send_log_n++;
+      }
+      safety_can_send_seen[b]++;
+    }
+  }
+}
+
+void safety_can_send_log_reset(void) {
+  for (int b = 0; b < 3; b++) {
+    can_clear(can_queues[b]);
+    safety_can_send_seen[b] = 0U;
+  }
+  safety_can_send_log_n = 0;
+}
+
+int safety_can_send_log_count(void) {
+  safety_can_send_log_update();
+  return safety_can_send_log_n;
+}
+
+uint32_t safety_can_send_log_addr(int i) {
+  safety_can_send_log_update();
+  return ((i >= 0) && (i < safety_can_send_log_n)) ? safety_can_send_log[i].addr : 0U;
+}
+
+int safety_can_send_log_bus(int i) {
+  safety_can_send_log_update();
+  return ((i >= 0) && (i < safety_can_send_log_n)) ? (int)safety_can_send_log[i].bus : -1;
+}
+
+int safety_can_send_log_len(int i) {
+  safety_can_send_log_update();
+  return ((i >= 0) && (i < safety_can_send_log_n)) ? (int)GET_LEN(&safety_can_send_log[i]) : -1;
+}
+
+uint8_t safety_can_send_log_byte(int i, int b) {
+  safety_can_send_log_update();
+  if ((i < 0) || (i >= safety_can_send_log_n) || (b < 0) || (b >= (int)GET_LEN(&safety_can_send_log[i]))) {
+    return 0U;
+  }
+  return safety_can_send_log[i].data[b];
+}
+
+bool get_ignition_can(void);
+bool get_ignition_can(void) {
+  return ignition_can;
+}
+
+void set_gas_pressed_prev(bool c);
+void set_gas_pressed_prev(bool c) {
+  gas_pressed_prev = c;
 }
