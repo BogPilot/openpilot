@@ -37,10 +37,10 @@ def autodetect_on(monkeypatch):
   monkeypatch.setattr(det, "PREAP_NOPEDAL_AUTODETECT", True)
 
 
-def test_autodetect_is_off_by_default():
-  assert det.PREAP_NOPEDAL_AUTODETECT is False
-  assert det.detect_preap_candidate(fp(), cfg(PREAP_CFG)) is None
-  assert not det.needs_car_config(fp())
+def test_autodetect_is_on_by_default():
+  assert det.PREAP_NOPEDAL_AUTODETECT is True
+  assert det.detect_preap_candidate(fp(), cfg(PREAP_CFG)) == CAR.TESLA_PREAP_MODELS
+  assert det.needs_car_config(fp())
 
 def test_decoder_matches_the_dbc():
   c = cfg(dict(GTW_dasHw=2, GTW_forwardRadarHw=1, GTW_brakeHwType=2, GTW_autopilot=3, GTW_chassisType=1))

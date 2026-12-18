@@ -8,7 +8,7 @@ the gateway's car configuration (GTW_carConfig 0x398, 1 Hz on bus 0). In the log
 brakeHwType 0 on both Pre-AP cars and forwardRadarHw 1 / brakeHwType 2 on the AP1 car. The gateway reports the configured
 hardware, so an AP1 car with its camera unplugged (or a dead bus 2) still says radar + AP1 brake and is never taken for a
 Pre-AP car. If 0x398 is not seen during fingerprinting, nothing is detected (Car Selection is still needed): fail closed.
-Sampled on a small set of cars; fail closed when 0x398 is not seen during fingerprinting. Off by default.
+Sampled on a small set of cars; fail closed when 0x398 is not seen during fingerprinting. On by default.
 
 Pure functions of the openpilot fingerprint dict (bus -> {address: length}); no CAN, no params.
 """
@@ -19,8 +19,8 @@ MOBILEYE_ADDRS = (0x399, 0x2B9, 0x488)
 DAS_ADDRS = (0x399, 0x2B9, 0x488, 0x309, 0x3A9, 0x239, 0x219)
 PEDAL_GAS_SENSOR = (0x552, 6)
 GTW_CAR_CONFIG = 0x398
-# Auto-detect a Pre-AP Model S without a Comma Pedal. False = the old rule (pedal required). Off by default (safest).
-PREAP_NOPEDAL_AUTODETECT = False
+# Auto-detect a Pre-AP Model S without a Comma Pedal. False = the old rule (pedal required). On by default.
+PREAP_NOPEDAL_AUTODETECT = True
 
 
 def _bus(fp, bus):
