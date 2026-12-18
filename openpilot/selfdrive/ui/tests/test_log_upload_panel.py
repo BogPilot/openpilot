@@ -161,3 +161,57 @@ def test_comma4_cards_match_the_3x_rows(env, monkeypatch):
   assert C.read_json(C.link_request_path())["invite_code"] == "ABCD2345"
   assert rows[0].toggle() and not C.enabled()
   assert [bool(c.is_visible) for c in page.cards][2:] == [False] * 5
+
+
+def test_return_to_developer_restores_settings_panel_offroad(monkeypatch):
+  """Regression: after tapping Upload on comma 3X, always return to Settings > Developer (not off-road Home)."""
+  import sys
+  import types
+  from enum import IntEnum
+
+  # Exercise LogUploadSection._return_to_developer without requiring a display/pyray window.
+  opened = []
+
+  class FakePanelType(IntEnum):
+    DEVELOPER = 5
+
+  class FakeRoot:
+    def open_settings(self, panel):
+      opened.append(panel)
+
+  fake_settings_mod = types.ModuleType("openpilot.selfdrive.ui.layouts.settings.settings")
+  fake_settings_mod.PanelType = FakePanelType
+  monkeypatch.setitem(sys.modules, "openpilot.selfdrive.ui.layouts.settings.settings", fake_settings_mod)
+
+  src = (OP / "selfdrive/ui/bogpilot/log_upload_panel.py").read_text()
+  assert "def _return_to_developer" in src
+  assert "root.open_settings(PanelType.DEVELOPER)" in src
+  # Extract and run the real method body against stubbed gui_app / ui_state
+  import ast
+  tree = ast.parse(src)
+  cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "LogUploadSection")
+  fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_return_to_developer")
+  mod = ast.Module(body=[fn], type_ignores=[])
+  ast.fix_missing_locations(mod)
+
+  fake_gui = types.SimpleNamespace(_nav_stack=[FakeRoot()], big_ui=lambda: True)
+  fake_ui = types.SimpleNamespace(started=False)
+  ns = {"gui_app": fake_gui, "ui_state": fake_ui}
+  exec(compile(mod, str(OP / "selfdrive/ui/bogpilot/log_upload_panel.py"), "exec"), ns)
+
+  sec = types.SimpleNamespace(_status_cache=(123.0, {"state": "idle"}))
+  ns["_return_to_developer"](sec)
+  assert opened == [FakePanelType.DEVELOPER]
+  assert sec._status_cache == (0.0, {})
+
+  # Onroad: must not yank the driver out of onroad view
+  opened.clear()
+  fake_ui.started = True
+  ns["_return_to_developer"](sec)
+  assert opened == []
+
+  # comma 4 (small UI): nav stack already pops back to LogUploadPageMici
+  fake_ui.started = False
+  fake_gui.big_ui = lambda: False
+  ns["_return_to_developer"](sec)
+  assert opened == []

@@ -61,6 +61,18 @@ class LogUploadSection:
     for it in (self.link_item, self.upload_item, self.control_item, self.status_item):
       it.set_visible(on)
 
+  def _return_to_developer(self) -> None:
+    """Keep the comma 3X on Developer settings after a Log Upload modal closes (even if an interactive timeout
+    switched MainLayout to HOME underneath the dialog), and refresh the status row right away."""
+    self._status_cache = (0.0, {})
+    if not gui_app.big_ui() or ui_state.started:
+      return
+    stack = getattr(gui_app, "_nav_stack", None)
+    root = stack[0] if stack else None
+    if root is not None and hasattr(root, "open_settings"):
+      from openpilot.selfdrive.ui.layouts.settings.settings import PanelType
+      root.open_settings(PanelType.DEVELOPER)
+
   # ---- callbacks
   def _on_enable(self, state: bool) -> None:
     C.set_enabled(bool(state))
@@ -72,6 +84,7 @@ class LogUploadSection:
         if res == DialogResult.CONFIRM:
           C.request_unlink()
           self._link_cache = (0.0, None)
+        self._return_to_developer()
       gui_app.push_widget(ConfirmDialog(tr("Unlink this device from the BogPilot log server?"), tr("Unlink"), callback=done))
       return
     self._keyboard.reset(min_text_size=8)
@@ -81,15 +94,20 @@ class LogUploadSection:
 
   def _on_invite(self, result) -> None:
     if result != DialogResult.CONFIRM:
+      self._return_to_developer()
       return
     ok = C.request_link(self._keyboard.text)
     self._keyboard.clear()
     if not ok:
-      gui_app.push_widget(ConfirmDialog(tr("That invite code is not in the right format."), tr("OK")))
+      gui_app.push_widget(ConfirmDialog(tr("That invite code is not in the right format."), tr("OK"),
+                                        callback=lambda _res: self._return_to_developer()))
+      return
+    self._return_to_developer()
 
   def _on_upload(self) -> None:
     def picked(res):
       if res != DialogResult.CONFIRM:
+        self._return_to_developer()
         return
       kind = L.WHAT_TO_KIND.get(dlg.selection)
       if kind == "errorlogs":
@@ -99,17 +117,22 @@ class LogUploadSection:
         self._confirm(L.all_rlogs_confirm_text(segs), lambda: C.queue_upload("all_rlogs"), bool(segs))
       elif kind == "rlog":
         self._pick_route()
+      else:
+        self._return_to_developer()
     dlg = MultiOptionDialog(tr("What to upload"), list(L.WHAT_OPTIONS), callback=picked)
     gui_app.push_widget(dlg)
 
   def _pick_route(self) -> None:
     opts = L.route_options(C.group_routes(C.list_segments()))
     if not opts:
-      gui_app.push_widget(ConfirmDialog(tr("No drive logs on this device."), tr("OK")))
+      gui_app.push_widget(ConfirmDialog(tr("No drive logs on this device."), tr("OK"),
+                                        callback=lambda _res: self._return_to_developer()))
       return
     def picked(res):
       if res == DialogResult.CONFIRM and dlg.selection in opts:
         self._pick_segment(opts[dlg.selection])
+      else:
+        self._return_to_developer()
     dlg = MultiOptionDialog(tr("Pick a drive"), list(opts), callback=picked)
     gui_app.push_widget(dlg)
 
@@ -118,16 +141,18 @@ class LogUploadSection:
     def picked(res):
       if res == DialogResult.CONFIRM and dlg.selection in opts:
         C.queue_upload("rlog", [opts[dlg.selection].name])
+      self._return_to_developer()
     dlg = MultiOptionDialog(tr("Pick a one-minute part"), list(opts), callback=picked)
     gui_app.push_widget(dlg)
 
   def _confirm(self, text: str, action, possible: bool) -> None:
     if not possible:
-      gui_app.push_widget(ConfirmDialog(text, tr("OK")))
+      gui_app.push_widget(ConfirmDialog(text, tr("OK"), callback=lambda _res: self._return_to_developer()))
       return
     def done(res):
       if res == DialogResult.CONFIRM:
         action()
+      self._return_to_developer()
     gui_app.push_widget(ConfirmDialog(text, tr("Upload"), rich=True, callback=done))
 
   def _on_pause(self) -> None:
@@ -137,4 +162,5 @@ class LogUploadSection:
     def done(res):
       if res == DialogResult.CONFIRM:
         C.request_cancel()
+      self._return_to_developer()
     gui_app.push_widget(ConfirmDialog(tr("Cancel the current upload?"), tr("Cancel upload"), tr("Keep going"), callback=done))
