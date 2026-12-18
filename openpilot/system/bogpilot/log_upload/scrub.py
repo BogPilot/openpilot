@@ -102,6 +102,7 @@ def post_check(text: str, secrets: list[str]) -> list[str]:
 
 def scrub_errorlogs(files: list[Path], out_path: Path, secrets: list[str] | None = None) -> dict:
   import zstandard as zstd
+  from openpilot.system.bogpilot.log_upload.sanitizer import sanitize_rlog as S
   t0 = time.monotonic()
   secrets = device_secrets() if secrets is None else secrets
   buf = io.BytesIO()
@@ -130,7 +131,7 @@ def scrub_errorlogs(files: list[Path], out_path: Path, secrets: list[str] | None
   out_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
   fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
   with os.fdopen(fd, "wb") as fh:
-    fh.write(zstd.ZstdCompressor(level=10).compress(buf.getvalue()))
+    fh.write(zstd.ZstdCompressor(level=S.ZSTD_LEVEL, threads=S.zstd_threads()).compress(buf.getvalue()))
   return {"ok": n_files > 0, "output": str(out_path), "files": n_files, "skipped_with_hits": len(hits),
           "hits": sorted(set(hits)), "redactions": n_red, "out_bytes": out_path.stat().st_size,
           "elapsed_s": round(time.monotonic() - t0, 3)}

@@ -440,13 +440,23 @@ def decompress(path: Path) -> tuple[bytes, str]:
     return data, "raw"
 
 
+# Output compression: level 4 on up to 4 threads. Offroad the device has idle cores, and on a real rlog this is
+# ~6x faster than single-threaded level 10 for ~6% more bytes. The result is still one ordinary zstd frame.
+ZSTD_LEVEL = 4
+ZSTD_MAX_THREADS = 4
+
+
+def zstd_threads() -> int:
+    return max(1, min(ZSTD_MAX_THREADS, os.cpu_count() or 1))
+
+
 def compress(data: bytes, kind: str) -> bytes:
     if kind == "bz2":
         return bz2.compress(data)
     if kind == "zst":
         try:
             import zstandard as zstd
-            return zstd.ZstdCompressor(level=10).compress(data)
+            return zstd.ZstdCompressor(level=ZSTD_LEVEL, threads=zstd_threads()).compress(data)
         except ImportError:
             import zstd  # type: ignore
             return zstd.compress(data)
@@ -1620,7 +1630,12 @@ def pii_self_check(out_data: bytes, Event, secrets: dict, schema_label: Optional
         out_counts[which] += 1
         if which in DROP_SERVICES:
             hits["dropped_service_leaked:" + which] += 1
-        if text_types is None or which in text_types:
+        if which in ("can", "sendcan") and text_types is None:
+            # can/sendcan hold only CanData lists, whose only Text/Data field is each frame's dat, and every frame's
+            # dat is scanned by the CAN loop below. Walking ev.to_dict() here would scan the same payloads a second
+            # time (about a third of the self-check time on a real rlog), so skip it. Same payloads, same rules.
+            pass
+        elif text_types is None or which in text_types:
             try:
                 blobs = list(_blob_strings(ev.to_dict()))
             except Exception:

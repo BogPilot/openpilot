@@ -3,7 +3,10 @@
 
 The manager starts it only while offroad AND Developer > Log Upload is on (common.manager_condition), and stops it
 the moment the car turns on, so it never runs next to the driving processes. It also runs at nice 19 / idle I/O,
-writes no Params (status goes to a small file in /dev/shm), and does one item at a time.
+writes no Params (status goes to a small file in /dev/shm). Items are uploaded one at a time, in order; while one
+item uploads, the next items are scrubbed ahead in up to SCRUB_WORKERS child processes (offroad only, like the rest
+of this process). The scrub children are stopped when the job is cancelled or unlinked and when this process gets
+SIGINT/SIGTERM (the manager stopping it when the car turns on) or is killed (PR_SET_PDEATHSIG).
 
 Per item: lock the segment (deleter.py skips dirs with a *.lock) -> scrub in a child process -> sha256 ->
 init upload -> 8 MB chunks (the server reports chunks it already has, so a reboot, Wi-Fi drop or car start
@@ -11,10 +14,12 @@ resumes) -> complete -> unlock and drop the staging copy. Nothing is sent unless
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import hmac
 import json
 import os
+import signal
 import re
 import shutil
 import subprocess
@@ -33,6 +38,8 @@ BACKOFF_S = (5, 15, 30, 60, 120, 300, 600)
 ID_RE = re.compile(r"\A[A-Za-z0-9]{8,64}\Z")
 TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{32,128}\Z")
 WIFI_TYPES = ("wifi", "ethernet")
+SCRUB_WORKERS = max(1, min(4, os.cpu_count() or 1))   # max scrub child processes at once (~190 MB RSS each)
+SCRUB_POLL_S = 0.1
 
 
 def _now() -> float:
@@ -92,25 +99,111 @@ def network_ok_from_device_state(ds) -> tuple[bool, str]:
   return True, ""
 
 
-def run_scrub_child(args: list[str]) -> dict:
-  cmd = [sys.executable, "-m", "openpilot.system.bogpilot.log_upload.scrub", *args]
+def _child_setup() -> None:
+  """In the scrub child before exec: die if the uploader dies (even on SIGKILL), and stay low priority."""
   try:
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=SCRUB_TIMEOUT_S)
-  except subprocess.TimeoutExpired:
-    return {"ok": False, "error": "scrub timed out"}
-  for line in reversed((p.stdout or "").strip().splitlines()):
+    import ctypes
+    ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0)   # PR_SET_PDEATHSIG
+    if os.getppid() == 1:
+      os._exit(1)
+  except Exception:
+    pass
+  try:
+    os.nice(19)
+  except OSError:
+    pass
+
+
+def _parse_scrub_output(stdout: str | None, returncode: int | None) -> dict:
+  for line in reversed((stdout or "").strip().splitlines()):
     try:
       doc = json.loads(line)
       if isinstance(doc, dict):
         return doc
     except ValueError:
       continue
-  return {"ok": False, "error": f"scrub failed rc={p.returncode}"}
+  return {"ok": False, "error": f"scrub failed rc={returncode}"}
+
+
+def run_scrub_child(args: list[str]) -> dict:
+  cmd = [sys.executable, "-m", "openpilot.system.bogpilot.log_upload.scrub", *args]
+  try:
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=SCRUB_TIMEOUT_S, preexec_fn=_child_setup)
+  except subprocess.TimeoutExpired:
+    return {"ok": False, "error": "scrub timed out"}
+  return _parse_scrub_output(p.stdout, p.returncode)
+
+
+class ScrubHandle:
+  """A scrub running in the background: either a child process (the real scrub) or a thread (an injected scrub,
+  used by tests). result() returns the scrub's JSON dict once done, else None."""
+
+  def __init__(self, args: list[str], scrub):
+    self.t0 = time.monotonic()
+    self.proc: subprocess.Popen | None = None
+    self.thread = None
+    self._res: dict | None = None
+    self._collected = False
+    if scrub is run_scrub_child:
+      cmd = [sys.executable, "-m", "openpilot.system.bogpilot.log_upload.scrub", *args]
+      self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                   preexec_fn=_child_setup)
+    else:
+      import threading
+      def target():
+        try:
+          self._res = scrub(args)
+        except Exception as e:   # a crashing scrub is a failed item, not a crashed uploader
+          self._res = {"ok": False, "error": f"scrub failed: {type(e).__name__}"}
+      self.thread = threading.Thread(target=target, daemon=True)
+      self.thread.start()
+
+  def done(self) -> bool:
+    if self.proc is not None:
+      return self.proc.poll() is not None
+    return not self.thread.is_alive()
+
+  def result(self) -> dict | None:
+    if self._collected:
+      return self._res
+    if not self.done():
+      if time.monotonic() - self.t0 > SCRUB_TIMEOUT_S:
+        self.stop()
+        return {"ok": False, "error": "scrub timed out"}
+      return None
+    if self.proc is not None:
+      out, _ = self.proc.communicate()
+      self._res = _parse_scrub_output(out, self.proc.returncode)
+    elif not isinstance(self._res, dict):
+      self._res = {"ok": False, "error": "scrub failed"}
+    self._collected = True
+    return self._res
+
+  def alive(self) -> bool:
+    return not self.done()
+
+  def stop(self) -> None:
+    if self.proc is None:
+      return
+    if self.proc.poll() is None:
+      self.proc.terminate()
+      try:
+        self.proc.wait(timeout=3)
+      except subprocess.TimeoutExpired:
+        self.proc.kill()
+        self.proc.wait()
+    if not self._collected:
+      try:
+        out, _ = self.proc.communicate(timeout=1)
+      except Exception:
+        out = ""
+      self._res = _parse_scrub_output(out, self.proc.returncode)
+      self._collected = True
 
 
 class Uploader:
   def __init__(self, client_factory=None, network=None, scrub=run_scrub_child, clock=_now, sleep=time.sleep,
-               rate_cap=RATE_CAP_BPS, min_free=MIN_FREE_BYTES):
+               rate_cap=RATE_CAP_BPS, min_free=MIN_FREE_BYTES, scrub_workers=SCRUB_WORKERS):
     from openpilot.system.bogpilot.log_upload import client as client_mod
     self.client_mod = client_mod
     self.client_factory = client_factory or (lambda token: client_mod.Client(token))
@@ -120,6 +213,9 @@ class Uploader:
     self.sleep = sleep
     self.rate_cap = rate_cap
     self.min_free = min_free
+    self.scrub_workers = max(1, int(scrub_workers))
+    self._bg: dict[int, tuple[ScrubHandle, Path]] = {}   # item index -> (running scrub, its staging dir)
+    self._bg_job = None
     self.status: dict = {"state": "idle", "message": ""}
     self.retry_at = 0.0
     self.fail_count = 0
@@ -247,6 +343,7 @@ class Uploader:
     C.write_json_atomic(C.journal_path(), job)
 
   def clear_job(self, cancel_remote: bool = True) -> None:
+    self.stop_scrubs()
     job = C.read_json(C.journal_path())
     tok = self.token()
     if isinstance(job, dict):
@@ -305,16 +402,89 @@ class Uploader:
     else:
       self.set_status("scrubbing", "Removing personal data from error logs", **self.summary(job))
       res = self.scrub(["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]])
+    self.apply_scrub(it, out, res)
+    return True
+
+  def apply_scrub(self, it: dict, out: Path, res: dict) -> None:
+    """Record a finished scrub: staged, or failed (privacy check, scrub error, missing output)."""
     if not res.get("ok"):
       it.update(state="failed", error="privacy check did not pass" if res.get("hits") else str(res.get("error", "scrub failed"))[:120])
       self.unlock(it.get("segment", ""))
-      return True
-    p = Path(res["output"])
+      return
+    p = Path(str(res.get("output", "")))
     if not p.is_file() or out not in p.parents:
       it.update(state="failed", error="scrub output missing")
-      return True
+      return
     it.update(state="staged", staged=str(p), size=p.stat().st_size, sha256=sha256_file(p), scrub_s=res.get("elapsed_s"))
-    return True
+
+  # ------------------------------------------------------------ background scrub-ahead
+  def stop_scrubs(self) -> None:
+    """Stop every running background scrub and drop its partial staging dir. Safe to call any time."""
+    bg, self._bg = self._bg, {}
+    self._bg_job = None
+    for h, out in bg.values():
+      h.stop()
+      shutil.rmtree(out, ignore_errors=True)
+
+  def running_scrubs(self) -> int:
+    return sum(1 for h, _ in self._bg.values() if h.alive())
+
+  def harvest(self, job: dict) -> None:
+    """Apply finished background scrubs to their items."""
+    for idx, (h, out) in list(self._bg.items()):
+      res = h.result()
+      if res is None:
+        continue
+      del self._bg[idx]
+      items = job.get("items", [])
+      if idx < len(items) and items[idx].get("state") == "pending":
+        self.apply_scrub(items[idx], out, res)
+    if self._bg_job != job.get("id") and self._bg:
+      self.stop_scrubs()
+
+  def scrub_ahead(self, job: dict, after: int) -> None:
+    """Start background scrubs for pending items after index 'after', keeping at most scrub_workers children
+    running at once (the caller's own synchronous scrub counts as one when it runs)."""
+    if self.scrub_workers <= 1 or self.scrub is not run_scrub_child:
+      return   # injected (in-process) scrubs are not run concurrently: capnp is not thread-safe
+    if self._bg and self._bg_job != job.get("id"):
+      self.stop_scrubs()
+    self._bg_job = job.get("id")
+    stage = C.staging_dir()
+    items = job.get("items", [])
+    for idx in range(after + 1, len(items)):
+      if len(self._bg) >= self.scrub_workers - 0:
+        break
+      it = items[idx]
+      if it.get("state") != "pending" or idx in self._bg:
+        continue
+      if self.running_scrubs() >= self.scrub_workers:
+        break
+      stage.mkdir(parents=True, exist_ok=True, mode=0o700)
+      if shutil.disk_usage(stage).free < self.min_free:
+        break
+      out = stage / f"{idx:05d}"
+      shutil.rmtree(out, ignore_errors=True)
+      if it["type"] == "rlog":
+        if not self.lock(it["segment"]):
+          it.update(state="skipped", error="drive was deleted")
+          continue
+        args = ["rlog", str(C.log_root() / it["segment"] / it["rlog"]), str(out)]
+      else:
+        args = ["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]]
+      try:
+        self._bg[idx] = (ScrubHandle(args, self.scrub), out)
+      except OSError:
+        break
+
+  def wait_background(self, job: dict, idx: int) -> str:
+    """Wait for the background scrub of item idx. Returns 'ok', or 'stop' if cancelled/unlinked meanwhile."""
+    while idx in self._bg and self._bg[idx][0].result() is None:
+      if C.cancel_path().exists() or C.unlink_request_path().exists():
+        return "stop"
+      time.sleep(SCRUB_POLL_S)
+    self.harvest(job)
+    return "ok"
 
   def meta(self, it: dict, token: str) -> dict:
     m = {"scrubbed": True, "build": self.build(), "car_profile": self.profile(), "scrub_tool": "bogpilot_rlog_sanitize"}
@@ -395,9 +565,13 @@ class Uploader:
       return "link"
     job = self.load_job()
     if job is None:
+      if self._bg:
+        self.stop_scrubs()
       if self.status.get("state") not in ("idle", "done", "cancelled", "error"):
         self.set_status("idle", "")
       return "idle"
+    if self._bg and self._bg_job != job.get("id"):
+      self.stop_scrubs()
     if C.cancel_path().exists():
       self.clear_job()
       self.set_status("cancelled", "Cancelled")
@@ -429,18 +603,75 @@ class Uploader:
       self.set_status("waiting_network", why, **self.summary(job))
       return "network"
     idx, it = pending[0]
+    self.harvest(job)
+    if it["state"] == "pending" and idx in self._bg:
+      # scrubbed ahead while the previous item uploaded
+      if self.wait_background(job, idx) == "stop":
+        return self._stop_or_unlink()
+      self.save_job(job)
+      if it["state"] == "pending":
+        return "item"
     if it["state"] == "pending":
-      if not self.prepare(job, idx, it):
-        return "storage"
+      if self.scrub_workers > 1 and self.scrub is run_scrub_child:
+        # scrub this item in a child we can stop, and scrub the next items meanwhile
+        if not self._start_current(job, idx, it):
+          return "storage"
+        self.scrub_ahead(job, idx)
+        if self.wait_background(job, idx) == "stop":
+          return self._stop_or_unlink()
+      else:
+        self.scrub_ahead(job, idx)
+        if not self.prepare(job, idx, it):
+          return "storage"
       self.save_job(job)
       if it["state"] != "staged":
+        self.harvest(job)
+        self.save_job(job)
         return "item"
+    if it["state"] != "staged":
+      return "item"
+    self.scrub_ahead(job, idx)          # next items scrub while this one uploads
     r = self.send(job, idx, it, token)
+    self.harvest(job)
     self.save_job(job)
     if r == "stop" and C.cancel_path().exists():
       self.clear_job()
       self.set_status("cancelled", "Cancelled")
+    elif r == "stop":
+      self.stop_scrubs()
     return r
+
+  def _stop_or_unlink(self) -> str:
+    if C.cancel_path().exists():
+      self.clear_job()
+      self.set_status("cancelled", "Cancelled")
+      return "cancelled"
+    self.stop_scrubs()
+    return "unlink"
+
+  def _start_current(self, job: dict, idx: int, it: dict) -> bool:
+    """Start item idx's scrub in the background (same checks as prepare)."""
+    stage = C.staging_dir()
+    stage.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if shutil.disk_usage(stage).free < self.min_free:
+      self.set_status("waiting", "Not enough free storage to prepare the upload", **self.summary(job))
+      return False
+    out = stage / f"{idx:05d}"
+    shutil.rmtree(out, ignore_errors=True)
+    if it["type"] == "rlog":
+      if not self.lock(it["segment"]):
+        it.update(state="skipped", error="drive was deleted")
+        return True
+      self.set_status("scrubbing", f"Removing personal data {idx + 1}/{len(job['items'])}", **self.summary(job))
+      args = ["rlog", str(C.log_root() / it["segment"] / it["rlog"]), str(out)]
+    else:
+      self.set_status("scrubbing", "Removing personal data from error logs", **self.summary(job))
+      args = ["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]]
+    if self._bg and self._bg_job != job.get("id"):
+      self.stop_scrubs()
+    self._bg_job = job.get("id")
+    self._bg[idx] = (ScrubHandle(args, self.scrub), out)
+    return True
 
 
 def _lower_priority() -> None:
@@ -465,6 +696,14 @@ def main() -> None:
     return network_ok_from_device_state(sm["deviceState"] if sm.seen["deviceState"] else None)
 
   up = Uploader(network=network)
+  atexit.register(up.stop_scrubs)
+
+  def _on_stop(signum, _frame):
+    up.stop_scrubs()
+    sys.exit(128 + signum)
+
+  signal.signal(signal.SIGINT, _on_stop)
+  signal.signal(signal.SIGTERM, _on_stop)
   up.release_stale_locks()
   up.set_status("idle", "")
   while True:
