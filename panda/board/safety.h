@@ -102,8 +102,8 @@ bool safety_tx_hook(CANPacket_t *to_send) {
     whitelisted = true;
   }
 
-  const bool safety_allowed = current_hooks->tx(to_send);
-  return !relay_malfunction && whitelisted && safety_allowed;
+  const bool safety_allowed = whitelisted && current_hooks->tx(to_send);
+  return !relay_malfunction && safety_allowed;
 }
 
 // 0.11.2 Tesla safety: its fwd hook returns true to block, and the wrapper picks the

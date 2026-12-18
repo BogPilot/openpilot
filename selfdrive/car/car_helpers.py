@@ -17,6 +17,7 @@ from openpilot.selfdrive.car import gen_empty_fingerprint
 from openpilot.system.version import get_build_metadata
 
 FRAME_FINGERPRINT = 100  # 1s
+LAST_CAR_CONFIG: bytes | None = None
 
 EventName = car.CarEvent.EventName
 FrogPilotEventName = custom.FrogPilotCarEvent.EventName
@@ -74,6 +75,9 @@ def can_fingerprint(next_can: Callable) -> tuple[str | None, dict[int, dict]]:
   frame = 0
   car_fingerprint = None
   done = False
+  global LAST_CAR_CONFIG
+  LAST_CAR_CONFIG = None
+  from openpilot.selfdrive.car.tesla.preap.detection import GTW_CAR_CONFIG, needs_car_config
 
   while not done:
     a = next_can()
@@ -85,6 +89,8 @@ def can_fingerprint(next_can: Callable) -> tuple[str | None, dict[int, dict]]:
         if can.src not in finger:
           finger[can.src] = {}
         finger[can.src][can.address] = len(can.dat)
+      if can.src == 0 and can.address == GTW_CAR_CONFIG and LAST_CAR_CONFIG is None:
+        LAST_CAR_CONFIG = bytes(can.dat)
 
       for b in candidate_cars:
         # Ignore extended messages and VIN query response.
@@ -99,13 +105,20 @@ def can_fingerprint(next_can: Callable) -> tuple[str | None, dict[int, dict]]:
         car_fingerprint = candidate_cars[b][0]
 
     # bail if no cars left or we've been waiting for more than 2s
-    failed = (all(len(cc) == 0 for cc in candidate_cars.values()) and frame > FRAME_FINGERPRINT) or frame > 200
+    waiting = LAST_CAR_CONFIG is None and needs_car_config(finger)
+    failed = (all(len(cc) == 0 for cc in candidate_cars.values()) and frame > FRAME_FINGERPRINT and not waiting) or frame > 200
     succeeded = car_fingerprint is not None
     done = failed or succeeded
 
     frame += 1
 
   return car_fingerprint, finger
+
+
+def legacy_tesla_can_platform(finger: dict[int, dict[int, int]]) -> str | None:
+  from openpilot.selfdrive.car.tesla.modelx_fingerprint import detect_ap1_candidate
+  from openpilot.selfdrive.car.tesla.preap.detection import detect_preap_candidate
+  return detect_ap1_candidate(finger) or detect_preap_candidate(finger)
 
 
 # **** for use live only ****
@@ -124,12 +137,37 @@ def fingerprint(logcan, sendcan, num_pandas):
         if cached_params.carName == "mock":
           cached_params = None
 
+    from openpilot.selfdrive.car.tesla.values import is_ap1_family
+    cached_is_legacy_tesla = (
+      cached_params is not None
+      and (getattr(cached_params, "brand", "") == "tesla_ap1" or is_ap1_family(cached_params.carFingerprint))
+    )
     if cached_params is not None and len(cached_params.carFw) > 0 and \
        cached_params.carVin is not VIN_UNKNOWN and not disable_fw_cache:
       cloudlog.warning("Using cached CarParams")
       vin_rx_addr, vin_rx_bus, vin = -1, -1, cached_params.carVin
       car_fw = list(cached_params.carFw)
       cached = True
+    elif cached_is_legacy_tesla and len(cached_params.carFw) > 0 and not disable_fw_cache:
+      # Same-boot legacy Tesla FW cache: verify live CAN matches cached platform before skipping FW query
+      live_finger = gen_empty_fingerprint()
+      for pkt in messaging.drain_sock(logcan):
+        for can in pkt.can:
+          if can.src < 128:
+            live_finger.setdefault(can.src, {})[can.address] = len(can.dat)
+      live_platform = legacy_tesla_can_platform(live_finger)
+      if live_platform is not None and str(live_platform) == str(cached_params.carFingerprint):
+        cloudlog.warning("Using cached legacy Tesla CarParams for %s", live_platform)
+        vin_rx_addr, vin_rx_bus, vin = -1, -1, VIN_UNKNOWN
+        car_fw = list(cached_params.carFw)
+        cached = True
+      else:
+        cloudlog.warning("Getting VIN & FW versions")
+        set_obd_multiplexing(params, True)
+        vin_rx_addr, vin_rx_bus, vin = get_vin(logcan, sendcan, (0, 1))
+        ecu_rx_addrs = get_present_ecus(logcan, sendcan, num_pandas=num_pandas)
+        car_fw = get_fw_versions_ordered(logcan, sendcan, vin, ecu_rx_addrs, num_pandas=num_pandas)
+        cached = False
     else:
       cloudlog.warning("Getting VIN & FW versions")
       # enable OBD multiplexing for VIN query
@@ -192,9 +230,21 @@ def get_car_interface(CP, FPCP):
 def get_car(logcan, sendcan, experimental_long_allowed, params, num_pandas=1, frogpilot_toggles=None):
   candidate, fingerprints, vin, car_fw, source, exact_match = fingerprint(logcan, sendcan, num_pandas)
 
-  if candidate is None or frogpilot_toggles.force_fingerprint:
-    if frogpilot_toggles.car_model is not None:
+  if candidate is None:
+    from openpilot.selfdrive.car.tesla.modelx_fingerprint import detect_ap1_candidate
+    detected_ap1 = detect_ap1_candidate(fingerprints, car_fw)
+    if detected_ap1 is None:
+      from openpilot.selfdrive.car.tesla.preap.detection import car_config, detect_preap_candidate
+      detected_ap1 = detect_preap_candidate(fingerprints, car_config(LAST_CAR_CONFIG) if LAST_CAR_CONFIG else None)
+    if detected_ap1 is not None:
+      candidate = detected_ap1
+      source = car.CarParams.FingerprintSource.can
+
+  if candidate is None or (frogpilot_toggles is not None and frogpilot_toggles.force_fingerprint):
+    if frogpilot_toggles is not None and frogpilot_toggles.car_model is not None:
       candidate = frogpilot_toggles.car_model
+      if frogpilot_toggles.force_fingerprint:
+        source = car.CarParams.FingerprintSource.fixed
     else:
       cloudlog.event("car doesn't match any fingerprints", fingerprints=repr(fingerprints), error=True)
       candidate = "MOCK"
@@ -202,17 +252,25 @@ def get_car(logcan, sendcan, experimental_long_allowed, params, num_pandas=1, fr
     params.put_nonblocking("CarMake", candidate.split('_')[0].title())
     params.put_nonblocking("CarModel", candidate)
 
-  if frogpilot_toggles.block_user:
+  if frogpilot_toggles is not None and frogpilot_toggles.block_user:
     candidate = MOCK.MOCK
     sentry.capture_block()
 
   CarInterface, _, _ = interfaces[candidate]
-  CP = CarInterface.get_params(candidate, fingerprints, car_fw, experimental_long_allowed, frogpilot_toggles, docs=False)
-  FPCP = CarInterface.get_frogpilot_params(candidate, fingerprints, car_fw, CP, frogpilot_toggles)
+  from openpilot.selfdrive.car.tesla.values import ForcedFingerprint, is_ap1_family
+  params_fingerprint = (
+    ForcedFingerprint(fingerprints)
+    if source == car.CarParams.FingerprintSource.fixed and is_ap1_family(candidate)
+    else fingerprints
+  )
+  CP = CarInterface.get_params(candidate, params_fingerprint, car_fw, experimental_long_allowed, frogpilot_toggles, docs=False)
+  FPCP = CarInterface.get_frogpilot_params(candidate, params_fingerprint, car_fw, CP, frogpilot_toggles)
   CP.carVin = vin
   CP.carFw = car_fw
   CP.fingerprintSource = source
   CP.fuzzyFingerprint = not exact_match
+  if not getattr(CP, "brand", ""):
+    CP.brand = "tesla_ap1" if is_ap1_family(candidate) else CP.carName
 
   return get_car_interface(CP, FPCP), CP, FPCP
 

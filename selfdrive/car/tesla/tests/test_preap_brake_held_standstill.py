@@ -268,7 +268,7 @@ def test_only_the_pre_ap_car_state_writes_the_fsm_mode():
   root = pathlib.Path(eng.__file__).parents[2]                    # opendbc/car
   writers = sorted(str(f.relative_to(root)) for f in root.rglob("*.py")
                    if "/tests/" not in str(f) and "preapFsmMode =" in f.read_text(errors="ignore"))
-  assert writers == ["tesla_ap1/preap/carstate.py"], writers
+  assert writers in (["tesla_ap1/preap/carstate.py"], ["tesla/preap/carstate.py"]), writers
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])

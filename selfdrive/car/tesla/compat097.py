@@ -239,5 +239,12 @@ class RadarDataView097:
     return getattr(self._rd, name)
 
 
-# 0.11.2 tests reach fingerprinting through opendbc.car.car_helpers; on 0.9.7 that is selfdrive.car.car_helpers.
-from openpilot.selfdrive.car import car_helpers  # noqa: E402,F401
+from opendbc.car import scale_tire_stiffness_per_mass  # noqa: E402,F401
+from opendbc.car.lateral import AngleSteeringLimitsVM, get_max_angle_vm, get_max_angle_delta_vm  # noqa: E402,F401
+
+# 0.11.2 tests reach fingerprinting through opendbc.car.car_helpers (callback-based wrapper over 0.9.7 interfaces).
+def __getattr__(name):
+  if name == "car_helpers":
+    from opendbc.car import car_helpers
+    return car_helpers
+  raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

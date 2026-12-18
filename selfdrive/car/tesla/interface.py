@@ -40,8 +40,9 @@ class CarInterface(CarInterfaceBase):
     super().__init__(CP, FPCP, self.CarController, self.CarState)
 
   @staticmethod
-  def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs, frogpilot_toggles=None) -> structs.CarParams:
+  def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, docs, frogpilot_toggles=None) -> structs.CarParams:
     ret.carName = "tesla"  # 0.9.7 name (0.11.2: brand "tesla_ap1"); radard imports selfdrive.car.<carName>
+    ret.brand = "tesla_ap1"
 
     if is_preap(candidate):
       return CarInterface._get_preap_params(ret, candidate, fingerprint, docs)

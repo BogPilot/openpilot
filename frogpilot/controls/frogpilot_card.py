@@ -6,7 +6,10 @@ from openpilot.selfdrive.controls.lib.events import ET
 
 from openpilot.frogpilot.common.frogpilot_variables import ERROR_LOGS_PATH, GearShifter, NON_DRIVING_GEARS, params, params_memory
 from openpilot.selfdrive.car.tesla.stalk_follow import ap1_stalk_commands, crossed_personality
-from openpilot.selfdrive.car.tesla.values import CAR
+from openpilot.selfdrive.car.tesla.values import CAR, is_ap1_family
+from openpilot.common.traffic_mode_hold import TrafficModeHold
+from openpilot.selfdrive.car.bogpilot_card import CarGpsLive
+from openpilot.selfdrive.car.tesla.phase3_stalk_controls import PendingExperimental
 
 ButtonType = car.CarState.ButtonEvent.Type
 
@@ -40,6 +43,9 @@ class FrogPilotCard:
     self.pause_longitudinal = False
     self.prev_distance_button = False
     self.traffic_mode_enabled = False
+    self.traffic_mode_hold = TrafficModeHold()
+    self.experimental_pending = PendingExperimental()
+    self.car_gps_live = CarGpsLive()
     self._ap1_stalk_personality = None
     self._ap1_stalk_detent = None
     self._ap1_personality_target = None
@@ -110,7 +116,7 @@ class FrogPilotCard:
     and engaged RWD pull (re-latch SLC+offset). accelPressed is UP-only (not
     OR resume) so tip-up does not fire on RWD; resumePressed carries pull.
     """
-    if self.car.CP.carFingerprint != CAR.TESLA_AP1_MODELS:
+    if not is_ap1_family(self.car.CP.carFingerprint):
       return
     cs = getattr(getattr(self.car, "CI", None), "CS", None)
     bs = getattr(cs, "button_states", None) if cs is not None else None
@@ -128,14 +134,19 @@ class FrogPilotCard:
     Named detents write LongitudinalPersonality, which controlsd already reads.
     No new param key.
     """
-    if self.car.CP.carFingerprint != CAR.TESLA_AP1_MODELS:
+    if not is_ap1_family(self.car.CP.carFingerprint):
       return
     cs = getattr(getattr(self.car, "CI", None), "CS", None)
     decision = getattr(cs, "stalk_follow", None)
     traffic, personality = ap1_stalk_commands(decision)
     if traffic is None:
       return
-    self.traffic_mode_enabled = traffic
+    tmh = getattr(self, 'traffic_mode_hold', None)
+    if tmh is None:
+      tmh = TrafficModeHold()
+      self.traffic_mode_hold = tmh
+    tmh.apply_stalk(traffic)
+    self.traffic_mode_enabled = tmh.enabled
     # A move onto a named detent sets the target, even if it matches the cached personality: the cache goes
     # stale after a screen tap or Settings change, and a quick flick (e.g. via an in-between detent) would be skipped.
     detent = getattr(decision, "detent", None)
@@ -183,7 +194,7 @@ class FrogPilotCard:
     handle_experimental_mode hook; no new Params keys. Short pulls and the
     engage pull itself do not toggle.
     """
-    if self.car.CP.carFingerprint != CAR.TESLA_AP1_MODELS:
+    if not is_ap1_family(self.car.CP.carFingerprint):
       return
     cs = getattr(getattr(self.car, "CI", None), "CS", None)
     if not getattr(cs, "stalk_pull_toggle", False):
@@ -198,7 +209,7 @@ class FrogPilotCard:
     LKAS experimental paths require longActive; this path must work while
     disengaged). Cancel-while-engaged and short FWD do not toggle.
     """
-    if self.car.CP.carFingerprint != CAR.TESLA_AP1_MODELS:
+    if not is_ap1_family(self.car.CP.carFingerprint):
       return
     cs = getattr(getattr(self.car, "CI", None), "CS", None)
     if not getattr(cs, "stalk_fwd_toggle", False):
@@ -236,20 +247,10 @@ class FrogPilotCard:
 
     self.force_coast &= not (carState.brakePressed or carState.gasPressed)
 
-    # BogPilot: the on-screen personality button no longer feeds the distance-button counter (that would run the
-    # user's Long Distance Button Control, e.g. Experimental Mode). A 2.5 s hold only toggles Traffic Mode; taps
-    # are handled in controlsd. Another 2.5 s hold exits Traffic Mode.
+    # BogPilot: 1.0 s hold on the on-screen personality button toggles Traffic Mode (engaged or disengaged).
     onroad_pressed = params_memory.get_bool("OnroadDistanceButtonPressed")
-    if onroad_pressed:
-      if self.onroad_press_start is None:
-        self.onroad_press_start = time.monotonic()
-      if not self.onroad_traffic_fired and time.monotonic() - self.onroad_press_start >= 2.5:
-        self.onroad_traffic_fired = True
-        if sm["carControl"].longActive or self.traffic_mode_enabled:
-          self.traffic_mode_enabled = not self.traffic_mode_enabled
-    else:
-      self.onroad_press_start = None
-      self.onroad_traffic_fired = False
+    self.traffic_mode_hold.update(onroad_pressed, time.monotonic())
+    self.traffic_mode_enabled = self.traffic_mode_hold.enabled
 
     if frogpilotCarState.distancePressed:
       self.gap_counter += 1
@@ -285,5 +286,20 @@ class FrogPilotCard:
     self._apply_ap1_pull_hold()
     self._apply_ap1_fwd_hold()
     frogpilotCarState.trafficModeEnabled = self.traffic_mode_enabled
+
+    # BogPilot: update CarGpsLive and mirror CarState.bogpilot fields onto FrogPilotCarState
+    cs = getattr(getattr(self.car, "CI", None), "CS", None)
+    cg = getattr(cs, "car_gps", None) if cs is not None else None
+    if cg is not None and hasattr(carState, "bogpilot"):
+      carState.bogpilot.carGpsOk = bool(self.car_gps_live.update(cg, time.monotonic()))
+    if hasattr(carState, "bogpilot"):
+      bp = carState.bogpilot
+      frogpilotCarState.ap1BrakePedalState = bp.ap1BrakePedalState
+      frogpilotCarState.ap1FrontMotorTorqueNm = bp.ap1FrontMotorTorqueNm
+      frogpilotCarState.ap1FrontMotorRpm = bp.ap1FrontMotorRpm
+      frogpilotCarState.ap1DriveLayout = bp.ap1DriveLayout
+      frogpilotCarState.ap1RearPerf = bp.ap1RearPerf
+      frogpilotCarState.ap1FrontRpmPerMs = bp.ap1FrontRpmPerMs
+      frogpilotCarState.ap1RearRpmPerMs = bp.ap1RearRpmPerMs
 
     return frogpilotCarState

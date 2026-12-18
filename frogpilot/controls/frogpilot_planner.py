@@ -77,11 +77,17 @@ class FrogPilotPlanner:
         "longitude": sm["liveLocationKalman"].positionGeodetic.value[1],
         "bearing": math.degrees(sm["liveLocationKalman"].calibratedOrientationNED.value[2])
       }
-
       params_memory.put("LastGPSPosition", json.dumps(gps_position))
+    elif getattr(sm["carState"], "bogpilot", None) is not None and sm["carState"].bogpilot.carGpsOk:
+      # BogPilot: car CAN GPS fallback for mapd when comma GPS is absent (map lookups only)
+      gps_position = params_memory.get("LastCarGPSPosition")
+      if gps_position:
+        params_memory.put("LastGPSPosition", gps_position)
+      else:
+        gps_position = None
+        params_memory.remove("LastGPSPosition")
     else:
       gps_position = None
-
       params_memory.remove("LastGPSPosition")
 
     check_lane_width = frogpilot_toggles.adjacent_paths or frogpilot_toggles.adjacent_path_metrics or frogpilot_toggles.blind_spot_path or frogpilot_toggles.lane_detection

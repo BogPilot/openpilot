@@ -64,7 +64,7 @@ def test_heading_and_speed_only_from_a_fresh_frame_with_the_gps_feed_present():
 
 
 def test_fill_builds_the_message():
-  from openpilot.cereal import messaging
+  from cereal import messaging
   cp, g = parser(), G.CarGps()
   send(cp, 10 * SEC, G.SPEED_MSG, spd())
   send(cp, 10 * SEC, G.MSG, loc())

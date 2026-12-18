@@ -33,3 +33,7 @@ class _Lib:
 libsafety = _Lib(_lp.libpanda)
 make_CANPacket = _lp.make_CANPacket
 ffi = _lp.ffi
+
+from typing import Any
+CANPacket = Any
+LibSafety = Any

@@ -63,8 +63,8 @@ def test_bound_agrees_with_the_stock_vehicle_model():
   from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
   wb = LL.LEGACY_S_WHEELBASE
   tf, tr = scale_tire_stiffness_per_mass(wb, wb / 2, 1.0)
-  CP = structs.CarParams.new_message(wheelbase=wb, centerToFront=wb / 2, steerRatio=LL.LEGACY_S_STEER_RATIO, tireStiffnessFrontPerMass=tf,
-                                     tireStiffnessRearPerMass=tr, rotationalInertiaPerMass=1.0)
+  CP = structs.CarParams.new_message(wheelbase=wb, centerToFront=wb / 2, steerRatio=LL.LEGACY_S_STEER_RATIO, mass=1.0, tireStiffnessFront=tf,
+                                     tireStiffnessRear=tr, rotationalInertia=1.0)
   VM = VehicleModel(CP)
   assert calc_slip_factor(VM) == pytest.approx(LL.LEGACY_S_SLIP_FACTOR, abs=1e-5)
   limits = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(360))
@@ -253,8 +253,8 @@ def test_jerk_ceiling_agrees_with_the_stock_vehicle_model_and_only_lowers():
   from opendbc.car.vehicle_model import VehicleModel
   wb = LL.LEGACY_S_WHEELBASE
   tf, tr = scale_tire_stiffness_per_mass(wb, wb / 2, 1.0)
-  CP = structs.CarParams.new_message(wheelbase=wb, centerToFront=wb / 2, steerRatio=LL.LEGACY_S_STEER_RATIO, tireStiffnessFrontPerMass=tf,
-                                     tireStiffnessRearPerMass=tr, rotationalInertiaPerMass=1.0)
+  CP = structs.CarParams.new_message(wheelbase=wb, centerToFront=wb / 2, steerRatio=LL.LEGACY_S_STEER_RATIO, mass=1.0, tireStiffnessFront=tf,
+                                     tireStiffnessRear=tr, rotationalInertia=1.0)
   VM = VehicleModel(CP)
   limits = SimpleNamespace(ANGLE_LIMITS=AngleSteeringLimitsVM(360), STEER_STEP=2)
   for v in SPEEDS[2:]:
