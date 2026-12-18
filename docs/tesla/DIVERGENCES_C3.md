@@ -34,6 +34,7 @@ across directories). Each line names the entry that explains the change.
 - `opendbc_repo/opendbc/car/tesla_ap1/preap/detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `opendbc_repo/opendbc/car/car_helpers.py`: "Legacy Tesla CarParams cache check: no-pedal Pre-AP".
 - `openpilot/common/bogpilot_models/__init__.py`: "Comment wording".
+- `tools/bogpilot/BOGPILOT_MODEL_SELECTOR.md` — model selector doc title simplified (no process wording).
 - `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `tools/bogpilot/c3_divergence_report.py`: "Branch scaffolding".
 - `tools/bogpilot/tests/test_c3_divergence_report.py`: "Branch scaffolding".
