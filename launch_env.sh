@@ -71,8 +71,8 @@ C3_SWAP_MARKER="${C3_SWAP_MARKER:-/data/log/agnos_c3_swap_attempted}"
 # drive and drive logs would fill internal storage. Stock AGNOS 12.6/12.8 formatted the comma 3 NVMe drive as ext4 on
 # the whole disk (/dev/nvme0n1, no partition table); a drive partitioned later has the filesystem on partition 1.
 # This mounts partition 1 when it exists, otherwise the whole disk when it holds ext4, on the realdata directory
-# (not on /data/media), with the same mount options as stock. Clean-room from that fstab line and from the documented
-# behaviour: wait a short while for the device, mount it unless it is already mounted, then make the mount point
+# (not on /data/media), with the same mount options as stock. It follows that fstab line: wait a short while for
+# the device, mount it unless it is already mounted, then make the mount point
 # comma:comma 755.
 # Fail open, boot always continues: a missing drive, a failed mount, a partition without a recognised filesystem or a
 # whole disk that is not ext4 leaves logging on internal storage. The only privileged commands are mount, chown and
