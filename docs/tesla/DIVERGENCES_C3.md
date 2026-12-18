@@ -31,6 +31,8 @@ across directories). Each line names the entry that explains the change.
 
 - `docs/tesla/DIVERGENCES_C3.md`: this file.
 - `README.md`: "Branch scaffolding".
+- `opendbc_repo/opendbc/car/tesla_ap1/preap/detection.py`: "Pre-AP no-pedal auto-detect on by default".
+- `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `tools/bogpilot/c3_divergence_report.py`: "Branch scaffolding".
 - `tools/bogpilot/tests/test_c3_divergence_report.py`: "Branch scaffolding".
 - `openpilot/system/ui/lib/application.py`: "UI frame rate on the comma 3".
@@ -993,3 +995,20 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   no braking, acceleration limit or panda change.
 - Tests: `openpilot/selfdrive/controls/tests/test_stop_hold.py` (0.35 s and 7 frames, release waits for the hold time).
 - Credits: written for this branch.
+
+## Pre-AP no-pedal auto-detect on by default
+- Platforms: comma 3.
+- Reference behavior: the base keeps `PREAP_NOPEDAL_AUTODETECT = False` in `opendbc_repo/opendbc/car/tesla_ap1/preap/detection.py`,
+  so a Pre-AP Model S is detected automatically only when a Comma Pedal is on the bus; without a pedal it needs Car Selection.
+- Our behavior: `PREAP_NOPEDAL_AUTODETECT = True`. A Pre-AP Model S without a Comma Pedal is detected when the chassis
+  signature is present, no Autopilot frames are seen on bus 0 or bus 2, no pedal is present, and the gateway car
+  configuration (GTW_carConfig, 0x398) reports no forward radar, the pre-AP brake hardware, no DAS / Autopilot and the
+  Model S chassis. A missing gateway configuration, or one that does not match, is not detected, so Car Selection is
+  still needed in that case. Fingerprinting waits, up to its 2 s cap, for the 1 Hz 0x398 on a candidate bus. Pedal cars
+  are detected as before. The README describes how a Pre-AP car without a pedal is found.
+- Why: Pre-AP cars without a Comma Pedal should be recognized without Car Selection.
+- Safety-relevant: detection only; the no-pedal drive mode, its safety mode and its checks are unchanged.
+- Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py` (default on, gateway config match,
+  missing config, AP1 with the camera unplugged, any DAS frame, wrong chassis, switch off restores the old rule,
+  fingerprint wait and 2 s cap).
+- Credits: BogPilot.
