@@ -21,11 +21,24 @@ Otherwise the plan has no longitudinal command.
 
 from dataclasses import dataclass
 
-from openpilot.common.numpy_fast import clip
-from openpilot.selfdrive.car import apply_std_steer_angle_limits
+import numpy as np
+clip = np.clip
+from openpilot.selfdrive.car.tesla.epas_gate import EAC_BLOCKING_STATUS
 from openpilot.selfdrive.car.tesla.hso import AP1_HANDS_ON_LEVEL
+from openpilot.selfdrive.car.tesla.lateral_limits import limit_lat_accel_angle, max_jerk_angle_step_deg, panda_rate_ceiling
 from openpilot.selfdrive.car.tesla.steer_fault import AP1_LATCHED_ANGLE_ERRORS
+from openpilot.selfdrive.car.tesla import tesla_tuning as _tt
 from openpilot.selfdrive.car.tesla.values import CarControllerParams
+
+
+def apply_std_steer_angle_limits(apply_angle, apply_angle_last, v_ego, LIMITS):
+  """0.9.7 openpilot angle rate limiter (speed-interpolated up/down tables) for AP1 and Pre-AP, capped below the panda tables
+  and at the lateral-jerk ceiling (one step per 0x488 frame)."""
+  steer_up = apply_angle_last * apply_angle >= 0. and abs(apply_angle) > abs(apply_angle_last)
+  rate_limits = LIMITS.ANGLE_RATE_LIMIT_UP if steer_up else LIMITS.ANGLE_RATE_LIMIT_DOWN
+  angle_rate_lim = min(np.interp(v_ego, rate_limits.speed_bp, rate_limits.angle_v), panda_rate_ceiling(v_ego, steer_up),
+                       max_jerk_angle_step_deg(v_ego))
+  return float(np.clip(apply_angle, apply_angle_last - angle_rate_lim, apply_angle_last + angle_rate_lim))
 
 # safety_tesla.h tesla_tx_hook: type 0 is NONE and type 3 is DISABLED.
 # Neither one sets steer_control_enabled.
@@ -50,14 +63,16 @@ ACC_CANCEL_GENERIC_SILENT = 13
 # setSpeed 0, accel [-1.4, +1.8], jerk [-0.46, +0.476] "so we can enable at
 # 0 km/h". BogPilot sends the same but with accelMax 0 (no positive request
 # while not engaged); the panda rejects any other shape while long is not allowed.
-AP1_STANDBY_ACCEL_MIN = -1.4
+# Panda floor for the standby accelMin is raw 337 (-1.52 m/s^2); never ask for less than -1.5 so every frame passes.
+AP1_STANDBY_ACCEL_FLOOR = -1.5
+AP1_STANDBY_ACCEL_MIN = max(_tt.get("AP1StandbyAccelMin", -1.4), AP1_STANDBY_ACCEL_FLOOR)
 AP1_STANDBY_ACCEL_MAX = 0.0
-AP1_STANDBY_JERK_MIN = -0.46
-AP1_STANDBY_JERK_MAX = 0.476
+AP1_STANDBY_JERK_MIN = _tt.get("AP1StandbyJerkMin", -0.46)
+AP1_STANDBY_JERK_MAX = _tt.get("AP1StandbyJerkMax", 0.476)
 
 
 def ap1_standby_allowed(standstill_flag, openpilot_longitudinal_control, enabled, in_drive, stock_ap_active):
-  """True when AP1 sends the standby DAS_control (experiment, default off)."""
+  """True when AP1 sends the standby DAS_control (AP1StandstillEngage, default on for the AP1 Model S and Model X with openpilot long)."""
   return (bool(standstill_flag) and bool(openpilot_longitudinal_control) and not bool(enabled)
           and bool(in_drive) and not bool(stock_ap_active))
 
@@ -121,28 +136,34 @@ def ap1_long_acc_state(camera_acc_state, chassis_das_only):
   """
   # AP1: stock DAS reports accState 0 below ~18 mph with no lead (stock TACC
   # minimum speed). Forwarding that 0 made the DI drop cruise ~100 ms after
-  # every sub-18 mph engage (routes 53/54). Tinkla always sends 4 in drive.
+  # every sub-18 mph engage (logged drives). Tinkla always sends 4 in drive.
   # Stock DAS also sends 13 (ACC_CANCEL_GENERIC_SILENT) on some low-speed
-  # roads (route 57: dirt track / unmarked roads, 16:53:37, 17:03:09, 17:03:23).
+  # roads (a logged drive on a dirt track / unmarked roads).
   # Forwarding it cancelled DI cruise within ~20 ms with no driver input. The
-  # stock DAS is not the cruise owner while openpilot is engaged; driver cancel
+  # stock DAS is not in control of cruise while openpilot is engaged; driver cancel
   # (stalk, brake, gas) uses its own path. Tinkla always sends 4 in drive.
   if chassis_das_only and camera_acc_state in (0, ACC_HOLD, ACC_CANCEL_GENERIC_SILENT):
     return ACC_ON
   return camera_acc_state
 
 
-def ap1_should_send_hold_clear(ap1, long_allowed, camera_acc_state, frame):
-  """When to TX the all-zero 0x349 clear.
+def ap1_should_send_hold_clear(ap1, long_allowed, camera_acc_state, stock_resume_prompt):
+  """When to TX the all-zero 0x349 clear. Only while it is needed.
 
-  Tinkla HUD_module sends warning matrix 3 at 1 Hz with DAS_gas_to_resume
-  forced to 0. Also send while the camera is still reporting ACC_HOLD so the
-  clear is on the bus for that stop, not only on the 1 Hz tick.
-  Disengaged longitudinal does not send it.
+  Tinkla HUD_module cleared DAS_gas_to_resume (the "press accelerator to resume" prompt, DAS_w194_accDriverResumeRqrd, bit 1) by
+  sending warning matrix 3 at 1 Hz with every bit 0. That also zeroed the stock camera / windshield warnings in the same frame
+  once a second, so the cluster saw them go 1, 0, 1, 0 and popped the message and chimed again each time.
+
+  Now the clear goes out only while the stock 0x349 on bus 2 has the prompt bit set, one frame per control step like the old
+  ACC_HOLD path, and not at all otherwise. stock_resume_prompt is None when there is no recent stock frame (never seen, or
+  silent): then only the camera ACC_HOLD state asks for it, the old behaviour for a stop. The panda still only accepts an
+  all-zero 0x349 from openpilot, so the frame itself is unchanged. Disengaged longitudinal does not send it.
   """
   if not ap1 or not long_allowed:
     return False
-  return camera_acc_state == ACC_HOLD or (frame % 100) == 0
+  if stock_resume_prompt is None:
+    return camera_acc_state == ACC_HOLD
+  return bool(stock_resume_prompt)
 
 
 def longitudinal_command_allowed(openpilot_longitudinal_control, enabled, long_active):
@@ -166,38 +187,55 @@ def ap1_gas_neutral(chassis_das_only, openpilot_longitudinal_control, enabled, g
 
   controlsd drops longActive for the press, but carcontroller runs with the
   new carState and the previous step's CarControl. On the first pressed step
-  that stale longActive=True frame was the one the panda rejected (route
-  00000010 segment 18, twice). Gas wins over longActive here.
+  that stale longActive=True frame was the one the panda rejected (seen twice
+  in one AP1 drive log). Gas wins over longActive here.
 
-  Style: lukasloetkolben frog_ap1 teslacan.create_longitudinal_command keeps
-  sending DAS_control while long is inactive with accel 0 and DAS_setSpeed =
-  vEgo. Tinkla LONG_module also zeroes target_accel when the pedal is pressed
+  Ported from BogPilot 0.9.7 (bogpilot-tesla 026cfb3
+  selfdrive/car/tesla/actuator_plan.py:158 ap1_gas_neutral and :233-234), which
+  keeps sending DAS_control while long is inactive with accel 0 and
+  DAS_setSpeed = vEgo. Tinkla LONG_module also zeroes target_accel when the pedal is pressed
   (CS.realPedalValue > 0). The driver pedal goes to the DI directly and is not
   touched; releasing it returns to the normal path on the next step.
   """
   return bool(chassis_das_only) and bool(openpilot_longitudinal_control) and bool(enabled) and bool(gas_pressed)
 
 
-def _ap1_limited_angle(requested_angle_deg, last_angle_deg, measured_angle_deg, v_ego):
-  """Rate limit, then Tinkla's +/- 20 deg clip around the measured wheel.
+def _ap1_limited_angle(requested_angle_deg, last_angle_deg, measured_angle_deg, v_ego, v_ego_raw=None):
+  """Rate limit, then Tinkla's +/- 20 deg clip around the measured wheel, then the lateral-accel bound (last, so the
+  result always satisfies the panda bound even when the measured wheel is outside it).
 
   The clip is the "to not fault the EPS" bound. It is applied after the
   speed-based rate limit. A requested angle inside that window is unchanged
   aside from the rate step.
   """
   apply_angle = apply_std_steer_angle_limits(requested_angle_deg, last_angle_deg, v_ego, CarControllerParams)
-  return clip(apply_angle, measured_angle_deg - 20, measured_angle_deg + 20)
+  apply_angle = clip(apply_angle, measured_angle_deg - 20, measured_angle_deg + 20)
+  return limit_lat_accel_angle(apply_angle, v_ego if v_ego_raw is None else v_ego_raw)
 
 
 def ap1_hold_measured_angle(chassis_das_only, enabled, eac_fault, hands_pause,
-                           eac_status, epas_error, soft_start):
+                           eac_status, epas_error, soft_start, lat_session=None, epas_blocked=False,
+                           tmp_fault_probe=False):
   """True when AP1 must command ANGLE at the measured wheel, not the planner.
 
-  EPAS on route 0000000e stayed EAC_INHIBITED with code 6 while openpilot kept
+  In a logged drive EPAS stayed EAC_INHIBITED with code 6 while openpilot kept
   sending planner ANGLE; the wheel never moved and there was no UI fault.
   Hold measured until EAC_ACTIVE (and after soft-start / latched 6 or 3).
+  Only while openpilot wants lateral (lat_session, CarControl.latActive) and
+  EPAS is not refusing (epas_blocked): the hold is an ANGLE frame, and ANGLE is
+  never sent for a session that is not active or to an EPAS that is INHIBITED
+  or in error. None for lat_session means `enabled`.
+
+  tmp_fault_probe (epas_gate.EpasTmpFaultRecovery): the one exception to the lat_session rule. A latched
+  EAC_ERROR_TMP_FAULT keeps latActive false and clears only on a new ANGLE request, so the recovery
+  asks for a short measured-wheel hold while engaged with an AVAILABLE EPAS. Hands pause, EAC_FAULT and
+  a refusing EPAS still win.
   """
-  if not chassis_das_only or not enabled or eac_fault or hands_pause:
+  if tmp_fault_probe and chassis_das_only and enabled and not eac_fault and not hands_pause and not epas_blocked:
+    return True
+  if lat_session is None:
+    lat_session = enabled
+  if not chassis_das_only or not enabled or not lat_session or epas_blocked or eac_fault or hands_pause:
     return False
   if soft_start:
     return True
@@ -216,7 +254,8 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
                         acc_state, das_counters, pcm_cancel, chassis_das_only=False,
                         epas_error=None, eac_fault=False, hands_on_level=0,
                         eac_status=None, soft_start=False, driver_yield=False, gas_pressed=False,
-                        steer_tick=None, standby=False, steer_session=None):
+                        steer_tick=None, standby=False, steer_session=None, lat_session=None, epas_yield=False,
+                        tmp_fault_probe=False, v_ego_raw=None, angle_session_start=False):
   """Same steering branches CarController.update had before this function existed.
 
   Disengaged lateral: no steering frame. Sending type-NONE 0x488 while
@@ -233,6 +272,10 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
   longitudinal_command_allowed is true, or as the neutral frame (accelMin =
   accelMax = 0, set speed = v_ego) when ap1_gas_neutral is true. Otherwise an
   inactive long plan is empty.
+
+  angle_session_start: the last 0x488 sent was not an ANGLE frame (or none was sent). The first ANGLE frame of a steering
+  session then goes out at the measured wheel (lateral-accel bound only), which is where the panda puts its rate reference
+  while openpilot is not steering; the rate limit starts from there on the next frame.
 
   steer_tick (AP1, steer_counter.Ap1SteerCounterSync) replaces the frame % 2
   cadence and (frame // 2) % 16 counter so 0x488 follows the stock DAS phase
@@ -251,9 +294,16 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
   # AP1 only. Hands pause and EAC_FAULT still win over a latched code 6 or 3.
   # Code 3 takes this path only after hands drop; at or above 2, hands_pause
   # keeps type NONE even though code 3 is not itself a temporary fault.
-  hands_pause = bool(chassis_das_only) and (hands_on_level >= AP1_HANDS_ON_LEVEL or bool(driver_yield))
+  # An EPAS that is INHIBITED, FAULT or SNA (or the gate in epas_gate.py, which also covers error
+  # codes and the clean-state wait) is not following ANGLE: stop commanding it, same NONE-at-measured
+  # branch as the hands pause, no held target.
+  epas_blocked = bool(chassis_das_only) and (bool(epas_yield) or eac_status in EAC_BLOCKING_STATUS)
+  hands_pause = bool(chassis_das_only) and (hands_on_level >= AP1_HANDS_ON_LEVEL or bool(driver_yield) or epas_blocked)
+  # lat_session: openpilot wants lateral now (CarControl.latActive). Without it nothing here may be an
+  # ANGLE frame, including the measured hold. None (default) keeps `steer_enabled`.
   hold_measured = ap1_hold_measured_angle(
-    chassis_das_only, steer_enabled, eac_fault, hands_pause, eac_status, epas_error, soft_start)
+    chassis_das_only, steer_enabled, eac_fault, hands_pause, eac_status, epas_error, soft_start,
+    lat_session=lat_session, epas_blocked=epas_blocked, tmp_fault_probe=tmp_fault_probe)
   if chassis_das_only and eac_fault:
     lkas_enabled = False
 
@@ -263,14 +313,19 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
     steer_send, steer_counter = bool(steer_tick.send), int(steer_tick.counter) % 16
 
   if steer_send:
-    if hold_measured:
-      # Measured ANGLE: EPAS inhibit recovery, latched 6/3, or engage soft-start.
-      apply_angle = _ap1_limited_angle(measured_angle_deg, last_angle_deg, measured_angle_deg, v_ego)
+    if (hold_measured or (lkas_enabled and not hands_pause)) and angle_session_start:
+      # First ANGLE frame of a session: the measured wheel, which is the panda rate reference while not steering.
+      apply_angle = limit_lat_accel_angle(measured_angle_deg, v_ego if v_ego_raw is None else v_ego_raw)
+      apply_angle_last = apply_angle
+      steer = SteerCommand(apply_angle, True, steer_counter)
+    elif hold_measured:
+      # Measured ANGLE: EPAS inhibit recovery, latched 6/3, a latched code 4 request, or engage soft-start.
+      apply_angle = _ap1_limited_angle(measured_angle_deg, last_angle_deg, measured_angle_deg, v_ego, v_ego_raw)
       apply_angle_last = apply_angle
       steer = SteerCommand(apply_angle, True, steer_counter)
     elif lkas_enabled and not hands_pause:
       # Angular rate limit based on speed, then the EPS clip.
-      apply_angle = _ap1_limited_angle(requested_angle_deg, last_angle_deg, measured_angle_deg, v_ego)
+      apply_angle = _ap1_limited_angle(requested_angle_deg, last_angle_deg, measured_angle_deg, v_ego, v_ego_raw)
       apply_angle_last = apply_angle
       steer = SteerCommand(apply_angle, True, steer_counter)
     elif chassis_das_only and steer_enabled and not hands_on_fault:
@@ -301,8 +356,12 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
         longitudinal_addrs = (DAS_CONTROL_CHASSIS, DAS_CONTROL_POWERTRAIN)
   elif standby and chassis_das_only:
     # AP1 standstill experiment: standby DAS_control on the stock counters.
+    # Accelerator pressed: accelMin 0 too. The Tesla follows the pedal, so the standby braking value does nothing then, and
+    # the panda takes only 0 once it has controls allowed with the gas pressed: the DI reports cruise on a few ms before
+    # CarControl.enabled, so for one step this frame goes out while the panda is already engaged.
+    standby_min = 0.0 if gas_pressed else AP1_STANDBY_ACCEL_MIN
     while len(das_counters) > 0:
-      longitudinal.append(LongCommand(ACC_ON, 0.0, AP1_STANDBY_ACCEL_MIN, AP1_STANDBY_ACCEL_MAX, das_counters.popleft(),
+      longitudinal.append(LongCommand(ACC_ON, 0.0, standby_min, AP1_STANDBY_ACCEL_MAX, das_counters.popleft(),
                                       AP1_STANDBY_JERK_MIN, AP1_STANDBY_JERK_MAX))
     if longitudinal:
       longitudinal_addrs = (DAS_CONTROL_CHASSIS,)

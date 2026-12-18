@@ -184,7 +184,7 @@ class _Car:
     self.t += 10_000_000
     for m in can:
       if m[0] == "DAS_steeringControl":
-        v = dict(ast.literal_eval(m[2].decode()))
+        v = dict(ast.literal_eval(m[1].decode()))
         return v["DAS_steeringControlType"], -v["DAS_steeringAngleRequest"]
     return None
 

@@ -1,15 +1,23 @@
-import crcmod
-
+# Some packer helpers adapted from Tinkla / BogGyver selfdrive/car/tesla/teslacan.py (MIT, https://github.com/BogGyver/openpilot).
+from openpilot.selfdrive.car.tesla.compat097 import CanData
+from openpilot.selfdrive.car.tesla.compat097 import _gen_crc8_table, mk_crc8_fun
 from openpilot.common.conversions import Conversions as CV
 from openpilot.selfdrive.car.tesla.actuator_plan import steering_control_type
 from openpilot.selfdrive.car.tesla.values import CANBUS, CarControllerParams
 
+_CRC8_1D = _gen_crc8_table(0x1D)
+
+
+
+def _msg_data(msg):
+  # Ported 0.11 packers return (addr, dat, bus); 0.9.7 packers and the 0.9.7 test packers return [addr, 0, dat, bus].
+  return msg[1] if len(msg) == 3 else msg[2]
 
 class TeslaCAN:
   def __init__(self, packer, pt_packer):
     self.packer = packer
     self.pt_packer = pt_packer
-    self.crc = crcmod.mkCrcFun(0x11d, initCrc=0x00, rev=False, xorOut=0xff)
+    self.crc = mk_crc8_fun(_CRC8_1D, init_crc=0x00, xor_out=0xff)  # == crcmod.mkCrcFun(0x11d, 0x00, False, 0xff)
 
   @staticmethod
   def checksum(msg_id, dat):
@@ -26,9 +34,20 @@ class TeslaCAN:
       "DAS_steeringControlCounter": counter,
     }
 
-    data = self.packer.make_can_msg("DAS_steeringControl", CANBUS.chassis, values)[2]
+    data = _msg_data(self.packer.make_can_msg("DAS_steeringControl", CANBUS.chassis, values))
     values["DAS_steeringControlChecksum"] = self.checksum(0x488, data[:3])
     return self.packer.make_can_msg("DAS_steeringControl", CANBUS.chassis, values)
+
+  def create_epas_control(self, counter, mode=1):
+    """EPB_epasControl 0x214 (Pre-AP only): EACAllow 1 = allow, 0 = off. Same byte-sum checksum as 0x488."""
+    values = {
+      "EPB_epasEACAllow": mode,
+      "EPB_epasControlCounter": counter,
+      "EPB_epasControlChecksum": 0,
+    }
+    data = _msg_data(self.packer.make_can_msg("EPB_epasControl", CANBUS.chassis, values))
+    values["EPB_epasControlChecksum"] = self.checksum(0x214, data[:2])
+    return self.packer.make_can_msg("EPB_epasControl", CANBUS.chassis, values)
 
   def create_action_request(self, msg_stw_actn_req, cancel, bus, counter):
     # We copy this whole message when spamming cancel
@@ -70,7 +89,7 @@ class TeslaCAN:
       values["SpdCtrlLvr_Stat"] = 1
       values["MC_STW_ACTN_RQ"] = counter
 
-    data = self.packer.make_can_msg("STW_ACTN_RQ", bus, values)[2]
+    data = _msg_data(self.packer.make_can_msg("STW_ACTN_RQ", bus, values))
     values["CRC_STW_ACTN_RQ"] = self.crc(data[:7])
     return self.packer.make_can_msg("STW_ACTN_RQ", bus, values)
 
@@ -96,7 +115,7 @@ class TeslaCAN:
     if not chassis_only:
       targets.append((self.pt_packer, CANBUS.powertrain))
     for packer, bus in targets:
-      data = packer.make_can_msg("DAS_control", bus, values)[2]
+      data = _msg_data(packer.make_can_msg("DAS_control", bus, values))
       values["DAS_controlChecksum"] = self.checksum(0x2b9, data[:7])
       messages.append(packer.make_can_msg("DAS_control", bus, values))
     return messages
@@ -113,7 +132,13 @@ class TeslaCAN:
 
     That is bit 1 of byte 0. HUD_module.py sets DAS_gas_to_resume = 0 before
     the send. This frame is that clear: every warning bit 0. 0x349 is not in
-    tesla_can.dbc, so this does not invent a DBC signal name.
-    Message shape matches can_list_to_can_capnp: address, busTime, dat, src.
+    tesla_can.dbc; tesla_ap1_can.dbc has it as DAS_warningMatrix3 for the stock read only. Only sent while the stock frame has
+    the resume prompt set (actuator_plan.ap1_should_send_hold_clear).
+    Returned as CanData(address, dat, src).
     """
-    return [0x349, 0, b"\x00" * 8, bus]
+    return CanData(0x349, b"\x00" * 8, bus)
+
+  @staticmethod
+  def create_ride_height_request(dat: bytes, bus=CANBUS.chassis):
+    """Auto Height: one 0x308 frame, the newest received screen frame with byte 0 = 0x40 + level (ride_height.py)."""
+    return CanData(0x308, bytes(dat), bus)

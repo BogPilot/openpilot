@@ -20,7 +20,7 @@ def test_ramp_starts_at_measured_and_reaches_desired():
   r = Ap1EngageSteerRamp()
   outs = [r.update(True, 10.0, 0.0) for _ in range(int(ramp_duration(10.0) / 0.01) + 2)]
   assert abs(outs[0] - 10.0) < 0.1
-  assert all(b <= a + 1e-9 for a, b in zip(outs, outs[1:]))
+  assert all(b <= a + 1e-9 for a, b in zip(outs, outs[1:], strict=False))
   assert outs[-1] == 0.0 and not r.active
 
 

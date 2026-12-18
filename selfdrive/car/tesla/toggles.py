@@ -8,13 +8,13 @@ A stored string cannot force preap, ap1_s, ap1_x, or ap2.
 EnableICIntegration gates AP1 instrument-cluster substitution. July
 prebuilt params_pyx.so has no Tesla* keys (same constraint as
 TeslaLongControl / TeslaStalkFollow): putting a new key in
-frogpilot_default_params raises UnknownKeyName at boot. So this toggle
+bogpilot_default_params raises UnknownKeyName at boot. So this toggle
 is file-backed under /data/params_bogpilot/EnableICIntegration, not a
 Params key. Absent file + AP1 fingerprint => on. Explicit 0/false/off
 => off. Non-AP1 => always off.
 
-The Qt vehicle panel (frogpilot/ui/qt/offroad/vehicle_settings.cc) does
-not render frogpilot/ui/layouts/settings/toggle_metadata.py, and the
+The Qt vehicle panel (bogpilot/ui/qt/offroad/vehicle_settings.cc) does
+not render bogpilot/ui/layouts/settings/toggle_metadata.py, and the
 device runs a July prebuilt UI binary, so this toggle is not shown in
 Settings. Change it on device with:
   echo 0 > /data/params_bogpilot/EnableICIntegration   # off
@@ -74,13 +74,13 @@ def tesla_stalk_follow(stored: str | bytes | None) -> bool:
 def enable_ic_integration(fingerprint: str | None, stored: str | bytes | None = None) -> bool:
   """Whether AP1 cluster substitution runs.
 
-  Non-AP1 fingerprints are always off (control hidden / inert).
-  AP1: default on when the file is absent. Explicit off stops all cluster
+  Non-AP1 fingerprints (Pre-AP included) are always off (control hidden / inert).
+  AP1 Model S and Model X: default on when the file is absent. Explicit off stops all cluster
   TX immediately so the panda forwards stock 0x399 / 0x389 / 0x239.
   `stored` overrides the file when not None (tests). Not applied to CarParams.
   """
-  from openpilot.selfdrive.car.tesla.values import CAR
-  if fingerprint != CAR.TESLA_AP1_MODELS:
+  from openpilot.selfdrive.car.tesla.values import is_ap1_family
+  if not is_ap1_family(fingerprint):
     return False
   if stored is not None:
     text = _as_text(stored)
@@ -127,9 +127,10 @@ _ap1_standstill_path = AP1_STANDSTILL_PATH
 
 
 def ap1_standstill_engage(fingerprint: str | None, stored: str | bytes | None = None) -> bool:
-  """AP1 only. Test branch: on unless the file (or `stored`) says 0/false/off."""
+  """AP1 Model S and Model X. On unless the file (or `stored`) says 0/false/off. It only takes effect with openpilot long
+  (interface.py), which on both cars is Disable openpilot Longitudinal Control off."""
   from openpilot.selfdrive.car.tesla.values import CAR
-  if fingerprint != CAR.TESLA_AP1_MODELS:
+  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
     return False
   if stored is None:
     try:
@@ -137,3 +138,87 @@ def ap1_standstill_engage(fingerprint: str | None, stored: str | bytes | None = 
     except OSError:
       stored = "1"
   return _as_text(stored) not in ("0", "false", "off")
+
+
+# 0.9.7 FrogPilot DisableOpenpilotLongitudinal (default "0": openpilot long ON).
+# opendbc cannot read Params, so this reads the stored value as a file:
+# /data/params_bogpilot/DisableOpenpilotLongitudinal first, then the 0.9.7
+# params store. Missing or unreadable means the default (long ON).
+DISABLE_OP_LONG_PATHS = (IC_INTEGRATION_DIR / "DisableOpenpilotLongitudinal",
+                         Path("/data/params/d/DisableOpenpilotLongitudinal"))
+
+
+def disable_openpilot_long(stored: str | bytes | None = None, paths=None) -> bool:
+  if stored is None:
+    stored = ""
+    for p in (paths if paths is not None else DISABLE_OP_LONG_PATHS):
+      try:
+        if p.is_file():
+          stored = p.read_text(encoding="utf-8", errors="replace")
+          break
+      except OSError:
+        continue
+  return _as_text(stored).lower() in ("1", "true", "on")
+
+
+# AP1 stalk tip rounding (AP1TipRoundSet). Originally developed on the 0.9.7 line (archived and removed). File-backed, default ON:
+# /data/params_bogpilot/AP1TipRoundSet. A missing, empty or unreadable file means ON; only an explicit 0/false/off turns it off, so a
+# value saved earlier (either way) is preserved and a fresh install is on. When on, Ap1RaiseHoldoff rounds the software set to a whole
+# display unit (km/h when IsMetric, else mph) before a +-1 / next-5 / prev-5 tip, so a 14.8 mph tip-engage latch + full tip up gives
+# 20, not 15. Settings > Vehicle > Stalk Controls > Round Set Speed Tips writes the same file (offroad only).
+# AP1 Model S and AP1 Model X. The rounding lives in the openpilot set-speed path, which the X only uses with openpilot
+# longitudinal; with stock cruise the X set speed is the car's own and nothing is rounded.
+AP1_TIP_ROUND_PATH = IC_INTEGRATION_DIR / "AP1TipRoundSet"
+_ap1_tip_round_path = AP1_TIP_ROUND_PATH
+
+
+def ap1_tip_round_set(fingerprint: str | None, stored: str | bytes | None = None) -> bool:
+  """AP1 Model S and Model X. Off only when the file (or `stored`) says 0/false/off. Missing, empty, unreadable, or any other
+  text = on."""
+  from openpilot.selfdrive.car.tesla.values import CAR
+  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+    return False
+  if stored is None:
+    try:
+      stored = _ap1_tip_round_path.read_text(encoding="utf-8", errors="replace") if _ap1_tip_round_path.is_file() else ""
+    except OSError:
+      stored = ""
+  return _as_text(stored).lower() not in ("0", "false", "off")
+
+
+def set_ap1_tip_round(enabled: bool, path: Path | None = None) -> None:
+  """Write the file-backed AP1TipRoundSet preference (the Stalk Controls row)."""
+  target = path if path is not None else _ap1_tip_round_path
+  target.parent.mkdir(parents=True, exist_ok=True)
+  target.write_text("1" if enabled else "0")
+
+
+# Old AP1 Model X openpilot longitudinal file (AP1XOpenpilotLong), retired: the car no longer reads it. The AP1 Model X uses the
+# same single setting as the Model S, DisableOpenpilotLongitudinal (default off, so openpilot long is on; interface.py). A saved
+# 0/false/off here from an older build is carried over to Disable on at start and the file is then removed
+# (openpilot/common/bogpilot_ap1_profile.py merge_ap1x_long_into_disable). These helpers stay only for that carry over, the hidden
+# legacy row and old settings backups.
+AP1X_OP_LONG_PATH = IC_INTEGRATION_DIR / "AP1XOpenpilotLong"
+_ap1x_op_long_path = AP1X_OP_LONG_PATH
+AP1X_OP_LONG_DEFAULT = True
+AP1X_OP_LONG_OFF = ("0", "false", "off")
+
+
+def ap1x_op_long(fingerprint: str | None, stored: str | bytes | None = None) -> bool:
+  """AP1 Model X only. On unless the file (or `stored`) says 0/false/off. Every other car is off."""
+  from openpilot.selfdrive.car.tesla.values import CAR
+  if fingerprint != CAR.TESLA_AP1_MODELX:
+    return False
+  if stored is None:
+    try:
+      stored = _ap1x_op_long_path.read_text(encoding="utf-8", errors="replace") if _ap1x_op_long_path.is_file() else ""
+    except OSError:
+      stored = ""
+  return _as_text(stored).lower() not in AP1X_OP_LONG_OFF
+
+
+def set_ap1x_op_long(enabled: bool, path: Path | None = None) -> None:
+  """Write the file-backed AP1XOpenpilotLong preference (the Vehicle row)."""
+  target = path if path is not None else _ap1x_op_long_path
+  target.parent.mkdir(parents=True, exist_ok=True)
+  target.write_text("1" if enabled else "0")

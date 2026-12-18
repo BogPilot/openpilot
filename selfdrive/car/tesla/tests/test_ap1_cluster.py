@@ -488,7 +488,7 @@ def test_cluster_frames_only_append_to_ap1_can_sends(tesla_modules):
       extra = [m for m in a if m[0] in c.CLUSTER_ADDRS]
       rest = [m for m in a if m[0] not in c.CLUSTER_ADDRS]
       assert rest == b
-      assert all(m[3] == 0 and len(m[2]) == 8 for m in extra)
+      assert all(m[2] == 0 and len(m[1]) == 8 for m in extra)
       saw_cluster |= bool(extra)
     assert saw_cluster is enabled
 
@@ -686,7 +686,7 @@ def test_carcontroller_uses_model_path_when_engaged(tesla_modules, monkeypatch):
   _, can = ctl.update(CC, CS, 0, None)
   lanes = [m for m in can if m[0] == 0x239]
   assert len(lanes) == 1
-  v = c.unpack(0x239, lanes[0][2])
+  v = c.unpack(0x239, lanes[0][1])
   assert v["DAS_virtualLaneC0"] == pytest.approx(0.0, abs=0.035)
   assert v["DAS_virtualLaneC2"] == pytest.approx(-0.001, abs=2e-05)
   assert v["DAS_virtualLaneViewRange"] == 55

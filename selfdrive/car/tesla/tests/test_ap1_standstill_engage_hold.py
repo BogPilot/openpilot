@@ -1,4 +1,4 @@
-"""Standstill engage hold (route 000000a5 20:44:44.2 ET brake pedal thunk after engage)."""
+"""Standstill engage hold (logged drive: brake pedal thunk after engage)."""
 from openpilot.selfdrive.car.tesla.long_smooth import (Ap1AccelSmoother, AP1_STANDSTILL_ENGAGE_ACCEL,
                                                        AP1_STANDSTILL_ENGAGE_V)
 
@@ -27,12 +27,12 @@ def test_route_a5_standstill_engage_holds_standby_level():
   i_pass = next(i for i, a in enumerate(ramp) if a <= AP1_STANDSTILL_ENGAGE_ACCEL) + 5
   assert all(o == AP1_STANDSTILL_ENGAGE_ACCEL for o in out[5:i_pass])
   # After the ramp passes the hold level the request is the ramp again.
-  assert all(abs(o - max(a, -2.0)) < 1e-9 for o, a in zip(out[i_pass:], ramp[i_pass - 5:]))
+  assert all(abs(o - max(a, -2.0)) < 1e-9 for o, a in zip(out[i_pass:], ramp[i_pass - 5:], strict=False))
   assert min(out) >= -2.0
 
 
 def test_green_light_engage_at_standstill_unchanged():
-  # Route 000000a0 19:53:36.9 ET: standstill engage straight into a launch (+0.51).
+  # Logged drive: standstill engage straight into a launch (+0.51).
   frames = [(0.0, False, False)] * 3 + [(0.51, True, False)] + [(0.51 + 0.01 * i, True, False) for i in range(20)]
   out = run(frames)
   assert out[3:] == [f[0] for f in frames[3:]]

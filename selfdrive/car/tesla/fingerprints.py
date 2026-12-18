@@ -1,32 +1,29 @@
+"""AP1 fingerprint / FW tables.
+
+Sourcing order when fingerprint data conflicts (BogPilot rule):
+  1. Ours (BogPilot chassis signature + CarModel / ForceFingerprint)
+  2. Tinkla / earlytesla (CAN maps; they never published AP1 FW_VERSIONS rows)
+  3. NotAutopilot (fingerprint data: contrast / fill gaps only)
+
+Pre-AP: every Pre-AP CAN ID, length and signal layout matches BogPilot 0.9.7
+(opendbc/tesla_can.dbc @ 026cfb3), Tinkla / BogGyver or NotAutopilot; the Comma Pedal
+frames follow Tinkla. Tinkla Autosteer lockout is not ported. AP2/Raven FW live outside
+this brand (see bogpilot-tesla 026cfb3 selfdrive/car/tesla/fingerprints.py).
+
+AP1 Model S and Model X have no FW_VERSIONS rows (Tinkla published no Model X FW).
+This brand sends no UDS request of its own, so a row here could never match: the live
+responses carry the upstream tesla brand. The one Model X EPS part number seen on a real
+car (modelx_observed_data.MODELX_EPS_FW) is read from the live carFw by
+modelx_fingerprint.fw_says_x instead.
+Selection is detect_ap1_candidate in car_helpers.get_car, not FW:
+  - CarModel / ForceFingerprint fallback in get_car, or
+  - Model X marker or EPS firmware match, or the Model S chassis signature when neither is present.
+"""
 from cereal import car
-from openpilot.selfdrive.car.tesla.values import CAR
+CarParams = car.CarParams
+CarState = car.CarState
+from openpilot.selfdrive.car.tesla.values import CAR  # noqa: F401
 
-Ecu = car.CarParams.Ecu
+Ecu = CarParams.Ecu
 
-FW_VERSIONS = {
-  CAR.TESLA_AP2_MODELS: {
-    (Ecu.adas, 0x649, None): [
-      b'\x01\x00\x8b\x07\x01\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x11',
-    ],
-    (Ecu.electricBrakeBooster, 0x64d, None): [
-      b'1037123-00-A',
-    ],
-    (Ecu.fwdRadar, 0x671, None): [
-      b'\x01\x00W\x00\x00\x00\x07\x00\x00\x00\x00\x08\x01\x00\x00\x00\x07\xff\xfe',
-    ],
-    (Ecu.eps, 0x730, None): [
-      b'\x10#\x01',
-    ],
-  },
-  CAR.TESLA_MODELS_RAVEN: {
-    (Ecu.electricBrakeBooster, 0x64d, None): [
-      b'1037123-00-A',
-    ],
-    (Ecu.fwdRadar, 0x671, None): [
-      b'\x01\x00\x99\x02\x01\x00\x10\x00\x00AP8.3.03\x00\x10',
-    ],
-    (Ecu.eps, 0x730, None): [
-      b'SX_0.0.0 (99),SR013.7',
-    ],
-  },
-}
+FW_VERSIONS: dict = {}

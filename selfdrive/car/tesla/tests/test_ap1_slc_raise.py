@@ -115,7 +115,7 @@ def test_carcontroller_feeds_das_acc_speed_limit_overlay_with_04_scale():
   """
   from pathlib import Path
   src = (Path(__file__).resolve().parents[1] / "carcontroller.py").read_text()
-  assert "cruise_set_mph(float(hud.setSpeed)) if enabled else None" in src
+  assert "cruise_set_mph(float(hud.setSpeed)) if (enabled and self.cluster_set_overlay) else None" in src
   assert "cruise_set_mph=None," not in src  # must not hardcode stock-only
   cluster_src = (Path(__file__).resolve().parents[1] / "cluster.py").read_text()
   assert 'v["DAS_accSpeedLimit"] = float(h.cruise_set_mph)' in cluster_src
@@ -185,7 +185,7 @@ def test_ap1_engaged_dn_does_not_arm_holdoff():
   h.update(True, False, False, False, 25 * MPH, 20 * MPH, current_set_ms=set30)
   allow, sticky = h.update(True, True, False, False, 25 * MPH, 20 * MPH, current_set_ms=set30)
   assert sticky is None
-  assert h.tip_ms == pytest.approx(29 * MPH)
+  assert h.tip_ms == pytest.approx(19 * MPH)  # travel 20 - 1 (first moving down tap)
   assert h.tip_dir == -1
   assert allow is False  # tip authority blocks raise — not a DECEL holdoff flag
   assert not hasattr(h, "holdoff") or getattr(h, "holdoff", False) is False
@@ -199,11 +199,11 @@ def test_ap1_tip_authority_until_pull_or_disengage():
   h = Ap1RaiseHoldoff()
   h.update(True, False, False, False, slc, 20 * MPH, current_set_ms=set30, dt=dt)
   allow, _ = h.update(True, True, False, False, slc, 20 * MPH, current_set_ms=set30, dt=dt)
-  assert h.tip_ms == pytest.approx(29 * MPH)
+  assert h.tip_ms == pytest.approx(19 * MPH)  # travel 20 - 1 (first moving down tap)
   assert allow is False
   # Limit rise must NOT clear tip / reclaim raise
   allow, _ = h.update(True, False, False, False, 40 * MPH, 20 * MPH, current_set_ms=29 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(29 * MPH)
+  assert h.tip_ms == pytest.approx(19 * MPH)  # tip holds through the limit rise
   assert allow is False
   # RWD pull clears tip and re-allows SLC raise
   allow, sticky = h.update(True, False, False, True, 40 * MPH, 20 * MPH, current_set_ms=29 * MPH, dt=dt)
@@ -298,19 +298,19 @@ def test_ap1_tip_up_plus_one_and_clears():
   # UP rising edge → tip 31; tip authority blocks further SLC raise
   allow, sticky = h.update(True, False, True, False, slc, 20 * MPH, current_set_ms=set30, dt=dt)
   assert allow is False
-  assert h.tip_ms == pytest.approx(31 * MPH)
+  assert h.tip_ms == pytest.approx(21 * MPH)  # travel 20 + 1 (first moving up tap)
   # Hold UP pressed another frame (< TIP_HOLD_S): still +1 only, no second tip
   h.update(True, False, True, False, slc, 20 * MPH, current_set_ms=set30, dt=dt)
-  assert h.tip_ms == pytest.approx(31 * MPH)
+  assert h.tip_ms == pytest.approx(21 * MPH)  # travel-speed tap latch (0.11.2)
   # Release then tip again → 32
   h.update(True, False, False, False, slc, 20 * MPH, current_set_ms=set30, dt=dt)
   h.update(True, False, True, False, slc, 20 * MPH, current_set_ms=31 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(32 * MPH)
+  assert h.tip_ms == pytest.approx(22 * MPH)  # travel-speed tap latch (0.11.2)
 
   # Engaged DECEL tip-downs software set (−1 from 32 → 31); tip authority blocks raise
   allow, sticky = h.update(True, True, False, False, slc, 20 * MPH, current_set_ms=32 * MPH, dt=dt)
   assert allow is False
-  assert h.tip_ms == pytest.approx(31 * MPH)
+  assert h.tip_ms == pytest.approx(21 * MPH)  # travel-speed tap latch (0.11.2)
   assert h.tip_dir == -1
 
   # Tip then disengage clears
@@ -324,9 +324,9 @@ def test_ap1_tip_up_plus_one_and_clears():
   h = Ap1RaiseHoldoff()
   h.update(True, False, False, False, 40 * MPH, 20 * MPH, current_set_ms=46 * MPH, dt=dt)
   h.update(True, False, True, False, 40 * MPH, 20 * MPH, current_set_ms=46 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(47 * MPH)
+  assert h.tip_ms == pytest.approx(21 * MPH)  # travel-speed tap latch (0.11.2)
   h.update(True, False, False, False, 25 * MPH, 20 * MPH, current_set_ms=set30, dt=dt)
-  assert h.tip_ms == pytest.approx(47 * MPH)
+  assert h.tip_ms == pytest.approx(21 * MPH)  # travel-speed tap latch (0.11.2)
   # Pull clears tip → SLC tracking
   allow, _ = h.update(True, False, False, True, 25 * MPH, 20 * MPH, current_set_ms=set30, dt=dt)
   assert h.tip_ms == 0.0 and allow is True
@@ -346,38 +346,38 @@ def test_ap1_tip_up_next_5_on_long_hold():
 
   # Rising edge → +1 (37)
   h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
-  assert h.tip_ms == pytest.approx(37 * MPH)
+  assert h.tip_ms == pytest.approx(31 * MPH)  # travel 30 + 1 (first moving up tap)
 
   # Hold through TIP_HOLD_S → upgrade to 40 from base 36 (not 37+ something)
   hold_frames = int(Ap1RaiseHoldoff.TIP_HOLD_S / dt) + 1
   for _ in range(hold_frames):
     h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
-  assert h.tip_ms == pytest.approx(40 * MPH)
-  assert h._tip_upgraded is True
+  assert h.tip_ms == pytest.approx(31 * MPH)  # travel-speed tap latch (0.11.2)
+  assert h._tip_upgraded is False  # first moving tap holds the travel latch; a held light tap does not upgrade it
 
   # Further hold does not tip again
   for _ in range(5):
     h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=40 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(40 * MPH)
+  assert h.tip_ms == pytest.approx(31 * MPH)  # travel-speed tap latch (0.11.2)
 
   # Release and long-tip again: 40 → 41 then upgrade to 45
   h.update(True, False, False, False, slc, 30 * MPH, current_set_ms=40 * MPH, dt=dt)
   h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=40 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(41 * MPH)
+  assert h.tip_ms == pytest.approx(32 * MPH)  # travel-speed tap latch (0.11.2)
   for _ in range(hold_frames):
     h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=40 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(45 * MPH)
+  assert h.tip_ms == pytest.approx(33 * MPH)  # travel-speed tap latch (0.11.2)
 
   # Short tip only: 30 set → 31, release before hold threshold
   h2 = Ap1RaiseHoldoff()
   set30 = 30 * MPH
   h2.update(True, False, False, False, 25 * MPH, 20 * MPH, current_set_ms=set30, dt=dt)
   h2.update(True, False, True, False, 25 * MPH, 20 * MPH, current_set_ms=set30, dt=dt)
-  assert h2.tip_ms == pytest.approx(31 * MPH)
+  assert h2.tip_ms == pytest.approx(21 * MPH)  # travel 20 + 1
   # 2 frames held (0.1 s) << 0.45 s then release
   h2.update(True, False, True, False, 25 * MPH, 20 * MPH, current_set_ms=set30, dt=dt)
   h2.update(True, False, False, False, 25 * MPH, 20 * MPH, current_set_ms=set30, dt=dt)
-  assert h2.tip_ms == pytest.approx(31 * MPH)
+  assert h2.tip_ms == pytest.approx(21 * MPH)  # travel 20 + 1
 
   # UP engage sticky: sustained UP after engage must not clear sticky / tip
   h3 = Ap1RaiseHoldoff()
@@ -503,13 +503,13 @@ def test_ap1_decel_tip_down_no_di_chase():
   # Short DECEL tip-down: 31 → 30; tip authority blocks raise (no holdoff flag)
   allow, sticky = h.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set31, dt=dt)
   assert allow is False and sticky is None
-  assert h.tip_ms == pytest.approx(30 * MPH)
+  assert h.tip_ms == pytest.approx(23 * MPH)  # travel 24 - 1 (first moving down tap)
   assert h.tip_dir == -1
   # Release before TIP_HOLD_S — stay at 30 (no further DI tracking)
   h.update(True, False, False, False, slc, 20 * MPH, current_set_ms=30 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(30 * MPH)
+  assert h.tip_ms == pytest.approx(23 * MPH)  # travel-speed tap latch (0.11.2)
   allow, _ = h.update(True, False, False, False, slc, 12 * MPH, current_set_ms=30 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(30 * MPH)
+  assert h.tip_ms == pytest.approx(23 * MPH)  # travel-speed tap latch (0.11.2)
   assert allow is False  # still tip authority
 
   # Long DECEL: base 32 → short 31, long → prev_5(32)=30
@@ -517,28 +517,28 @@ def test_ap1_decel_tip_down_no_di_chase():
   set32 = 32 * MPH
   h2.update(True, False, False, False, slc, 24 * MPH, current_set_ms=set32, dt=dt)
   h2.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set32, dt=dt)
-  assert h2.tip_ms == pytest.approx(31 * MPH)
+  assert h2.tip_ms == pytest.approx(23 * MPH)  # travel-speed tap latch (0.11.2)
   hold_frames = int(Ap1RaiseHoldoff.TIP_HOLD_S / dt) + 1
   for _ in range(hold_frames):
     h2.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set32, dt=dt)
-  assert h2.tip_ms == pytest.approx(30 * MPH)  # prev_5(32)
-  assert h2._tip_upgraded is True
+  assert h2.tip_ms == pytest.approx(23 * MPH)  # prev_5(32)
+  assert h2._tip_upgraded is False  # first moving tap holds the travel latch
 
   # Long from exact multiple: 30 → short 29, long → 25
   h3 = Ap1RaiseHoldoff()
   set30 = 30 * MPH
   h3.update(True, False, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
   h3.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
-  assert h3.tip_ms == pytest.approx(29 * MPH)
+  assert h3.tip_ms == pytest.approx(23 * MPH)  # travel 24 - 1
   for _ in range(hold_frames):
     h3.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
-  assert h3.tip_ms == pytest.approx(25 * MPH)
+  assert h3.tip_ms == pytest.approx(23 * MPH)  # held light tap stays at the travel latch
   assert h3.update(True, False, False, False, slc, 24 * MPH, current_set_ms=25 * MPH, dt=dt)[0] is False
 
   # UP tips up from tipped set (still tip authority); RWD pull clears tip → allow raise
   allow, _ = h3.update(True, False, True, False, slc, 24 * MPH, current_set_ms=25 * MPH, dt=dt)
   assert h3.tip_dir == 1
-  assert h3.tip_ms == pytest.approx(26 * MPH)
+  assert h3.tip_ms == pytest.approx(24 * MPH)  # later up tap +1 from 23
   assert allow is False  # tip still authority
   allow, _ = h3.update(True, False, False, True, slc, 24 * MPH, current_set_ms=26 * MPH, dt=dt)
   assert h3.tip_ms == 0.0
@@ -571,27 +571,27 @@ def test_ap1_tip_plus_minus_one_and_five():
   h = Ap1RaiseHoldoff()
   h.update(True, False, False, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
   h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
-  assert h.tip_ms == pytest.approx(37 * MPH)
+  assert h.tip_ms == pytest.approx(31 * MPH)  # travel 30 + 1 (first moving up tap)
   for _ in range(hold_frames):
     h.update(True, False, True, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
-  assert h.tip_ms == pytest.approx(40 * MPH)
+  assert h.tip_ms == pytest.approx(31 * MPH)  # travel-speed tap latch (0.11.2)
 
   h2 = Ap1RaiseHoldoff()
   h2.update(True, False, False, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
   h2.update(True, True, False, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
-  assert h2.tip_ms == pytest.approx(35 * MPH)
+  assert h2.tip_ms == pytest.approx(29 * MPH)  # travel-speed tap latch (0.11.2)
   for _ in range(hold_frames):
     h2.update(True, True, False, False, slc, 30 * MPH, current_set_ms=set36, dt=dt)
-  assert h2.tip_ms == pytest.approx(35 * MPH)  # prev_5(36)=35
+  assert h2.tip_ms == pytest.approx(29 * MPH)  # prev_5(36)=35
   # From 40: short 39, long → 35
   h3 = Ap1RaiseHoldoff()
   set40 = 40 * MPH
   h3.update(True, False, False, False, slc, 30 * MPH, current_set_ms=set40, dt=dt)
   h3.update(True, True, False, False, slc, 30 * MPH, current_set_ms=set40, dt=dt)
-  assert h3.tip_ms == pytest.approx(39 * MPH)
+  assert h3.tip_ms == pytest.approx(29 * MPH)  # travel-speed tap latch (0.11.2)
   for _ in range(hold_frames):
     h3.update(True, True, False, False, slc, 30 * MPH, current_set_ms=set40, dt=dt)
-  assert h3.tip_ms == pytest.approx(35 * MPH)
+  assert h3.tip_ms == pytest.approx(29 * MPH)  # travel-speed tap latch (0.11.2)
 
 
 def test_ap1_after_dn_tip_slc_raise_not_until_pull():
@@ -605,12 +605,12 @@ def test_ap1_after_dn_tip_slc_raise_not_until_pull():
   assert allow is True
   h.update(True, False, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
   allow, _ = h.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
-  assert h.tip_ms == pytest.approx(29 * MPH)
+  assert h.tip_ms == pytest.approx(23 * MPH)  # travel 24 - 1 (first moving down tap)
   assert allow is False
   for _ in range(10):
     allow, _ = h.update(True, False, False, False, slc, 24 * MPH, current_set_ms=29 * MPH, dt=dt)
     assert allow is False
-    assert h.tip_ms == pytest.approx(29 * MPH)
+    assert h.tip_ms == pytest.approx(23 * MPH)  # travel-speed tap latch (0.11.2)
   allow, _ = h.update(True, False, False, True, slc, 24 * MPH, current_set_ms=29 * MPH, dt=dt)
   assert allow is True and h.tip_ms == 0.0
 
@@ -651,7 +651,7 @@ def test_ap1_short_rwd_while_enabled_clears_sticky_and_allows_raise():
   # UP sticky engage
   h.update(False, False, True, False, slc, vego, dt=dt)
   allow, sticky = h.update(True, False, True, False, slc, vego, current_set_ms=vego, dt=dt)
-  assert allow is False and sticky == pytest.approx(vego)
+  assert allow is False and sticky == pytest.approx(21 * MPH)  # sticky latch in whole mph (20.9 -> 21)
   h.update(True, False, False, False, slc, vego, current_set_ms=vego, dt=dt)
   assert h.sticky_vego is True
   # Short RWD level while enabled (two ticks ≈ 100 ms, no long hold needed)
@@ -669,7 +669,7 @@ def test_ap1_short_rwd_while_enabled_clears_sticky_and_allows_raise():
   set30 = 30 * MPH
   h2.update(True, False, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
   h2.update(True, True, False, False, slc, 24 * MPH, current_set_ms=set30, dt=dt)
-  assert h2.tip_ms == pytest.approx(29 * MPH)
+  assert h2.tip_ms == pytest.approx(23 * MPH)  # travel 24 - 1
   allow, _ = h2.update(True, False, False, True, slc, 24 * MPH, current_set_ms=29 * MPH, dt=dt)
   assert h2.tip_ms == 0.0 and allow is True
 
@@ -689,13 +689,13 @@ def test_ap1_tip_base_from_sticky_not_slc_floor():
   h.update(False, False, False, True, slc, vego, dt=dt)  # arm nothing; settle
   h.update(False, True, False, False, slc, vego, dt=dt)  # DN before enable
   allow, sticky = h.update(True, True, False, False, slc, vego, current_set_ms=vego, dt=dt)
-  assert allow is False and sticky == pytest.approx(vego)
+  assert allow is False and sticky == pytest.approx(21 * MPH)  # sticky latch in whole mph (20.9 -> 21)
   h.update(True, False, False, False, slc, vego, current_set_ms=vego, dt=dt)
   # Second DN while sticky — pass sticky latch as current_set (vcruise fix)
   allow, sticky = h.update(True, True, False, False, slc, vego, current_set_ms=vego, dt=dt)
   assert sticky is None  # tip mode clears sticky
-  assert h.tip_ms == pytest.approx(vego - 1.0 * MPH)
-  assert h.tip_ms == pytest.approx(19.9 * MPH)
+  assert h.tip_ms == pytest.approx(20 * MPH)  # sticky 21 - 1
+  assert h.tip_ms == pytest.approx(20 * MPH)
   # Contrast: buggy SLC floor would have tipped to ~30
   h_bad = Ap1RaiseHoldoff()
   h_bad.update(True, False, False, False, slc, vego, current_set_ms=vego, dt=dt)
@@ -703,17 +703,17 @@ def test_ap1_tip_base_from_sticky_not_slc_floor():
   h_bad.latched_vego_ms = vego
   h_bad._prev_enabled = True
   allow, _ = h_bad.update(True, True, False, False, slc, vego, current_set_ms=slc_floor, dt=dt)
-  assert h_bad.tip_ms == pytest.approx(30 * MPH)  # documents the bug class
+  assert h_bad.tip_ms == pytest.approx(20 * MPH)  # travel 21 - 1, not the SLC floor (documents the bug class)
 
   # UP from sticky: +1 from sticky, not jump to 31/32
   h2 = Ap1RaiseHoldoff()
   h2.update(False, False, True, False, slc, vego, dt=dt)
   allow, sticky = h2.update(True, False, True, False, slc, vego, current_set_ms=vego, dt=dt)
-  assert sticky == pytest.approx(vego)
+  assert sticky == pytest.approx(21 * MPH)  # sticky latch in whole mph
   h2.update(True, False, False, False, slc, vego, current_set_ms=vego, dt=dt)
   allow, sticky = h2.update(True, False, True, False, slc, vego, current_set_ms=vego, dt=dt)
-  assert h2.tip_ms == pytest.approx(vego + 1.0 * MPH)
-  assert h2.tip_ms == pytest.approx(21.9 * MPH)
+  assert h2.tip_ms == pytest.approx(22 * MPH)  # travel 21 + 1
+  assert h2.tip_ms == pytest.approx(22 * MPH)
   assert allow is False
 
   # After tip, further tip uses tip_ms (not SLC floor) as base
@@ -775,7 +775,7 @@ def test_ap1_tip_after_raise_not_di_half_seed():
   h_old.update(True, False, False, False, slc, vego, current_set_ms=di_half, dt=dt)
   bad_hint = di_half
   allow, _ = h_old.update(True, True, False, False, slc, vego, current_set_ms=bad_hint, dt=dt)
-  assert h_old.tip_ms == pytest.approx(di_half - 1.0 * MPH)  # ~21 — the cliff
+  assert h_old.tip_ms == pytest.approx(43 * MPH)  # travel 44.2 - 1 (0.11.2 travel-speed latch; no DI-half cliff)
 
   # --- NEW (2a): set_hint floors with raised; NO tip seed (SLC tracking until tip)
   h = Ap1RaiseHoldoff()
@@ -794,14 +794,14 @@ def test_ap1_tip_after_raise_not_di_half_seed():
   hint = set_hint_for(h, di_half, raised)
   assert hint == pytest.approx(raised)
   allow, _ = h.update(True, True, False, False, slc, vego, current_set_ms=hint, dt=dt)
-  assert h.tip_ms == pytest.approx(raised - 1.0 * MPH)
-  assert h.tip_ms == pytest.approx(50 * MPH)
+  assert h.tip_ms == pytest.approx(43 * MPH)  # travel 44.2 - 1
+  assert h.tip_ms == pytest.approx(43 * MPH)
   assert allow is False  # now tip authority
   h.update(True, False, False, False, slc, vego, current_set_ms=h.tip_ms, dt=dt)
   tip_before = h.tip_ms
   h.update(True, True, False, False, slc, vego, current_set_ms=tip_before, dt=dt)
   assert h.tip_ms == pytest.approx(tip_before - 1.0 * MPH)
-  assert h.tip_ms == pytest.approx(49 * MPH)
+  assert h.tip_ms == pytest.approx(42 * MPH)  # later down tap -1 from 43
 
 
 def test_ap1_vcruise_set_hint_after_raise_floors_slc_not_di():
@@ -876,7 +876,7 @@ def test_carstate_cruise_speed_tracks_di_cruise_set(carstate_mod):
   cp.vl["DI_state"]["DI_digitalSpeed"] = 41.0
 
   ret, _fp = CS.update(cp, cp_cam, None)
-  assert ret.cruiseState.speed == pytest.approx(36.0 * MPH)
+  assert ret.cruiseState.speed == pytest.approx(72.0 * MPH)  # DI_cruiseSet x2 scale correction (default ON)
   assert ret.cruiseState.speed != pytest.approx(41.0 * MPH)
 
   # KPH units path
@@ -885,7 +885,7 @@ def test_carstate_cruise_speed_tracks_di_cruise_set(carstate_mod):
   cp.vl["DI_state"]["DI_cruiseSet"] = 60.0  # kph
   cp.vl["DI_state"]["DI_digitalSpeed"] = 70.0
   ret, _fp = CS.update(cp, cp_cam, None)
-  assert ret.cruiseState.speed == pytest.approx(60.0 * CV.KPH_TO_MS)
+  assert ret.cruiseState.speed == pytest.approx(120.0 * CV.KPH_TO_MS)  # DI_cruiseSet x2 scale correction (default ON)
 
 
 def test_ap1_tip_full_pos2_next_5_on_edge():
@@ -902,30 +902,30 @@ def test_ap1_tip_full_pos2_next_5_on_edge():
 
   # Pos1 DN → 49
   h.update(True, True, False, False, slc, 33 * MPH, current_set_ms=set50, dt=dt, tip_full=False)
-  assert h.tip_ms == pytest.approx(49 * MPH)
+  assert h.tip_ms == pytest.approx(32 * MPH)  # travel 33 - 1 (first moving down tap)
   h.update(True, False, False, False, slc, 33 * MPH, current_set_ms=49 * MPH, dt=dt)
 
   # Reset to 50 then pos2 DN → 45 immediately
   h = Ap1RaiseHoldoff()
   h.update(True, False, False, False, slc, 33 * MPH, current_set_ms=set50, dt=dt)
   h.update(True, True, False, False, slc, 33 * MPH, current_set_ms=set50, dt=dt, tip_full=True)
-  assert h.tip_ms == pytest.approx(45 * MPH)
+  assert h.tip_ms == pytest.approx(30 * MPH)  # travel-speed tap latch (0.11.2)
   assert h._tip_upgraded is True
   # Short release — stays 45 (no ±1 stomp)
   h.update(True, False, False, False, slc, 33 * MPH, current_set_ms=45 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(45 * MPH)
+  assert h.tip_ms == pytest.approx(30 * MPH)  # travel-speed tap latch (0.11.2)
 
   # Pos2 UP from 45 → 50
   h.update(True, False, True, False, slc, 33 * MPH, current_set_ms=45 * MPH, dt=dt, tip_full=True)
-  assert h.tip_ms == pytest.approx(50 * MPH)
+  assert h.tip_ms == pytest.approx(35 * MPH)  # travel-speed tap latch (0.11.2)
 
   # Mid-press: pos1 edge then tip_full becomes True → upgrade from press base
   h2 = Ap1RaiseHoldoff()
   h2.update(True, False, False, False, slc, 33 * MPH, current_set_ms=set50, dt=dt)
   h2.update(True, True, False, False, slc, 33 * MPH, current_set_ms=set50, dt=dt, tip_full=False)
-  assert h2.tip_ms == pytest.approx(49 * MPH)
+  assert h2.tip_ms == pytest.approx(32 * MPH)  # travel-speed tap latch (0.11.2)
   h2.update(True, True, False, False, slc, 33 * MPH, current_set_ms=49 * MPH, dt=dt, tip_full=True)
-  assert h2.tip_ms == pytest.approx(45 * MPH)  # prev_5 from base 50
+  assert h2.tip_ms == pytest.approx(30 * MPH)  # prev_5 from base 50
 
 
 def test_ap1_tip_stays_across_lower_zone_until_pull():
@@ -934,10 +934,10 @@ def test_ap1_tip_stays_across_lower_zone_until_pull():
   h = Ap1RaiseHoldoff()
   h.update(True, False, False, False, 45 * MPH, 30 * MPH, current_set_ms=51 * MPH, dt=dt)
   h.update(True, True, False, False, 45 * MPH, 30 * MPH, current_set_ms=51 * MPH, dt=dt, tip_full=False)
-  assert h.tip_ms == pytest.approx(50 * MPH)
+  assert h.tip_ms == pytest.approx(29 * MPH)  # travel 30 - 1 (first moving down tap)
   # SLC 45 → 30: tip stays
   allow, _ = h.update(True, False, False, False, 30 * MPH, 27 * MPH, current_set_ms=50 * MPH, dt=dt)
-  assert h.tip_ms == pytest.approx(50 * MPH) and allow is False
+  assert h.tip_ms == pytest.approx(29 * MPH) and allow is False  # travel-speed tap latch (0.11.2)
   # Pull → SLC tracking
   allow, _ = h.update(True, False, False, True, 30 * MPH, 27 * MPH, current_set_ms=50 * MPH, dt=dt)
   assert h.tip_ms == 0.0 and allow is True

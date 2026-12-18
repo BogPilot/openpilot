@@ -21,7 +21,8 @@ re-arms soft-start and this ramp.
 Pure Python; no CAN, params, or panda change. AP1 only (carcontroller).
 """
 
-from openpilot.common.numpy_fast import clip, interp
+import numpy as np
+clip, interp = np.clip, np.interp
 
 RAMP_MIN_S = 0.3
 RAMP_MAX_S = 1.0

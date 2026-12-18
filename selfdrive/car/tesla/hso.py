@@ -13,11 +13,14 @@ levels 0, 1 and 3 only (never 2), so a >= 2 steeringPressed only fired on the
 brief level 3 peaks and the border stayed green while the driver steered.
 
 The 50-frame numb period and the 15 degree handoff in HSO_module.py are
-not applied. Resume waits for Ap1DriverYield: hands back at level 0 for
+not applied. Resume waits for Ap1DriverYield: hands back at level 1 or 0
+(below the pause level) with low torque and low wheel rate for
 AP1_RESUME_HOLD_S, then the measured-angle soft-start, if cruise is still
 enabled and EPAS is not EAC_FAULT. Code 6 and a latched
 code 3 do not block that resume. Any other non-idle name stays a steer warning.
 """
+
+from openpilot.selfdrive.car.tesla.override import SIGNAL_HANDS, SIGNAL_NONE
 
 # selfdrive/car/tesla/carstate.py: load_float_param("TinklaHandsOnLevel", 2.0)
 AP1_HANDS_ON_LEVEL = 2
@@ -26,14 +29,19 @@ AP1_HANDS_ON_LEVEL = 2
 AP1_DRIVER_INPUT_LEVEL = 1
 
 # Resume hold after a hands pause. Once hands reach AP1_HANDS_ON_LEVEL while
-# engaged, 0x488 stays type NONE until EPAS has reported level 0 (no driver
-# torque at all) for this long; any level >= 1 restarts it. In logged AP1
-# drives 9 of 14 level 3 overrides dropped to 1 first and reached 0 up to
+# engaged, 0x488 stays type NONE until EPAS has reported level 1 or 0 (below
+# the pause level) with low torque and wheel rate for this long; level >= 2
+# restarts it (override.QUIET_HANDS_MAX_LEVEL). Earlier builds required
+# level 0. In logged AP1 drives 9 of 14 level 3 overrides dropped to 1 first and reached 0 up to
 # 2.9 s later. After reaching 0 the driver came back within 0.24-0.56 s in
 # 9 of 10 re-presses (next 1.0 s, then >= 2 s). Builds used 0.8 s then 0.5 s
 # (Tinkla's HSO numb period is 50 frames = 0.5 s); shortened to 0.3 s.
 # Lateral then resumes through the 300 ms measured-angle soft-start
 # (AP1_ENGAGE_SOFT_START_FRAMES).
+# The hold also restarts on driver torque >= 1.0 Nm or wheel rate >= 30 deg/s (override.QUIET_*),
+# so a driver still leaning on the wheel with the hands flag at 0 does not get the command back, and
+# it waits for the EPAS gate (epas_gate.py) to see a clean EPAS state. Pre-AP then blends in with
+# the same smoothstep ramp (engage_ramp.py).
 AP1_RESUME_HOLD_S = 0.3
 # CarController runs at 100 Hz (DT_CTRL).
 AP1_CONTROL_HZ = 100
@@ -60,35 +68,48 @@ def ap1_driver_input(hands_on_level):
 class Ap1DriverYield:
   """Engaged-only hands pause with a resume hold. One update per CarController step.
 
-  Enters at hands_on_level >= AP1_HANDS_ON_LEVEL while enabled. Stays active
-  until hands_on_level has been 0 for AP1_RESUME_HOLD_FRAMES in a row; a level
-  1 or higher restarts the count. Not enabled clears it at once, so disengage
-  and re-engage are not delayed. `resumed` is true only on the step the hold
-  ends, so CarController can restart the measured-angle soft-start.
+  Enters at hands_on_level >= AP1_HANDS_ON_LEVEL while enabled, or when the
+  independent detector (override.DriverOverrideDetector) reports a signal; the
+  first signal of a pause is kept in `signal`. Stays active until the driver has
+  been quiet for AP1_RESUME_HOLD_FRAMES in a row: by default hands_on_level below
+  the pause level, or the detector's `quiet` (hands 1 or 0, low torque, low wheel
+  rate) when it is passed. Both controllers pass the detector's `quiet`.
+  Any driver input restarts the count. Not enabled clears it at once, so
+  disengage and re-engage are not delayed. `resumed` is true only on the step
+  the hold ends, so CarController can restart the measured-angle soft-start.
   """
 
   def __init__(self):
     self.active = False
     self.quiet_frames = 0
     self.resumed = False
+    self.signal = SIGNAL_NONE
 
-  def update(self, enabled, hands_on_level):
+  def update(self, enabled, hands_on_level, override_signal=SIGNAL_NONE, quiet=None):
     self.resumed = False
     if not enabled:
       self.active = False
       self.quiet_frames = 0
+      self.signal = SIGNAL_NONE
       return False
-    if ap1_steering_pressed(hands_on_level):
+    if quiet is None:
+      # No detector: the hands flag alone, below the pause level (override.QUIET_HANDS_MAX_LEVEL).
+      quiet = not ap1_steering_pressed(hands_on_level)
+    pressed = ap1_steering_pressed(hands_on_level)
+    if pressed or override_signal != SIGNAL_NONE:
+      if not self.active:
+        self.signal = SIGNAL_HANDS if pressed else override_signal
       self.active = True
       self.quiet_frames = 0
     elif self.active:
-      if ap1_driver_input(hands_on_level):
+      if not quiet:
         self.quiet_frames = 0
       else:
         self.quiet_frames += 1
         if self.quiet_frames >= AP1_RESUME_HOLD_FRAMES:
           self.active = False
           self.quiet_frames = 0
+          self.signal = SIGNAL_NONE
           self.resumed = True
     return self.active
 

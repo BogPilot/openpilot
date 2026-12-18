@@ -1,65 +1,87 @@
-"""Tesla panda safety-param values. No CarParams and no actuation.
+"""Target-base AP1 safety params: stock tesla model, AP1=8, LONG=1, STANDSTILL=16.
 
-TESLA_FLAG_AP1 is bit 3, value 8 (Panda.FLAG_TESLA_AP1). Only CAR.TESLA_AP1_MODELS
-gets that bit, plus TESLA_FLAG_LONGITUDINAL_CONTROL (2) so chassis 0x2b9 can be
-sent. dashcam_only_for_candidate is false only for that candidate. POWERTRAIN is
-not set unless 0x2bf is on the auxiliary powertrain bus. This module does not
-see frogpilot_toggles.
+Matches the panda safety enum on release-tici and release-tizi. No new safety enum ordinal.
+The AP1 bit selects the isolated AP1 implementation; stock Tesla stays unchanged.
 """
 
-from panda import Panda
+from openpilot.selfdrive.car.tesla.values import CAR, TeslaAp1SafetyFlags
 
-from openpilot.selfdrive.car.tesla.values import CANBUS, CAR
-
-# Same bit as panda/board/safety/safety_tesla.h TESLA_FLAG_AP1.
-FLAG_TESLA_AP1 = Panda.FLAG_TESLA_AP1
-
-
-def _has_powertrain_das(fingerprint):
-  """True when 0x2bf (DAS_control) is on the auxiliary powertrain panda bus.
-
-  Same membership test the Tesla interface used before the AP1 flag. Chassis
-  0x2bf does not count. AP1 is not expected to have this bus.
-  """
-  bus = CANBUS.autopilot_powertrain
-  return (bus in fingerprint.keys()) and (0x2bf in fingerprint[bus].keys())
+FLAG_TESLA_AP1 = int(TeslaAp1SafetyFlags.AP1)
+FLAG_TESLA_LONG_CONTROL = int(TeslaAp1SafetyFlags.LONG_CONTROL)
+FLAG_TESLA_AP1_STANDSTILL = int(TeslaAp1SafetyFlags.STANDSTILL)
+FLAG_TESLA_AP1_RIDE_HEIGHT = int(TeslaAp1SafetyFlags.AP1_RIDE_HEIGHT)
+FLAG_TESLA_AP1_RIDE_HEIGHT_DRIVE = int(TeslaAp1SafetyFlags.AP1_RIDE_HEIGHT_DRIVE)
+FLAG_TESLA_AP1_RIDE_HEIGHT_VERY_LOW = int(TeslaAp1SafetyFlags.AP1_RIDE_HEIGHT_VERY_LOW)
 
 
-def flags_for_candidate(candidate, fingerprint, standstill=False):
-  """Safety params for the Tesla safety model.
+def flags_for_candidate(candidate, fingerprint=None, standstill=False, x_long=False, ride_height=False, ride_height_drive=False,
+                        ride_height_very_low=False, s_long=True):
+  """Safety params tuple (one config) for the teslaAp1 safety model.
 
-  AP1 with no 0x2bf is one config: FLAG_TESLA_AP1 | FLAG_TESLA_LONG_CONTROL
-  (8|2 = 10). That is chassis DAS_control at 0x2b9. POWERTRAIN is not set on
-  that config. Raven keeps bit 2 (value 4) and does not get bit 8 or the AP1
-  long bit. AP2 gets neither unless 0x2bf is present. A 0x2bf powertrain
-  fingerprint still adds longitudinal control and a second config with the
-  powertrain bit. That second config also gets bit 8 only for AP1.
-  The openpilot-long param is not decided here. interface.py sees the toggle.
+  s_long is the AP1 Model S openpilot longitudinal (DisableOpenpilotLongitudinal off). It adds LONG_CONTROL, and with standstill
+  also AP1_STANDSTILL. The car interface passes it, so with Disable on the Model S gets the lateral only param 8, the same as the
+  Model X. Default True keeps a direct call identical to before.
+
+  x_long is the AP1 Model X openpilot longitudinal (DisableOpenpilotLongitudinal off). It adds LONG_CONTROL, and with standstill also
+  AP1_STANDSTILL, as on the Model S. Without x_long the X never gets standstill. Default False keeps the Model X lateral-only
+  (flag 8), identical to before.
+  ride_height is Auto Height (AutoHeight on with a Park height other than None at car start, was Lower on Park): adds
+  AP1_RIDE_HEIGHT (1024) on Model S and Model X, which lets the panda pass the 0x308 ride height request in Park. Default False keeps every param identical to before.
+  ride_height_drive is the Drive part of Auto Height (a Drive height other than None): adds AP1_RIDE_HEIGHT_DRIVE (2048) on
+  Model S and Model X, which lets the panda pass the same request in Drive at standstill (only once the panda has that rule). Default False keeps every param identical.
+  ride_height_very_low adds AP1_RIDE_HEIGHT_VERY_LOW (4096) on the Model X only, and only together with the Park or Drive bit: it
+  lets the panda also pass Very Low (0x47). Never on the Model S. Default False keeps every param identical.
   """
   if FLAG_TESLA_AP1 != 8:
     raise RuntimeError("TESLA_FLAG_AP1 must be 8")
-
-  flags = Panda.FLAG_TESLA_RAVEN if candidate == CAR.TESLA_MODELS_RAVEN else 0
+  flags = 0
   if candidate == CAR.TESLA_AP1_MODELS:
+    # Same rule as the Model X below: LONG_CONTROL only with openpilot longitudinal, standstill only together with it.
     flags |= FLAG_TESLA_AP1
-    # Chassis longitudinal is 0x2b9. Do not require 0x2bf. Do not set POWERTRAIN.
-    flags |= Panda.FLAG_TESLA_LONG_CONTROL
-    # Standstill experiment (AP1StandstillEngage, default off): standby 0x2b9.
-    if standstill:
-      flags |= Panda.FLAG_TESLA_AP1_STANDSTILL
-
-  if _has_powertrain_das(fingerprint):
-    flags |= Panda.FLAG_TESLA_LONG_CONTROL
-    return (flags, flags | Panda.FLAG_TESLA_POWERTRAIN)
+    if s_long:
+      flags |= FLAG_TESLA_LONG_CONTROL
+      if standstill:
+        flags |= FLAG_TESLA_AP1_STANDSTILL
+  elif candidate == CAR.TESLA_AP1_MODELX:
+    # Model X is lateral only unless x_long is passed: AP1 chassis safety, LONG_CONTROL only with x_long, and standstill only
+    # together with LONG_CONTROL (same panda rule as the Model S: the standby frame needs both bits).
+    flags |= FLAG_TESLA_AP1
+    if x_long:
+      flags |= FLAG_TESLA_LONG_CONTROL
+      if standstill:
+        flags |= FLAG_TESLA_AP1_STANDSTILL
+  if ride_height and candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+    flags |= FLAG_TESLA_AP1_RIDE_HEIGHT
+  if ride_height_drive and candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+    flags |= FLAG_TESLA_AP1_RIDE_HEIGHT_DRIVE
+  if (ride_height_very_low and candidate == CAR.TESLA_AP1_MODELX
+      and flags & (FLAG_TESLA_AP1_RIDE_HEIGHT | FLAG_TESLA_AP1_RIDE_HEIGHT_DRIVE)):
+    flags |= FLAG_TESLA_AP1_RIDE_HEIGHT_VERY_LOW
   return (flags,)
 
 
-def dashcam_only_for_candidate(candidate):
-  """True unless the candidate is CAR.TESLA_AP1_MODELS.
+FLAG_TESLA_PREAP = int(TeslaAp1SafetyFlags.PREAP)
+FLAG_TESLA_PREAP_PEDAL = int(TeslaAp1SafetyFlags.PREAP_PEDAL)
+FLAG_TESLA_PREAP_RADAR_BEHIND_NOSECONE = int(TeslaAp1SafetyFlags.PREAP_RADAR_BEHIND_NOSECONE)
+FLAG_TESLA_PREAP_RADAR_EMULATION = int(TeslaAp1SafetyFlags.PREAP_RADAR_EMULATION)
 
-  AP1 is an explicit user exception for the Mobileye chassis port, not a
-  Model 3 change. AP2, Raven, and every other candidate stay dashcam-only.
-  This does not by itself set openpilotLongitudinalControl. AP1 chassis long
-  is the interface param, and it does not require 0x2bf.
+
+def flags_for_preap(pedal: bool, radar: bool = False, behind_nosecone: bool = False) -> int:
+  """Safety param for the Pre-AP Model S (SAFETY_TESLA + PREAP, never with the AP1 bit).
+
+  pedal = Comma Pedal longitudinal. radar / behind_nosecone set flags 256 and 128
+  (128 only when both are on). Defaults keep the param identical to PREAP / PREAP|PEDAL.
   """
-  return candidate != CAR.TESLA_AP1_MODELS
+  flags = FLAG_TESLA_PREAP
+  if pedal:
+    flags |= FLAG_TESLA_PREAP_PEDAL
+  if radar:
+    flags |= FLAG_TESLA_PREAP_RADAR_EMULATION
+    if behind_nosecone:
+      flags |= FLAG_TESLA_PREAP_RADAR_BEHIND_NOSECONE
+  return flags
+
+
+def dashcam_only_for_candidate(candidate):
+  """False for Model S AP1, Model X AP1 and the Pre-AP Model S. True for every other candidate."""
+  return candidate not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX, CAR.TESLA_PREAP_MODELS)

@@ -26,7 +26,7 @@ Counter: openpilot sends stock counter + 1. While substituting, the stock frame
 that would have carried that counter is the one the panda drops, so the
 counter seen on bus 0 stays continuous at the start and end of substitution.
 
-Frames (opendbc/tesla_can.dbc, the DBC this tree loads):
+Frames (opendbc/tesla_ap1_can.dbc, the DBC the AP1 platform loads; DAS_accSpeedLimit factor 0.4):
 
   0x399 AutopilotStatus  (Tinkla's DBC calls it DAS_status), 2 Hz, checksum
   0x389 DAS_status2      2 Hz, checksum
@@ -45,8 +45,7 @@ This does not make the car safe to drive.
 
 import os
 import re
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -127,6 +126,15 @@ MODEL_C2_FIT_M = 50.0
 LINE_USAGE_FUSED = 2
 LINE_USAGE_REJECTED = 0
 
+# Lane reach (engaged DAS_virtualLaneViewRange). The cluster stopped drawing the stock camera's lead vehicle while the
+# lane we sent ended short of it: stopped close behind a truck, openpilot's planned path ends a stop gap short of the lead,
+# and that path length was the view range. While engaged the sent range is therefore never shorter than any of: the
+# planned-path range, the stock camera's own range in the frame being replaced, VIEW_RANGE_FLOOR_M (the constant Tinkla
+# always sent, also the shipped fallback) and the modelV2 lead distance + LEAD_REACH_MARGIN_M. Clipped to the DBC range.
+VIEW_RANGE_FLOOR_M = 50
+LEAD_REACH_MARGIN_M = 10.0
+LEAD_PROB_MIN = 0.5
+
 # DBC DAS_virtualLaneC0..C3 clip ranges (opendbc/tesla_can.dbc).
 C0_RANGE = (-3.5, 3.5)
 C1_RANGE = (-0.2, 0.2)
@@ -145,7 +153,7 @@ class Signal:
 
 def _dbc_path():
   from opendbc import DBC_PATH
-  return os.path.join(DBC_PATH, "tesla_can.dbc")
+  return os.path.join(DBC_PATH, "tesla_ap1_can.dbc")
 
 
 _SG = re.compile(r"^\s*SG_\s+(\w+)\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(([^,]+),([^)]+)\)")
@@ -235,7 +243,7 @@ SIGNALS = load_signals()
 
 @dataclass(frozen=True)
 class ModelPath:
-  """Fitted DAS_lanes poly from modelV2.position (ego frame, y left+)."""
+  """Fitted DAS_lanes poly (DAS frame, y + right, same as modelV2 y)."""
   c0: float
   c1: float
   c2: float
@@ -259,12 +267,18 @@ class HudInputs:
   # When False, ClusterController sends nothing (panda forwards stock).
   ic_integration: bool = True
   # Engaged model path. None => actuator curvature + 50 m fallback.
-  model_path: Optional[ModelPath] = None
+  model_path: ModelPath | None = None
   # OP cruise set in mph for DAS_accSpeedLimit on 0x389. None keeps stock
   # (IC set digit follows DI / Mobileye). DBC factor is 0.4 so OP 30 packs
-  # as dig 30 (route 21 dig=60 was 0.2 packing vs IC 0.4). Used so the dash
+  # as dig 30 (a logged dig=60 was 0.2 packing vs IC 0.4). Used so the dash
   # tracks an SLC raise without fake stalk on 0x45.
-  cruise_set_mph: Optional[float] = None
+  cruise_set_mph: float | None = None
+  # ICLanes (ic_lanes.py): DAS-unit C0..C3 from the near lane lines, sent as is
+  # (no 2^n scale, C0 / C1 kept). None keeps the shipped model_path mapping.
+  lane_poly: ModelPath | None = None
+  # Distance (m) to openpilot's model lead (modelV2.leadsV3[0], prob >= LEAD_PROB_MIN), None without one. Only lengthens
+  # the engaged lane view range (lane_view_range), never the geometry.
+  lead_dist_m: float | None = None
 
 
 def hands_on_state(h):
@@ -306,7 +320,8 @@ def _clip(value, lo_hi):
 def lane_c2(curvature):
   """Tinkla scales the path x^2 coefficient by (1/IC_LANE_SCALE)^2.
 
-  For a path of curvature k, y = k/2 * x^2. Left positive, as in modelV2.
+  For a path of curvature k, y = k/2 * x^2. Same sign as modelV2 y (+ right
+  in the DAS frame, see ic_lanes.py).
   Clipped to DBC DAS_virtualLaneC2 range.
   """
   f = 1.0 / IC_LANE_SCALE
@@ -318,7 +333,7 @@ def clamp_view_range_m(meters):
   return int(round(_clip(meters, (VIEW_RANGE_MIN_M, VIEW_RANGE_MAX_M))))
 
 
-def path_from_model_v2(model_v2) -> Optional[ModelPath]:
+def path_from_model_v2(model_v2) -> ModelPath | None:
   """Fit C2 from modelV2.position x/y (ego frame). C0, C1, C3 stay 0.
 
   Uses the planned-path position polynomial openpilot already publishes.
@@ -328,7 +343,7 @@ def path_from_model_v2(model_v2) -> Optional[ModelPath]:
   can fall back to actuator curvature + 50 m.
 
   Sign: y left-positive matches modelV2 and the actuator-curvature path
-  already shipped (route 0f stock Mobileye c2 agrees with this sign more
+  already shipped (in a logged drive stock Mobileye c2 agrees with this sign more
   often than the negated fit; stock c0 is a different reference and is not
   matched). Lead cars / DAS_object / DAS_telemetry are not read here.
   """
@@ -378,11 +393,50 @@ def path_from_model_v2(model_v2) -> Optional[ModelPath]:
 
 def lanes_path_values(h: HudInputs):
   """C0..C3 and view range for DAS_lanes. Model path or curvature fallback."""
+  if h.lane_poly is not None:
+    p = h.lane_poly
+    return (_clip(p.c0, C0_RANGE), _clip(p.c1, C1_RANGE), _clip(p.c2, C2_RANGE), _clip(p.c3, C3_RANGE),
+            clamp_view_range_m(p.view_range_m))
   if h.model_path is not None:
     p = h.model_path
     # C0 and C1 stay 0 (see path_from_model_v2).
     return 0.0, 0.0, p.c2, p.c3, clamp_view_range_m(p.view_range_m)
   return 0.0, 0.0, lane_c2(h.curvature), 0.0, LANE_VIEW_RANGE_M
+
+
+def _finite_pos(x):
+  try:
+    v = float(x)
+  except (TypeError, ValueError, OverflowError):
+    return None
+  return v if np.isfinite(v) and v > 0.0 else None
+
+
+def lead_distance_from_model_v2(model_v2):
+  """modelV2.leadsV3[0] distance (m) when its prob >= LEAD_PROB_MIN, else None. Never raises."""
+  try:
+    lead = model_v2.leadsV3[0]
+    prob = float(lead.prob)
+    x = _finite_pos(lead.x[0])
+  except Exception:
+    return None
+  if not np.isfinite(prob) or prob < LEAD_PROB_MIN:
+    return None
+  return x
+
+
+def lane_view_range(path_view_m, stock_view_m=None, lead_dist_m=None):
+  """Engaged DAS_virtualLaneViewRange: max(path range, stock camera range, VIEW_RANGE_FLOOR_M, lead + margin), clipped to
+  the DBC range. Missing / junk inputs are skipped, so the result is never below VIEW_RANGE_FLOOR_M."""
+  candidates = [float(VIEW_RANGE_FLOOR_M)]
+  for v in (path_view_m, stock_view_m):
+    v = _finite_pos(v)
+    if v is not None:
+      candidates.append(v)
+  lead = _finite_pos(lead_dist_m)
+  if lead is not None:
+    candidates.append(lead + LEAD_REACH_MARGIN_M)
+  return clamp_view_range_m(max(candidates))
 
 
 def build_autopilot_status(stock, h, stock_lanes, mode):
@@ -424,7 +478,7 @@ def build_das_status2(stock, h, mode):
     if h.fcw:
       v["DAS_longCollisionWarning"] = LONG_FCW_VEHICLE
     # Overlay OP set on the IC set-speed digit (mph). DBC factor 0.4 matches
-    # the IC (route 21 dig=60 was packing 30 with legacy 0.2 → raw 150 →
+    # the IC (a logged dig=60 was packing 30 with legacy 0.2 → raw 150 →
     # IC@0.4 showed 60). Stock fused/vision speed-limit fields stay untouched.
     # None => keep stock DAS_accSpeedLimit.
     if h.cruise_set_mph is not None and h.cruise_set_mph > 0:
@@ -456,7 +510,8 @@ def build_das_lanes(stock, h):
   v["DAS_virtualLaneC1"] = c1
   v["DAS_virtualLaneC2"] = c2
   v["DAS_virtualLaneC3"] = c3
-  v["DAS_virtualLaneViewRange"] = view
+  # Never end the lane short of the stock camera's range or the lead (see VIEW_RANGE_FLOOR_M).
+  v["DAS_virtualLaneViewRange"] = lane_view_range(view, stock.get("DAS_virtualLaneViewRange"), h.lead_dist_m)
   return pack(DAS_LANES, SIGNALS[DAS_LANES], v)
 
 
@@ -476,6 +531,7 @@ class ClusterController:
     self.prev_enabled = False
     self.disengaged_ns = None
     self.last_lanes = None
+    self.last_set_mph = None   # last nonzero openpilot set packed on DAS_accSpeedLimit this engagement
 
   def mode(self, enabled, now_nanos):
     if enabled:
@@ -505,6 +561,15 @@ class ClusterController:
       self.disengaged_ns = None
       return []
     mode = self.mode(h.enabled, now_nanos)
+    if mode == "engaged":
+      # While enabled, keep our last nonzero set on the IC digit when the set is momentarily missing (None or 0,
+      # e.g. an unset vCruise at a standstill engage) instead of falling back to the stock DAS_accSpeedLimit.
+      if h.cruise_set_mph is not None and h.cruise_set_mph > 0:
+        self.last_set_mph = float(h.cruise_set_mph)
+      elif self.last_set_mph is not None:
+        h = replace(h, cruise_set_mph=self.last_set_mph)
+    else:
+      self.last_set_mph = None
     if mode is None:
       return []
 

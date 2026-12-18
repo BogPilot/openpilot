@@ -118,7 +118,7 @@ def _pedal(lp, raw):
 
 
 def _tx(lp, frame):
-  addr, _, dat, bus = frame
+  addr, dat, bus = (frame[0], frame[1], frame[2]) if len(frame) == 3 else (frame[0], frame[2], frame[3])
   return bool(lp.l.safety_tx_hook(lp.py.make_CANPacket(addr, bus, bytes(dat))))
 
 
@@ -285,12 +285,12 @@ def test_controller_press_and_release_against_panda(cc_mod, lp):
   # Driving under openpilot long.
   for _ in range(5):
     for f in car_.step(True, False, -0.88):
-      assert decode_accel(f[2]) == (round((-0.88 + 15) / 0.04), INACTIVE_ACCEL_RAW)
+      assert decode_accel(f[1]) == (round((-0.88 + 15) / 0.04), INACTIVE_ACCEL_RAW)
       assert _tx(lp, f)
   # Press. First step: new carState (gas) with the previous CarControl (longActive True).
   _pedal(lp, 2)
   first = car_.step(True, True, -0.88)
-  assert first and all(decode_accel(f[2]) == (INACTIVE_ACCEL_RAW, INACTIVE_ACCEL_RAW) for f in first)
+  assert first and all(decode_accel(f[1]) == (INACTIVE_ACCEL_RAW, INACTIVE_ACCEL_RAW) for f in first)
   assert all(_tx(lp, f) for f in first)
   # Held: controlsd has dropped longActive; accel is 0. Neutral every step,
   # one per stock frame, so no counter backlog builds up.
@@ -299,7 +299,7 @@ def test_controller_press_and_release_against_panda(cc_mod, lp):
     frames = car_.step(False, True, 0.0)
     sent += len(frames)
     for f in frames:
-      assert decode_accel(f[2]) == (INACTIVE_ACCEL_RAW, INACTIVE_ACCEL_RAW)
+      assert decode_accel(f[1]) == (INACTIVE_ACCEL_RAW, INACTIVE_ACCEL_RAW)
       assert _tx(lp, f)
   assert sent == 100
   # Release. First step: carState gas False, CarControl still longActive False.
@@ -308,7 +308,7 @@ def test_controller_press_and_release_against_panda(cc_mod, lp):
   # longActive back: normal request on the next step, one frame per stock frame.
   frames = car_.step(True, False, 0.7)
   assert len(frames) == 1
-  assert decode_accel(frames[0][2]) == (INACTIVE_ACCEL_RAW, round((0.7 + 15) / 0.04))
+  assert decode_accel(frames[0][1]) == (INACTIVE_ACCEL_RAW, round((0.7 + 15) / 0.04))
   assert _tx(lp, frames[0])
   assert lp.l.get_controls_allowed()
 
@@ -316,7 +316,7 @@ def test_controller_press_and_release_against_panda(cc_mod, lp):
 def test_controller_neutral_set_speed_is_v_ego(cc_mod):
   car_ = _Car(cc_mod)
   f = car_.step(True, True, 1.5, v_ego=20.0)[0]
-  set_speed_raw = int.from_bytes(f[2], "little") & 0xFFF
+  set_speed_raw = int.from_bytes(f[1], "little") & 0xFFF
   assert set_speed_raw == round(20.0 * 3.6 / 0.1)
 
 

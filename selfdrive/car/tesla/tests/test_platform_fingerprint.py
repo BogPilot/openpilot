@@ -1,4 +1,4 @@
-from openpilot.selfdrive.car.tesla.platform import EarlyPlatformFixture, classify_ap1_chassis, classify_tesla_platform, long_control_allowed
+from openpilot.selfdrive.car.tesla.ap1_platform import EarlyPlatformFixture, classify_ap1_chassis, classify_tesla_platform, long_control_allowed
 from openpilot.selfdrive.car.tesla.values import CANBUS, CAR, TeslaPlatform
 
 # tesla_can.dbc chassis: STW_ACTN_RQ, DAS_control, DAS_steeringControl.
@@ -23,33 +23,30 @@ def test_empty_and_garbage_are_unmatched():
     assert long_control_allowed(classify_tesla_platform(fingerprint)) is False
 
 
-def test_ambiguous_ap1_and_ap2_is_refused():
-  both = [CAR.TESLA_AP1_MODELS, CAR.TESLA_AP2_MODELS]
-  assert classify_tesla_platform(both) is None
-  assert classify_tesla_platform(set(both)) is None
-  assert long_control_allowed(None) is False
+# 0.9.7 AP2 / Raven platforms are not in this port (upstream 0.11 tesla is Model 3/Y).
+# Their names, and the upstream Tesla names, must never classify as an early platform.
+_NOT_AP1 = ("TESLA_AP2_MODELS", "TESLA_MODELS_RAVEN", "TESLA_MODEL_3", "TESLA_MODEL_Y")
 
 
-def test_raven_is_not_ap2():
-  assert classify_tesla_platform(CAR.TESLA_MODELS_RAVEN) is None
-  assert classify_tesla_platform(CAR.TESLA_MODELS_RAVEN) != TeslaPlatform.ap2
-  assert classify_tesla_platform([CAR.TESLA_MODELS_RAVEN, CAR.TESLA_AP2_MODELS]) == TeslaPlatform.ap2
-  assert classify_tesla_platform([CAR.TESLA_MODELS_RAVEN, CAR.TESLA_AP1_MODELS]) == TeslaPlatform.ap1_s
-
-
-def test_ap2_alone_maps_to_ap2_without_long():
-  platform = classify_tesla_platform(CAR.TESLA_AP2_MODELS)
-  assert platform == TeslaPlatform.ap2
-  assert platform != TeslaPlatform.ap1_s
-  assert long_control_allowed(platform) is False
+def test_other_tesla_names_are_unmatched():
+  for name in _NOT_AP1:
+    assert classify_tesla_platform(name) is None
+  assert classify_tesla_platform([CAR.TESLA_AP1_MODELS, "TESLA_MODELS_RAVEN"]) == TeslaPlatform.ap1_s
 
 
 def test_ap1_model_s_does_not_select_preap_or_ap1_x():
   platform = classify_tesla_platform(CAR.TESLA_AP1_MODELS)
   assert platform != TeslaPlatform.preap
   assert platform != TeslaPlatform.ap1_x
-  for candidate in (None, "", CAR.TESLA_AP2_MODELS, CAR.TESLA_MODELS_RAVEN, "TESLA_AP1_MODELS"):
+  for candidate in (None, "", *_NOT_AP1, "TESLA_AP1_MODELS"):
     assert classify_tesla_platform(candidate) not in (TeslaPlatform.preap, TeslaPlatform.ap1_x)
+
+
+def test_model_x_name_maps_to_ap1_x_fingerprint_dict_does_not():
+  assert classify_tesla_platform(CAR.TESLA_AP1_MODELX) == TeslaPlatform.ap1_x
+  assert classify_tesla_platform("TESLA_AP1_MODELX") == TeslaPlatform.ap1_x
+  assert long_control_allowed(TeslaPlatform.ap1_x) is False
+  assert classify_tesla_platform({0: {0x45: 8, 0x2B9: 8, 0x488: 4}}) == TeslaPlatform.ap1_s
 
 
 def test_preap_and_ap1_x_only_from_explicit_fixture():
@@ -72,7 +69,7 @@ def test_long_refused_for_every_platform():
 def test_honda_civic_is_not_an_early_tesla_platform():
   # Honda CAR imports in this environment. A non-Tesla platform id must not
   # classify as preap, ap1_s, ap1_x, or ap2, and long stays refused.
-  from openpilot.selfdrive.car.honda.values import CAR as HONDA
+  from opendbc.car.honda.values import CAR as HONDA
 
   platform = classify_tesla_platform(HONDA.HONDA_CIVIC)
   assert platform is None

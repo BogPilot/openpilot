@@ -1,6 +1,6 @@
 from openpilot.selfdrive.car.tesla.stalk_follow import SNA, detent_edges, dtr_sample, map_stalk_follow, parse_stalk_raw
 
-# Stock FrogPilot defaults. Traffic is the cruising TRAFFIC_FOLLOW value (1.00s),
+# Stock BogPilot defaults. Traffic is the cruising TRAFFIC_FOLLOW value (1.00s),
 # not the 0.50s standstill end of that curve. Intermediates are midpoints.
 EXPECTED = (
   (0, 1, "traffic", True, 1.0),
@@ -110,7 +110,7 @@ def test_edge_sides_do_not_oscillate():
 def test_sweep_does_not_skip_or_double_fire():
   state = map_stalk_follow(0)
   upward = []
-  for raw in range(0, 201):
+  for raw in range(201):
     nxt = map_stalk_follow(raw, state)
     if nxt.detent != state.detent:
       assert nxt.detent == state.detent + 1

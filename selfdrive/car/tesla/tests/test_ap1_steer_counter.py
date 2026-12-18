@@ -147,7 +147,7 @@ def _counter_step(ctl, enabled, stock_counters, frame_ms):
   out = []
   for m in can:
     if m[0] == "DAS_steeringControl":
-      out.append(dict(ast.literal_eval(m[2].decode()))["DAS_steeringControlCounter"])
+      out.append(dict(ast.literal_eval(m[1].decode()))["DAS_steeringControlCounter"])
   return out
 
 

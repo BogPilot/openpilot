@@ -4,6 +4,8 @@ import random
 
 import pytest
 
+from openpilot.selfdrive.car.tesla.compat097 import structs
+
 from openpilot.selfdrive.car.tesla.long_smooth import (
   AP1_BRAKE_BYPASS_ACCEL, AP1_BRAKE_HARD_ACCEL, AP1_BRAKE_ONSET_JERK, AP1_BRAKE_URGENT_ACCEL, AP1_COMFORT_JERK_LIMIT,
   AP1_DRIVE_RELEASE_BRAKE_JERK, AP1_DRIVE_RELEASE_JERK, AP1_DRIVE_RELEASE_RAMP_S,
@@ -91,12 +93,12 @@ def _e357_reference(start, target, n=300):
 
 
 def test_lead_pickup_step_e1_drive_release_then_regen_ramp():
-  # 0000002e 16:09:22.12 ET: aTarget +1.37 -> -0.88 in one plan step (86 m lead).
+  # Logged drive: aTarget +1.37 -> -0.88 in one plan step (86 m lead).
   out = _run([1.37] * 5 + [-0.88] * 100)
   assert 1.37 - DN_BRAKE < out[5] < 1.37  # soft start
   k0 = next(i for i, o in enumerate(out) if o <= 0.0)
   assert 0.25 <= (k0 - 4) * 0.01 <= 0.4
-  for a, b in zip(out[k0 + 1:], out[k0 + 2:]):
+  for a, b in zip(out[k0 + 1:], out[k0 + 2:], strict=False):
     assert b >= a - ON - 1e-12  # regen ramps in no faster than the onset jerk
   k1 = next(i for i, o in enumerate(out) if o <= -0.88 + 1e-9)
   assert (k1 - 4) * 0.01 <= 0.86  # e3574753: 0.72
@@ -169,7 +171,7 @@ def test_release_state_resets_when_request_rises():
 def test_time_to_reach_braking_is_bounded(start, target, limit_s):
   s = Ap1AccelSmoother()
   s.update(start, True, V)
-  for i in range(1, 200):
+  for i in range(1, 200):  # noqa: B007 (read after the loop)
     if s.update(target, True, V) <= target + 1e-9:
       break
   assert i * 0.01 <= limit_s
@@ -181,7 +183,7 @@ def test_ramp_jerk_blend():
   assert ap1_brake_ramp_jerk(AP1_BRAKE_HARD_ACCEL) == AP1_FULL_JERK_LIMIT
   xs = [0.2 - 0.001 * i for i in range(2600)]
   ys = [ap1_brake_ramp_jerk(x) for x in xs]
-  for y0, y1 in zip(ys, ys[1:]):
+  for y0, y1 in zip(ys, ys[1:], strict=False):
     assert y0 - 1e-12 <= y1 <= y0 + 0.01  # monotonic, no step
 
 
@@ -260,7 +262,7 @@ def test_jerk_comfort_in_band(a):
 def test_jerk_blend_is_continuous_and_monotonic():
   xs = [AP1_BRAKE_BYPASS_ACCEL - 0.1 + 0.001 * i for i in range(400)]
   ys = [ap1_jerk_limit_target(x) for x in xs]
-  for y0, y1 in zip(ys, ys[1:]):
+  for y0, y1 in zip(ys, ys[1:], strict=False):
     assert y1 <= y0 + 1e-12
     assert abs(y1 - y0) < 0.05  # no step in the limit itself
 
@@ -283,16 +285,15 @@ def test_jerk_full_immediately_when_urgent():
 
 
 def test_brake_urgent_from_carcontrol():
-  from cereal import car
-  CC = car.CarControl.new_message()
+  CC = structs.CarControl()
   assert not ap1_brake_urgent(CC.as_reader())
-  CC.hudControl.visualAlert = car.CarControl.HUDControl.VisualAlert.fcw
+  CC.hudControl.visualAlert = structs.CarControl.HUDControl.VisualAlert.fcw
   assert ap1_brake_urgent(CC.as_reader())
-  CC = car.CarControl.new_message()
-  CC.actuators.longControlState = car.CarControl.Actuators.LongControlState.stopping
+  CC = structs.CarControl()
+  CC.actuators.longControlState = structs.CarControl.Actuators.LongControlState.stopping
   assert ap1_brake_urgent(CC.as_reader())
-  CC.actuators.longControlState = car.CarControl.Actuators.LongControlState.pid
-  CC.hudControl.visualAlert = car.CarControl.HUDControl.VisualAlert.steerRequired
+  CC.actuators.longControlState = structs.CarControl.Actuators.LongControlState.pid
+  CC.hudControl.visualAlert = structs.CarControl.HUDControl.VisualAlert.steerRequired
   assert not ap1_brake_urgent(CC.as_reader())
 
 
@@ -315,79 +316,83 @@ def test_jerk_fields_pack_inside_dbc_range():
     assert 0 <= round(v / 0.059) < 256
 
 
-# --- CarController wiring (stub packer, same pattern as test_ap1_resume_hold) ---
+# --- CarController wiring (real 0.11 controller and packer) ---
 
-from openpilot.selfdrive.car.tesla.tests.test_ap1_resume_hold import cc_mod  # noqa: E402,F401
-
-
-def _das(cc_mod, accels, v=V, gas=False, fcw_from=None, standstill=False):
-  import ast
+def _das(accels, v=V, gas=False, fcw_from=None, standstill=False):
+  """Per step: (actuators.accel, then DAS_control accelMin/accelMax/jerkMin/jerkMax as requested
+  to the packer). Each packed frame is checked to carry them within one DBC step."""
   from collections import deque
   from types import SimpleNamespace
-  from cereal import car
-  from openpilot.selfdrive.car.tesla.values import CAR
-  ctl = cc_mod.CarController("tesla_can", SimpleNamespace(
-    carFingerprint=CAR.TESLA_AP1_MODELS, openpilotLongitudinalControl=True), None)
+  from openpilot.selfdrive.car.tesla.tests.ap1_harness import decode, make_controller, record_requests
+  ctl = make_controller(long=True, raw=True)
   ctl.cluster = None
+  reqs = record_requests(ctl)
+  steps = {"DAS_accelMin": 0.04, "DAS_accelMax": 0.04, "DAS_jerkMin": 0.03, "DAS_jerkMax": 0.059}
   sent = []
   for i, a in enumerate(accels):
-    CC = car.CarControl.new_message()
+    CC = structs.CarControl()
     CC.enabled = True
     CC.latActive = True
     CC.longActive = True
     CC.actuators.accel = a
     if fcw_from is not None and i >= fcw_from:
-      CC.hudControl.visualAlert = car.CarControl.HUDControl.VisualAlert.fcw
+      CC.hudControl.visualAlert = structs.CarControl.HUDControl.VisualAlert.fcw
     CS = SimpleNamespace(
       out=SimpleNamespace(steeringAngleDeg=0.0, vEgo=v, gasPressed=gas, standstill=standstill),
       steer_warning="EAC_ERROR_IDLE", hands_on_level=0, eac_fault=False, eac_status="EAC_ACTIVE",
       acc_state=4, das_control_counters=deque([i % 8]), msg_stw_actn_req={}, cluster_stock={},
     )
-    out, can = ctl.update(CC.as_reader(), CS, i * 10_000_000, None)
-    das = [dict(ast.literal_eval(m[2].decode())) for m in can if m[0] == "DAS_control"]
-    sent.append((out.accel, das[0]["DAS_accelMin"], das[0]["DAS_accelMax"], das[0]["DAS_jerkMin"], das[0]["DAS_jerkMax"]))
+    reqs.clear()
+    out, can = ctl.update(CC, CS, i * 10_000_000)
+    das = [vals for name, vals, _ in reqs if name == "DAS_control"]
+    wire = [decode(m[0], bytes(m[1]))[1] for m in can if m[0] == 0x2b9]
+    assert das and len(wire) == 1  # teslacan packs twice (checksum pass, then final)
+    req = das[-1]
+    for sig, step in steps.items():
+      assert abs(wire[0][sig] - req[sig]) <= step / 2 + 1e-6, sig
+    sent.append((out.accel, req["DAS_accelMin"], req["DAS_accelMax"], req["DAS_jerkMin"], req["DAS_jerkMax"]))
   return sent
 
 
-def test_controller_slews_gas_step_into_das_control(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [0.0, 0.5, 0.5])
+def test_controller_slews_gas_step_into_das_control():
+  sent = _das([0.0, 0.5, 0.5])
   assert sent[1][2] == pytest.approx(UP)
   assert sent[1][0] == pytest.approx(UP)
 
 
-def test_controller_hard_brake_reaches_das_control_same_step(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [0.2, -2.0])
+def test_controller_hard_brake_reaches_das_control_same_step():
+  sent = _das([0.2, -2.0])
   assert sent[1][1] == pytest.approx(-2.0, abs=0.04)
   assert sent[1][2] == 0
   assert sent[1][3:] == (-AP1_FULL_JERK_LIMIT, AP1_FULL_JERK_LIMIT)
 
 
-def test_controller_moderate_brake_ramps_in(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [0.0] + [-0.9] * 50)
+def test_controller_moderate_brake_ramps_in():
+  sent = _das([0.0] + [-0.9] * 50)
   assert sent[1][0] == pytest.approx(-ON)
   assert sent[1][1] == pytest.approx(-ON, abs=0.04)
   assert sent[-1][0] == pytest.approx(-0.9)
 
 
-def test_controller_fcw_brake_reaches_das_control_same_step(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [0.3, -1.2], fcw_from=1)
+def test_controller_fcw_brake_reaches_das_control_same_step():
+  sent = _das([0.3, -1.2], fcw_from=1)
   assert sent[1][0] == pytest.approx(-1.2)
   assert sent[1][1] == pytest.approx(-1.2, abs=0.04)
   assert sent[1][3:] == (-AP1_FULL_JERK_LIMIT, AP1_FULL_JERK_LIMIT)
 
 
-def test_controller_gas_neutral_frame_unchanged(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [0.7, 0.7], gas=True)
+def test_controller_gas_neutral_frame_unchanged():
+  sent = _das([0.7, 0.7], gas=True)
   assert all(s[1] == 0 and s[2] == 0 for s in sent)
 
 
-def test_controller_sends_comfort_jerk_then_full_for_braking(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [0.1] * 100 + [-1.0] * 80)
+def test_controller_sends_comfort_jerk_then_full_for_braking():
+  sent = _das([0.1] * 100 + [-1.0] * 80)
   assert sent[0][3:] == (-(AP1_FULL_JERK_LIMIT - AP1_JERK_LIMIT_NARROW_RATE * 0.01), AP1_FULL_JERK_LIMIT - AP1_JERK_LIMIT_NARROW_RATE * 0.01)
   assert sent[99][3:] == (-AP1_COMFORT_JERK_LIMIT, AP1_COMFORT_JERK_LIMIT)
   # The field follows the ramped request: comfort while it is above the blend
   # start, full once it is at or below -0.5, and never narrower than before.
-  for prev, cur in zip(sent[100:], sent[101:]):
+  for prev, cur in zip(sent[100:], sent[101:], strict=False):
     assert cur[4] >= prev[4] - 1e-9
     if cur[0] >= AP1_JERK_BLEND_START:
       assert cur[3:] == (-AP1_COMFORT_JERK_LIMIT, AP1_COMFORT_JERK_LIMIT)
@@ -396,11 +401,11 @@ def test_controller_sends_comfort_jerk_then_full_for_braking(cc_mod):  # noqa: F
   assert sent[-1][0] == pytest.approx(-1.0)
 
 
-def test_controller_low_speed_launch_jerk(cc_mod):  # noqa: F811
+def test_controller_low_speed_launch_jerk():
   # Below 1 m/s: stock-like jerkMax, full jerkMin (braking is never limited).
-  sent = _das(cc_mod, [0.3] * 50, v=0.5)
+  sent = _das([0.3] * 50, v=0.5)
   assert all(s[3:] == pytest.approx((CarControllerParams.JERK_LIMIT_MIN, AP1_LAUNCH_JERK_MAX), abs=0.06) for s in sent)
-  sent = _das(cc_mod, [0.3] * 5, v=0.5, fcw_from=0)
+  sent = _das([0.3] * 5, v=0.5, fcw_from=0)
   assert all(s[3:] == (CarControllerParams.JERK_LIMIT_MIN, CarControllerParams.JERK_LIMIT_MAX) for s in sent)
 
 
@@ -463,24 +468,23 @@ def test_launch_jerk_limits_low_speed_only():
 
 
 def test_ap1_fcw_from_carcontrol():
-  from cereal import car
-  CC = car.CarControl.new_message()
+  CC = structs.CarControl()
   assert not ap1_fcw(CC.as_reader())
-  CC.actuators.longControlState = car.CarControl.Actuators.LongControlState.stopping
+  CC.actuators.longControlState = structs.CarControl.Actuators.LongControlState.stopping
   assert not ap1_fcw(CC.as_reader())
-  CC.hudControl.visualAlert = car.CarControl.HUDControl.VisualAlert.fcw
+  CC.hudControl.visualAlert = structs.CarControl.HUDControl.VisualAlert.fcw
   assert ap1_fcw(CC.as_reader())
 
 
-def test_controller_standstill_hold_sends_stop_accel(cc_mod):  # noqa: F811
-  sent = _das(cc_mod, [-2.0] * 120, v=0.0, standstill=True)
+def test_controller_standstill_hold_sends_stop_accel():
+  sent = _das([-2.0] * 120, v=0.0, standstill=True)
   assert all(s[1] == pytest.approx(-2.0, abs=0.04) for s in sent)
-  sent = _das(cc_mod, [-2.0] * 5, v=0.0, standstill=True, fcw_from=0)
+  sent = _das([-2.0] * 5, v=0.0, standstill=True, fcw_from=0)
   assert all(s[1] == pytest.approx(-2.0, abs=0.04) for s in sent)
 
 
 def test_stop_approach_output_continuous():
-  # Drive 30 18:38:59-18:39:03: stopping ramp while vEgo crosses AP1_SLEW_MIN_SPEED (launch jerkMax switch) and
+  # Logged drive: stopping ramp while vEgo crosses AP1_SLEW_MIN_SPEED (launch jerkMax switch) and
   # standstill. The sent accel follows the request down to StopAccel -2.0 and holds it; jerkMax switching is the only
   # thing that changes at 1 m/s.
   s, jl = Ap1AccelSmoother(), Ap1JerkLimit()

@@ -1,8 +1,11 @@
 """AP1 blind-spot flags from stock 0x399 (blindspot.py) and their wiring.
 
-DAS_blindSpotRearLeft/Right: 0 none, 1/2 warning, 3 SNA. 1 and 2 set the
-side, 3 and bad checksums are ignored, and each side holds BSM_HOLD_S after
-the last warning frame because 0x399 only comes at about 2.4 Hz.
+DAS_blindSpotRearLeft/Right: 0 none, 1/2 warning, 3 SNA. Updated for the
+0.11.2 blind-spot rules: 1, 2 and SNA (3) mark the side occupied, a clear (0)
+frame clears it at once, bad-checksum frames are skipped, each side holds
+BSM_HOLD_S after the last occupied report, and a side with no checksum-OK
+frame for BSM_STALE_S is occupied. Before the first checksum-OK frame the
+output is (False, False) (waiting).
 """
 import importlib
 import sys
@@ -69,22 +72,43 @@ def test_raw_bits_match_dbc():
   assert dat[0] == (2 << 4) | (1 << 6)
 
 
-def test_value_3_sna_is_ignored():
+def test_value_3_sna_is_occupied():
+  # 0.11.2 rule: SNA (3) on a checksum-OK frame marks the side occupied.
   b = bsm.Ap1Blindspot()
-  assert run(b, {0: [frame(left=3, right=3)]}, 5) == [(False, False)] * 5
-  # SNA after a warning does not extend or cut the hold.
+  assert run(b, {0: [frame(left=3, right=3)]}, 5) == [(True, True)] * 5
+  # SNA after a warning refreshes the occupied hold.
   b = bsm.Ap1Blindspot()
-  out = run(b, {0: [frame(left=1)], 50: [frame(left=3)]}, STEPS_PER_S + 5)
-  assert [lt for lt, _ in out].count(True) == STEPS_PER_S
+  out = run(b, {0: [frame(left=1)], 50: [frame(left=3)]}, 50 + STEPS_PER_S)
+  assert all(lt for lt, _ in out)
+  out = run(b, {0: [frame(left=0)]}, 5)
+  assert not any(lt for lt, _ in out)
 
 
-def test_single_frame_holds_exactly_hold_s_then_clears():
+def test_single_frame_holds_until_clear_frame_or_hold_s():
+  # 0.11.2 rule: a clear frame inside the hold clears that side at once.
   b = bsm.Ap1Blindspot()
   out = run(b, {0: [frame(right=1)], 10: [frame()]}, 3 * STEPS_PER_S)
   right = [r for _, r in out]
+  stale = round(bsm.BSM_STALE_S / DT_CTRL)
+  assert right[:10] == [True] * 10
+  first_stale = next(i for i, x in enumerate(right) if i >= 10 and x)
+  assert 10 + stale - 1 <= first_stale <= 10 + stale + 2   # no frame after the clear: stale -> occupied
+  assert not any(right[10:first_stale])
+  assert all(right[first_stale:])
+  # With no further frame the warning is held for BSM_HOLD_S, then the side goes
+  # clear until BSM_STALE_S, and is occupied again once the source is stale.
+  b = bsm.Ap1Blindspot()
+  out = run(b, {0: [frame(right=1)]}, 3 * STEPS_PER_S)
+  right = [r for _, r in out]
+  stale = round(bsm.BSM_STALE_S / DT_CTRL)
   assert right[:STEPS_PER_S] == [True] * STEPS_PER_S
-  assert not any(right[STEPS_PER_S:])
-  assert not any(lt for lt, _ in out)
+  first_stale = next(i for i, x in enumerate(right) if i >= STEPS_PER_S and x)
+  assert stale - 1 <= first_stale <= stale + 2
+  assert not any(right[STEPS_PER_S:first_stale])
+  assert all(right[first_stale:])
+  left = [lt for lt, _ in out]
+  assert not any(left[:first_stale])   # left was clear; it turns occupied only once stale
+  assert all(left[first_stale:])
 
 
 def test_frames_at_stock_rate_do_not_flap_and_hold_after_last():
@@ -96,18 +120,28 @@ def test_frames_at_stock_rate_do_not_flap_and_hold_after_last():
   left = [lt for lt, _ in run(b, fr, steps)]
   last_warn = max(i for i in fr if i < 3 * STEPS_PER_S)
   on = [i for i, x in enumerate(left) if x]
-  assert on == list(range(0, last_warn + STEPS_PER_S))  # one solid run, no gaps
-  assert left.count(True) == last_warn + STEPS_PER_S
+  # 0.11.2 rule: the first NO_WARNING frame after the warnings clears the side at once.
+  first_clear = min(i for i in fr if i >= 3 * STEPS_PER_S)
+  assert on == list(range(0, first_clear))  # one solid run, no gaps
+  assert left.count(True) == first_clear
 
 
 def test_invalid_checksum_is_ignored():
   b = bsm.Ap1Blindspot()
   assert run(b, {0: [frame(left=1, right=2, checksum_delta=1)]}, 3) == [(False, False)] * 3
   assert b.bad_checksum == 1
-  # A bad frame does not refresh an existing hold.
+  # A bad frame does not refresh an existing hold. Once no checksum-OK frame has
+  # arrived for BSM_STALE_S the side is occupied again (0.11.2 stale rule).
   b = bsm.Ap1Blindspot()
-  out = run(b, {0: [frame(left=1)], 60: [frame(left=1, checksum_delta=7)]}, 2 * STEPS_PER_S)
-  assert [lt for lt, _ in out].count(True) == STEPS_PER_S
+  steps = 2 * STEPS_PER_S
+  out = run(b, {0: [frame(left=1)], 60: [frame(left=1, checksum_delta=7)]}, steps)
+  left = [lt for lt, _ in out]
+  stale = round(bsm.BSM_STALE_S / DT_CTRL)
+  assert left[:STEPS_PER_S] == [True] * STEPS_PER_S
+  first_stale = next(i for i, x in enumerate(left) if i >= STEPS_PER_S and x)
+  assert stale <= first_stale <= stale + 2
+  assert all(left[first_stale:])
+  assert b.bad_checksum == 1
 
 
 def test_missing_checksum_signal_is_ignored():

@@ -1,4 +1,4 @@
-"""AP1 stalk distance scroll to FrogPilot follow profiles.
+"""AP1 stalk distance scroll to BogPilot follow profiles.
 
 Pure mapping. No CAN, no params, no controlsd, no actuation.
 
@@ -6,7 +6,7 @@ DTR_Dist_Rq on STW_ACTN_RQ (opendbc tesla_can.dbc and tesla_powertrain.dbc,
 and Tinkla carstate): 0, 33, 66, 100, 133, 166, 200 are ACC_DIST_1..7.
 255 is SNA. Those two sources agree, so this module does not invent a third scale.
 
-Detent keys are the stock FrogPilot default seconds; live_follow_seconds maps
+Detent keys are the stock BogPilot default seconds; live_follow_seconds maps
 them to the user's AggressiveFollow / StandardFollow / RelaxedFollow at use:
   traffic cruising gap is TRAFFIC_FOLLOW at v_ego >= CRUISING_SPEED (5 m/s): 1.00s
     (the same curve is 0.50s at 0 m/s; this module has no v_ego and does not apply it)
@@ -20,7 +20,7 @@ setproctitle. Do not edit get_T_FOLLOW or long_mpc to add a profile.
 
 Car state calls parse_stalk_raw and keeps the decision on the CarState
 instance (stalk_follow). Cereal is not extended. AP1 publishes follow_s on
-the existing cruiseState.speedOffset (0 when not ready). FrogPilotFollowing
+the existing cruiseState.speedOffset (0 when not ready). BogPilotFollowing
 copies that into tFollow. Detent 1 sets trafficModeEnabled. Detents 3, 5,
 and 7 write the existing LongitudinalPersonality param (aggressive, standard,
 relaxed) so the on-screen personality icon changes. Detents 2, 4, and 6 are
@@ -185,7 +185,7 @@ _PERSONALITY_BY_DETENT = {3: _PERSONALITY["aggressive"], 5: _PERSONALITY["standa
 def crossed_personality(prev_detent, detent):
   """Personality of the last named detent (3, 5, 7) the stalk passed over between prev_detent and detent.
 
-  A quick twist can skip detents on CAN (2026-10-20 route 000000a5: DTR 200 -> 166 -> 100 -> 33 never reported 66),
+  A quick twist can skip detents on CAN (in a logged drive: DTR 200 -> 166 -> 100 -> 33 never reported 66),
   so a landing on 1, 2, 4 or 6 that jumped over a named detent would otherwise keep the old personality while a slow
   twist through the same detents changes it. Returns None when nothing named was skipped (or no history).
   Both ends are excluded: prev_detent was already applied and a named landing is handled by ap1_stalk_commands.
@@ -209,8 +209,26 @@ def follow_seconds(decision) -> float:
   return float(decision.follow_s)
 
 
+def decision_from_seconds(follow_s):
+  """Stalk decision for a published default follow time (carState.bogpilot.ap1StalkFollowS).
+
+  Inverse of follow_seconds for the 7 detents. 0 (not ready, or Stalk Twist Following off) and any value that is
+  not a detent default return None, so a consumer leaves its controls alone.
+  """
+  try:
+    value = float(follow_s)
+  except (TypeError, ValueError):
+    return None
+  if not value > 0.0:
+    return None
+  for index, (_, _, _, seconds) in enumerate(_PROFILES):
+    if abs(value - seconds) < 1e-3:
+      return _commit(index, _DETENT_RAW[index])
+  return None
+
+
 def ap1_stalk_commands(decision):
-  """Existing FrogPilot controls for one stalk decision.
+  """Existing BogPilot controls for one stalk decision.
 
   Returns (traffic_mode, personality). personality is the
   LongitudinalPersonality int for detents 3, 5, and 7 only.
@@ -233,8 +251,10 @@ def live_follow_seconds(follow_s, toggles=None):
   Intermediate detents use the midpoint of the live neighbors. Traffic stays
   _TRAFFIC_S: there is no Traffic follow toggle in Settings. Unknown values and
   toggles=None pass follow_s through unchanged. Weather add-on is not included.
+  With Custom Personalities off the personalities use the stock times (1.25 / 1.45 / 1.75), so the stalk does too:
+  follow_s passes through unchanged, the same seconds the on-screen personality gives.
   """
-  if toggles is None or follow_s <= 0.0:
+  if toggles is None or follow_s <= 0.0 or not bool(getattr(toggles, "custom_personalities", True)):
     return float(follow_s)
   a = float(getattr(toggles, "aggressive_follow", _AGGRESSIVE_S))
   s = float(getattr(toggles, "standard_follow", _STANDARD_S))

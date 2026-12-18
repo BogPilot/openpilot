@@ -15,7 +15,8 @@ BASE = dict(frame=0, hands_on_fault=False, openpilot_longitudinal_control=True, 
 
 
 def plan(**kw):
-  a = dict(BASE, das_counters=deque()); a.update(kw)
+  a = dict(BASE, das_counters=deque())
+  a.update(kw)
   return build_actuator_plan(**a)
 
 
