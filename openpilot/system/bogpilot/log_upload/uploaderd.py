@@ -15,6 +15,7 @@ resumes) -> complete -> unlock and drop the staging copy. Nothing is sent unless
 from __future__ import annotations
 
 import atexit
+import contextlib
 import hashlib
 import hmac
 import json
@@ -24,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -41,6 +43,7 @@ TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{32,128}\Z")
 WIFI_TYPES = ("wifi", "ethernet")
 SCRUB_WORKERS = max(1, min(4, os.cpu_count() or 1))   # max scrub child processes at once (~190 MB RSS each)
 SCRUB_POLL_S = 0.1
+SCRUB_HEARTBEAT_S = 10.0   # refresh status.json mtime during long scrubs for hardwared big-core boost
 
 
 def _now() -> float:
@@ -211,7 +214,8 @@ class ScrubHandle:
 
 class Uploader:
   def __init__(self, client_factory=None, network=None, scrub=run_scrub_child, clock=_now, sleep=time.sleep,
-               rate_cap=RATE_CAP_BPS, min_free=MIN_FREE_BYTES, scrub_workers=SCRUB_WORKERS):
+               rate_cap=RATE_CAP_BPS, min_free=MIN_FREE_BYTES, scrub_workers=SCRUB_WORKERS,
+               heartbeat_s=SCRUB_HEARTBEAT_S):
     from openpilot.system.bogpilot.log_upload import client as client_mod
     self.client_mod = client_mod
     self.client_factory = client_factory or (lambda token: client_mod.Client(token))
@@ -236,6 +240,8 @@ class Uploader:
     self._bg_worker: dict[int, int] = {}   # item index -> prep worker number (stable while that item is prepared)
     self._sync_prep: tuple[int, float] | None = None   # (item index, monotonic start) while prepared on this thread
     self._last_workers_pub = 0.0
+    self.heartbeat_s = max(0.01, float(heartbeat_s))
+    self._status_lock = threading.Lock()
 
   # ------------------------------------------------------------ per-thread status (status window)
   def _label(self, job: dict | None, idx: int) -> str:
@@ -300,30 +306,55 @@ class Uploader:
     except Exception:
       return {"upload": {"step": "Idle"}, "prep": []}
 
+  def has_active_scrub(self) -> bool:
+    """True while either a synchronous scrub or at least one background scrub child is running."""
+    return self._sync_prep is not None or self.running_scrubs() > 0
+
+  @contextlib.contextmanager
+  def _scrub_heartbeat(self):
+    """Keep status.json fresh while a blocking scrub or chunk upload runs alongside active scrubs."""
+    stop = threading.Event()
+    def beat():
+      while not stop.wait(self.heartbeat_s):
+        if self.has_active_scrub():
+          self.publish_workers(force=True)
+    th = threading.Thread(target=beat, name="bogpilot-scrub-heartbeat", daemon=True)
+    th.start()
+    try:
+      yield
+    finally:
+      stop.set()
+      th.join(timeout=1.0)
+
   def publish_workers(self, force: bool = False) -> None:
     """Refresh only the per-thread breakdown in status.json (at most every 0.5 s unless forced)."""
-    now = time.monotonic()
-    if not force and now - self._last_workers_pub < 0.5:
-      return
-    self._last_workers_pub = now
-    if not self.status:
-      return
-    self.status["workers"] = self.workers_payload()
-    try:
-      C.write_json_atomic(C.status_path(), self.status, mode=0o644)
-    except OSError:
-      pass
+    with self._status_lock:
+      now = time.monotonic()
+      if not force and now - self._last_workers_pub < 0.5:
+        return
+      self._last_workers_pub = now
+      if not self.status:
+        return
+      self.status["t"] = int(self.clock())
+      self.status["scrubbing_active"] = self.has_active_scrub()
+      self.status["workers"] = self.workers_payload()
+      try:
+        C.write_json_atomic(C.status_path(), self.status, mode=0o644)
+      except OSError:
+        pass
 
   # ------------------------------------------------------------ status / small helpers
   def set_status(self, state: str, message: str = "", **kw) -> None:
-    dev = C.linked()
-    self.status = {"state": state, "message": message, "linked": dev is not None,
-                   "label": (dev or {}).get("label", ""), "t": int(self.clock()), **kw}
-    self.status["workers"] = self.workers_payload()
-    try:
-      C.write_json_atomic(C.status_path(), self.status, mode=0o644)
-    except OSError:
-      pass
+    with self._status_lock:
+      dev = C.linked()
+      self.status = {"state": state, "message": message, "linked": dev is not None,
+                     "label": (dev or {}).get("label", ""), "t": int(self.clock()),
+                     "scrubbing_active": self.has_active_scrub(), **kw}
+      self.status["workers"] = self.workers_payload()
+      try:
+        C.write_json_atomic(C.status_path(), self.status, mode=0o644)
+      except OSError:
+        pass
 
   def token(self) -> str | None:
     try:
@@ -546,11 +577,13 @@ class Uploader:
       self.set_status("scrubbing", "Removing personal data from error logs", **self.summary(job))
       args = ["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]]
     self._sync_prep = (idx, time.monotonic())
-    self.publish_workers()
+    self.publish_workers(force=True)
     try:
-      res = self.scrub(args)
+      with self._scrub_heartbeat():
+        res = self.scrub(args)
     finally:
       self._sync_prep = None
+      self.publish_workers(force=True)
     self.apply_scrub(it, out, res)
     return True
 
@@ -575,6 +608,8 @@ class Uploader:
     for h, out in bg.values():
       h.stop()
       shutil.rmtree(out, ignore_errors=True)
+    if self.status.get("scrubbing_active"):
+      self.publish_workers(force=True)
 
   def running_scrubs(self) -> int:
     return sum(1 for h, _ in self._bg.values() if h.alive())
@@ -683,7 +718,8 @@ class Uploader:
           f.seek(n * chunk)
           data = f.read(chunk)
           t0 = time.monotonic()
-          cl.put_chunk(up_id, n, data)
+          with self._scrub_heartbeat():
+            cl.put_chunk(up_id, n, data)
           dt = time.monotonic() - t0
           if self.rate_cap:
             self.sleep(max(0.0, len(data) / self.rate_cap - dt))
