@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import fcntl
+import json
 import os
 import queue
 import struct
@@ -117,6 +118,61 @@ else:
 OFFROAD_DANGER_TEMP = 85 if HARDWARE.get_device_type() == "mici" else 75
 
 prev_offroad_states: dict[str, tuple[bool, str | None]] = {}
+
+BOGPILOT_SCRUB_BOOST_MAX_AGE_S = 30.0
+BOGPILOT_UPLOAD_STATUS_DEFAULT = "/dev/shm/bogpilot_upload_status.json"
+
+
+def bogpilot_scrub_active(status_path: str | None = None,
+                          max_age_s: float = BOGPILOT_SCRUB_BOOST_MAX_AGE_S,
+                          now: float | None = None) -> bool:
+  """Return True iff BogPilot uploaderd is actively scrubbing and its status file is fresh.
+
+  Fails closed (False) on any missing file, I/O or JSON error, or stale mtime.
+  """
+  path = status_path or os.environ.get("BOGPILOT_UPLOAD_STATUS", BOGPILOT_UPLOAD_STATUS_DEFAULT)
+  try:
+    st = os.stat(path)
+    cur = time.time() if now is None else now
+    age = cur - st.st_mtime
+    if age > max_age_s or age < -max_age_s:
+      return False
+    if st.st_size <= 0 or st.st_size > 65536:
+      return False
+    with open(path, "r", encoding="utf-8") as f:
+      doc = json.load(f)
+  except Exception:
+    return False
+  if not isinstance(doc, dict):
+    return False
+  explicit = doc.get("scrubbing_active")
+  if isinstance(explicit, bool):
+    return explicit
+  if doc.get("state") == "scrubbing":
+    return True
+  workers = doc.get("workers")
+  if isinstance(workers, dict):
+    prep = workers.get("prep")
+    if isinstance(prep, list):
+      for row in prep:
+        if isinstance(row, dict) and row.get("step") == "Preparing":
+          return True
+  return False
+
+
+def should_cpu_power_save(should_pwrsave: bool, thermal_status,
+                          status_path: str | None = None,
+                          max_age_s: float = BOGPILOT_SCRUB_BOOST_MAX_AGE_S,
+                          now: float | None = None) -> bool:
+  """Decide CPU power-save state. Keeps the big cluster online offroad only while BogPilot
+  is actively scrubbing with a fresh status file and thermals are cool (ThermalStatus.ok)."""
+  if not should_pwrsave:
+    return False
+  if thermal_status != ThermalStatus.ok:
+    return True
+  if bogpilot_scrub_active(status_path=status_path, max_age_s=max_age_s, now=now):
+    return False
+  return True
 
 
 
@@ -522,13 +578,15 @@ def hardware_thread(end_event, hw_queue) -> None:
     # Power save, before the onroad decision: the CPU step is written inline here, so going onroad below always sees the
     # big cluster online. The amplifier step is only posted to the power save thread and never waits on its I2C bus.
     should_pwrsave = not onroad_conditions["ignition"] and msg.deviceState.screenBrightnessPercent < 1e-3
-    if should_pwrsave != pwrsave or (count == 0) or cpu_pwrsave is None:
+    should_cpu_pwrsave = should_cpu_power_save(should_pwrsave, thermal_status)
+    if should_cpu_pwrsave != cpu_pwrsave or (count == 0) or cpu_pwrsave is None:
       try:
-        HARDWARE.set_cpu_power_save(should_pwrsave)
-        cpu_pwrsave = should_pwrsave
+        HARDWARE.set_cpu_power_save(should_cpu_pwrsave)
+        cpu_pwrsave = should_cpu_pwrsave
       except Exception:
         cloudlog.exception("hardwared CPU power save step failed")
         cpu_pwrsave = None              # unknown core state: tried again next loop, and no onroad until it works
+    if should_pwrsave != pwrsave or (count == 0):
       power_save.request(should_pwrsave)
     pwrsave = should_pwrsave
     timer.mark("power_save")

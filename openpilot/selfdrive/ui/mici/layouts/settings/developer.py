@@ -12,6 +12,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui import jetlink_ui
 from openpilot.selfdrive.ui.bogpilot import onroad_policy
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
+from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.log_upload_page import LogUploadPageMici
+from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import LiveCard
 
 
 class JetlinkModeButton(BigButton):
@@ -140,6 +142,12 @@ class DeveloperLayoutMici(NavScroller):
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked),
                                                                                gui_app.set_show_fps(checked)))
 
+    # BogPilot Log Upload: the 3X Developer rows as a page of cards (off by default, offroad only)
+    self._log_upload_page = LogUploadPageMici()
+    log_upload_on = self._log_upload_page.section.enable_item.action_item.get_state   # in memory, no file read
+    self._log_upload_btn = LiveCard(lambda: "BogPilot Log Upload", lambda: "on" if log_upload_on() else "off",
+                                    on_tap=lambda: gui_app.push_widget(self._log_upload_page))
+
     self._scroller.add_widgets([
       self._adb_toggle,
       self._ssh_toggle,
@@ -153,6 +161,7 @@ class DeveloperLayoutMici(NavScroller):
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
       self._debug_mode_toggle,
+      self._log_upload_btn,
     ])
 
     # Toggle lists
