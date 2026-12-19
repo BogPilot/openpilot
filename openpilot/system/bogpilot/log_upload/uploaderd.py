@@ -9,7 +9,7 @@ of this process). The scrub children are stopped when the job is cancelled or un
 SIGINT/SIGTERM (the manager stopping it when the car turns on) or is killed (PR_SET_PDEATHSIG).
 
 Per item: lock the segment (deleter.py skips dirs with a *.lock) -> scrub in a child process -> sha256 ->
-init upload -> 8 MB chunks (the server reports chunks it already has, so a reboot, Wi-Fi drop or car start
+init upload -> 2 MB chunks (the server reports chunks it already has, so a reboot, Wi-Fi drop or car start
 resumes) -> complete -> unlock and drop the staging copy. Nothing is sent unless the user queued it.
 """
 from __future__ import annotations
@@ -29,7 +29,8 @@ from pathlib import Path
 
 from openpilot.system.bogpilot.log_upload import common as C
 
-CHUNK_SIZE = 8 * 1024 * 1024
+CHUNK_SIZE = 2 * 1024 * 1024      # requested chunk: a 2 MB request finishes well inside the 60 s HTTP timeout on slow uplinks
+MAX_CHUNK_SIZE = 8 * 1024 * 1024  # largest chunk accepted from the server (an upload started with 8 MB chunks resumes with 8 MB)
 RATE_CAP_BPS = 2 * 1024 * 1024
 MIN_FREE_BYTES = 6 * 1024 ** 3          # above deleter.py's 5 GB floor
 SCRUB_TIMEOUT_S = 1800
@@ -229,12 +230,96 @@ class Uploader:
     self._build = None
     self._profile = None
     self._rate_bps: float | None = None    # EWMA of effective upload speed over chunk sends (incl. rate-cap pacing)
+  # per-thread breakdown for the status window (status.json "workers"): generic labels only, never segment names
+  self._job: dict | None = None
+  self._up: dict = {"step": "Idle"}
+  self._bg_worker: dict[int, int] = {}   # item index -> prep worker number (stable while that item is prepared)
+  self._sync_prep: tuple[int, float] | None = None   # (item index, monotonic start) while prepared on this thread
+  self._last_workers_pub = 0.0
+
+  # ------------------------------------------------------------ per-thread status (status window)
+  def _label(self, job: dict | None, idx: int) -> str:
+    """Generic, privacy-safe item label: 'Seg 3/20' (position in this job), or 'Error logs'."""
+    items = (job or {}).get("items") or []
+    if 0 <= idx < len(items) and items[idx].get("type") == "errorlogs":
+      return "Error logs"
+    return f"Seg {idx + 1}/{len(items)}" if items else f"Seg {idx + 1}"
+
+  def _set_up(self, step: str, idx: int | None = None, job: dict | None = None, **kw) -> None:
+    d: dict = {"step": step}
+    if idx is not None:
+      d.update(item=idx + 1, label=self._label(job if job is not None else self._job, idx))
+    for k in ("chunk", "chunks", "note"):
+      if k in kw and kw[k] is not None:
+        d[k] = kw[k]
+      elif k in self._up and idx is not None and self._up.get("item") == idx + 1 and k != "note":
+        d[k] = self._up[k]   # keep chunk progress across Paused / Waiting / Retrying of the same item
+    self._up = d
+
+  def _worker_no(self, idx: int) -> int:
+    if idx in self._bg_worker:
+      return self._bg_worker[idx]
+    used = set(self._bg_worker.values())
+    n = next(i for i in range(1, self.scrub_workers + 2) if i not in used)
+    self._bg_worker[idx] = n
+    return n
+
+  def workers_payload(self) -> dict:
+    """Lightweight per-thread breakdown for the status window: the upload thread and each prep worker, with generic
+    labels ('Seg 3/20') and step names only. Never contains segment / route names, ids or tokens."""
+    try:
+      job = self._job
+      items = (job or {}).get("items") or []
+      total = len(items)
+      up = dict(self._up)
+      if items:
+        up["queued"] = sum(1 for i in items if i.get("state") == "staged")
+      if total:
+        up["total"] = total
+      if self._rate_bps:
+        up["rate_bps"] = int(self._rate_bps)
+        up["rate"] = C.fmt_rate(self._rate_bps)
+      prep: dict[int, dict] = {}
+      now = time.monotonic()
+      live = set(self._bg)
+      self._bg_worker = {i: w for i, w in self._bg_worker.items() if i in live}
+      for idx, (h, _out) in sorted(self._bg.items()):
+        w = self._worker_no(idx)
+        step = "Ready" if h.done() else "Preparing"
+        prep[w] = {"worker": w, "step": step, "item": idx + 1, "total": total, "label": self._label(job, idx),
+                   "elapsed_s": int(max(0.0, now - h.t0))}
+      if self._sync_prep is not None:
+        idx, t0 = self._sync_prep
+        prep[1] = {"worker": 1, "step": "Preparing", "item": idx + 1, "total": total, "label": self._label(job, idx),
+                   "elapsed_s": int(max(0.0, now - t0))}
+      n_workers = 1 if self.scrub_workers <= 1 or self.scrub is not run_scrub_child else self.scrub_workers
+      rows = []
+      for w in range(1, max(n_workers, max(prep, default=0)) + 1):
+        rows.append(prep.get(w, {"worker": w, "step": "Idle"}))
+      return {"upload": up, "prep": rows}
+    except Exception:
+      return {"upload": {"step": "Idle"}, "prep": []}
+
+  def publish_workers(self, force: bool = False) -> None:
+    """Refresh only the per-thread breakdown in status.json (at most every 0.5 s unless forced)."""
+    now = time.monotonic()
+    if not force and now - self._last_workers_pub < 0.5:
+      return
+    self._last_workers_pub = now
+    if not self.status:
+      return
+    self.status["workers"] = self.workers_payload()
+    try:
+      C.write_json_atomic(C.status_path(), self.status, mode=0o644)
+    except OSError:
+      pass
 
   # ------------------------------------------------------------ status / small helpers
   def set_status(self, state: str, message: str = "", **kw) -> None:
     dev = C.linked()
     self.status = {"state": state, "message": message, "linked": dev is not None,
                    "label": (dev or {}).get("label", ""), "t": int(self.clock()), **kw}
+    self.status["workers"] = self.workers_payload()
     try:
       C.write_json_atomic(C.status_path(), self.status, mode=0o644)
     except OSError:
@@ -332,7 +417,9 @@ class Uploader:
     if isinstance(q, dict) and (not isinstance(j, dict) or j.get("id") != q.get("id")):
       j = self.expand(q)
       C.write_json_atomic(C.journal_path(), j)
-    return j if isinstance(j, dict) and j.get("items") is not None else None
+    j = j if isinstance(j, dict) and j.get("items") is not None else None
+    self._job = j
+    return j
 
   def expand(self, q: dict) -> dict:
     kind = q.get("kind")
@@ -399,6 +486,7 @@ class Uploader:
 
   def clear_job(self, cancel_remote: bool = True) -> None:
     self.stop_scrubs()
+    self._job = None
     job = C.read_json(C.journal_path())
     tok = self.token()
     if isinstance(job, dict):
@@ -453,10 +541,16 @@ class Uploader:
         it.update(state="skipped", error="drive was deleted")
         return True
       self.set_status("scrubbing", f"Removing personal data {idx + 1}/{len(job['items'])}", **self.summary(job))
-      res = self.scrub(["rlog", str(C.log_root() / it["segment"] / it["rlog"]), str(out)])
+      args = ["rlog", str(C.log_root() / it["segment"] / it["rlog"]), str(out)]
     else:
       self.set_status("scrubbing", "Removing personal data from error logs", **self.summary(job))
-      res = self.scrub(["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]])
+      args = ["errorlogs", str(out / "errorlogs.tar.zst"), *it["files"]]
+    self._sync_prep = (idx, time.monotonic())
+    self.publish_workers()
+    try:
+      res = self.scrub(args)
+    finally:
+      self._sync_prep = None
     self.apply_scrub(it, out, res)
     return True
 
@@ -477,6 +571,7 @@ class Uploader:
     """Stop every running background scrub and drop its partial staging dir. Safe to call any time."""
     bg, self._bg = self._bg, {}
     self._bg_job = None
+    self._bg_worker = {}
     for h, out in bg.values():
       h.stop()
       shutil.rmtree(out, ignore_errors=True)
@@ -537,6 +632,7 @@ class Uploader:
     while idx in self._bg and self._bg[idx][0].result() is None:
       if C.cancel_path().exists() or C.unlink_request_path().exists():
         return "stop"
+      self.publish_workers()
       time.sleep(SCRUB_POLL_S)
     self.harvest(job)
     return "ok"
@@ -562,23 +658,28 @@ class Uploader:
         raise self.client_mod.UploadError("bad upload id", 502, retry=True)
       it["upload_id"] = up_id
       chunk = int(init.get("chunk_size") or CHUNK_SIZE)
-      if not 64 * 1024 <= chunk <= CHUNK_SIZE:
+      if not 64 * 1024 <= chunk <= MAX_CHUNK_SIZE:
         raise self.client_mod.UploadError("bad chunk size", 502, retry=True)
       have = {int(n) for n in init.get("received", []) if str(n).isdigit()}
       self.save_job(job)
       n_chunks = max(1, -(-it["size"] // chunk))
+      self._set_up("Uploading", idx, job, chunk=len(have), chunks=n_chunks)
       with open(it["staged"], "rb") as f:
         for n in range(n_chunks):
           if C.cancel_path().exists():
             return "stop"
           if C.pause_path().exists():
+            self._set_up("Paused", idx, job)
             return "wait"
           ok, why = self.network()
           if not ok:
+            self._set_up("Waiting for Wi-Fi", idx, job, note=why)
             self.set_status("waiting_network", why, **self.summary(job))
             return "wait"
           if n in have:
             continue
+          self._set_up(f"Uploading chunk {n + 1}/{n_chunks}", idx, job, chunk=n, chunks=n_chunks)
+          self.publish_workers()
           f.seek(n * chunk)
           data = f.read(chunk)
           t0 = time.monotonic()
@@ -592,21 +693,28 @@ class Uploader:
           if self._rate_bps:
             msg += f" ({C.fmt_rate(self._rate_bps)})"
             extra["rate_bps"] = int(self._rate_bps)
+          self._set_up(f"Uploading chunk {n + 1}/{n_chunks}", idx, job, chunk=n + 1, chunks=n_chunks)
           self.set_status("uploading", msg, item_progress=round((n + 1) / n_chunks, 3),
                           **extra, **self.summary(job))
+      self._set_up("Verifying", idx, job, chunk=n_chunks, chunks=n_chunks)
+      self.publish_workers()
       cl.complete(up_id)
     except self.client_mod.UploadError as e:
       if e.status == 401:
+        self._set_up("Error", idx, job, note="This device is not linked (or was revoked)")
         self.set_status("error", "This device is not linked (or was revoked)", **self.summary(job))
         return "stop"
       if e.retry and self.clock() - it.setdefault("first_try", int(self.clock())) < ITEM_GIVE_UP_S:
         self._backoff()
+        self._set_up("Retrying", idx, job, note="Server not reachable, retrying")
         self.set_status("waiting", "Server not reachable, retrying", **self.summary(job))
         return "wait"
       it.update(state="failed", error=str(e)[:120])
+      self._set_up("Error", idx, job, note=safe_error(str(e)))
       self.finish_item(it)
       return "sent"
     it["state"] = "done"
+    self._set_up("Done", idx, job)
     self.fail_count = 0
     if it.get("type") == "rlog":
       self.record_uploaded(it)
@@ -651,15 +759,18 @@ class Uploader:
       if self._bg:
         self.stop_scrubs()
       if self.status.get("state") not in ("idle", "done", "cancelled", "error"):
+        self._up = {"step": "Idle"}
         self.set_status("idle", "")
       return "idle"
     if self._bg and self._bg_job != job.get("id"):
       self.stop_scrubs()
     if C.cancel_path().exists():
       self.clear_job()
+      self._up = {"step": "Idle"}
       self.set_status("cancelled", "Cancelled")
       return "cancelled"
     if C.pause_path().exists():
+      self._up = {**self._up, "step": "Paused"}
       self.set_status("paused", "Paused", **self.summary(job))
       return "paused"
     token = self.token()
@@ -683,16 +794,23 @@ class Uploader:
       elif already:
         msg += f" ({already} already uploaded)"
       s["already_uploaded"] = already
+      self._up = {"step": "Done"}
       self.set_status("done", msg, last_error=last_error, **s)
+      self._job = None
       return "done"
     if self.clock() < self.retry_at:
+      self.publish_workers()
       return "backoff"
     ok, why = self.network()
     if not ok:
+      if self._up.get("step") not in ("Waiting for Wi-Fi",):
+        self._up = {**self._up, "step": "Waiting for Wi-Fi", "note": why}
       self.set_status("waiting_network", why, **self.summary(job))
       return "network"
     idx, it = pending[0]
     self.harvest(job)
+    if it["state"] == "pending" and self._up.get("item") != idx + 1:
+      self._set_up("Idle", idx, job, note="Waiting for this part to be prepared")
     if it["state"] == "pending" and idx in self._bg:
       # scrubbed ahead while the previous item uploaded
       if self.wait_background(job, idx) == "stop":

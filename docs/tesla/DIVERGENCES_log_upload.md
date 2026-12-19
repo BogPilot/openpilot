@@ -26,7 +26,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file.
     self-check fails is not uploaded. Error-log text gets the same redaction plus a post-scrub check. Route names are
     not sent (a keyed hash groups parts of one drive).
   - **Wi-Fi only.** No upload on cellular or a metered connection (`deviceState.networkType/networkMetered`).
-    8 MB resumable chunks with checksums, at most 2 MB/s, and it keeps 6 GB free.
+    2 MB resumable chunks with checksums (an upload started earlier with 8 MB chunks still resumes), at most 16 Mbps, and it keeps 6 GB free.
   - **One server.** `client.py` is the only module of the feature that opens connections, and only to
     `https://realdata.bogpilot.app` with verified TLS and no redirects.
   - **Per-device identity, no shared secret.** The device is linked once with a one-time invite code; the server

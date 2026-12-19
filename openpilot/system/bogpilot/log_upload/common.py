@@ -338,11 +338,12 @@ def fmt_size(n: int) -> str:
 
 
 def fmt_rate(bps: float) -> str:
-  """Upload speed for the status line, plain ASCII: '1.4 MB/s' at or above 1 MB/s, else '640 KB/s'."""
-  bps = max(float(bps or 0), 0.0)
-  if bps >= 1e6:
-    return f"{bps / 1e6:.1f} MB/s"
-  return f"{bps / 1e3:.0f} KB/s"
+  """Upload speed for the status line and the status window, plain ASCII bits per second (like speed tests):
+  '11.2 Mbps' at or above 1 Mbps, else '850 kbps'. bps is bytes per second."""
+  bits = max(float(bps or 0), 0.0) * 8
+  if bits >= 1e6:
+    return f"{bits / 1e6:.1f} Mbps"
+  return f"{bits / 1e3:.0f} kbps"
 
 
 def fmt_duration(s: int) -> str:

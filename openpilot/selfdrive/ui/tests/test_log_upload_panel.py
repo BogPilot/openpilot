@@ -177,3 +177,121 @@ def test_return_to_developer_restores_settings_panel_offroad(monkeypatch):
   fake_gui.big_ui = lambda: False
   ns["_return_to_developer"](sec)
   assert opened == []
+
+
+# ------------------------------------------------------------------ status window (tappable Status row)
+
+def test_status_window_texts_mbps_and_threads():
+  from openpilot.selfdrive.ui.bogpilot import log_upload_logic as L
+  assert "8 Mbps" in L.all_rlogs_confirm_text([]) or "No drive logs" in L.all_rlogs_confirm_text([])
+  st = {"state": "uploading", "message": "Uploading 3/20 (11.2 Mbps)", "items_total": 20, "items_done": 2,
+        "items_failed": 0, "item_progress": 0.4, "rate_bps": 1_400_000,
+        "workers": {"upload": {"step": "Uploading chunk 2/5", "item": 3, "label": "Seg 3/20", "chunk": 2, "chunks": 5,
+                               "rate_bps": 1_400_000, "queued": 2},
+                    "prep": [{"worker": 1, "step": "Preparing", "item": 4, "label": "Seg 4/20", "elapsed_s": 12},
+                             {"worker": 2, "step": "Ready", "item": 5, "label": "Seg 5/20", "elapsed_s": 30},
+                             {"worker": 3, "step": "Idle"}]}}
+  summ = dict(L.detail_summary(st))
+  assert summ["State"] == "Uploading: Uploading 3/20 (11.2 Mbps)"
+  assert summ["Progress"] == "2/20 sent  -  40 % of this part"
+  assert summ["Speed"] == "11.2 Mbps"
+  th = L.detail_threads(st)
+  assert th[0] == ("Upload thread", "Seg 3/20  -  Uploading chunk 2/5  -  11.2 Mbps  -  2 ready to send")
+  assert th[1] == ("Prep worker 1", "Seg 4/20  -  Preparing  -  12 s")
+  assert th[2] == ("Prep worker 2", "Seg 5/20  -  Ready")
+  assert th[3] == ("Prep worker 3", "Idle")
+  assert L.detail_footer({"last_error": "timeout"}) == "Last error: timeout"
+  assert L.detail_footer(st) == "Recent: Uploading 3/20 (11.2 Mbps)"
+  for rows in (L.detail_summary(st), th):
+    for _k, v in rows:
+      assert "MB/s" not in v and "KB/s" not in v
+
+
+def test_status_window_texts_tolerate_missing_workers():
+  from openpilot.selfdrive.ui.bogpilot import log_upload_logic as L
+  assert L.detail_summary({})[0][1].startswith("Not running")
+  assert L.detail_threads({}) == [("Upload thread", "Idle"), ("Prep workers", "-")]
+  # older uploader without the workers breakdown
+  old = {"state": "uploading", "message": "Uploading 1/2 (850 kbps)", "rate_bps": 106_250}
+  assert L.detail_threads(old) == [("Upload thread", "Uploading  -  850 kbps"), ("Prep workers", "Idle")]
+  assert dict(L.detail_summary(old))["Speed"] == "850 kbps"
+  for bad in ({"workers": None}, {"workers": []}, {"workers": {"upload": 3, "prep": "x"}},
+              {"workers": {"upload": {"step": None}, "prep": [None, {"worker": "a"}]}}, "junk", None):
+    rows = L.detail_threads(bad) + L.detail_summary(bad)
+    assert all(isinstance(k, str) and isinstance(v, str) for k, v in rows)
+  done = {"state": "done", "message": "Done (2 already uploaded)", "items_total": 3, "items_done": 3, "already_uploaded": 2}
+  assert dict(L.detail_summary(done))["Skipped"] == "2 already uploaded  -  0 not sent"
+
+
+def test_no_byte_per_second_speed_text_left_in_log_upload_ui():
+  files = [*(OP / "system/bogpilot/log_upload").glob("*.py"), OP / "selfdrive/ui/bogpilot/log_upload_logic.py",
+           OP / "selfdrive/ui/bogpilot/log_upload_panel.py", OP / "selfdrive/ui/bogpilot/log_upload_status_window.py",
+           OP / "selfdrive/ui/mici/layouts/settings/bogpilot/log_upload_page.py"]
+  for f in files:
+    text = f.read_text()
+    assert "MB/s" not in text and "KB/s" not in text, f
+
+
+@pytest.mark.skipif(not _real_ui(), reason="real raylib UI stack not importable here")
+def test_status_window_keep_awake_lifecycle_and_render(env, monkeypatch):
+  import pyray as rl
+  from openpilot.selfdrive.ui.tests.test_bogpilot_developer_rows import native_window
+  native_window("log upload status window")
+  from openpilot.selfdrive.ui.bogpilot import log_upload_panel as P
+  from openpilot.selfdrive.ui.bogpilot import log_upload_status_window as W
+  calls = []
+  monkeypatch.setattr(W, "device_keep_awake", lambda on: calls.append(on))
+  stack = []
+  monkeypatch.setattr(P.gui_app, "push_widget", lambda w: (stack.append(w), w.show_event()))
+  monkeypatch.setattr(W.gui_app, "pop_widget", lambda: stack.pop().hide_event() if stack else None)
+  monkeypatch.setattr(W.gui_app, "_nav_stack", stack, raising=False)
+  sec = P.LogUploadSection()
+  # the Status row is a button row whose callback opens the window
+  assert sec.status_item.callback == sec._on_status
+  sec._on_status()
+  win = stack[-1]
+  assert isinstance(win, W.LogUploadStatusWindow) and win.awake_held and calls == [True]
+  status = {"state": "uploading", "message": "Uploading 3/20 (11.2 Mbps)", "items_total": 20, "items_done": 2,
+            "rate_bps": 1_400_000,
+            "workers": {"upload": {"step": "Uploading chunk 2/5", "label": "Seg 3/20", "rate_bps": 1_400_000},
+                        "prep": [{"worker": 1, "step": "Preparing", "label": "Seg 4/20", "elapsed_s": 3}]}}
+  win._read_status = lambda: status
+  win._car_on = lambda: False
+  drawable = rl.is_window_ready()                   # no GL context in a headless container: lifecycle still checked
+
+  def draw(w, h):
+    if drawable:
+      rl.begin_drawing()
+      win.render(rl.Rectangle(0, 0, w, h))
+      rl.end_drawing()
+  for w, h in ((2160, 1080), (536, 240)):           # comma 3X and comma 4 sizes
+    draw(w, h)
+  status.clear()                                   # idle / no status: still draws
+  draw(536, 240)
+  # BACK releases keep-awake and closes
+  win.close()
+  assert not win.awake_held and calls == [True, False] and not stack
+  win.close()
+  assert calls == [True, False]                    # idempotent
+  # swipe away / popped from elsewhere: hide_event releases
+  sec._on_status()
+  win = stack[-1]
+  assert calls[-1] is True
+  stack.pop().hide_event()
+  assert not win.awake_held and calls[-1] is False
+  # car turns on while open: released on the next frame
+  sec._on_status()
+  win = stack[-1]
+  win._car_on = lambda: True
+  if drawable:
+    rl.begin_drawing()
+    win.render(rl.Rectangle(0, 0, 2160, 1080))
+    rl.end_drawing()
+  else:
+    # same release rule _render applies when the car is on
+    src = (OP / "selfdrive/ui/bogpilot/log_upload_status_window.py").read_text()   # drawing needs a GL context
+    assert "if self._awake.held and self._car_on():" in src
+    win._awake.release()
+  assert not win.awake_held and calls[-1] is False
+  stack.pop().hide_event()
+  assert calls.count(False) == 3
