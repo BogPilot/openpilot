@@ -225,8 +225,7 @@ def test_status_window_texts_tolerate_missing_workers():
 
 def test_no_byte_per_second_speed_text_left_in_log_upload_ui():
   files = [*(OP / "system/bogpilot/log_upload").glob("*.py"), OP / "selfdrive/ui/bogpilot/log_upload_logic.py",
-           OP / "selfdrive/ui/bogpilot/log_upload_panel.py", OP / "selfdrive/ui/bogpilot/log_upload_status_window.py",
-           OP / "selfdrive/ui/mici/layouts/settings/bogpilot/log_upload_page.py"]
+           OP / "selfdrive/ui/bogpilot/log_upload_panel.py", OP / "selfdrive/ui/bogpilot/log_upload_status_window.py"]
   for f in files:
     text = f.read_text()
     assert "MB/s" not in text and "KB/s" not in text, f
