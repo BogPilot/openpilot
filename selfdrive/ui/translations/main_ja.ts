@@ -478,6 +478,14 @@
         <source>BOGPILOT</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>ALL TIME (ON DEVICE)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>PAST WEEK (ON DEVICE)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>DriverViewWindow</name>
@@ -4550,6 +4558,30 @@ Developer - こだわりのある上級者向けの高度にカスタマイズ�
         <source>&lt;b&gt;BogPilot features for Lexus and Toyota vehicles.&lt;/b&gt;</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Regen-Aware Early Stop Shaping</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shape early slowing for stopped cars and red lights using live motor regen capacity so stops rely more on regenerative braking.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hard braking limits are never weakened. Takes effect right away.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Model X openpilot Longitudinal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Use openpilot longitudinal control on AP1 Model X.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turn off to use stock Tesla TACC with openpilot steering only. Requires restart.</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>FrogPilotVisualsPanel</name>
@@ -5725,7 +5757,7 @@ Developer - こだわりのある上級者向けの高度にカスタマイズ�
     </message>
     <message>
         <source>BogPilot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">BogPilot</translation>
     </message>
 </context>
 <context>
@@ -5832,7 +5864,7 @@ This may take up to a minute.</source>
     </message>
     <message>
         <source>BogPilot</source>
-        <translation type="unfinished"></translation>
+        <translation type="unfinished">BogPilot</translation>
     </message>
     <message>
         <source>Welcome to BogPilot! Since you're new to openpilot, the "Minimal" toggle preset has been applied, but you can change this at any time via the "Tuning Level" button!</source>
