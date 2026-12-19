@@ -10,8 +10,10 @@ With automatic speed the manual Chill / Experimental switches are kept but do no
   selfdrived.py); the hold is still detected and its handler stays, so a later decision can give it a new job;
 - the offroad home button and the hidden onroad button only show the mode; the saved ExperimentalMode value is no longer read.
 
-The Speed Limit Controller (opt-in, phase3_speed_control.py) still caps the set speed; the model keeps handling lights, stops
-and curves underneath it. Cars without openpilot longitudinal control are unchanged (the car's own cruise drives speed).
+The Speed Limit Controller (phase3_speed_control.py; enabled by default for legacy Teslas on bogpilot-1.0-testap1 via
+bogpilot_ap1_profile.apply_testap1_slc_on_once, opt-in elsewhere) still caps the set speed at the posted limit + offset while
+approaching SLC-lowered limits at SLC_SLOWDOWN_FLOOR_MS2 (-0.875 m/s^2); the model keeps handling lights, stops and curves
+underneath it. Cars without openpilot longitudinal control are unchanged (the car's own cruise drives speed).
 
 AUTOMATIC_SPEED is the one switch: False restores the pre-1.0 behaviour (the saved ExperimentalMode and the stalk hold decide).
 """

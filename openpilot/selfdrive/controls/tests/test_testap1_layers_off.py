@@ -10,7 +10,7 @@ from openpilot.common import bogpilot_ap1_profile as P
 from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
 from openpilot.selfdrive.controls.lib import phase3_long_accel as LA
 
-OFF = ("SpeedLimitController", "AP1ThrottleGate", "CurveSpeedController", "ForceStops", "AccelDecelProfiles", "StopHold")
+OFF = ("AP1ThrottleGate", "CurveSpeedController", "ForceStops", "AccelDecelProfiles", "StopHold")
 LEGACY = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS")
 OTHER = ("TESLA_MODEL_3", "TOYOTA_RAV4", None)
 HEADER = os.path.join(os.path.dirname(P.__file__), "params_keys_bogpilot.h")
@@ -41,13 +41,13 @@ def test_fresh_install_defaults_are_off(key):
 
 def test_kept_layers_are_not_in_the_off_list():
   assert set(P.TESTAP1_LAYERS_OFF) == set(OFF)
-  for kept in ("LongitudinalTune", "CustomPersonalities", "HumanFollowing", "ExperimentalMode", "LongitudinalPersonality"):
+  for kept in ("SpeedLimitController", "LongitudinalTune", "CustomPersonalities", "HumanFollowing", "ExperimentalMode", "LongitudinalPersonality"):
     assert kept not in P.TESTAP1_LAYERS_OFF
 
 
 @pytest.mark.parametrize("car", LEGACY)
 def test_upgrade_forces_the_layers_off_once(tmp_path, car):
-  p = FakeParams(CarModel=car, SpeedLimitController="1", AP1ThrottleGate="1", CurveSpeedController="1", ForceStops="1",
+  p = FakeParams(CarModel=car, AP1ThrottleGate="1", CurveSpeedController="1", ForceStops="1",
                  AccelDecelProfiles="1", StopHold="1")
   assert sorted(P.apply_testap1_planner_layers_off_once(p, bogpilot_dir=tmp_path, refresh=False)) == sorted(OFF)
   assert all(p.vals[k] == "0" for k in OFF)
@@ -73,7 +73,7 @@ def test_other_cars_are_untouched(tmp_path, car):
 
 def test_startup_runs_it_last():
   src = open(os.path.join(os.path.dirname(P.__file__), "..", "system", "manager", "bogpilot_startup.py")).read()
-  assert src.index("apply_testap1_planner_layers_off_once") > src.index("merge_ap1x_long_into_disable")
+  assert src.index("apply_testap1_slc_on_once") > src.index("apply_testap1_planner_layers_off_once") > src.index("merge_ap1x_long_into_disable")
 
 
 class Store:

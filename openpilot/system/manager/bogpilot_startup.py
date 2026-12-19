@@ -297,10 +297,17 @@ def after_defaults(params, *, file_root: Path | None = None, startup: StartupRes
   except Exception as exc:
     result.errors.append(f"ap1x-long-merge: {type(exc).__name__}")
   try:
-    # bogpilot-1.0-testap1: last, so no earlier one-time profile turns an extra planner layer back on.
+    # bogpilot-1.0-testap1: keep the five non-SLC extra planner layers off on upgraded legacy Teslas.
     from openpilot.common.bogpilot_ap1_profile import apply_testap1_planner_layers_off_once
     changed = apply_testap1_planner_layers_off_once(params, bogpilot_dir=directory)
     result.events.append(f"testap1-layers-off:{len(changed)}")
   except Exception as exc:
     result.errors.append(f"testap1-layers-off: {type(exc).__name__}")
+  try:
+    # bogpilot-1.0-testap1: last, so legacy Teslas get SLC re-enabled once (even after SlcOptIn1 / TestAP1PlannerLayersOff1).
+    from openpilot.common.bogpilot_ap1_profile import apply_testap1_slc_on_once
+    changed = apply_testap1_slc_on_once(params, bogpilot_dir=directory)
+    result.events.append(f"testap1-slc-on:{len(changed)}")
+  except Exception as exc:
+    result.errors.append(f"testap1-slc-on: {type(exc).__name__}")
   return result
