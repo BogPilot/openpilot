@@ -67,7 +67,7 @@ def test_platform_enum_maps_ap2_by_name_only():
   assert classify_tesla_platform(_fp(TINKLA_AP2_MODELS)) != TeslaPlatform.ap2
 
 
-def test_ap2_is_never_auto_detected():
+def test_ap2_markers_keep_ap2_s_out_of_ap1_detection():
   assert detect_ap1_candidate(_fp(TINKLA_AP2_MODELS)) is None
   assert detect_ap1_candidate(_fp(TINKLA_AP2_MODELX)) in (X1, None)
   assert detect_ap1_candidate(_fp(TINKLA_AP2_MODELX)) != X2
@@ -126,7 +126,8 @@ def test_params_longitudinal_with_second_panda():
     cp = _params(candidate, _fp(bus0))
     assert cp.dashcamOnly is False
     assert cp.openpilotLongitudinalControl is True
-    assert [c.safetyParam for c in cp.safetyConfigs] == [9, 521]
+    # 9 | STANDSTILL (16) = 25: standstill engage is on by default on AP2 as on AP1 when openpilot longitudinal is on.
+    assert [c.safetyParam for c in cp.safetyConfigs] == [25, 521]
     assert all(str(c.safetyModel) == "tesla" for c in cp.safetyConfigs)
     assert cp.steerActuatorDelay == pytest.approx(0.25)
 
@@ -190,7 +191,7 @@ def test_controller_sends_das_control_on_both_buses_with_second_panda():
   for candidate in (S2, X2):
     ctl = _controller(candidate, True, [9, 521])
     assert ctl.ap1_steer_ramp is not None and ctl.ap1_steer_sync is not None
-    assert ctl.cluster is None and ctl.ic_lanes is None and ctl.ap1_standstill is False
+    assert ctl.cluster is not None and ctl.ic_lanes is not None   # AP1 dash takeover on AP2 / AP2.5
     assert ctl.ap1_accel_smoother is not None and ctl.ap1_jerk_limit is not None
     _reqs, can = _step(ctl)
     das = [(f[0], f[2]) for f in can if f[0] in (0x2B9, 0x2BF)]
@@ -237,9 +238,9 @@ def test_ap1_model_s_still_chassis_only():
 
 
 def test_no_openpilot_long_file_toggle_path_is_unused_by_ap2():
-  # The AP1 standstill experiment is AP1 Model S only.
-  assert toggles.ap1_standstill_engage(S2) is False
-  assert toggles.ap1_standstill_engage(X2) is False
+  # Standstill engage is on by default on AP2 / AP2.5 as on AP1 (only takes effect with openpilot longitudinal).
+  assert toggles.ap1_standstill_engage(S2) is True
+  assert toggles.ap1_standstill_engage(X2) is True
 
 
 def test_controller_frames_pass_each_panda_safety_mode():

@@ -58,9 +58,22 @@ def flags_for_candidate(candidate, fingerprint=None, standstill=False, x_long=Fa
         flags |= FLAG_TESLA_AP1_STANDSTILL
   elif candidate in (CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX):
     flags |= FLAG_TESLA_AP1
-    if ap2_powertrain_present(fingerprint):
+    ap2_pt = ap2_powertrain_present(fingerprint)
+    if ap2_pt:
       flags |= FLAG_TESLA_LONG_CONTROL
-      return (flags, flags | FLAG_TESLA_AP2_POWERTRAIN)
+      if standstill:
+        flags |= FLAG_TESLA_AP1_STANDSTILL
+    if ride_height:
+      flags |= FLAG_TESLA_AP1_RIDE_HEIGHT
+    if ride_height_drive:
+      flags |= FLAG_TESLA_AP1_RIDE_HEIGHT_DRIVE
+    if (ride_height_very_low and candidate == CAR.TESLA_AP2_MODELX
+        and flags & (FLAG_TESLA_AP1_RIDE_HEIGHT | FLAG_TESLA_AP1_RIDE_HEIGHT_DRIVE)):
+      flags |= FLAG_TESLA_AP1_RIDE_HEIGHT_VERY_LOW
+    if ap2_pt:
+      pt_flags = FLAG_TESLA_AP1 | FLAG_TESLA_LONG_CONTROL | FLAG_TESLA_AP2_POWERTRAIN
+      return (flags, pt_flags)
+    return (flags,)
   if ride_height and candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
     flags |= FLAG_TESLA_AP1_RIDE_HEIGHT
   if ride_height_drive and candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):

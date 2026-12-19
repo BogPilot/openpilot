@@ -8,7 +8,7 @@ from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
 
 KEY, ACK, MARKER = "DecelerationProfile", "Phase3LongAccelProfilesEnabled", "DecelProfileForcedEcoPlus1"
 LEGACY = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS")
-OTHER = ("TESLA_MODEL_3", "TESLA_AP2_MODELS", "TOYOTA_RAV4", None)
+OTHER = ("TESLA_MODEL_3", "TOYOTA_RAV4", None)   # AP2 / AP2.5 now get the legacy Tesla Eco+ decel default
 
 
 class FakeParams:

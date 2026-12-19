@@ -51,10 +51,10 @@ class CarController(CarControllerBase):
     self.height_on_drive = ride_height.HeightOnDrive() if is_ap1_family(CP.carFingerprint) else None
     # AP1 Model S and Model X. Dash cluster substitution (0x399 / 0x389 / 0x239); Pre-AP never sends cluster frames.
     # AP2 and AP2.5: no cluster substitution until a capture shows the AP2 computer's own cluster frames.
-    self.cluster = ClusterController() if is_ap1_family(CP.carFingerprint) and not is_ap2(CP.carFingerprint) else None
+    self.cluster = ClusterController() if is_ap1_family(CP.carFingerprint) else None
     # IC set digit (DAS_accSpeedLimit): the Model X with stock TACC (openpilot longitudinal off) keeps the stock
     # value, since the car's own cruise owns the set speed there. The Model S keeps its existing behavior.
-    self.cluster_set_overlay = not (CP.carFingerprint == CAR.TESLA_AP1_MODELX and not CP.openpilotLongitudinalControl)
+    self.cluster_set_overlay = not (CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX) and not CP.openpilotLongitudinalControl)
     # modelV2 path for the cluster lanes. opendbc cannot subscribe to messaging,
     # so openpilot's card sets this to a callable returning the latest modelV2
     # (or None). Unset or failing: build_das_lanes falls back to actuator
@@ -63,7 +63,7 @@ class CarController(CarControllerBase):
     # AP1 Model S and Model X. ICLanes (ic_lanes.py): engaged 0x239 path from the near lane
     # lines in cluster units. Default on; /data/params_bogpilot/ICLanes = 0/false/off
     # restores the shipped mapping. None after any failure (shipped mapping again).
-    self.ic_lanes = IcLanes(CP.carFingerprint) if is_ap1_family(CP.carFingerprint) and not is_ap2(CP.carFingerprint) else None
+    self.ic_lanes = IcLanes(CP.carFingerprint) if is_ap1_family(CP.carFingerprint) else None
     # EnableICIntegration lives in a file: read it on the first step and then once a second (IC_TOGGLE_POLL_FRAMES),
     # not on every 100 Hz step. Turning the cluster off from Settings takes effect within a second.
     self.ic_on = False
@@ -112,7 +112,8 @@ class CarController(CarControllerBase):
     # Standstill engage follows the safety param: Model S, and Model X only with openpilot long (the X sets the bit only then).
     configs = list(getattr(CP, "safetyConfigs", []) or [])
     standstill_car = (CP.carFingerprint == CAR.TESLA_AP1_MODELS or
-                      (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl)))
+                      (CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX)
+                       and bool(CP.openpilotLongitudinalControl)))
     self.ap1_standstill = (standstill_car and len(configs) > 0 and
                            bool(int(getattr(configs[0], "safetyParam", 0)) & TeslaAp1SafetyFlags.STANDSTILL))
 
@@ -337,7 +338,7 @@ class CarController(CarControllerBase):
     if self.lower_on_park is None:
       return None
     try:
-      param = int(self.CP.safetyConfigs[-1].safetyParam)
+      param = int(self.CP.safetyConfigs[0].safetyParam)
     except (AttributeError, IndexError, TypeError, ValueError):
       param = 0
     # The panda flag is fixed at car start, so without it no burst can start this drive: skip the step entirely.
@@ -352,14 +353,14 @@ class CarController(CarControllerBase):
       new_sources=getattr(CS, "ride_height_frames", ()),
       prefs=lambda: (ride_height.enabled(),
                      ride_height.level_for(model_x=ride_height.very_low_tx_supported(
-                       self.CP.carFingerprint == CAR.TESLA_AP1_MODELX, param))))
+                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
 
   def height_on_drive_frame(self, CC, CS):
     """The Auto Height Drive 0x308 payload to send this step, or None. Inert unless the panda allows it this drive."""
     if self.height_on_drive is None:
       return None
     try:
-      param = int(self.CP.safetyConfigs[-1].safetyParam)
+      param = int(self.CP.safetyConfigs[0].safetyParam)
     except (AttributeError, IndexError, TypeError, ValueError):
       param = 0
     if not ride_height.drive_tx_supported(param):
@@ -375,7 +376,7 @@ class CarController(CarControllerBase):
       new_sources=getattr(CS, "ride_height_frames", ()),
       prefs=lambda: (ride_height.enabled(),
                      ride_height.drive_level_for(model_x=ride_height.very_low_tx_supported(
-                       self.CP.carFingerprint == CAR.TESLA_AP1_MODELX, param))))
+                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
 
   def _ic_integration_on(self):
     """EnableICIntegration, read at most once a second (the first call reads it)."""

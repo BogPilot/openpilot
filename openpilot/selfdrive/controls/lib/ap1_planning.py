@@ -7,6 +7,8 @@ from opendbc.car.tesla_ap1.regen_aware import (
 
 AP1 = "TESLA_AP1_MODELS"
 AP1_X = "TESLA_AP1_MODELX"
+AP2_S = "TESLA_AP2_MODELS"
+AP2_X = "TESLA_AP2_MODELX"
 PREAP = "TESLA_PREAP_MODELS"
 
 # AP1 cruise (set-speed) reaction shaping, used by longitudinal_planner.get_cruise_accel for AP1 only.
@@ -61,15 +63,15 @@ def drive_inputs(bp):
 class Ap1Planning:
   def __init__(self, CP, dt):
     # Set-speed reaction shaping: AP1 Model S and AP1 Model X, both only with openpilot longitudinal.
-    self.active = CP.carFingerprint in (AP1, AP1_X) and CP.openpilotLongitudinalControl
+    self.active = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X) and CP.openpilotLongitudinalControl
     # Pre-AP uses the same follow-distance seconds when an AP1 stalk is parsed; regen stop shaping stays AP1-only.
-    self.stalk_follow_active = CP.carFingerprint in (AP1, AP1_X, PREAP) and CP.openpilotLongitudinalControl
+    self.stalk_follow_active = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X, PREAP) and CP.openpilotLongitudinalControl
     # Stock 2.5 m/s^2 always: the v1 regen gap widening is retired. RegenComfortBrake now drives the add-only comfort
     # layer (comfort_regen.py) after the stock plan, so the MPC lead gap stays exactly stock.
     self.comfort_brake = 2.5
     # Regen-aware stop shaping: AP1 Model S and AP1 Model X with openpilot longitudinal, each with its own car physics
     # (regen_aware.MODEL_S / MODEL_X).
-    regen_platform = CP.carFingerprint in (AP1, AP1_X) and CP.openpilotLongitudinalControl
+    regen_platform = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X) and CP.openpilotLongitudinalControl
     self.regen_enabled = bool(regen_platform) and regen_aware_enabled(CP.carFingerprint)
     self.dt = dt
     # Trim profile (opendbc tesla_ap1/trims.py), read once here at planner start: the picked trim's mass (Auto keeps the

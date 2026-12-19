@@ -24,8 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 S, X, P = "TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"
-ALL = (S, X, P)
-AP1 = (S, X)
+S2, X2 = "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"
+ALL = (S, X, S2, X2, P)
+AP1 = (S, X, S2, X2)
 
 FILE_PREFIX = "TeslaTuning"
 MIN_LEVEL = 2   # Advanced (tuning_level.ADVANCED)

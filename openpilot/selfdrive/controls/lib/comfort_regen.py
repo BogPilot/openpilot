@@ -46,7 +46,7 @@ def comfort_regen_platform(CP):
     from opendbc.car.tesla_ap1.values import CAR
   except Exception:
     return False
-  return (str(CP.carFingerprint) in (str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX), str(CAR.TESLA_PREAP_MODELS))
+  return (str(CP.carFingerprint) in (str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX), str(CAR.TESLA_AP2_MODELS), str(CAR.TESLA_AP2_MODELX), str(CAR.TESLA_PREAP_MODELS))
           and bool(CP.openpilotLongitudinalControl))
 
 

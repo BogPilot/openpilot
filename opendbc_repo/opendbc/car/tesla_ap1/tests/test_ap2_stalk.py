@@ -30,7 +30,7 @@ def test_ap2_experimental_holds_match_ap1():
   assert not supported(_cp(CAR.TESLA_AP2_MODELS, dashcam=True))
 
 
-def test_ap2_x_stays_manual_select_only_for_detection():
+def test_ap2_captures_are_not_ap1_detected_with_second_panda():
   from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
   from opendbc.car.tesla_ap1.tests.tinkla_modelx_data import TINKLA_AP2_MODELS, TINKLA_AP2_MODELX
   from opendbc.car.tesla_ap1.values import CANBUS

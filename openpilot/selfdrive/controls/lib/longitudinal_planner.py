@@ -17,7 +17,7 @@ from openpilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ap1_planning import (
-  Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE, AP1, AP1_X, PREAP,
+  Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE, AP1, AP1_X, AP2_S, AP2_X, PREAP,
 )
 from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
 from openpilot.selfdrive.controls.lib.comfort_regen import ComfortRegen
@@ -100,7 +100,7 @@ class LongitudinalPlanner:
     self.urgent_cap = UrgentDecelCap(dt)
     self.arbiter = CurveArbiter(dt) if self.curve_speed.available else None  # CSC cars (AP1, Pre-AP pedal): comfort arbitration
     self.arbiter_clock = ModelClock(dt)
-    self.no_accel_above_set = CP.carFingerprint in (AP1, AP1_X, PREAP)   # legacy Teslas only; every other car keeps the stock law
+    self.no_accel_above_set = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X, PREAP)   # legacy Teslas only; every other car keeps the stock law
     try:
       self.long_accel = LongAccelPort(CP, dt)
       self.long_stopping = LongStoppingRuntime(self.long_accel.store, CP, dt)

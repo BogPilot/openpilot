@@ -390,7 +390,7 @@ class CarState(CarStateBase):
     self._update_drive_detect(cp, ret.vEgoRaw, fp_ret)
     if ap1:
       self._update_ride_height(cp)
-    if ap1_s or self.CP.carFingerprint == CAR.TESLA_AP1_MODELX:
+    if ap1:
       # Model S and Model X. Regen-aware stop braking inputs (regen_aware.py): ambient temperature. The Model X sends
       # 0x208 as a 4-byte frame (the DBC says 8); GTW_ambientTemperature is byte 1, so it decodes the same.
       amb = cp.vl.get("GTW_ESP1", {})
@@ -654,33 +654,16 @@ class CarState(CarStateBase):
     else:
       messages.append(("SDM1", 10))
 
-    if CP.carFingerprint == CAR.TESLA_AP1_MODELS:
-      # GTW map / mpp speed limits for dashboardSpeedLimit. Frequency 0 so a
-      # car without them does not trip canValid (same pattern as cluster RX).
+    if is_ap1_family(CP.carFingerprint):
+      # AP1 and AP2 / AP2.5 Model S and Model X: GTW map / mpp speed limits for dashboardSpeedLimit,
+      # car GPS cross-check, base-map road sign guard, EPB EAC allow, and 0x208 outside air temperature.
+      # Frequency 0 so a car without them never trips canValid (same pattern as cluster RX).
       messages.append(("UI_driverAssistMapData", OPTIONAL))
       messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
-      # The car's own GPS position (car_gps.py, map position cross-check only). Frequency 0, same reason.
       messages.append(("MCU_locationStatus", OPTIONAL))
-      # GTW base-map limit (0x238 mux 3) for the dashboard limit guard. Frequency 0, same reason.
-      messages.append(("UI_driverAssistRoadSign", OPTIONAL))
-      # EPB EAC allow (0x214) for the EPB revoke fault. Frequency 0, same reason.
-      messages.append(("EPB_epasControl", OPTIONAL))
-      # 0x208 outside air temperature for regen_aware.py. Frequency 0 (no canValid effect).
-      messages.append(("GTW_ESP1", OPTIONAL))
-    elif CP.carFingerprint == CAR.TESLA_AP1_MODELX:
-      # Model X dashboard SLC uses the same GTW map / mpp frames as Model S.
-      # Frequency 0 so missing frames do not trip canValid.
-      messages.append(("UI_driverAssistMapData", OPTIONAL))
-      messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
-      messages.append(("MCU_locationStatus", OPTIONAL))     # car GPS (car_gps.py), map position cross-check only
       messages.append(("UI_driverAssistRoadSign", OPTIONAL))
       messages.append(("EPB_epasControl", OPTIONAL))
-      # 0x208 outside air temperature for regen_aware.py (cold regen ceiling). Frequency 0 (no canValid effect).
       messages.append(("GTW_ESP1", OPTIONAL))
-    elif is_ap2(CP.carFingerprint):
-      # AP2 and AP2.5: the lateral path needs the EPB EAC allow frame. Map, GPS and outside temperature stay AP1 only until an AP2
-      # capture shows them.
-      messages.append(("EPB_epasControl", OPTIONAL))
 
     cam_messages = [
       # sig_address, frequency
@@ -691,24 +674,12 @@ class CarState(CarStateBase):
       # bus 2 at about 1 Hz, so this adds no bus traffic. Frequency 0: a car without it never trips canValid.
       cam_messages.append(("DAS_warningMatrix3", OPTIONAL))
 
-    if CP.carFingerprint == CAR.TESLA_AP1_MODELS:
-      # Stock cluster frames for the AP1 cluster substitution. Frequency 0:
-      # the parser never marks them missing or timed out, so they cannot
-      # change canValid. A car without them just gets no cluster frames.
+    if is_ap1_family(CP.carFingerprint):
+      # AP1 and AP2 / AP2.5 Model S and Model X: stock cluster frames (0x399 / 0x389 / 0x239) for cluster
+      # substitution, blind spot, IC lanes, and DAS_fusedSpeedLimit, plus stock 0x488 counter.
+      # Frequency 0: the parser never marks them missing or timed out, so they cannot change canValid.
       for addr in CLUSTER_ADDRS:
         cam_messages.append((MSG_NAMES[addr], OPTIONAL))
-      # Stock 0x488 counter for handover continuity (steer_counter.py).
-      # Frequency 0: missing stock frames fall back to the old cadence.
-      cam_messages.append(("DAS_steeringControl", OPTIONAL))
-    elif CP.carFingerprint == CAR.TESLA_AP1_MODELX:
-      # Model X: the same stock cluster frames as the Model S (its Mobileye sends 0x399 / 0x389 / 0x239 on bus 2 at the
-      # same rates). Frequency 0, so a missing frame never changes canValid; AutopilotStatus also feeds the blind spot and
-      # DAS_fusedSpeedLimit. The Model X also follows the stock 0x488 counter.
-      for addr in CLUSTER_ADDRS:
-        cam_messages.append((MSG_NAMES[addr], OPTIONAL))
-      cam_messages.append(("DAS_steeringControl", OPTIONAL))
-    elif is_ap2(CP.carFingerprint):
-      # AP2 and AP2.5 follow the stock 0x488 counter. Cluster RX stays AP1 only until an AP2 capture shows the AP2 computer's frames.
       cam_messages.append(("DAS_steeringControl", OPTIONAL))
 
     return {
