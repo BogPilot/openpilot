@@ -26,7 +26,7 @@ def files(tmp_path, monkeypatch):
 # --- the choice ---
 
 def test_default_is_vehicle_status(files):
-  assert bt.FILE_CHOICES[KEY] == ("vehicle", ("vehicle", "cpu", "gpu"))
+  assert bt.FILE_CHOICES[KEY] == ("vehicle", ("vehicle", "cpu", "gpu", "outdoor", "cabin"))
   assert not (files / KEY).exists()
   assert sm.read_vehicle_slot() == "vehicle"
 
@@ -47,10 +47,12 @@ def test_junk_or_unreadable_file_is_vehicle(files):
 
 
 def test_tap_cycles_vehicle_cpu_gpu_vehicle():
-  assert sm.VEHICLE_CYCLE == ("vehicle", "cpu", "gpu")
+  assert sm.VEHICLE_CYCLE == ("vehicle", "cpu", "gpu", "outdoor", "cabin")
   assert sm.cycle_vehicle_slot("vehicle") == "cpu"
   assert sm.cycle_vehicle_slot("cpu") == "gpu"
-  assert sm.cycle_vehicle_slot("gpu") == "vehicle"
+  assert sm.cycle_vehicle_slot("gpu") == "outdoor"
+  assert sm.cycle_vehicle_slot("outdoor") == "cabin"
+  assert sm.cycle_vehicle_slot("cabin") == "vehicle"
   assert sm.cycle_vehicle_slot("junk") == "vehicle"
 
 
@@ -216,6 +218,9 @@ def test_sidebar_tap_on_middle_box_cycles_and_saves(files, monkeypatch):
   assert (files / KEY).read_text().strip() == "cpu" and s._slot_vehicle == "cpu"
   s._cycle("vehicle")
   assert (files / KEY).read_text().strip() == "gpu" and s._slot_vehicle == "gpu"
+  for air in ("outdoor", "cabin"):
+    s._cycle("vehicle")
+    assert (files / KEY).read_text().strip() == air and s._slot_vehicle == air
   s._cycle("vehicle")
   assert (files / KEY).read_text().strip() == "vehicle" and s._slot_vehicle == "vehicle"
 
@@ -246,7 +251,7 @@ def test_sidebar_tap_flips_at_any_time_the_panda_is_seen(files, monkeypatch):
   from openpilot.selfdrive.ui.layouts import sidebar as m
   s = _sidebar(m, files, panda_seen=True)
   _onroad_calls(m, s, monkeypatch)
-  for expect in ("cpu", "gpu", "vehicle", "cpu"):
+  for expect in ("cpu", "gpu", "outdoor", "cabin", "vehicle", "cpu"):
     s._cycle("vehicle")
     assert s._slot_vehicle == expect and (files / KEY).read_text().strip() == expect
 
@@ -316,6 +321,7 @@ def test_sidebar_tap_on_chip_cycles_cpu_gpu_and_writes_no_file(files, monkeypatc
   seen = []
   for _ in range(4):
     s._cycle("chip")
-    seen.append(s._slot_chip)
-  assert seen == ["gpu", "cpu", "gpu", "cpu"]
+    seen.append(getattr(s, "_air_chip", None) or s._slot_chip)
+  assert seen == ["gpu", "outdoor", "cabin", "cpu"]
   assert not (files / "SidebarChipSlot").exists()
+  assert not (files / "SidebarChipAirSlot").exists()

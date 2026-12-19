@@ -305,6 +305,9 @@ UNSET_KEYS = frozenset({"TuningLevel", "TuningLevelConfirmed"})  # literal on pu
 # BogPilot Driving Model selection (+ its runtime fallback state, file store): a reset returns to Default (stock).
 DRIVING_MODEL_KEYS = ("BogPilotDrivingModel", "BogPilotDrivingModelState")
 UNSET_ALL = UNSET_KEYS | frozenset(ADOPTION_MARKERS) | frozenset(DRIVING_MODEL_KEYS)
+# Sidebar cabin / outdoor air choices for the offroad middle box and the lower box: a reset removes them, so the boxes
+# go back to their CPU / GPU and RAM / storage contents.
+UNSET_ALL = UNSET_ALL | frozenset({"SidebarChipAirSlot", "SidebarMemoryAirSlot"})
 
 
 @dataclass(frozen=True)

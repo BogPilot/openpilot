@@ -241,8 +241,11 @@ class TestSidebar(unittest.TestCase):
     tap(100, 496 + 60)
     self.assertEqual(writes, {"ShowCPU": False, "ShowGPU": True})
     self.assertEqual(s._slot_chip, "gpu")
+    for air in ("outdoor", "cabin"):
+      tap(100, 496 + 60)
+      self.assertEqual(s._air_chip, air)
     tap(100, 496 + 60)
-    self.assertEqual((writes["ShowCPU"], writes["ShowGPU"], s._slot_chip), (True, False, "cpu"))
+    self.assertEqual((writes["ShowCPU"], writes["ShowGPU"], s._slot_chip, s._air_chip), (True, False, "cpu", None))
 
   def test_tap_in_the_memory_box_cycles_ram_and_storage(self):
     m, s, writes, tap = self.tapper({"ShowCPU": "1", "ShowMemoryUsage": "1", "NumericalTemp": "1"})
@@ -250,8 +253,11 @@ class TestSidebar(unittest.TestCase):
     self.assertEqual(s._slot_memory, "storage_left")
     tap(100, 654 + 60)
     self.assertEqual(s._slot_memory, "storage_used")
+    for air in ("outdoor", "cabin"):
+      tap(100, 654 + 60)
+      self.assertEqual(s._air_memory, air)
     tap(100, 654 + 60)
-    self.assertEqual(s._slot_memory, "memory")
+    self.assertEqual((s._slot_memory, s._air_memory), ("memory", None))
     self.assertEqual(writes, {"ShowMemoryUsage": True, "ShowStorageLeft": False, "ShowStorageUsed": False})
 
   def test_tap_in_the_temperature_box_cycles_status_one_unit_power(self):
@@ -263,17 +269,21 @@ class TestSidebar(unittest.TestCase):
         on["IsMetric"] = "1"
       m, s, writes, tap = self.tapper(on)
       seen = [(s._temp_mode, s._slot_upper)]
-      for _ in range(4):
+      for _ in range(6):
         tap(100, 338 + 60)
         seen.append((s._temp_mode, s._slot_upper))
-      self.assertEqual(seen, [("status", "status"), (unit, unit), (unit, "power"), ("status", "status"), (unit, unit)])
+      self.assertEqual(seen, [("status", "status"), (unit, unit), (unit, "power"), (unit, "outdoor"), (unit, "cabin"),
+                              ("status", "status"), (unit, unit)])
       self.assertNotIn("Fahrenheit", writes)   # the old param is never written by the tap
 
   def test_the_cycle_starts_from_what_is_stored_not_from_zero(self):
     m, s, writes, tap = self.tapper({"ShowGPU": "1", "ShowMemoryUsage": "1", "NumericalTemp": "1"})
     self.assertEqual((s._slot_chip, s._temp_mode), ("gpu", "fahrenheit"))
     tap(100, 496 + 60)
-    self.assertEqual(s._slot_chip, "cpu")
+    self.assertEqual(s._air_chip, "outdoor")   # GPU -> outdoor air -> cabin air -> CPU
+    tap(100, 496 + 60)
+    tap(100, 496 + 60)
+    self.assertEqual((s._slot_chip, s._air_chip), ("cpu", None))
     tap(100, 338 + 60)
     self.assertEqual(s._slot_upper, "power")
     self.assertEqual(s._temp_mode, "fahrenheit")

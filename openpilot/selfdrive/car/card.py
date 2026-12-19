@@ -25,6 +25,7 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper, PreapPullPolicy, PREAP_FULL_USE_SET_SPEED_LIMIT
 from openpilot.selfdrive.car.ap1_runtime import apply_ap1_volume_defaults
+from opendbc.car.tesla_ap1.air_temps import AirTempTracker
 from openpilot.selfdrive.car.bogpilot_card import CarGpsLive, bogpilot_car_gps_msg, bogpilot_car_state_msg, update_osm_limit
 
 REPLAY = "REPLAY" in os.environ
@@ -264,6 +265,8 @@ class Car:
     # Once per drive: the longitudinal mode this car started in (openpilot / stock; on the AP1 Model X, X long on / off).
     from openpilot.selfdrive.car.bogpilot_long_mode import log_long_mode
     log_long_mode(self.CP)
+    # Sidebar cabin / outdoor air temperatures: BODY_R1 (0x283) and GTW_ESP1 (0x208) on bus 0, legacy Model S / X only.
+    self.air_temps = AirTempTracker() if self.CP.brand == "tesla_ap1" else None
 
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
@@ -294,6 +297,11 @@ class Car:
       self.preap_link_update(can_list)
     # Update carState from CAN. Physical buttons/cancel remain untouched.
     CS = self.CI.update(can_list)
+    # Sidebar cabin / outdoor air temperatures (legacy Model S / X, display only). Never raises.
+    air_temps = getattr(self, "air_temps", None)
+    if air_temps is not None:
+      air_temps.update(can_list)
+      air_temps.fill(CS)
 
     # Flip from the mode in use, not a param read that may still hold the old value while a write waits on the disk.
     mode = apply_experimental_toggle(self.params, self.CP, CS, started, current=self.experimental_mode)

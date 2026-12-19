@@ -56,7 +56,7 @@ def test_power_reading_never_opens_a_file(monkeypatch):
 # --- the choice ---
 
 def test_default_is_not_power(files):
-  assert bt.FILE_CHOICES[KEY] == ("celsius", ("status", "celsius", "fahrenheit", "power"))
+  assert bt.FILE_CHOICES[KEY] == ("celsius", ("status", "celsius", "fahrenheit", "power", "outdoor", "cabin"))
   assert not (files / KEY).exists()
   assert sm.read_upper_slot() is None
   assert sm.upper_slot_shown(None, True, False) == "celsius"
@@ -81,14 +81,16 @@ def test_junk_or_unreadable_file_is_not_power(files):
 
 
 def test_tap_cycle_order():
-  assert sm.upper_cycle(False) == ("status", "celsius", "power")
-  assert sm.upper_cycle(True) == ("status", "fahrenheit", "power")
+  assert sm.upper_cycle(False) == ("status", "celsius", "power", "outdoor", "cabin")
+  assert sm.upper_cycle(True) == ("status", "fahrenheit", "power", "outdoor", "cabin")
   for fahrenheit, unit in ((False, "celsius"), (True, "fahrenheit")):
     other = "fahrenheit" if unit == "celsius" else "celsius"
     assert sm.cycle_upper_slot("status", fahrenheit) == unit
     assert sm.cycle_upper_slot(unit, fahrenheit) == "power"
     assert sm.cycle_upper_slot(other, fahrenheit) == "power"   # a stale other-unit choice never shows
-    assert sm.cycle_upper_slot("power", fahrenheit) == "status"
+    assert sm.cycle_upper_slot("power", fahrenheit) == "outdoor"
+    assert sm.cycle_upper_slot("outdoor", fahrenheit) == "cabin"
+    assert sm.cycle_upper_slot("cabin", fahrenheit) == "status"
     assert sm.cycle_upper_slot("junk", fahrenheit) == "status"
   assert sm.temp_writes("fahrenheit") == {"NumericalTemp": True}
   assert sm.temp_writes("status") == {"NumericalTemp": False}
@@ -258,12 +260,15 @@ def test_sidebar_tap_cycles_through_power_on_both_screens(files, monkeypatch, st
   calls = _draw_calls(m, s, monkeypatch, started)
   kinds = [kind for _rect, kind in s._metric_hits]
   assert kinds[0] == "temp"
-  # Metric Units on: celsius -> power -> status -> celsius. Fahrenheit never appears.
+  # Metric Units on: celsius -> power -> outdoor -> cabin -> status -> celsius. Fahrenheit never appears.
   s._cycle("temp")
   assert s._slot_upper == "power" and s._temp_mode == "celsius"
   assert (files / KEY).read_text().strip() == "power"
   calls = _draw_calls(m, s, monkeypatch, started)
   assert calls[0][0] == "POWER" and calls[0][1] == "3.00 W"
+  for air in ("outdoor", "cabin"):
+    s._cycle("temp")
+    assert s._slot_upper == air and (files / KEY).read_text().strip() == air
   s._cycle("temp")
   assert s._slot_upper == "status" and s._temp_mode == "status"
   assert (files / KEY).read_text().strip() == "status"
@@ -277,11 +282,11 @@ def test_sidebar_tap_cycle_with_metric_off_is_fahrenheit_only(files, monkeypatch
   s = _sidebar(m, files, params={"ShowCPU", "ShowMemoryUsage", "NumericalTemp"}, power=lambda: Reading("3.00 W", "good"))
   _draw_calls(m, s, monkeypatch, started)
   seen = [(s._slot_upper, s._temp_mode)]
-  for _ in range(4):
+  for _ in range(6):
     s._cycle("temp")
     seen.append((s._slot_upper, s._temp_mode))
-  assert seen == [("fahrenheit", "fahrenheit"), ("power", "fahrenheit"), ("status", "status"),
-                  ("fahrenheit", "fahrenheit"), ("power", "fahrenheit")]
+  assert seen == [("fahrenheit", "fahrenheit"), ("power", "fahrenheit"), ("outdoor", "fahrenheit"),
+                  ("cabin", "fahrenheit"), ("status", "status"), ("fahrenheit", "fahrenheit"), ("power", "fahrenheit")]
   assert "celsius" not in [x for pair in seen for x in pair]
 
 
