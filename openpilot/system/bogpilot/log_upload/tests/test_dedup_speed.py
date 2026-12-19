@@ -275,10 +275,12 @@ def test_server_list_not_called_without_network(env):
 # ------------------------------------------------------------------ upload speed
 
 def test_fmt_rate():
-  assert C.fmt_rate(1.4e6) == "1.4 MB/s"
-  assert C.fmt_rate(1e6) == "1.0 MB/s"
-  assert C.fmt_rate(640e3) == "640 KB/s"
-  assert C.fmt_rate(0) == "0 KB/s"
+  assert C.fmt_rate(1.4e6) == "11.2 Mbps"
+  assert C.fmt_rate(1e6) == "8.0 Mbps"
+  assert C.fmt_rate(640e3) == "5.1 Mbps"
+  assert C.fmt_rate(125e3) == "1.0 Mbps"
+  assert C.fmt_rate(106_250) == "850 kbps"
+  assert C.fmt_rate(0) == "0 kbps"
   assert C.fmt_rate(12345).isascii()
 
 
@@ -301,7 +303,7 @@ def test_upload_speed_on_status_line(env, monkeypatch):
   assert run(up, clock, 20, until="done")[-1] == "done"
   assert len(seen) >= 4
   for msg, rate in seen:
-    assert msg.startswith("Uploading ") and msg.endswith(("MB/s)", "KB/s)")) and msg.isascii(), msg
+    assert msg.startswith("Uploading ") and msg.endswith(("Mbps)", "kbps)")) and msg.isascii(), msg
     assert isinstance(rate, int) and rate > 0
   assert any(m.startswith("Uploading 2/2 (") for m, _ in seen)
 

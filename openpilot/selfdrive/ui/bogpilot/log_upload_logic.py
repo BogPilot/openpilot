@@ -55,7 +55,7 @@ def all_rlogs_confirm_text(segments: list[C.Segment], no_logging: bool = False) 
     return "No drive logs on this device." + (" No Logging is on, so drives are not recorded." if no_logging else "")
   total = sum(s.size for s in segments)
   return (f"<h1>Upload all rlogs?</h1><p>{len(segments)} one-minute parts, {C.fmt_size(total)}. "
-          f"At about 1 MB/s on Wi-Fi this takes about {C.fmt_duration(C.estimate_seconds(total))}, plus the time to "
+          f"At about 8 Mbps on Wi-Fi this takes about {C.fmt_duration(C.estimate_seconds(total))}, plus the time to "
           "remove personal data. It pauses whenever the car is on and continues when it is off again.</p>")
 
 
@@ -86,3 +86,102 @@ def link_text(dev: dict | None) -> str:
   if not dev:
     return "Not linked"
   return f"Linked as {dev.get('label') or 'this device'}"
+
+
+# ---------------------------------------------------------------- status window (tap the Status row)
+
+AWAKE_NOTE = "Screen kept awake while open"
+
+
+def _int(v, default=0) -> int:
+  try:
+    return int(v)
+  except (TypeError, ValueError):
+    return default
+
+
+def _ascii(v, limit=80) -> str:
+  return "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in str(v or ""))[:limit]
+
+
+def detail_summary(st: dict) -> list[tuple[str, str]]:
+  """Overall rows of the status window: (label, value). Tolerates a missing / old / malformed status."""
+  st = st if isinstance(st, dict) else {}
+  if not st:
+    return [("State", "Not running (turn on Log Upload, car off)")]
+  state = STATE_TEXT.get(str(st.get("state")), "Ready")
+  msg = _ascii(st.get("message"), 120)
+  rows = [("State", f"{state}: {msg}" if msg and msg != state else state)]
+  total = _int(st.get("items_total"))
+  if total:
+    prog = f"{_int(st.get('items_done'))}/{total} sent"
+    if st.get("state") == "uploading" and st.get("item_progress") is not None:
+      try:
+        prog += f"  -  {int(float(st['item_progress']) * 100)} % of this part"
+      except (TypeError, ValueError):
+        pass
+    rows.append(("Progress", prog))
+  already = _int(st.get("already_uploaded"))
+  failed = _int(st.get("items_failed"))
+  if already or failed:
+    rows.append(("Skipped", f"{already} already uploaded  -  {failed} not sent"))
+  rate = st.get("rate_bps")
+  rows.append(("Speed", C.fmt_rate(rate) if isinstance(rate, (int, float)) and not isinstance(rate, bool) else "-"))
+  return rows
+
+
+def _prep_text(w: dict) -> str:
+  step = _ascii(w.get("step"), 30) or "Idle"
+  if step == "Idle" or not w.get("label"):
+    return step
+  txt = f"{_ascii(w.get('label'), 20)}  -  {step}"
+  el = w.get("elapsed_s")
+  if isinstance(el, (int, float)) and not isinstance(el, bool) and step == "Preparing":
+    txt += f"  -  {int(el)} s"
+  return txt
+
+
+def detail_threads(st: dict) -> list[tuple[str, str]]:
+  """Per-thread rows of the status window: the upload thread, then prep worker 1..N. Works when 'workers' is
+  missing (older uploader, idle) or malformed."""
+  st = st if isinstance(st, dict) else {}
+  wk = st.get("workers")
+  wk = wk if isinstance(wk, dict) else {}
+  up = wk.get("upload")
+  up = up if isinstance(up, dict) else {}
+  if up:
+    step = _ascii(up.get("step"), 40) or "Idle"
+    parts = []
+    if up.get("label") and step != "Idle":
+      parts.append(_ascii(up.get("label"), 20))
+    parts.append(step)
+    if isinstance(up.get("rate_bps"), (int, float)) and step.startswith("Uploading"):
+      parts.append(C.fmt_rate(up["rate_bps"]))
+    if _int(up.get("queued")):
+      parts.append(f"{_int(up.get('queued'))} ready to send")
+    if up.get("note"):
+      parts.append(_ascii(up.get("note"), 60))
+    up_txt = "  -  ".join(parts)
+  else:
+    state = str(st.get("state") or "")
+    up_txt = "Idle" if state in ("", "idle", "done", "cancelled") else STATE_TEXT.get(state, "Ready")
+    if state == "uploading" and isinstance(st.get("rate_bps"), (int, float)):
+      up_txt += f"  -  {C.fmt_rate(st['rate_bps'])}"
+  rows = [("Upload thread", up_txt)]
+  prep = wk.get("prep")
+  prep = [w for w in prep if isinstance(w, dict)] if isinstance(prep, list) else []
+  if not prep:
+    rows.append(("Prep workers", "Idle" if st else "-"))
+  for i, w in enumerate(prep[:8]):
+    rows.append((f"Prep worker {_int(w.get('worker'), i + 1) or i + 1}", _prep_text(w)))
+  return rows
+
+
+def detail_footer(st: dict) -> str:
+  """Recent status / last error line."""
+  st = st if isinstance(st, dict) else {}
+  err = _ascii(st.get("last_error"), 100)
+  if err:
+    return f"Last error: {err}"
+  msg = _ascii(st.get("message"), 120)
+  return f"Recent: {msg}" if msg else ""

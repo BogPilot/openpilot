@@ -15,7 +15,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import DialogResult
 from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.keyboard import Keyboard
-from openpilot.system.ui.widgets.list_view import button_item, text_item, toggle_item
+from openpilot.system.ui.widgets.list_view import button_item, toggle_item
 from openpilot.system.ui.widgets.option_dialog import MultiOptionDialog
 
 
@@ -32,7 +32,13 @@ class LogUploadSection:
                                    callback=self._on_upload, enabled=lambda: ui_state.is_offroad() and self._linked() is not None)
     self.control_item = gated_dual_button_item(lambda: tr("RESUME") if C.pause_path().exists() else tr("PAUSE"), lambda: tr("CANCEL"),
                                                left_callback=self._on_pause, right_callback=self._on_cancel)
-    self.status_item = text_item(lambda: tr("Status"), lambda: L.status_text(self._status()))
+    # tappable: DETAILS (or the comma 4 card) opens the larger live status window, which holds the screen awake
+    self.status_item = button_item(lambda: tr("Status"), lambda: tr("DETAILS"),
+                                   description=lambda: tr("Tap for the live upload status with each thread's step. "
+                                                          "The screen stays on while that window is open."),
+                                   callback=self._on_status)
+    self.status_item.action_item.set_value(lambda: L.status_text(self._status()))
+    self.status_window = None
     self._keyboard = Keyboard(max_text_size=12, min_text_size=8)
     self.update_visibility()
 
@@ -154,6 +160,12 @@ class LogUploadSection:
         action()
       self._return_to_developer()
     gui_app.push_widget(ConfirmDialog(text, tr("Upload"), rich=True, callback=done))
+
+  def _on_status(self) -> None:
+    from openpilot.selfdrive.ui.bogpilot.log_upload_status_window import LogUploadStatusWindow
+    win = LogUploadStatusWindow(on_close=self._return_to_developer)
+    self.status_window = win
+    gui_app.push_widget(win)
 
   def _on_pause(self) -> None:
     C.request_pause(not C.pause_path().exists())
