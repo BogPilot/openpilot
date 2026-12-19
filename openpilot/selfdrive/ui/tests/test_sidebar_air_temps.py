@@ -97,14 +97,33 @@ def test_tracker_reads_bus_0_only_and_fills_car_state():
 
 def test_units_follow_metric_setting():
   cs = car_state(cabin=17.0, outdoor=4.5)
-  assert sm.air_temp_reading(cs, "cabin", fresh=True, fahrenheit=False) == Reading("17°C", "good")
-  assert sm.air_temp_reading(cs, "cabin", fresh=True, fahrenheit=True) == Reading("62°F", "good")
-  assert sm.air_temp_reading(cs, "outdoor", fresh=True, fahrenheit=False) == Reading("4°C", "good")
-  assert sm.air_temp_reading(cs, "outdoor", fresh=True, fahrenheit=True) == Reading("40°F", "good")
+  assert sm.air_temp_reading(cs, "cabin", fresh=True, fahrenheit=False) == Reading("17.0°C", "good")
+  assert sm.air_temp_reading(cs, "cabin", fresh=True, fahrenheit=True) == Reading("62.6°F", "good")
+  assert sm.air_temp_reading(cs, "outdoor", fresh=True, fahrenheit=False) == Reading("4.5°C", "good")
+  assert sm.air_temp_reading(cs, "outdoor", fresh=True, fahrenheit=True) == Reading("40.1°F", "good")
   cold = car_state(cabin=-3.5, outdoor=-12.0)
-  assert sm.air_temp_reading(cold, "cabin", fresh=True, fahrenheit=True).value == "26°F"
-  assert sm.air_temp_reading(cold, "outdoor", fresh=True, fahrenheit=False).value == "-12°C"
-  assert sm.air_temp_reading(cold, "outdoor", fresh=True, fahrenheit=True).value == "11°F"   # same truncation as the TEMP box
+  assert sm.air_temp_reading(cold, "cabin", fresh=True, fahrenheit=True).value == "25.7°F"
+  assert sm.air_temp_reading(cold, "outdoor", fresh=True, fahrenheit=False).value == "-12.0°C"
+  assert sm.air_temp_reading(cold, "outdoor", fresh=True, fahrenheit=True).value == "10.4°F"
+
+
+@pytest.mark.parametrize("celsius,metric_text,f_text", [
+  (17.0, "17.0°C", "62.6°F"),
+  (4.5, "4.5°C", "40.1°F"),
+  (-26.5, "-26.5°C", "-15.7°F"),
+  ((-15.5 - 32) * 5 / 9, "-26.4°C", "-15.5°F"),
+  (40.25, "40.2°C", "104.5°F"),     # cabin resolution is 0.25 C: 40.25 C = 104.45 F -> 104.5 F
+  (-40.0, "-40.0°C", "-40.0°F"),
+  (87.0, "87.0°C", "188.6°F"),
+  (0.0, "0.0°C", "32.0°F"),
+  (-17.75, "-17.8°C", "0.1°F"),     # -17.75 C = 0.05 F
+  (-17.8, "-17.8°C", "0.0°F"),      # -17.8 C = -0.04 F, shown as 0.0 not -0.0
+])
+def test_one_decimal_place_in_both_units(celsius, metric_text, f_text):
+  for which in ("cabin", "outdoor"):
+    cs = car_state(cabin=celsius, outdoor=celsius)
+    assert sm.air_temp_reading(cs, which, fresh=True, fahrenheit=False).value == metric_text
+    assert sm.air_temp_reading(cs, which, fresh=True, fahrenheit=True).value == f_text
 
 
 def test_fahrenheit_flag_comes_from_is_metric():

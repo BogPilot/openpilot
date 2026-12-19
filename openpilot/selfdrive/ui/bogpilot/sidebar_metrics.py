@@ -455,9 +455,9 @@ def next_in_cycle(cycle: tuple, current) -> str:
 
 
 def air_temp_reading(car_state, which: str, *, fresh: bool, fahrenheit: bool) -> Reading:
-  """Cabin or outdoor air temperature as whole degrees, '17°C' with Metric Units on and '63°F' with it off (the same
-  truncation and format as the device temperature box). '--' when carState is stale or missing, the value is NaN
-  (no frame, SNA / INIT, or not a legacy Tesla) or out of any plausible range."""
+  """Cabin or outdoor air temperature with one decimal, '17.0°C' with Metric Units on and '62.6°F' with it off.
+  '--' when carState is stale or missing, the value is NaN (no frame, SNA / INIT, or not a legacy Tesla) or out of any
+  plausible range."""
   if not fresh or car_state is None or which not in AIR_TEMPS:
     return Reading()
   try:
@@ -465,5 +465,7 @@ def air_temp_reading(car_state, which: str, *, fresh: bool, fahrenheit: bool) ->
     celsius = _number(bp.outdoorAirTempC if which == "outdoor" else bp.cabinAirTempC, -40, 87)
   except (AttributeError, ValueError, TypeError, OverflowError):
     return Reading()
-  number = int(celsius * 9 / 5) + 32 if fahrenheit else int(celsius)
-  return Reading(f"{number}°{'F' if fahrenheit else 'C'}", "good")
+  number = celsius * 9 / 5 + 32 if fahrenheit else celsius
+  if abs(number) < 0.05:
+    number = 0.0   # never show '-0.0'
+  return Reading(f"{number:.1f}°{'F' if fahrenheit else 'C'}", "good")
