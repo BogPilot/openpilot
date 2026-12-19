@@ -154,7 +154,7 @@ def test_independent_of_comma_upload_settings(tmp_path, monkeypatch):
 
 def test_uploader_rules_kept():
   from openpilot.system.bogpilot.log_upload import uploaderd as U
-  assert U.CHUNK_SIZE == 8 * 1024 * 1024 and U.RATE_CAP_BPS == 2 * 1024 * 1024 and U.MIN_FREE_BYTES == 6 * 1024 ** 3
+  assert U.CHUNK_SIZE == 2 * 1024 * 1024 and U.MAX_CHUNK_SIZE == 8 * 1024 * 1024 and U.RATE_CAP_BPS == 2 * 1024 * 1024 and U.MIN_FREE_BYTES == 6 * 1024 ** 3
   ok = U.network_ok_from_device_state
 
   class DS:

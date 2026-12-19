@@ -139,3 +139,24 @@ def test_workers_payload_idle_and_prep_slots(env):
   again = {w.get("label"): w["worker"] for w in up.workers_payload()["prep"] if w.get("label")}
   assert first == again
   up._bg = {}
+
+
+def test_uploaderd_import_and_idle_status_in_fresh_process(env):
+  # Regression: uploaderd must import cleanly in a fresh Python process and publish idle status.json.
+  import os
+  import subprocess
+  import sys
+  from openpilot.selfdrive.ui.bogpilot import log_upload_logic as L
+
+  code = (
+    "from openpilot.system.bogpilot.log_upload import uploaderd as U; "
+    "up = U.Uploader(network=lambda: (True, '')); "
+    "up.release_stale_locks(); "
+    "up.set_status('idle', '')"
+  )
+  proc = subprocess.run([sys.executable, "-c", code], env=os.environ.copy(), capture_output=True, text=True, timeout=30)
+  assert proc.returncode == 0, proc.stderr
+  st = C.read_status()
+  assert st and st["state"] == "idle"
+  assert isinstance(st.get("workers"), dict)
+  assert L.status_text(st) == "Ready"

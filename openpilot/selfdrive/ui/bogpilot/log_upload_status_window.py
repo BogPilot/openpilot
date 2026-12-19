@@ -40,29 +40,29 @@ def _car_on() -> bool:
 class KeepAwake:
   """Holds the screen awake while a window is open. release() is idempotent and only clears an override we set."""
 
-  def __init__(self, keep_awake: Callable[[bool], None] = device_keep_awake):
+  def __init__(self, keep_awake: Callable[[bool], None] | None = None):
     self._keep_awake = keep_awake
     self.held = False
+
+  def _call(self, on: bool) -> None:
+    try:
+      (self._keep_awake or device_keep_awake)(on)
+    except Exception:
+      pass
 
   def acquire(self) -> None:
     if not self.held:
       self.held = True
-      try:
-        self._keep_awake(True)
-      except Exception:
-        pass
+      self._call(True)
 
   def release(self) -> None:
     if self.held:
       self.held = False
-      try:
-        self._keep_awake(False)
-      except Exception:
-        pass
+      self._call(False)
 
 
 class LogUploadStatusWindow(NavWidget):
-  def __init__(self, read_status: Callable[[], dict] = C.read_status, keep_awake: Callable[[bool], None] = device_keep_awake,
+  def __init__(self, read_status: Callable[[], dict] = C.read_status, keep_awake: Callable[[bool], None] | None = None,
                on_close: Callable[[], None] | None = None, car_on: Callable[[], bool] = _car_on):
     super().__init__()
     self._read_status = read_status
