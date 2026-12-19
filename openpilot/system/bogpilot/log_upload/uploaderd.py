@@ -230,12 +230,12 @@ class Uploader:
     self._build = None
     self._profile = None
     self._rate_bps: float | None = None    # EWMA of effective upload speed over chunk sends (incl. rate-cap pacing)
-  # per-thread breakdown for the status window (status.json "workers"): generic labels only, never segment names
-  self._job: dict | None = None
-  self._up: dict = {"step": "Idle"}
-  self._bg_worker: dict[int, int] = {}   # item index -> prep worker number (stable while that item is prepared)
-  self._sync_prep: tuple[int, float] | None = None   # (item index, monotonic start) while prepared on this thread
-  self._last_workers_pub = 0.0
+    # per-thread breakdown for the status window (status.json "workers"): generic labels only, never segment names
+    self._job: dict | None = None
+    self._up: dict = {"step": "Idle"}
+    self._bg_worker: dict[int, int] = {}   # item index -> prep worker number (stable while that item is prepared)
+    self._sync_prep: tuple[int, float] | None = None   # (item index, monotonic start) while prepared on this thread
+    self._last_workers_pub = 0.0
 
   # ------------------------------------------------------------ per-thread status (status window)
   def _label(self, job: dict | None, idx: int) -> str:
