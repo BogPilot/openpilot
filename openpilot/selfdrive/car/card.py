@@ -134,6 +134,14 @@ class Car:
     if self.CP.brand == "tesla_ap1" and self.CP.carFingerprint != "TESLA_PREAP_MODELS" and self.CI.CC is not None:
       self.ap1_model = messaging.SubMaster(["modelV2"])
       self.CI.CC.model_v2_provider = lambda: self.ap1_model["modelV2"] if self.ap1_model.all_checks() else None
+    self.preap_buddy = None
+    if (self.CP.carFingerprint == "TESLA_PREAP_MODELS" and self.CI.CC is not None
+        and getattr(self.CI.CC, "buddy", None) is not None):
+      # Pre-AP Tinkla Buddy display frames (opendbc tesla_ap1/preap/buddy_hud.py): modelV2 lanes / leads, radarState leads and
+      # selfdriveState.engageable. Subscribed only when the Buddy frames are on for this drive.
+      self.preap_buddy = messaging.SubMaster(["modelV2", "radarState", "selfdriveState"])
+      self.CI.CC.buddy_model_provider = lambda: self.preap_buddy["modelV2"] if self.preap_buddy.all_checks(["modelV2"]) else None
+      self.CI.CC.buddy_radar_provider = lambda: self.preap_buddy["radarState"] if self.preap_buddy.all_checks(["radarState"]) else None
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -282,6 +290,11 @@ class Car:
 
     if self.ap1_model is not None:
       self.ap1_model.update(0)
+
+    if self.preap_buddy is not None:
+      self.preap_buddy.update(0)
+      if self.CI.CC is not None and self.preap_buddy.valid["selfdriveState"]:
+        self.CI.CC.buddy_engageable = bool(self.preap_buddy["selfdriveState"].engageable)
 
     # Read live device/control state before arming experimental-only gestures.
     self.sm.update(0)

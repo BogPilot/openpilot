@@ -460,6 +460,7 @@ typedef struct {
   bool tesla_preap;
   bool tesla_preap_pedal;
   bool tesla_preap_radar_emulation;
+  bool tesla_preap_tinkla_buddy;
 } SafetySetup;
 
 typedef struct {

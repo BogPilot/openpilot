@@ -281,6 +281,7 @@ class PreApCarState(CarStateBase):
     # Cruise (DI) and gear
     cruise_state = self.can_define.dv["DI_state"]["DI_cruiseState"].get(int(cp.vl["DI_state"]["DI_cruiseState"]), None)
     speed_units = self.can_define.dv["DI_state"]["DI_speedUnits"].get(int(cp.vl["DI_state"]["DI_speedUnits"]), None)
+    self.preap_speed_units = speed_units   # DI_speedUnits ("KPH" / "MPH"), read by the Tinkla Buddy display frames
     acc_enabled = cruise_state in ("ENABLED", "STANDSTILL", "OVERRIDE", "PRE_FAULT", "PRE_CANCEL")
     self.preap_di_cc_engaged = bool(acc_enabled)
     ret.accFaulted = cruise_state == "FAULT"
