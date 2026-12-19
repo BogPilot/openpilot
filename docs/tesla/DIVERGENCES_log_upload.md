@@ -34,6 +34,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file.
     settings backups or logs). The server stores only its hash and can revoke it. No dongle ID or VIN is used as
     identity.
   - `deleter.py` skips a segment while it is being uploaded (`bogpilot_upload.lock`, the existing `*.lock` rule).
+  - **Big CPU cluster while preparing logs.** While offroad with the screen asleep, `hardwared.py` keeps the big CPU cluster online only while the uploader status file in `/dev/shm` is fresh (under 30 s), reports active log preparation, and thermals are cool. `hardwared` stays the only writer of the CPU power-save setting; screen and speaker amplifier power-save are unchanged. `uploaderd` records whether preparation is active in the status file and refreshes it every 10 s during long preparation or upload steps.
 - Tests: `system/bogpilot/log_upload/tests/` (lister, cleaning with synthetic values, end-to-end upload against a
   loopback server incl. resume, pause, cancel, Wi-Fi only, revoked device, deleter lock),
   `selfdrive/ui/tests/test_log_upload_panel.py` (Developer rows), and

@@ -35,6 +35,8 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/ui/bogpilot/log_upload_logic.py`: "BogPilot Log Upload on the comma 3".
 - `openpilot/selfdrive/ui/bogpilot/log_upload_panel.py`: "BogPilot Log Upload on the comma 3".
 - `openpilot/selfdrive/ui/bogpilot/log_upload_status_window.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/system/hardware/hardwared.py`: "BogPilot Log Upload on the comma 3".
+- `openpilot/system/hardware/tests/test_hardwared_scrub_boost.py`: "BogPilot Log Upload on the comma 3".
 - `openpilot/selfdrive/ui/layouts/settings/developer.py`: "BogPilot Log Upload on the comma 3".
 - `openpilot/system/manager/process_config.py`: "BogPilot Log Upload on the comma 3".
 - `openpilot/selfdrive/ui/tests/test_log_upload_panel.py`: "BogPilot Log Upload on the comma 3".
