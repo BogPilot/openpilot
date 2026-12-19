@@ -10,6 +10,5 @@ int main(int argc, char *argv[]) {
   int ret = util::set_core_affinity({6});
   assert(ret == 0 || Params().getBool("IsOffroad")); // failure ok while offroad due to offlining cores
 
-  camerad_thread();
-  return 0;
+  return camerad_thread();
 }
