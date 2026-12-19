@@ -16,6 +16,11 @@ with elements from FrogPilot, Tinkla, NotAutopilot (NAP), and Jetlink. It is alp
 product, with no warranty, and not affiliated with comma or Tesla. You are always responsible for driving: keep your
 hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
+> [!NOTE]
+> **This branch is BogPilot 1.0 testing: `bogpilot-1.0-testing`.** It was called `bogpilot-1.0-testap1`; the name changed
+> because the build is for Pre-AP as well as AP1. It is based on openpilot 1.0 and runs on AGNOS 20.8. It is a test
+> branch, not the supported release. The supported release stays `bogpilot-tesla` (openpilot 0.11.2, AGNOS 19.9).
+
 > [!IMPORTANT]
 > **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
 > It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
@@ -80,6 +85,34 @@ depend on these numbers.
 
 This list covers the work since the last update of this branch, newest first. Full notes are in `RELEASES.md`, and
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
+
+### BogPilot 1.0 testing (branch bogpilot-1.0-testing)
+- **Branch name.** This branch is now `bogpilot-1.0-testing`. It was `bogpilot-1.0-testap1`; the name changed because the
+  build is for Pre-AP as well as AP1. The code is the same.
+- **Tinkla Buddy instrument cluster (Pre-AP Model S with an MCU1 screen and a Tinkla Buddy, optional, off by
+  default).** Turn on **Pre-AP: Tinkla Buddy Instrument Cluster** in BogPilot > Vehicle Settings (shown only on Pre-AP).
+  BogPilot then sends the Autopilot display messages (driving state, set speed, speed limit, lane path and lead cars) on
+  the chassis bus, so the Tinkla Buddy can show them on the instrument cluster. Display only: it never steers,
+  accelerates or brakes. The internal panda only lets these messages through while the setting is on, and its firmware
+  is rebuilt for this check. Takes effect the next time the car starts.
+- **Speed Limit Controller on by default again (AP1 Model S, AP1 Model X, and Pre-AP Model S with the Comma Pedal).** A
+  fresh install starts with it on, and a car updated from the earlier BogPilot 1.0 test build, where it was off, has it
+  turned on once at startup. If you turn it off afterwards, it stays off. To turn it off or on, while parked or with the
+  car off: Settings > BogPilot > Driving Controls > GAS / BRAKE > Speed Limit Controller. The offset for each speed band
+  is under Speed Limit Offsets on that page. Download the offline OpenStreetMap maps under
+  Settings > BogPilot > Navigation > MAPS.
+- **Based on openpilot 1.0 (AGNOS 20.8).** On cars with openpilot longitudinal, the driving model always chooses the
+  speed, as in Experimental Mode. BogPilot's extra planner layers start off so the test drives close to openpilot 1.0:
+  Curve Speed Control, AP1 Throttle Gate, Force Stops, and the new switches BogPilot Accel / Decel Profiles and
+  0.35 s Stop Hold. Each stays available as a toggle. Comfort regen, BogPilot's follow distances and the AP1 stalk
+  follow ring stay on. Speed planning uses openpilot 1.0's predicted path of the car ahead.
+- **Pre-AP with Comma Pedal:** engaging speed control now sets the higher of your current speed and 25 mph (40 km/h), as
+  openpilot 1.0 does.
+- **Fixes:** a leftover startup check could keep the comma from going onroad; the driving model could crash on a part of
+  tinygrad that openpilot 1.0 moved; and the driver camera did not start because the camera programs were built with the
+  wrong camera buffers. All three are fixed.
+- **Privacy:** first-boot setup no longer asks whether to share driver monitoring data, and openpilot 1.0's own
+  navigation, which asks comma's servers for routes, is not included.
 
 ### Latest build
 - **Better lead car detection from the radar and the comma camera together (Tesla AP1 with openpilot longitudinal, and
