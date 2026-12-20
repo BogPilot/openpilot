@@ -58,7 +58,8 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
-Mobileye on the camera bus, or picked in Car Selection (also the way to choose a Pre-AP car without a pedal). Car Selection
+Mobileye on the camera bus. A Pre-AP Model S without a pedal is detected from the same chassis signature, no Autopilot
+frames, and the gateway car configuration. Any Pre-AP car can also be picked in Car Selection. Car Selection
 and ForceFingerprint can always override detection.
 
 **Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S and 16.8 on the AP1
