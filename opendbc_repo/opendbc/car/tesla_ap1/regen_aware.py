@@ -57,11 +57,11 @@ regen decel uses the live rpm per m/s of each motor (G / r = k * 2 pi / 60) inst
 the fixed ratio and radius, and on a dual-motor car the front motor (0x186) is summed
 into the decel, the regen power and the limit check. A dual-motor S uses 53.1 kW
 front + rear (measured) x 30 / 42 = 37.9 kW nominal; a single-motor S keeps 30 kW.
-The X values are provisional: no X drive with openpilot longitudinal engaged
-exists yet (both X drives were stock cruise or manual). A second X drive
+The X values are provisional: few Model X logs so far (the X drives logged were
+stock cruise or manual). A second X drive
 (stock cruise, up to 35 mph) agrees: 250.3 rpm per m/s (r = 0.371 m), regen
 torque floor -126 Nm, regen peak 43 kW at those lower speeds. Retune from the
-first X drive with openpilot longitudinal engaged.
+X drives with openpilot longitudinal engaged as more are logged.
 """
 from __future__ import annotations
 

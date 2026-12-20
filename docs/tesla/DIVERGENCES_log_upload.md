@@ -32,8 +32,9 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file.
     2 MB resumable chunks with checksums (an upload started earlier with 8 MB chunks still resumes), at most 16 Mbps, and it keeps 6 GB free.
   - **One server.** `client.py` is the only module of the feature that opens connections, and only to
     `https://realdata.bogpilot.app` with verified TLS and no redirects.
-  - **Per-device identity, no shared secret.** The device is linked once with a one-time invite code; the server
-    returns a random per-device token (stored in `/data/bogpilot_upload/device_token`, mode 600, never in Params,
+  - **Per-device identity, no shared secret.** The device is linked once with a one-time invite code (the only code a person types: 8 letters and numbers
+    from the BogPilot team); the server then returns a random per-device token that stays on the device, is not shown in the menu and is
+    never typed (stored in `/data/bogpilot_upload/device_token`, mode 600, never in Params,
     settings backups or logs). The server stores only its hash and can revoke it. No dongle ID or VIN is used as
     identity.
   - `deleter.py` skips a segment while it is being uploaded (`bogpilot_upload.lock`, the existing `*.lock` rule).

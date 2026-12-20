@@ -17,9 +17,9 @@ product, with no warranty, and not affiliated with comma or Tesla. You are alway
 hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
 > [!IMPORTANT]
-> **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
+> **`bogpilot-tesla-connect` is supported and tested on the comma 3X on AGNOS 19.9.**
 > It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
-> Install URL: `installer.bogpilot.app/bogpilot-tesla`
+> Install URL: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect`
 >
 > **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
 > Pre-Autopilot Model S are untested on the comma 4.
@@ -223,10 +223,10 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 1. On the setup screen, choose custom software and enter:
-   `installer.bogpilot.app/bogpilot-tesla`
+   `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect`
 
    Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
-2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
+2. After install, check that Settings > Software shows branch `bogpilot-tesla-connect`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install
@@ -448,7 +448,7 @@ Read this before you drive.
 - **Pre-AP Model S:** drive tested on several Pre-AP cars with drive logs, with and without the Comma Pedal. The Bosch
   radar retrofit is drive tested on Pre-AP cars that have it; final confirmation is pending.
 - **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
-- Each build is checked with the openpilot and opendbc test suites, including all 48 panda safety test files, before
+- Each build is checked with the openpilot and opendbc test suites, including the panda safety tests, before
   release.
 
 ## Privacy
