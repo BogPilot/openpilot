@@ -1,8 +1,8 @@
 """Panda no-edit test (control-layering Phase B, section 12 of the proposal).
 
 The control-layering work never edits panda firmware or safety code. This test pins, by sha256, every tracked file in
-opendbc_repo/opendbc/safety/modes, the panda safety tests (opendbc_repo/opendbc/safety/tests) and panda/board at base
-3c0ae65a. A change to any of them, or a new safety mode header, fails here and needs its own panda-safety review.
+opendbc_repo/opendbc/safety/modes, the panda safety tests (opendbc_repo/opendbc/safety/tests) and panda/board at the BogPilot 1.0 base
+29cc08ce. A change to any of them, or a new safety mode header, fails here and needs its own panda-safety review.
 """
 import hashlib
 import json
@@ -20,7 +20,7 @@ def _sha256(path):
 
 
 def test_manifest_covers_the_three_areas():
-  assert MANIFEST["base"] == "3c0ae65a782d046a4a9e7db2a35e234c88b42332"
+  assert MANIFEST["base"] == "29cc08ceebce05e1b3d8f0c627b1f0b0dd7536b5"
   for prefix in ("opendbc_repo/opendbc/safety/modes/", "opendbc_repo/opendbc/safety/tests/", "panda/board/"):
     assert any(f.startswith(prefix) for f in FILES), prefix
   assert "opendbc_repo/opendbc/safety/modes/tesla_ap1.h" in FILES

@@ -136,7 +136,7 @@ def test_start_values_for_ap2_match_the_car():
   from opendbc.car.tesla_ap1.interface import CarInterface as CI
   from opendbc.car.tesla_ap1.values import CAR
   from openpilot.selfdrive.ui.bogpilot import tesla_start_values as tsv
-  
+
   for fp, name, steer, ap1 in ((S2, "AP2 Model S", 0.25, "TESLA_AP1_MODELS"), (X2, "AP2 Model X", 0.15, "TESLA_AP1_MODELX")):
     # AP2 / AP2.5 are not platforms on BogPilot 1.0 yet: the longitudinal delay is the AP1 one.
     car = CI.get_non_essential_params(ap1)

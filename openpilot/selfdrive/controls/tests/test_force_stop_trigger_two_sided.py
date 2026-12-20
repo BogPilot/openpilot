@@ -38,23 +38,23 @@ def line_ok(m):
   return m["stopped"] and -LATE_LIMIT <= m["overrun"] <= L.EPS
 
 
-# measured (today's code): speeds where each side fails
+# measured on 1.0: the line side passes at every speed for all three cars (alpha failed it at some speeds); the open-road side still
+# fails: force stop fires (or, from a standstill, the car is stopped) at 0-4.5 m/s
+OPEN_LOW = [0.0, 1.0, 2.0, 3.0, 4.0, 4.5]
 EXPECTED = {
-  "S": {"line_fail": [5.0] + [v for v in L.SPEEDS if v >= 8.5], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0]},
-  "X": {"line_fail": [5.0] + [v for v in L.SPEEDS if v >= 8.5], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0]},
-  "PREAP": {"line_fail": [v for v in L.SPEEDS if v >= 10.0], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5]},
+  "S": {"line_fail": [], "open_fired": OPEN_LOW},
+  "X": {"line_fail": [], "open_fired": OPEN_LOW},
+  "PREAP": {"line_fail": [], "open_fired": OPEN_LOW},
 }
 
 
 @pytest.mark.parametrize("car", [pytest.param(c, marks=pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
   "gate not met on today's code: " + {
-    "S": ("the AP1 Model S fails both sides. Line 400 m (1312 ft) ahead: it stops before the line at 5.5-8 m/s (12-18 mph) only; " +
-          "5 m/s (11 mph) is force-stopped 348 m (1142 ft) short, and from 8.5 m/s (19 mph) up it stops past the line or not at all. " +
-          "Open road: force stop fires from a standstill and at 1, 2, 3, 4, 4.5 and 5 m/s (0 to 11 mph) and stops the car"),
+    "S": ("on 1.0 the line side passes (41/41 speeds stop before the line) but the open-road side fails: from a standstill and at " +
+          "1, 2, 3, 4 and 4.5 m/s the car is stopped on an open road with no line and no lead"),
     "X": "the AP1 Model X gives exactly the Model S numbers",
-    "PREAP": ("Pre-AP fails both sides. Line 400 m (1312 ft) ahead: it stops before the line up to 9.5 m/s (21 mph) and not from " +
-              "10 m/s (22 mph). Open road: force stop fires from a standstill and at 1, 2, 3, 4 and 4.5 m/s (0 to 10 mph) " +
-              "and stops the car")}[c]))) for c in CARS])
+    "PREAP": ("on 1.0 the line side passes (41/41 speeds stop before the line) but the open-road side fails: the car is stopped from " +
+              "a standstill and at 1-4 m/s, and force stop fires at 4.5 m/s without stopping it")}[c]))) for c in CARS])
 def test_force_stop_trigger_two_sided(car):
   line = [L.evaluate(v, car=car) for v in L.SPEEDS]
   opened = [open_road(car, v) for v in OPEN_SPEEDS]

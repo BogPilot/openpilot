@@ -58,7 +58,7 @@ def _value(key, car):
   if key == "SteerDelay":
     return f"{round(STEER_DELAY[car] + LAG_INITIAL_OFFSET, 2):.2f} s"
   if key == "SteerRatio":
-    if isinstance(car, str):  # AP2 / AP2.5 Model S and X: steerRatio 15.0, as on AP1
+    if car in (AP2_S, AP2_X):  # AP2 / AP2.5 Model S and X (named by their platform name strings): steerRatio 15.0
       return "15.0"
     return f"{car.config.specs.steerRatio:.1f}"
   if key == "StopAccel":

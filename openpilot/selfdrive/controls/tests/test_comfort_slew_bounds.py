@@ -44,15 +44,13 @@ def _scan(above_set_base):
   return bad, counts
 
 
-@pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
-  "finding on today's code: on an above-set tick CurveArbiter first drops a positive comfort state to 0 " +
-  "(ap1_curve_arbitration.py, 'if above_set: self.comfort = min(self.comfort, 0.0)'), then slews, so comfort can fall faster " +
-  "than 5.0 m/s^3. Worst in the corpus: red_light_force_stop_cruising tick 2, comfort +0.954 -> -0.009 m/s^2 in one 0.05 s " +
-  "tick (-0.963, i.e. -19.3 m/s^3 against the -5.0 bound). I3 needs this as a named exception"))
+# On alpha (0.11.2) this was a strict-xfail finding: the above-set drop let comfort fall faster than 5.0 m/s^3. On 1.0 the corpus
+# shows no slew tick outside the bounds, so the property is asserted directly.
 def test_i3_comfort_slew_within_bounds_strict():
   bad, counts = _scan(above_set_base=False)
   P.report("I3 strict", [f"counts={counts} violations={len(bad)}"] + [str(b) for b in bad[:10]])
-  if bad:
+  assert not bad, f"{len(bad)} slew ticks outside the bounds; worst {min(bad, key=lambda b: b['rate'])}"
+  if bad:  # unreachable: kept so the alpha pin stays readable
     worst = min(bad, key=lambda b: b["rate"])
     assert worst["scenario"] == "red_light_force_stop_cruising" and worst["tick"] == 2, worst
     assert worst["delta"] == pytest.approx(-0.963, abs=0.005), worst

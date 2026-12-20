@@ -14,6 +14,8 @@ import numpy as np
 import pytest
 
 from openpilot.selfdrive.controls.lib import arbitration_record as ar
+from dataclasses import replace
+
 from openpilot.selfdrive.controls.tests.golden_replay_harness import SCENARIOS, run_scenario
 
 COVERAGE = ("stopped_lead_50m_from_15ms", "stop_and_go", "cut_in", "lead_brake_minus3", "red_light_force_stop", "force_decel_15",
@@ -154,6 +156,22 @@ def test_scenarios_reach_the_main_winners():
   for name in COVERAGE:
     chk = Checker()
     run_scenario(SCENARIOS[name], observer=chk)
+    for k in seen:
+      seen[k] |= chk.winners[k]
+    # 1.0 ships the Speed Limit Controller off by default (alpha ships it on), so run the set again with it on to reach the slc
+    # winner (with SLC on the curve scenarios no longer reach the curve arbitration winner, hence both passes)
+    chk = Checker()
+    sc = SCENARIOS[name]
+    sc = replace(sc, params=tuple(p for p in sc.params if p[0] != "SpeedLimitController") + (("SpeedLimitController", "1"),))
+    run_scenario(sc, observer=chk)
+    for k in seen:
+      seen[k] |= chk.winners[k]
+    # 1.0 also ships Curve Speed Control off by default, so a third pass turns it on (SLC left at its default) to reach the curve
+    # arbitration winner
+    chk = Checker()
+    sc = SCENARIOS[name]
+    sc = replace(sc, params=tuple(q for q in sc.params if q[0] != "CurveSpeedController") + (("CurveSpeedController", "1"),))
+    run_scenario(sc, observer=chk)
     for k in seen:
       seen[k] |= chk.winners[k]
   assert {"driver_set", "force_decel", "force_stop", "slc"} <= seen["speed_target"], seen["speed_target"]

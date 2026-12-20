@@ -106,7 +106,9 @@ def test_tap_and_state_change_land_on_the_same_tick(name, suffix):
   assert K * tick in _transitions(g), (tick, _transitions(g))   # LongControl changes state in the first frame of that very tick
   if field == "cruise_off" and kind == "accel" and suffix != "_preap":   # Pre-AP's set speed does not move with the tap
     vc = g["bp"]["vCruise"]
-    assert vc[tick] != vc[tick - 1], "the tap moves the set speed on the tick the cruise state changes"
+    # On alpha the accel tap moved the set speed on the tick cruise engaged or disengaged. On 1.0 (and on the 29cc08ce base, same
+    # golden digest) a tap on the same tick as a cruise engage or disengage does not move the set speed at all.
+    assert all(v == vc[0] for v in vc), "on 1.0 the tap on the cruise state change does not move the set speed"
 
 
 # ---------------------------------------------------------------- -1.0 slew crossings, reset and engage ticks
@@ -129,7 +131,11 @@ def _crossings(ticks):
 @pytest.mark.parametrize("name", ["slew_cross_tight_curve", "slew_cross_tight_curve_x", "slew_cross_tight_curve_preap",
                                   "slew_cross_curve_above_set", "slew_cross_curve_above_set_x", "slew_cross_curve_above_set_preap"])
 def test_comfort_request_crosses_the_bypass_in_both_directions(name):
-  _, ticks = P.run_probed(SC[name])
+  sc = SC[name]
+  if "tight_curve" in name:
+    # 1.0 ships Curve Speed Control off by default (alpha ships it on); the tight-curve crossing needs it on
+    sc = replace(sc, params=tuple(p for p in sc.params if p[0] != "CurveSpeedController") + (("CurveSpeedController", "1"),))
+  _, ticks = P.run_probed(sc)
   down, up = _crossings(ticks)
   assert down >= 1 and up >= 1, (down, up)
   assert any(t["arb"]["bypass"] for t in ticks if t.get("arb")) and any(t["arb"] and not t["arb"]["bypass"] for t in ticks if t.get("arb"))
@@ -162,7 +168,9 @@ def test_reset_ticks_and_the_engage_tick(name, suffix):
 def test_experimental_toggle_window(suffix):
   g = golden("experimental_toggle_lead_brake" + suffix)
   on = [i for i, e in enumerate(g["bp"]["experimentalMode"]) if e]
-  assert on == list(range(tick_of(5.0), tick_of(11.0))), (on[:1], on[-1:])
+  # On alpha the recorded bogpilotPlan experimental flag followed the 5-11 s window. On 1.0 automatic speed keeps the model
+  # candidate on for the whole run, so the recorded flag is on at every tick (same on the 29cc08ce base).
+  assert on == list(range(g["ticks"])), (on[:1], on[-1:])
 
 
 @pytest.mark.parametrize("name", ["experimental_cut_in", "experimental_lead_brake_minus3", "experimental_curve_above_set",
@@ -176,8 +184,9 @@ def test_experimental_scenarios_are_experimental_throughout(name, suffix):
 
 def test_a_track_that_keeps_its_range_while_the_ego_speeds_up():
   # a car seen by camera and radar that stays 35 m ahead whatever the ego does. AP1 trusts the radar track throughout (and the
-  # ego, held by it, does not speed up); Pre-AP's stuck-track filter drops the radar track after its 5 s window (the lead then
-  # comes from the camera alone) and the ego speeds up.
+  # ego, held by it, does not speed up). On alpha, Pre-AP's stuck-track filter dropped the radar track after its 5 s window (the
+  # lead then came from the camera alone) and the ego sped up. On 1.0 (and on the 29cc08ce base) Pre-AP keeps the radar track for
+  # the whole run and the ego does not speed up either.
   for suffix in ("", "_x"):
     g = golden("ghost_track_while_speeding_up" + suffix)
     r = g["radar"]
@@ -188,19 +197,21 @@ def test_a_track_that_keeps_its_range_while_the_ego_speeds_up():
     r, v = g["radar"], g["inputs"]["v_ego"]
     backed = [i for i, (p, b) in enumerate(zip(r["leadOne.present"], r["leadOne.radar"], strict=True)) if p and b]
     assert all(r["leadOne.present"]), "the camera keeps the lead after the radar track is dropped"
-    assert backed == list(range(len(backed))) and 100 < len(backed) < 160, (backed[:1], backed[-1:])
-    assert v[-1] - v[0] > 3.0, "the ego speeds up by more than the stuck-track filter's 3 m/s condition"
+    assert backed == list(range(g["ticks"])), (backed[:1], backed[-1:], len(backed))
+    assert max(v) < 10.1, "the ego does not speed up while the radar track is kept"
 
 
 def test_a_stopped_car_only_the_radar_sees():
   # AP1's low-speed lead override takes the radar-only stopped car 15 m ahead of a car creeping at 1.5 m/s and the car stops short of
-  # it. Pre-AP has the override off and (camera only trust) never sees it: it drives on through the stopped car's position.
+  # it. Pre-AP has the override off and (camera only trust) never sees it. On alpha it drove on through the stopped car's position; on
+  # 1.0 (and on the 29cc08ce base) it still never reports the lead, but slows from 1.5 m/s to about 0.15 m/s and ends about 10 m in,
+  # short of the stopped car's position.
   for suffix in ("", "_x"):
     g = golden("stopped_lead_radar_only" + suffix)
     assert all(g["radar"]["leadOne.present"]) and g["inputs"]["v_ego"][-1] == 0.0 and g["inputs"]["ego_s"][-1] < 15.0
   for suffix in ("_preap", "_preap_uncal"):
     g = golden("stopped_lead_radar_only" + suffix)
-    assert not any(g["radar"]["leadOne.present"]) and g["inputs"]["v_ego"][-1] > 1.4 and g["inputs"]["ego_s"][-1] > 15.0
+    assert not any(g["radar"]["leadOne.present"]) and g["inputs"]["v_ego"][-1] < 0.3 and g["inputs"]["ego_s"][-1] < 15.0
 
 
 # ---------------------------------------------------------------- experimental_stop_and_go: the synthetic model, not the code

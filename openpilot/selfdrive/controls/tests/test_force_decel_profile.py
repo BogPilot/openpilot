@@ -21,7 +21,9 @@ from openpilot.selfdrive.controls.tests import golden_replay_harness as H
 import numpy as np
 
 DT = 0.05
-ECO_PLUS = (("DecelerationProfile", "2"),)
+# 1.0: the accel/decel profiles only apply while AccelDecelProfiles is on (default off on 1.0)
+ECO_PLUS = (("DecelerationProfile", "2"), ("AccelDecelProfiles", "1"))
+ECO = (("AccelDecelProfiles", "1"),)
 STOCK = {15.0: 1.125, 25.0: 1.50}   # stock law: seconds to -1.2 (A_CRUISE_MIN) from 0 at the stock jerk
 
 
@@ -62,7 +64,7 @@ def test_force_decel_cruise_ramp_pinned(v, t_0875, t12_lead):
   assert 1.2 / j == pytest.approx({15.0: 2.813, 25.0: 3.750}[v], abs=1e-3)
   assert _first(ramp, -1.2) == pytest.approx(t12_lead)
   # registry default (Eco), the profile the step 0 goldens run with
-  CP, lim = _profile_limits((), v, tracking_lead=False)
+  CP, lim = _profile_limits(ECO, v, tracking_lead=False)
   assert lim[0] == pytest.approx(ACCEL_MIN / 2) == pytest.approx(-1.75)
 
 
@@ -80,21 +82,23 @@ def _closed_loop(v, params=(), lead=False):
               "final_12": first("final", -1.2), "min_final": min(t["final"] for t in after), "lead_ticks": sum(t["lead_present"] for t in after)}
 
 
-# closed loop (speed falls while braking, so the AP1 jerk grows a little): measured on today's code
+# closed loop on 1.0 (measured on bogpilot-1.0-testing and identical on the 29cc08ce base): 1.0 automatic speed keeps the model
+# (e2e) candidate in the plan, and the profile floor is skipped while e2e is active, so forceDecel brakes with the stock -1.2 m/s^2
+# cruise floor whatever the profile, reaching -1.2 in 1.10 s at 15 m/s and 1.45 s at 25 m/s (stock law: 1.125 s / 1.50 s)
 CLOSED = {
-  (15.0, "eco_plus", False): {"final_875": 2.0, "final_12": None, "min_final": -0.875},
-  (25.0, "eco_plus", False): {"final_875": 2.7, "final_12": None, "min_final": -0.875},
-  (15.0, "eco_plus", True): {"final_12": 2.75},
-  (25.0, "eco_plus", True): {"final_12": 3.65},
-  (15.0, "eco", False): {"final_875": 2.0, "final_12": 2.75, "min_final": -1.75},
-  (25.0, "eco", False): {"final_875": 2.7, "final_12": 3.65, "min_final": -1.75},
+  (15.0, "eco_plus", False): {"final_875": 0.8, "final_12": 1.1, "min_final": -1.2},
+  (25.0, "eco_plus", False): {"final_875": 1.05, "final_12": 1.45, "min_final": -1.2},
+  (15.0, "eco_plus", True): {"final_12": 1.1},
+  (25.0, "eco_plus", True): {"final_12": 1.45},
+  (15.0, "eco", False): {"final_875": 0.8, "final_12": 1.1, "min_final": -1.2},
+  (25.0, "eco", False): {"final_875": 1.05, "final_12": 1.45, "min_final": -1.2},
 }
 
 
 @pytest.mark.parametrize("key", list(CLOSED), ids=lambda k: f"{k[0]:g}ms_{k[1]}_{'lead' if k[2] else 'nolead'}")
 def test_force_decel_closed_loop_pinned(key):
   v, profile, lead = key
-  m = _closed_loop(v, ECO_PLUS if profile == "eco_plus" else (), lead)
+  m = _closed_loop(v, ECO_PLUS if profile == "eco_plus" else ECO, lead)
   P.report(f"forceDecel closed loop {key}", [str(m)])
   if lead:
     assert m["lead_ticks"] > 0

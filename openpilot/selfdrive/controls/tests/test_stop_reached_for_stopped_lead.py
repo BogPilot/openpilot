@@ -109,15 +109,16 @@ def _line(r):
 # touch the car. Pre-AP through the real PreApCarController (camera only): the pedal chain ramps the decel in at about 2.5 m/s^3 after
 # a short hold, so from 15 m/s and up the car often reaches the stopped car (a run ends once the car is 2 m past it).
 S = "stopped"
+# measured on 1.0 (alpha pins differed: e.g. AP1 offset 0 stopped at 2.72 / 2.59 / 4.06 m)
 FINDINGS = {
-  ("ap1", "offset_0"): {"examples": {(15.0, 5.0): (S, 2.72), (30.0, 10.0): (S, 2.59), (50.0, 15.0): (S, 4.06)}, "worst": ((19.5, 8.0), 1.33),
-                        "through": 0},
-  ("ap1", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 4.55), (30.0, 10.0): (S, 4.93), (50.0, 15.0): (S, 6.33)},
-                           "worst": ((19.5, 8.0), 3.35), "through": 0},
-  ("preap", "offset_0"): {"examples": {(15.0, 5.0): (S, 1.79), (30.0, 10.0): (S, 0.18), (50.0, 15.0): ("through", -2.00)},
-                          "worst": ((80.0, 19.9), -2.02), "through": 6},
-  ("preap", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 3.08), (30.0, 10.0): (S, 1.62), (50.0, 15.0): (S, -1.62)},
-                             "worst": ((85.7, 20.7), -2.01), "through": 4},
+  ("ap1", "offset_0"): {"examples": {(15.0, 5.0): (S, 5.74), (30.0, 10.0): (S, 5.98), (50.0, 15.0): (S, 6.02)}, "worst": ((19.5, 8.0), 4.6),
+                       "through": 0},
+  ("ap1", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 5.76), (30.0, 10.0): (S, 5.99), (50.0, 15.0): (S, 6.60)},
+                          "worst": ((19.5, 8.0), 4.6), "through": 0},
+  ("preap", "offset_0"): {"examples": {(15.0, 5.0): (S, 4.52), (30.0, 10.0): (S, 2.41), (50.0, 15.0): (S, -1.53)},
+                         "worst": ((80.0, 19.9), -2.01), "through": 4},
+  ("preap", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 4.55), (30.0, 10.0): (S, 2.44), (50.0, 15.0): (S, -1.25)},
+                            "worst": ((80.0, 19.9), -2.0), "through": 2},
 }
 REASON = ("finding on today's code: inside the feasible domain the car stops, but closer than STOP_DISTANCE + offset - 0.5 m. " +
           "AP1 offset 0: 15 m from 5 m/s stops at 2.72 m, 30 m from 10 m/s at 2.59 m, 50 m from 15 m/s at 4.06 m, worst 1.33 m " +

@@ -622,6 +622,9 @@ class ConsumerReplayTests(unittest.TestCase):
       rd.ghost_filter = rd.far_hold = rd.stuck_filter = rd.radar_priority = rd.stopped_gate = None
       rd.lead_lock, rd.lead_lock_id, rd.side_check, rd.low_speed_override = False, -1, False, True
       rd.radar_only = NS(enabled=False)
+      # Step 1 lead selection record, as RadarD.__init__ creates it (read-only, never changes a lead).
+      from openpilot.selfdrive.controls.lib.arbitration_record import LeadRecord
+      rd.lead_record = LeadRecord()
       return rd
 
     rd = make(False)

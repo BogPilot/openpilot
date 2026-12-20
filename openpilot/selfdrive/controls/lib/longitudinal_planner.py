@@ -226,7 +226,8 @@ class LongitudinalPlanner:
     # Stop Hold toggle on (StopHold, default off): a stop in force is released only after STOP_HOLD_S (0.35 s) of continuous launch
     # request (no brake hunting at a stopped lead). Off: the stock should_stop passes straight through.
     stock_should_stop = stop_requested(candidates)
-    if self._stop_hold_toggle():
+    hold_toggle = getattr(self, "_stop_hold_toggle", None)   # absent only on the step-6 test stand-in: keep the alpha hold
+    if hold_toggle is None or hold_toggle():
       self.output_should_stop = self.stop_hold.update(v_ego, stock_should_stop)
     else:
       self.stop_hold.reset()

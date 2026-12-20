@@ -212,30 +212,34 @@ def test_force_stop_line_on_regen_plant():
   if bad:
     by = {m["v"]: m for m in ms}
     assert len(bad) == len(ms), [m["v"] for m in ms if _ok(m)]
-    for v, overrun, v_line in ((5.0, 22.02, 2.10), (8.0, 27.26, 2.34), (10.0, 47.79, 3.68), (11.0, 70.63, 6.23)):
+    # 1.0 pins (alpha: 22.02 / 27.26 / 47.79 / 70.63 m past the line, and never stopped from 11.5 m/s)
+    for v, overrun, v_line in ((5.0, 20.70, 2.03), (8.0, 15.29, 1.75), (10.0, 24.12, 2.20), (11.0, 26.59, 2.31), (11.5, 27.70, 2.35),
+                               (15.0, 34.13, 2.61), (25.0, 42.98, 2.94)):
       assert by[v]["stopped"] and by[v]["overrun"] == pytest.approx(overrun, abs=0.3), line_text(by[v])
       assert by[v]["v_at_line"] == pytest.approx(v_line, abs=0.15), line_text(by[v])
-    assert all(not by[v]["stopped"] for v in L.SPEEDS if v >= 11.5)
-    for v, v_line in ((15.0, 12.87), (25.0, 24.79), (35.0, 34.99)):
+    assert all(by[v]["stopped"] for v in L.SPEEDS if v <= 26.0)
+    assert all(not by[v]["stopped"] for v in L.SPEEDS if v >= 27.0)
+    for v, v_line in ((27.0, 8.08), (35.0, 23.17)):
       assert by[v]["v_at_line"] == pytest.approx(v_line, abs=0.15), line_text(by[v])
     assert all(m["peak_car"] <= 1.40 + 1e-6 for m in ms)
-    assert by[10.0]["peak_req"] == pytest.approx(2.00, abs=0.02) and by[10.0]["peak_car"] == pytest.approx(1.40, abs=0.01)
+    assert by[10.0]["peak_req"] == pytest.approx(4.03, abs=0.02) and by[10.0]["peak_car"] == pytest.approx(1.20, abs=0.01)
     raise P.PropertyFailed(f"{len(bad)}/{len(ms)} speeds do not stop before the line; first {line_text(bad[0])}")
 
 
 # speed -> (hand-back time s, distance to the line m, speed m/s), measured
-HANDBACK_LINE = {5.0: (76.18, 21.9, 3.00), 8.0: (47.30, 24.9, 5.00), 10.0: (33.99, 60.0, 10.0), 15.0: (18.16, 127.4, 15.0),
+HANDBACK_LINE = {5.0: (76.03, 23.3, 3.00), 8.0: (51.38, 20.7, 2.68), 10.0: (39.12, 28.6, 5.00), 15.0: (26.91, 34.0, 7.30),
                  20.0: (10.05, 198.8, 20.0), 25.0: (6.00, 249.8, 25.0), 30.0: (3.35, 299.2, 30.0), 35.0: (1.45, 348.9, 35.0)}
 
 
 def test_handback_point_at_the_line_on_regen_plant():
-  # the hand-back check fires on every speed, at least 7 s before the car reaches the line (above 18 m/s as soon as the model
+  # the hand-back check fires on every speed, at least 6 s before the car reaches the line on 1.0 (alpha: 7 s; the shortest gap on
+  # 1.0 is 6.16 s at 14.5 m/s) (above 18 m/s as soon as the model
   # reports the line, about 10 s ahead); it is a report column, not a cap: the request is untouched
   ms = [line_run(v) for v in L.SPEEDS]
   P.report("Pre-AP regen plant: hand-back point at the line", [line_text(m) for m in ms])
   for m in ms:
     hb = m["handback"]
-    assert hb is not None and m["t_line"] is not None and m["t_line"] - hb["t"] > 7.2, line_text(m)
+    assert hb is not None and m["t_line"] is not None and m["t_line"] - hb["t"] > 6.1, line_text(m)
   by = {m["v"]: m for m in ms}
   for v, (t, d, vv) in HANDBACK_LINE.items():
     hb = by[v]["handback"]
@@ -257,8 +261,9 @@ def test_slower_lag_changes_little():
 # ---------------------------------------------------------------- stopped car ahead on the regen plant
 
 # (gap m, speed m/s) -> speed at contact m/s, measured; every case of the grid reaches the stopped car
-CONTACT = {(15.0, 5.0): 2.86, (150.0, 5.0): 2.56, (50.0, 10.0): 2.80, (150.0, 10.0): 2.66, (50.0, 15.0): 10.61, (150.0, 15.0): 2.82,
-           (150.0, 20.0): 6.89, (150.0, 25.0): 16.73, (150.0, 30.0): 24.92, (150.0, 35.0): 31.27}
+# 1.0: (150 m, 5 m/s) now stops 6.11 m behind the stopped car instead of reaching it
+CONTACT = {(15.0, 5.0): 2.85, (50.0, 10.0): 2.71, (150.0, 10.0): 2.30, (50.0, 15.0): 10.61, (150.0, 15.0): 2.58,
+           (150.0, 20.0): 4.13, (150.0, 25.0): 16.66, (150.0, 30.0): 24.92, (150.0, 35.0): 31.27}
 
 
 @pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
@@ -272,11 +277,13 @@ def test_stopped_car_on_regen_plant():
   through = [m for m in ms if m["ended"] != "stopped"]
   if through:
     by = {(m["gap0"], m["v0"]): m for m in ms}
-    assert len(through) == len(ms)
+    assert len(through) == len(ms) - 1
+    assert [(m["gap0"], m["v0"]) for m in ms if m["ended"] == "stopped"] == [(150.0, 5.0)]
+    assert by[(150.0, 5.0)]["end_gap"] == pytest.approx(6.11, abs=0.05), car_text(by[(150.0, 5.0)])
     for key, vc in CONTACT.items():
       assert by[key]["v_contact"] == pytest.approx(vc, abs=0.1), car_text(by[key])
-    assert all(m["handback"] is not None and m["handback"]["t"] < m["t_contact"] for m in ms)
-    assert all(m["peak_car"] <= 1.40 + 1e-6 for m in ms) and max(m["peak_req"] for m in ms) == pytest.approx(3.5, abs=0.01)
+    assert all(m["handback"] is not None and m["handback"]["t"] < m["t_contact"] for m in through)
+    assert all(m["peak_car"] <= 1.40 + 1e-6 for m in ms) and max(m["peak_req"] for m in ms) == pytest.approx(4.06, abs=0.01)
     raise P.PropertyFailed(f"{len(through)}/{len(ms)} stopped-car cases reach the car; e.g. {car_text(by[(150.0, 5.0)])}")
 
 
@@ -297,9 +304,9 @@ def test_open_road_on_regen_plant():
 
 
 # name -> (flag ticks on the regen plant, hand-back distance m from the model's false stop point)
-NOSTOP_PINS = {"nostop_crest_20ms": (1, 45.0), "nostop_crest_short_20ms": (0, 45.0), "nostop_curve_20ms": (17, 40.0),
+NOSTOP_PINS = {"nostop_crest_20ms": (1, 45.0), "nostop_crest_short_20ms": (0, 45.0), "nostop_curve_20ms": (7, 40.0),
                "nostop_gantry_25ms": (0, 35.0), "nostop_gantry_slow_12ms": (0, 35.0), "nostop_rail_crossing_15ms": (0, 60.0),
-               "nostop_crest_long_20ms": (52, 45.0), "nostop_gantry_long_15ms": (32, 40.0), "nostop_rail_crossing_long_10ms": (56, 40.0)}
+               "nostop_crest_long_20ms": (62, 45.0), "nostop_gantry_long_15ms": (40, 40.0), "nostop_rail_crossing_long_10ms": (170, 40.0)}
 
 
 def test_nostop_artifacts_on_regen_plant():
