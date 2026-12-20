@@ -11,7 +11,9 @@ A comma 4 that is new, reset, or freshly flashed may have a newer AGNOS. Over SS
 
 When the AGNOS version is not 19.9, the first start after the install changes AGNOS to 19.9. This is the normal
 openpilot AGNOS update, the same one stock openpilot runs when its AGNOS version changes. On a device with a newer
-AGNOS it moves AGNOS back to 19.9.
+AGNOS it moves AGNOS back to 19.9. A comma 4 on AGNOS 20.8 is downgraded to AGNOS 19.9
+automatically this way during installation, so AGNOS 19.9 does not need to be installed first. On AGNOS 20.x the
+update shows the BogPilot progress screen while it downloads and writes AGNOS 19.9.
 
 - The update downloads the AGNOS 19.9 system image from comma, so Wi-Fi is needed. This step can take a long time.
 - Keep the comma 4 powered and on Wi-Fi until the update finishes. It reboots on its own when done.
