@@ -259,6 +259,8 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
    `installer.bogpilot.app/bogpilot-tesla`
 
    Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
+
+   comma Connect branch: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers). The `bogpilot-tesla` branch has no comma Connect, does not register with comma servers and does not upload driving data to comma by default (see Privacy).
 2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
@@ -477,7 +479,7 @@ Read this before you drive.
 - **Pre-AP Model S:** drive tested on several Pre-AP cars with drive logs, with and without the Comma Pedal. The Bosch
   radar retrofit is drive tested on Pre-AP cars that have it; final confirmation is pending.
 - **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
-- Each build is checked with the openpilot and opendbc test suites, including all 48 panda safety test files, before
+- Each build is checked with the openpilot and opendbc test suites, including the panda safety tests, before
   release.
 
 ## Privacy
