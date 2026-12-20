@@ -72,8 +72,8 @@ class Probe:
                forcing_stop=bool(fs.forcing_stop) if fs is not None else False, v_target=float(fs.target) if fs is not None else math.nan)
       probe.ticks.append(t)
 
-    def cap(a, lead):
-      out = o_cap(a, lead)
+    def cap(a, lead, *args, **kwargs):
+      out = o_cap(a, lead, *args, **kwargs)
       if probe.cur is not None:
         probe.cur.update(mpc_raw=float(a), mpc=float(out))
       return out
