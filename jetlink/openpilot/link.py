@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from jetlink.comma import gadget
+from jetlink.registry.index import RegistryError
 
 # how long one attempt holds the gadget open waiting for a host. Not a deadline
 # on the large model: JoiningModelState retries for the drive, since the Jetson
@@ -274,6 +275,73 @@ def connect_patiently(link: Link):
 
 # -- making the Jetson ready ------------------------------------------------------
 
+INDEX_MISSING_CODE = 'index_missing'
+INDEX_MISSING_MSG = 'Connect to Wi-Fi once to fetch model list'
+
+
+class IndexMissing(RuntimeError):
+  """The pick cannot be named: the comma has no model index, and no model the
+  host has loaded can stand in. The panel says to connect to Wi-Fi once."""
+  retry_after = 5.0
+  waiting = INDEX_MISSING_MSG
+  code = INDEX_MISSING_CODE
+
+
+def index_is_missing(parts) -> bool:
+  """The comma has never fetched the model index. Never raises."""
+  try:
+    return not parts.models.index_path().is_file()
+  except Exception:
+    return False
+
+
+def _is_sha(value) -> bool:
+  return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value.lower())
+
+
+def comma_offline() -> bool:
+  """No default route out of the comma. Never raises."""
+  from jetlink.comma import network
+  try:
+    return network.route_kind() == network.NONE
+  except Exception:
+    return False
+
+
+def offline_loaded_model(parts, hello: dict, built) -> tuple[str, int] | None:
+  """The model the host already has, as (sha256, nbytes), for when the pick
+  cannot be named without the index: the one it has loaded, else its own pick,
+  else one it has built, else the comma's record of the last model built.
+  None when the comma has internet (the index can be fetched, as before) or
+  the host names nothing. The size comes from the spec record, the hello's
+  pick, the comma's file, or 0, which asks by the sha alone."""
+  from jetlink.comma import network
+  try:
+    if network.route_kind() != network.NONE:
+      return None
+  except Exception:
+    return None
+  pick = hello.get('pick') if isinstance(hello.get('pick'), dict) else {}
+  cached = hello.get('cached_models') if isinstance(hello.get('cached_models'), list) else []
+  order = [hello.get('loaded'), pick.get('sha256'), *cached, built.sha256 if built is not None else None]
+  sha = next((s for s in order if _is_sha(s)), None)
+  if sha is None:
+    return None
+  nbytes = 0
+  try:
+    record = parts.spec.load()
+    if record is not None and record.sha256 == sha and record.nbytes:
+      nbytes = int(record.nbytes)
+    elif pick.get('sha256') == sha and pick.get('nbytes'):
+      nbytes = int(pick['nbytes'])
+    else:
+      path = parts.models.model_dir() / f"{sha[:16]}.onnx"
+      nbytes = path.stat().st_size if path.is_file() else 0
+  except Exception:
+    nbytes = 0
+  return sha, nbytes
+
+
 def identity(parts, entry: dict) -> tuple[str, int]:
   """The picked model's sha256 and byte count, from the model index, so the
   comma can name the model without holding or hashing the ONNX. A row has
@@ -413,10 +481,28 @@ def open_link(parts, link: Link, should_stop=None):
     # a newer pick on the server drives, and is ours from now on
     parts.models.adopt()
     selected = parts.models.selected_model() or selected
-    sha256, nbytes = identity(parts, selected)
-    path = parts.models.shipped_model_path()
     built = parts.spec.ready_spec()
-    standin = stand_in(parts, hello, sha256, built)
+    offline_model = None
+    try:
+      sha256, nbytes = identity(parts, selected)
+    except RegistryError as e:
+      # no model index to name the pick (never fetched, and no internet to fetch it):
+      # the model the phone or computer already has loaded still drives
+      offline_model = offline_loaded_model(parts, hello, built)
+      if offline_model is None:
+        if index_is_missing(parts):
+          parts.progress.report('connect', 0.0, INDEX_MISSING_MSG, code=INDEX_MISSING_CODE)
+          raise IndexMissing(str(e)) from e
+        raise
+      sha256, nbytes = offline_model
+      parts.log.warning("jetlink: the model index cannot be had (%s), running the model the host has loaded, %s",
+                        e, parts.models.name_for(sha256))
+    if index_is_missing(parts) and comma_offline():
+      # connected, but the model list was never fetched and there is no internet to fetch it:
+      # the panel says to connect to Wi-Fi once
+      parts.progress.report('connect', 0.0, INDEX_MISSING_MSG, code=INDEX_MISSING_CODE)
+    path = parts.models.shipped_model_path()
+    standin = offline_model if offline_model is not None else stand_in(parts, hello, sha256, built)
     if standin is not None:
       # by design, a model already built drives until the
       # pick is fetched and built, which a provisioning run does parked, rather

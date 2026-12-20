@@ -480,6 +480,9 @@ def hardware_thread(end_event, hw_queue) -> None:
     startup_conditions["not_powering_off"] = not (jetlink_on and shutdown_since is not None)
     try:
       reason = jetlink_adapter.hooks().reason() if jetlink_on else None   # why the link the user turned on cannot run
+      if jetlink_on and reason is None:
+        from openpilot.jetlink_offline import index_notice
+        reason = index_notice(jetlink_on)   # Jetlink on, model list never fetched: clears once index.json is there
       set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", reason is not None, extra_text=reason)
     except Exception:
       pass   # a libparams_c.so built before this key existed, or Jetlink failing, must never stop deviceState

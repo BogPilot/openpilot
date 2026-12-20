@@ -16,7 +16,7 @@ from openpilot.common.params import Params
 from openpilot.common.bogpilot_autospeed import automatic_speed
 from openpilot.common.realtime import config_realtime_process, Priority, Ratekeeper, DT_CTRL
 from openpilot.common.swaglog import cloudlog
-from openpilot import jetlink_adapter
+from openpilot import jetlink_adapter, jetlink_offline
 from openpilot.common.gps import get_gps_location_service
 
 from openpilot.selfdrive.car.car_events import CarEvents
@@ -129,6 +129,7 @@ class SelfdriveD:
     self.big_model_ready_t = 0.
     # a big model that joins mid-drive over Jetlink: binds nothing, link on or off; None when Jetlink is unusable
     self.jetlink_swaps = jetlink_adapter.hooks().swap_events(DT_CTRL)
+    self.jetlink_index_banner = jetlink_offline.IndexMissingBanner()
 
     # Setup sockets
     self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
@@ -701,6 +702,10 @@ class SelfdriveD:
       if not keep:
         self.bogpilot_driver_alerts = None
     dispatch_long_only_chime(getattr(self, "cruise_chimes", None), self.AM, self.events, self.CP, CS, self.sm.frame)
+    if self.jetlink_index_banner is not None:
+      # one silent banner per drive when Jetlink is on, a host is on USB, and the model list was never fetched offline
+      started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
+      jetlink_offline.dispatch_banner(self.jetlink_index_banner, self.AM, self.sm.frame, started)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def publish_selfdriveState(self, CS):
