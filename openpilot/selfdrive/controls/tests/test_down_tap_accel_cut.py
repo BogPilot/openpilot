@@ -1,6 +1,9 @@
-"""A down tap (or any lower set speed) above the new set: positive planned accel is cut to <= 0 on the same plan frame.
+"""A down tap (or any lower set speed) above the new set: positive planned accel is no longer cut to <= 0 on the tap frame.
 
-Legacy Teslas only (AP1 Model S / X, Pre-AP). Braking from 0 stays jerk limited; every other car keeps the stock law.
+Legacy Teslas only (AP1 Model S / X, Pre-AP, and AP2 on branches that have it) ever had that cut. Now, above the set
+speed, a carried positive accel is no longer snapped to 0: while it is positive it lifts off at no less than
+ABOVE_SET_LIFTOFF_JERK (1.5 m/s^3) down toward and through 0, and once it is <= 0 the normal cruise jerk shapes the regen
+ramp (the comfort arbiter slews from its previous value). Every other car keeps the stock law.
 Synthetic checks (get_cruise_accel, CurveArbiter and the real LongitudinalPlanner), not a drive.
 """
 import types
@@ -26,6 +29,15 @@ def cruise(v_set, v, prev, shape=False, cut=True, profile=None):
   return lp.get_cruise_accel(False, v_set, v, prev, 0.0, CP, DT, -0.3, True, profile, ap1_shape=shape, above_set=cut and v_set < v)
 
 
+def j_step(v, shape):
+  return float(np.interp(v, lp.A_CRUISE_MAX_BP, lp.J_CRUISE_VALS)) * (AP1_CRUISE_J_SCALE if shape else 1.0) * DT
+
+
+def lift_step(v, shape):
+  """Down step per frame above the set while a positive accel is carried: at least ABOVE_SET_LIFTOFF_JERK (1.5 m/s^3)."""
+  return max(j_step(v, shape), lp.ABOVE_SET_LIFTOFF_JERK * DT)
+
+
 def frames_to_nonpositive(v_set, v, prev, shape, cut):
   a = prev
   for i in range(1, 200):
@@ -36,44 +48,56 @@ def frames_to_nonpositive(v_set, v, prev, shape, cut):
 
 
 @pytest.mark.parametrize("shape", [False, True])
-def test_positive_accel_is_cut_on_the_first_frame_above_the_set(shape):
-  assert cruise(V_NEW, V, 0.40, shape, cut=True) <= 0.0
-  assert frames_to_nonpositive(V_NEW, V, 0.40, shape, cut=True) == 1
+def test_positive_accel_ramps_down_smoothly_above_the_set(shape):
+  j = lift_step(V, shape)
+  assert lp.ABOVE_SET_LIFTOFF_JERK == 1.5
+  first = cruise(V_NEW, V, 0.40, shape, cut=True)
+  assert first > 0.0                                   # no single-frame snap to <= 0
+  assert first == pytest.approx(0.40 - j)              # one lift-off step down from the carried +0.4, at >= 1.5 m/s^3
+  assert first < cruise(V_NEW, V, 0.40, shape, cut=False)   # quicker lift-off than the plain cruise jerk
+  n = frames_to_nonpositive(V_NEW, V, 0.40, shape, cut=True)
+  assert n is not None and 2 <= n <= 7                 # the ramp through 0 takes a few frames, not one (~0.27 s from +0.4)
 
 
 @pytest.mark.parametrize("shape", [False, True])
-def test_without_the_cut_the_old_tail_is_still_there(shape):
-  # the shared planner jerk limit runs the positive accel down to 0 over several frames (~0.35 s at 15 m/s)
-  n = frames_to_nonpositive(V_NEW, V, 0.40, shape, cut=False)
-  assert n is not None and n >= 6
-
-
-@pytest.mark.parametrize("shape", [False, True])
-def test_braking_stays_jerk_limited_from_zero(shape):
-  j = float(np.interp(V, lp.A_CRUISE_MAX_BP, lp.J_CRUISE_VALS)) * (AP1_CRUISE_J_SCALE if shape else 1.0)
+def test_ramp_from_positive_prev_is_jerk_limited_through_zero(shape):
+  j = j_step(V, shape)
+  jl = lift_step(V, shape)
   a = 0.40
+  seq = [a]
   for _ in range(60):
     nxt = cruise(V_NEW, V, a, shape)
-    assert nxt >= min(a, 0.0) - j * DT - 1e-9   # never steeper than the jerk limit, measured from 0 on the first frame
-    assert nxt <= 0.0
+    limit = jl if a > 0.0 else j                       # positive: lift-off floor 1.5 m/s^3; <= 0: normal cruise jerk
+    assert nxt >= a - limit - 1e-9                     # never steeper than that limit
+    if a > 0.0 and nxt < a - j - 1e-9:
+      assert a - nxt == pytest.approx(jl)              # while positive the lift-off really uses the 1.5 m/s^3 floor
+    seq.append(nxt)
     a = nxt
-  # unchanged from the old law once it is at or below 0: same final plateau
+  assert seq[0] > 0.0 and a < 0.0                      # started positive, ended braking
+  crossings = [i for i in range(1, len(seq)) if seq[i - 1] > 0.0 >= seq[i]]
+  assert len(crossings) == 1                           # passes through 0 once, continuously
+  assert all(x >= y - 1e-12 for x, y in zip(seq, seq[1:], strict=False))   # monotone down
+  # unchanged from the law without the cut once it is at or below 0: same final plateau
   assert a == pytest.approx(cruise(V_NEW, V, a, shape, cut=False))
 
 
-def test_it_never_raises_accel_and_does_not_change_anything_else():
+def test_above_set_only_changes_the_liftoff_while_positive():
   rng = np.random.default_rng(7)
+  changed = same = 0
   for _ in range(4000):
     v = float(rng.uniform(0.0, 40.0))
     v_set = float(rng.uniform(0.0, 40.0))
     prev = float(rng.uniform(-1.5, 1.5))
     shape = bool(rng.integers(2))
     new, old = cruise(v_set, v, prev, shape, True), cruise(v_set, v, prev, shape, False)
-    assert new <= old + 1e-12
-    if v_set >= v or prev <= 0.0:
-      assert new == old          # at or below the set, or already braking: identical
+    above = v_set < v
+    if above and prev > 0.0:
+      assert new <= old + 1e-12    # lift-off is at least as quick as the plain cruise jerk
+      changed += new < old - 1e-12
     else:
-      assert new <= 0.0          # above the set with positive prev: cut
+      assert new == old            # not above the set, or already <= 0: unchanged
+      same += 1
+  assert changed > 0 and same > 0
 
 
 def test_default_is_the_stock_law_for_every_other_car():
@@ -86,37 +110,30 @@ def test_a_lower_limit_or_set_while_at_the_set_is_not_a_cut_at_the_set():
   assert cruise(V, V, 0.05, False) == cruise(V, V, 0.05, False, cut=False)
 
 
-def test_arbiter_drops_the_positive_comfort_state_before_the_slew():
-  a = CurveArbiter(DT)
-  a.arbitrate([("cruise", 0.40), ("mpc", 2.0)], DT, True)
-  old, _, _ = CurveArbiter.arbitrate(_seeded(0.40), [("cruise", -0.05), ("mpc", 2.0)], DT, False)
-  assert old == pytest.approx(0.40 - COMFORT_JERK_DOWN * DT)          # slewed: still +0.15 after one frame
-  new, winner, _ = a.arbitrate([("cruise", -0.05), ("mpc", 2.0)], DT, False, above_set=True)
-  assert new == pytest.approx(-0.05) and winner == "cruise"
-
-
 def _seeded(v):
   a = CurveArbiter(DT)
   a.arbitrate([("cruise", v), ("mpc", 2.0)], DT, True)
   return a
 
 
-def test_arbiter_above_set_never_touches_other_candidates_or_braking():
-  a = _seeded(0.40)
-  out, winner, _ = a.arbitrate([("cruise", -0.05), ("mpc", -0.8)], DT, False, above_set=True)
+def test_arbiter_slews_the_positive_comfort_state_down_instead_of_dropping_it():
+  old, _, _ = CurveArbiter.arbitrate(_seeded(0.40), [("cruise", -0.05), ("mpc", 2.0)], DT, False)
+  assert old == pytest.approx(0.40 - COMFORT_JERK_DOWN * DT)          # slewed: still +0.15 after one frame
+  new, winner, _ = _seeded(0.40).arbitrate([("cruise", -0.05), ("mpc", 2.0)], DT, False, above_set=True)
+  assert new == pytest.approx(old) and winner == "cruise"            # above_set no longer drops the state to 0
+
+
+def test_arbiter_above_set_matches_the_plain_slew_and_keeps_lead_braking():
+  for cands in ([("cruise", -0.05), ("mpc", -0.8)], [("cruise", -0.5), ("mpc", 2.0)], [("cruise", -0.9), ("mpc", 2.0)],
+                [("cruise", 0.3), ("mpc", 2.0)]):
+    for seed in (0.40, -0.5):
+      a, _, _ = _seeded(seed).arbitrate(cands, DT, False, above_set=True)
+      b, _, _ = _seeded(seed).arbitrate(cands, DT, False, above_set=False)
+      assert a == pytest.approx(b)
+  out, winner, _ = _seeded(0.40).arbitrate([("cruise", -0.05), ("mpc", -0.8)], DT, False, above_set=True)
   assert out == pytest.approx(-0.8) and winner == "mpc"      # a lead brake still wins, unslewed
-  a = _seeded(-0.5)
-  out, _, _ = a.arbitrate([("cruise", -0.5), ("mpc", 2.0)], DT, False, above_set=True)
-  assert out == pytest.approx(-0.5)                          # no positive state to drop
-  a = _seeded(0.40)
-  out, _, _ = a.arbitrate([("cruise", -0.9), ("mpc", 2.0)], DT, False, above_set=True)
-  assert out == pytest.approx(-COMFORT_JERK_DOWN * DT)       # a deeper request is still slewed down, from 0 (not from +0.4)
-
-
-def test_arbiter_default_is_unchanged():
-  a = _seeded(0.40)
-  out, _, _ = a.arbitrate([("cruise", -0.05), ("mpc", 2.0)], DT, False)
-  assert out == pytest.approx(0.40 - COMFORT_JERK_DOWN * DT)
+  out, _, _ = _seeded(0.40).arbitrate([("cruise", -0.9), ("mpc", 2.0)], DT, False, above_set=True)
+  assert out == pytest.approx(0.40 - COMFORT_JERK_DOWN * DT)  # a deeper request is slewed down from +0.4, at the slew limit
 
 
 # --- the real planner: a car accelerating toward 35 mph, then a down tap to 30 mph at 33.3 mph --------------------------
@@ -154,16 +171,23 @@ def tap_run(p, a0=0.40, frames=30):
   return out
 
 
-@pytest.mark.parametrize("cpf", [ap1_cp, preap_cp])
+PLANNER_CASES = [ap1_cp, preap_cp]
+
+
+@pytest.mark.parametrize("cpf", PLANNER_CASES)
 @pytest.mark.usefixtures("manual_speed")
-def test_planner_cuts_positive_accel_on_the_tap_frame(cpf):
+def test_planner_ramps_positive_accel_through_zero_after_the_tap(cpf):
   new = tap_run(new_planner(cpf(), True))
   old = tap_run(new_planner(cpf(), False))
-  assert new[0] <= 0.0
-  assert max(new) <= 0.0
-  assert old[0] > 0.0 and sum(a > 0.0 for a in old) >= 3     # the old tail (it is longer with the arbiter slew)
-  # braking afterwards is the same law: once the old run is also <= 0 the two are within the jerk step of each other
-  assert all(n <= o + 1e-9 for n, o in zip(new, old, strict=True))
+  assert new[0] > 0.0                                        # no snap to <= 0 on the tap frame
+  assert sum(a > 0.0 for a in new) >= 3                      # the positive tail ramps down over several frames
+  assert min(new) < 0.0                                      # and regen still comes in
+  assert new[0] <= old[0] + 1e-12                            # never slower to lift off than the plain cruise jerk
+  assert any(n < o - 1e-9 for n, o in zip(new, old, strict=False))   # quicker lift-off than the plain cruise jerk (1.5 m/s^3 floor)
+  seq = [0.40] + new
+  steps = [b - a for a, b in zip(seq, seq[1:], strict=False)]
+  assert min(steps) >= -COMFORT_JERK_DOWN * DT_MDL - 1e-9     # no single-frame drop steeper than the comfort slew limit
+  assert all(b <= a + 1e-9 for a, b in zip(new, new[1:], strict=False))   # monotone down from the first tap frame
 
 
 def test_planner_flag_is_for_the_legacy_teslas_only():

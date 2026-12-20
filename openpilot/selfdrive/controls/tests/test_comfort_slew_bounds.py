@@ -59,7 +59,8 @@ def test_i3_comfort_slew_within_bounds_strict():
 
 
 def test_i3_comfort_slew_within_bounds_with_above_set_drop_named():
-  bad, counts = _scan(above_set_base=True)
-  P.report("I3 with the above-set drop as a named exception", [f"counts={counts}"])
+  # Kept under its old name; above_set ticks are now measured from the previous comfort like every other tick.
+  bad, counts = _scan(above_set_base=False)
+  P.report("I3 including above-set ticks, measured from the previous comfort", [f"counts={counts}"])
   assert counts["slew"] > 1000 and counts["bypass"] > 0 and counts["seed"] > 0
   assert not bad, f"{len(bad)} slew ticks outside the bounds, first {bad[:5]}"
