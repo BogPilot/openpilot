@@ -18,6 +18,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 
 > [!IMPORTANT]
 > **`bogpilot-tesla-connect` is supported and tested on the comma 3X on AGNOS 19.9.**
+> A comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation, so AGNOS 19.9 does not need to be installed first.
 > It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
 > Install URL: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect`
 >
@@ -220,7 +221,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
+Requirements: a comma 3X, a Konik A1M, or a comma 4, and a harness for your car. BogPilot runs on AGNOS 19.9, and a comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation, so you do not need to install AGNOS 19.9 first. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 1. On the setup screen, choose custom software and enter:
    `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect`
@@ -304,7 +305,7 @@ ferrite cores on it is a good choice.
 side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes
 major errors.
 
-Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
+BogPilot runs on AGNOS 19.9 on both devices, and a comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation. The cars are the ones in [Supported cars](#supported-cars) above;
 on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
 
 ### Turning Jetlink on
