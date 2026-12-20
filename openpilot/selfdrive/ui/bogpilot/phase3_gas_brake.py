@@ -133,10 +133,26 @@ def curve_rows(store, cp=None):
   return [row for row in CURVE_ROWS if csc_visible(store, cp, row[0])]
 
 
+def map_curve_shown_on(store) -> bool:
+  """What the Map Curve Speed switch shows: its saved value only while Curve Speed Control is on. ap1_curve_speed
+  ignores (and clears) map curve speeds while Curve Speed Control is off, so with CSC off the switch shows OFF and is
+  disabled. Display only: turning CSC off never writes CSCMapCurvature, so the saved choice comes back when CSC is
+  turned on again."""
+  return bool(store.get_bool(CSC_KEY)) and bool(store.get_bool(MAP_CURVE_KEY))
+
+
+def map_curve_gated(store) -> bool:
+  """True while Map Curve Speed is locked by Curve Speed Control being off."""
+  return not bool(store.get_bool(CSC_KEY))
+
+
 def set_csc(store, on, can_edit=None, long_on=None, key=CSC_KEY) -> bool:
   """Write one curve row's toggle (blocking, read back). Refused unless editable now and openpilot longitudinal is on.
-  A plain write: no adoption marker, so it never wakes the Longitudinal Tuning profiles."""
+  A plain write: no adoption marker, so it never wakes the Longitudinal Tuning profiles. Map Curve Speed is also refused
+  while Curve Speed Control is off (its switch is disabled then)."""
   if key not in (CSC_KEY, MAP_CURVE_KEY):
+    return False
+  if key == MAP_CURVE_KEY and map_curve_gated(store):
     return False
   if (can_edit is not None and not can_edit()) or (long_on is not None and not long_on()):
     return False
@@ -146,6 +162,56 @@ def set_csc(store, on, can_edit=None, long_on=None, key=CSC_KEY) -> bool:
     store.put_bool(key, bool(on))
   store.invalidate()
   return store.get_bool(key) == bool(on)
+
+
+INCREASE_KEY = "CurveTargetSpeedIncrease"   # Tesla Tuning file store (TeslaTuningCurveTargetSpeedIncrease), read at start
+
+
+def increase_visible(store, cp=None) -> bool:
+  """Increase Curve Target Speed sits with the curve rows: shown wherever Curve Speed Control is shown, at every Tuning
+  Level (it is no longer a Tesla Tuning row, which needed Advanced)."""
+  return csc_visible(store, cp, CSC_KEY)
+
+
+def increase_active(store) -> bool:
+  """The saved increase is used only while Curve Speed Control and Map Curve Speed are both on (as the consumer gates
+  them), so the row is disabled otherwise. Map Curve Speed follows its effective value (Tuning Level default when hidden)."""
+  try:
+    map_on = bool(store.toggle_bool(MAP_CURVE_KEY))
+  except AttributeError:
+    map_on = bool(store.get_bool(MAP_CURVE_KEY))
+  return bool(store.get_bool(CSC_KEY)) and map_on
+
+
+def _increase_menu():
+  from openpilot.selfdrive.ui.bogpilot import tesla_tuning_menu
+  return tesla_tuning_menu
+
+
+def increase_row():
+  from opendbc.car.tesla_ap1 import tesla_tuning
+  return tesla_tuning.BY_KEY[INCREASE_KEY]
+
+
+def increase_value_text() -> str:
+  return _increase_menu().value_text(INCREASE_KEY) + " %"
+
+
+def increase_default_text() -> str:
+  return _increase_menu().default_text(INCREASE_KEY)
+
+
+def increase_is_default() -> bool:
+  return _increase_menu().is_default(INCREASE_KEY)
+
+
+def nudge_increase(store, direction: int, can_edit=None, long_on=None) -> float:
+  """Step by 1 % within 0..20 % (same store, bounds and step as the old Tesla Tuning row). Refused unless the page is
+  editable, openpilot longitudinal is on, and Curve Speed Control and Map Curve Speed are both on."""
+  menu = _increase_menu()
+  if (can_edit is not None and not can_edit()) or (long_on is not None and not long_on()) or not increase_active(store):
+    return menu.read_value(INCREASE_KEY)
+  return menu.nudge(INCREASE_KEY, int(direction))
 
 
 def tap_from_zero_visible(store, cp=None) -> bool:
@@ -363,17 +429,52 @@ def create_gas_brake_layout(store=None, cp_source=None, can_edit=None):
       editor = FollowingEditor(self.cp, self.store, self.can_edit)
       curve_done = False
 
+      self.curve_toggles = {}   # key -> toggle row, for the Map Curve Speed sync below
+
       def add_curve_rows():
         # Curve Speed Control and Map Curve Speed: their own on/off rows right below Longitudinal Tuning (outside it), so
         # they stay reachable with Longitudinal Tuning off.
         def curve_enabled():
           return bool(self.can_edit() and self.cp.openpilotLongitudinalControl)
+
+        def map_enabled():
+          # Map Curve Speed does nothing while Curve Speed Control is off: shown OFF and disabled then.
+          return bool(curve_enabled() and not map_curve_gated(self.store))
         for ckey, ctitle, cdesc in curve_rows(self.store, self.cp):
-          row = toggle_item(ctitle, cdesc, self.store.get_bool(ckey), enabled=curve_enabled,
+          is_map = ckey == MAP_CURVE_KEY
+          row = toggle_item(ctitle, cdesc, map_curve_shown_on(self.store) if is_map else self.store.get_bool(ckey),
+                            enabled=map_enabled if is_map else curve_enabled,
                             callback=lambda on, k=ckey: set_csc(self.store, on, self.can_edit,
                                                                 lambda: self.cp.openpilotLongitudinalControl, key=k),
                             icon=resolve_icon(ckey))
+          self.curve_toggles[ckey] = row
           items.append(attach_help(row, ckey))
+        if increase_visible(self.store, self.cp):
+          # Increase Curve Target Speed, right below Map Curve Speed (moved here from Tesla Tuning).
+          def increase_enabled():
+            return bool(curve_enabled() and increase_active(self.store))
+
+          def long_on():
+            return bool(self.cp.openpilotLongitudinalControl)
+          irow = increase_row()
+          inc = gated_value_step_item(irow.title, irow.what, increase_value_text,
+                                      on_minus=lambda: nudge_increase(self.store, -1, self.can_edit, long_on),
+                                      on_plus=lambda: nudge_increase(self.store, 1, self.can_edit, long_on),
+                                      button_width=200, enabled=increase_enabled,
+                                      default_text=increase_default_text, is_default=increase_is_default, translate=tr)
+          inc = attach_help(inc, INCREASE_KEY)
+          inc.set_level_gate(None)   # driver preference next to the curve rows: not hidden below Tuning Level Advanced
+          items.append(inc)
+
+
+      def sync_map_curve():
+        # Every frame (also on the comma 4, which draws this page off screen): Map Curve Speed shows its saved value only
+        # while Curve Speed Control is on, so turning CSC off / on updates it at once.
+        row = self.curve_toggles.get(MAP_CURVE_KEY)
+        if row is not None:
+          row.action_item.set_state(map_curve_shown_on(self.store))
+
+      self.sync_map_curve = sync_map_curve
 
       for key, title, desc in root_entries(self.store, self.cp):
         if not curve_done and key in ("qol", "slc"):
@@ -469,6 +570,7 @@ def create_gas_brake_layout(store=None, cp_source=None, can_edit=None):
 
     def _render(self, rect):
       if self.panel is None:
+        getattr(self, "sync_map_curve", lambda: None)()
         self.root.render(rect)
         return
       if rect.width > 0 and rect.height > 0:

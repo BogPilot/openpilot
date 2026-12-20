@@ -30,6 +30,7 @@ AP1 = (S, X, S2, X2)
 
 FILE_PREFIX = "TeslaTuning"
 MIN_LEVEL = 2   # Advanced (tuning_level.ADVANCED)
+LEVEL_FREE_KEYS = ("CurveTargetSpeedIncrease",)   # offered under Gas / Brake at every Tuning Level
 
 GROUP_ACCEL = "accel_braking"
 GROUP_STOP = "stop_start"
@@ -174,8 +175,12 @@ def reload() -> dict:
   global _cache
   out: dict[str, float] = {}
   try:
-    if _dir().is_dir() and level_allows():
+    if _dir().is_dir():
+      allowed = level_allows()
       for row in ROWS:
+        # Increase Curve Target Speed is a Gas / Brake driver preference (every Tuning Level), not a Tesla Tuning row.
+        if not (allowed or row.key in LEVEL_FREE_KEYS):
+          continue
         value = stored(row.key)
         if value is not None:
           out[row.key] = value

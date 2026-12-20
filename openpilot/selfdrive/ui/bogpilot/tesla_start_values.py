@@ -144,9 +144,16 @@ def tuning_help(key):
   """(title, what, when, note, default, range) strings for the help entry of a Tesla Tuning row. ASCII only."""
   row = _tuning_row(key)
   bounds = f"{_fmt(row, row.lo)} to {_fmt(row, row.hi)}"
-  note = " ".join(part for part in (
-    f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
-    "Takes effect the next time the car starts. Used only while the Tuning Level is Advanced or higher.",
-    "Reset to Tesla defaults puts every row in this section back.") if part)
+  if key == "CurveTargetSpeedIncrease":
+    # Moved to Gas / Brake next to the curve rows: a driver preference used at every Tuning Level.
+    note = " ".join(part for part in (
+      f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
+      "Takes effect the next time the car starts. Shown under Gas / Brake at every Tuning Level; it can be changed only "
+      "while Curve Speed Control and Map Curve Speed are both on.") if part)
+  else:
+    note = " ".join(part for part in (
+      f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
+      "Takes effect the next time the car starts. Used only while the Tuning Level is Advanced or higher.",
+      "Reset to Tesla defaults puts every row in this section back.") if part)
   return (row.title, row.what + " Tesla starting values are listed under the row.", "Only if you know why the Tesla value does not suit your car.",
           note, _fmt(row, row.shipped), bounds)
