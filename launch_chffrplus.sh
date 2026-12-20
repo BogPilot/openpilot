@@ -69,9 +69,45 @@ function agnos_init {
     if "$AGNOS_PY" --verify "$MANIFEST"; then
       sudo reboot
     fi
+    # AGNOS update screen. The stock raylib updater zipapp needs pyray with raygui (AGNOS 19.9). AGNOS 20.x has
+    # pyray without raygui, so that zipapp crashes at import there; AGNOS 20.x gets the BogPilot pure-pyray
+    # progress screen instead. Without pyray (older AGNOS) the flash runs headless, with the Qt progress screen
+    # when PyQt5 is available.
+    # 3-strikes fast-crash breaker: if the update screen exits unsuccessfully within 10 s, 3 times in a row,
+    # the headless flash is used from then on, so a screen bug can never stall the AGNOS update. Every retry
+    # pauses first, so nothing here spins.
+    AGNOS_UI_STRIKES=0
+    AGNOS_UI_MAX_STRIKES=3
+    AGNOS_UI_FAST_S=10
     while true; do
-      if python3 -c "import pyray" > /dev/null 2>&1; then
-        "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+      AGNOS_UI=""
+      if [ "$AGNOS_UI_STRIKES" -lt "$AGNOS_UI_MAX_STRIKES" ]; then
+        if python3 -c "import pyray; pyray.GuiTextAlignment" > /dev/null 2>&1; then
+          AGNOS_UI="zipapp"
+        elif python3 -c "import pyray" > /dev/null 2>&1 && [ -f "$DIR/openpilot/common/hardware/comma/agnos_raylib_progress.py" ]; then
+          AGNOS_UI="raylib"
+        fi
+      fi
+      if [ -n "$AGNOS_UI" ]; then
+        AGNOS_UI_T0="$(date +%s)"
+        if [ "$AGNOS_UI" = "zipapp" ]; then
+          "$DIR/openpilot/common/hardware/comma/updater" "$AGNOS_PY" "$MANIFEST"
+        else
+          python3 "$DIR/openpilot/common/hardware/comma/agnos_raylib_progress.py" "$AGNOS_PY" "$MANIFEST"
+        fi
+        AGNOS_UI_RC=$?
+        AGNOS_UI_DT=$(( $(date +%s) - AGNOS_UI_T0 ))
+        if [ "$AGNOS_UI_RC" -eq 0 ]; then
+          # the update is installed and the other slot is active: reboot into it
+          sudo reboot
+          sleep 30
+        elif [ "$AGNOS_UI_DT" -lt "$AGNOS_UI_FAST_S" ]; then
+          AGNOS_UI_STRIKES=$(( AGNOS_UI_STRIKES + 1 ))
+          echo "AGNOS update screen ($AGNOS_UI) exited $AGNOS_UI_RC after ${AGNOS_UI_DT}s, strike $AGNOS_UI_STRIKES/$AGNOS_UI_MAX_STRIKES"
+        else
+          AGNOS_UI_STRIKES=0
+        fi
+        sleep 2
       else
         # AGNOS too old to run the updater screen (no pyray, e.g. AGNOS 10.1): flash with agnos.py
         # directly, then reboot into the new AGNOS. A progress screen is shown when PyQt5 is available.
