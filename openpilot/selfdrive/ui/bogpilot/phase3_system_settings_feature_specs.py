@@ -1197,7 +1197,7 @@ FEATURE_SPECS = json.loads(r'''{
     "type": "FLOAT"
   },
   "MinimumLaneChangeSpeed": {
-    "declared_default": "20.0",
+    "declared_default": "35.0",
     "max": 99,
     "min": 0,
     "source": "BOGPILOT_PARAMS",
