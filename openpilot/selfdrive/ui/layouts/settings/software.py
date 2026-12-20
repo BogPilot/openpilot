@@ -52,7 +52,8 @@ class SoftwareLayout(Widget):
   def __init__(self):
     super().__init__()
 
-    self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off."))
+    # BogPilot 0.9.7 software_settings.cc:24
+    self._onroad_label = ListItem(lambda: tr("Updates are only downloaded while the car is off or in park."))
     self._version_item = text_item(lambda: tr("Current Version"), ui_state.params.get("UpdaterCurrentDescription") or "")
     self._download_btn = button_item(lambda: tr("Download"), lambda: tr("CHECK"), callback=self._on_download_update)
 
@@ -110,12 +111,9 @@ class SoftwareLayout(Widget):
     fetch_available = ui_state.params.get_bool("UpdaterFetchAvailable")
     update_available = ui_state.params.get_bool("UpdateAvailable")
 
-    if started:
-      # updated runs offroad only (process_config only_offroad): onroad, Park included, CHECK/DOWNLOAD would reach no process.
-      self._waiting_for_updater = False
-      self._download_btn.action_item.set_value(tr("available when offroad"))
-      self._download_btn.action_item.set_enabled(False)
-    elif updater_state != "idle":
+    # BogPilot: updated also runs onroad, so onroad in Park (can_download) CHECK / DOWNLOAD behave as offroad. While
+    # driving the row is hidden (can_download False) and the label above says to park.
+    if updater_state != "idle":
       # Updater responded
       self._waiting_for_updater = False
       self._download_btn.action_item.set_enabled(False)
@@ -164,8 +162,10 @@ class SoftwareLayout(Widget):
 
   def _on_download_update(self):
     from openpilot.selfdrive.ui.bogpilot import onroad_policy
-    if onroad_policy.state().started():
-      return  # updated is not running onroad
+    drive = onroad_policy.state()
+    started = drive.started()
+    if not onroad_policy.downloads_allowed(started, drive.parked() if started else True):
+      return  # driving: downloads only with the car off or in Park
     # Check if we should start checking or start downloading
     self._download_btn.action_item.set_enabled(False)
     if self._download_btn.action_item.text == tr("CHECK"):
@@ -188,7 +188,9 @@ class SoftwareLayout(Widget):
     gui_app.push_widget(dialog)
 
   def _on_install_update(self):
-    # Trigger reboot to install update
+    # Trigger reboot to install update. Installing stays offroad only (the button is hidden onroad, Park included).
+    if not ui_state.is_offroad():
+      return
     self._install_btn.action_item.set_enabled(False)
     ui_state.params.put_bool("DoReboot", True, block=True)
 
@@ -208,6 +210,12 @@ class SoftwareLayout(Widget):
     def handle_selection(result: DialogResult):
       # Confirmed selection
       if result == DialogResult.CONFIRM and self._branch_dialog is not None and self._branch_dialog.selection:
+        from openpilot.selfdrive.ui.bogpilot import onroad_policy
+        drive = onroad_policy.state()
+        started = drive.started()
+        if not onroad_policy.downloads_allowed(started, drive.parked() if started else True):
+          self._branch_dialog = None
+          return  # driving: a branch switch checks for updates, same rule as CHECK / DOWNLOAD
         selection = self._branch_dialog.selection
         ui_state.params.put("UpdaterTargetBranch", selection, block=True)
         self._branch_btn.action_item.set_value(selection)
