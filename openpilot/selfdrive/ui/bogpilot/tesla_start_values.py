@@ -16,10 +16,15 @@ LAG_INITIAL_OFFSET = 0.2
 STOCK_STOP_ACCEL = -2.0
 STOCK_STOPPING_RATE = 1.0
 
-CARS = (("AP1 Model S", CAR.TESLA_AP1_MODELS), ("AP1 Model X", CAR.TESLA_AP1_MODELX), ("Pre-AP Model S", CAR.TESLA_PREAP_MODELS))
+# AP2 / AP2.5 are not platforms on BogPilot 1.0 yet, so they are named by their platform name strings.
+AP2_S, AP2_X = "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"
+CARS = (("AP1 Model S", CAR.TESLA_AP1_MODELS), ("AP1 Model X", CAR.TESLA_AP1_MODELX),
+        ("AP2 Model S", AP2_S), ("AP2 Model X", AP2_X), ("Pre-AP Model S", CAR.TESLA_PREAP_MODELS))
 STEER_DELAY = {CAR.TESLA_AP1_MODELS: AP1_S_STEER_ACTUATOR_DELAY, CAR.TESLA_AP1_MODELX: AP1_X_STEER_ACTUATOR_DELAY,
+               AP2_S: AP1_S_STEER_ACTUATOR_DELAY, AP2_X: AP1_X_STEER_ACTUATOR_DELAY,
                CAR.TESLA_PREAP_MODELS: PREAP_STEER_ACTUATOR_DELAY}
 LONG_DELAY = {CAR.TESLA_AP1_MODELS: AP1_LONG_ACTUATOR_DELAY, CAR.TESLA_AP1_MODELX: AP1_LONG_ACTUATOR_DELAY,
+              AP2_S: AP1_LONG_ACTUATOR_DELAY, AP2_X: AP1_LONG_ACTUATOR_DELAY,
               CAR.TESLA_PREAP_MODELS: PREAP_LONG_ACTUATOR_DELAY}
 PROFILE_NAMES = {"AccelerationProfile": ("Standard", "Eco", "Sport", "Sport+"), "DecelerationProfile": ("Standard", "Eco", "Eco+")}
 
@@ -37,9 +42,9 @@ def _registry_default(key):
 
 
 def _profile_value(key, car):
-  """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 Model S, AP1 Model X and
-  Pre-AP Model S), else the registry default."""
-  if key == "DecelerationProfile" or car == CAR.TESLA_AP1_MODELS:
+  """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 and AP2 / AP2.5 Model S
+  and Model X and the Pre-AP Model S), else the registry default."""
+  if key == "DecelerationProfile" or car in (CAR.TESLA_AP1_MODELS, AP2_S):
     from openpilot.common.bogpilot_ap1_profile import AP1_PARAM_PROFILE
     if key in AP1_PARAM_PROFILE:
       return int(float(AP1_PARAM_PROFILE[key]))
@@ -53,6 +58,8 @@ def _value(key, car):
   if key == "SteerDelay":
     return f"{round(STEER_DELAY[car] + LAG_INITIAL_OFFSET, 2):.2f} s"
   if key == "SteerRatio":
+    if isinstance(car, str):  # AP2 / AP2.5 Model S and X: steerRatio 15.0, as on AP1
+      return "15.0"
     return f"{car.config.specs.steerRatio:.1f}"
   if key == "StopAccel":
     return f"{STOCK_STOP_ACCEL:.1f} m/s^2"
@@ -92,7 +99,8 @@ def all_cars_text(key):
 
 # ---- Tesla Tuning rows (Settings > Vehicle Settings > Tesla Tuning). The table lives with the consumers
 # (opendbc tesla_ap1/tesla_tuning.py): the shipped value of each row is the constant the car code uses.
-_CAR_TITLES = {"TESLA_AP1_MODELS": "AP1 Model S", "TESLA_AP1_MODELX": "AP1 Model X", "TESLA_PREAP_MODELS": "Pre-AP Model S"}
+_CAR_TITLES = {"TESLA_AP1_MODELS": "AP1 Model S", "TESLA_AP1_MODELX": "AP1 Model X", "TESLA_AP2_MODELS": "AP2 Model S",
+               "TESLA_AP2_MODELX": "AP2 Model X", "TESLA_PREAP_MODELS": "Pre-AP Model S"}
 _TUNING_NOTES = {
   "AP1RiseJerk": "Model S and Model X (with openpilot longitudinal on). The panda does not limit jerk.",
   "AP1BrakeHardAccel": "Requests at or below this still pass through at once, so hard braking is never slowed. Closer to -2.0 is the shipped behavior.",

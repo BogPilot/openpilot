@@ -53,9 +53,10 @@ def test_other_cars_get_strict(params):
   assert bg.stale_thermal_policy(params) == "strict"
 
 
-def test_nap_fingerprints_are_the_tesla_ap1_platforms():
+def test_nap_fingerprints_are_the_legacy_tesla_platforms():
   from opendbc.car.tesla_ap1.values import CAR
-  assert bg.NAP_FINGERPRINTS == {str(CAR.TESLA_PREAP_MODELS), str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX)}
+  assert bg.NAP_FINGERPRINTS == {str(CAR.TESLA_PREAP_MODELS), str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX),
+                                 "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"}
 
 
 @pytest.mark.parametrize("params", [None, FakeParams(), FakeParams(CarModel=b""), FakeParams(CarParamsPersistent=persistent("MOCK")),

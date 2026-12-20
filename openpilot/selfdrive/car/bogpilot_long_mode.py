@@ -1,13 +1,13 @@
 """Log the longitudinal mode the car started in, once per drive (card starts once per onroad session).
 
 One cloudlog event "bogpilot_long_mode" in the drive's rlog/qlog (logMessage): openpilot or stock longitudinal, the safety
-flags, and on the AP1 Model X an xLong field, so a log shows at a glance whether an X drive ran openpilot long (X long on) or
+flags, and on the AP1 and AP2 / AP2.5 Model X an xLong field, so a log shows at a glance whether an X drive ran openpilot long (X long on) or
 stock TACC (X long off). Both AP1 cars use the same Disable openpilot Longitudinal Control setting. Legacy Tesla (tesla_ap1)
 only; nothing is logged for other cars.
 """
 from __future__ import annotations
 
-AP1_X = "TESLA_AP1_MODELX"
+MODEL_X = ("TESLA_AP1_MODELX", "TESLA_AP2_MODELX")
 EVENT = "bogpilot_long_mode"
 
 
@@ -26,7 +26,7 @@ def long_mode_fields(CP) -> dict | None:
       "dashcamOnly": bool(getattr(CP, "dashcamOnly", False)),
       "safetyParam": int(configs[-1].safetyParam) if configs else 0,
     }
-    if fp == AP1_X:
+    if fp in MODEL_X:
       out["xLong"] = "on" if op_long else "off"
     return out
   except Exception:

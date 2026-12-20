@@ -100,9 +100,10 @@ class CarInterface(CarInterfaceBase):
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.tesla, safety_params[0])]
 
     ret.steerLimitTimer = 1.0
-    # Model X: lagd measured 0.34-0.36 s total lateral lag on a real AP1 Model X drive (status estimated, std <= 0.03),
+    # Model X (AP1 and AP2 / AP2.5): lagd measured 0.34-0.36 s total lateral lag on a real AP1 Model X drive (status estimated, std <= 0.03),
     # which is steerActuatorDelay 0.15 under lagd's "steerActuatorDelay + 0.2" start value. Model S keeps 0.25.
-    ret.steerActuatorDelay = AP1_X_STEER_ACTUATOR_DELAY if candidate == CAR.TESLA_AP1_MODELX else AP1_S_STEER_ACTUATOR_DELAY
+    # AP2 / AP2.5 are not platforms on BogPilot 1.0 yet; the Model X delay also covers the AP2 / AP2.5 Model X by name.
+    ret.steerActuatorDelay = AP1_X_STEER_ACTUATOR_DELAY if str(candidate) in (str(CAR.TESLA_AP1_MODELX), "TESLA_AP2_MODELX") else AP1_S_STEER_ACTUATOR_DELAY
     return ret
 
   @staticmethod

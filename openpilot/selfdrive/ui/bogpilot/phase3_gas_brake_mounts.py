@@ -24,6 +24,8 @@ PERSONALITIES_KEY = "CustomPersonalities"
 SLC_KEY = "SpeedLimitController"
 PREAP = "TESLA_PREAP_MODELS"
 AP1_X = "TESLA_AP1_MODELX"
+# AP2 / AP2.5 Model S and X: openpilot longitudinal only with the second panda on the powertrain bus, so both are gated on it.
+AP2 = ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 
 
 def personalities_description() -> str:
@@ -37,10 +39,10 @@ def slc_description() -> str:
 
 
 def slc_supported(cp) -> bool | None:
-  """True: a CarParams for an AP1 Model S, or an AP1 Model X with openpilot longitudinal control (the standstill
-  tap-speed rows; the Speed Limit Controller page uses slc_page_supported below); False: any other car, including an
-  AP1 Model X on its own cruise control; None: no CarParams yet (the row shows, greyed, like the other longitudinal
-  entries)."""
+  """True: a CarParams for an AP1 Model S, or an AP1 Model X or AP2 / AP2.5 Model S or X with openpilot longitudinal
+  control (the standstill tap-speed rows; the Speed Limit Controller page uses slc_page_supported below); False: any
+  other car, including an AP1 Model X or AP2 car on its own cruise control; None: no CarParams yet (the row shows,
+  greyed, like the other longitudinal entries)."""
   from openpilot.selfdrive.controls.lib.phase3_speed_control import AP1
   try:
     fingerprint = getattr(cp, "carFingerprint", None)
@@ -48,16 +50,19 @@ def slc_supported(cp) -> bool | None:
     return None
   if fingerprint is None:
     return None
+  op_long = bool(getattr(cp, "openpilotLongitudinalControl", False))
+  if str(fingerprint) in AP2:
+    return op_long and not bool(getattr(cp, "dashcamOnly", False))
   if str(fingerprint) == AP1_X:
-    return bool(getattr(cp, "openpilotLongitudinalControl", False))
+    return op_long
   return str(fingerprint) == AP1
 
 
 def slc_page_supported(cp) -> bool | None:
-  """The Speed Limit Controller page. True: an AP1 Model S, or an AP1 Model X or Pre-AP Model S with openpilot
-  longitudinal control (the Pre-AP through the pedal), the cars the consumer (phase3_speed_control.slc_supported)
-  drives that get its settings; False: any other car, and an AP1 Model X or Pre-AP Model S on stock cruise, where the
-  consumer does not run; None: no CarParams yet (the entry shows, greyed)."""
+  """The Speed Limit Controller page. True: an AP1 Model S, or an AP1 Model X, AP2 / AP2.5 Model S or X, or Pre-AP Model S
+  with openpilot longitudinal control (the Pre-AP through the pedal, AP2 with the second panda), the cars the consumer
+  (phase3_speed_control.slc_supported) drives that get its settings; False: any other car, and an AP1 Model X, AP2 car or
+  Pre-AP Model S on stock cruise, where the consumer does not run; None: no CarParams yet (the entry shows, greyed)."""
   from openpilot.selfdrive.controls.lib.phase3_speed_control import AP1
   try:
     fingerprint = getattr(cp, "carFingerprint", None)
@@ -67,6 +72,8 @@ def slc_page_supported(cp) -> bool | None:
     return None
   if str(fingerprint) == AP1:
     return True
+  if str(fingerprint) in AP2:
+    return bool(getattr(cp, "openpilotLongitudinalControl", False)) and not bool(getattr(cp, "dashcamOnly", False))
   return str(fingerprint) in (AP1_X, PREAP) and bool(getattr(cp, "openpilotLongitudinalControl", False))
 
 

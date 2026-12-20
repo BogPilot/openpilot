@@ -50,7 +50,7 @@ def cp(fp, long=True, radar=True):
 
 CARS = {"preap_radar_on": cp("TESLA_PREAP_MODELS"), "preap_radar_off": cp("TESLA_PREAP_MODELS", radar=False),
         "ap1_s": cp("TESLA_AP1_MODELS"), "ap1_x": cp("TESLA_AP1_MODELX", long=False),
-        "ap2_unlisted": cp("TESLA_AP2_MODELS"), "other_radar_long": cp("TOYOTA_COROLLA_TSS2")}
+        "ap2_s": cp("TESLA_AP2_MODELS"), "other_radar_long": cp("TOYOTA_COROLLA_TSS2")}
 STATES = {"marker_on": ("1", True), "unset": ("1", False), "explicit_off": ("0", True)}
 LEVELS = {"unconfirmed": None, "L0": 0, "L1": 1, "L2": 2, "L3": 3}
 FIELDS = ("onroad", "read_settings", "panel", "adjacent", "writes")
@@ -123,7 +123,7 @@ def test_matrix_changes_only_preap_radar_on_as_intended(monkeypatch):
 
 
 @pytest.mark.parametrize("car,want", [("preap_radar_on", True), ("preap_radar_off", False), ("ap1_s", True),
-                                      ("ap1_x", True), ("ap2_unlisted", False), ("other_radar_long", False)])
+                                      ("ap1_x", True), ("ap2_s", True), ("other_radar_long", False)])   # AP2 / AP2.5 defaults On like AP1
 def test_default_on_per_platform(car, want):
   assert L.human_lane_changes_default_on(CARS[car]) is want
 

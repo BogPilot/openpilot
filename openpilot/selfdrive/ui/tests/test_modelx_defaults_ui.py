@@ -44,7 +44,7 @@ def test_volume_defaults_never_other_cars(fp):
 def test_volume_profile_is_the_bogpilot_defaults():
   from openpilot.common.bogpilot_alert_volumes import AP1_VOLUME_PROFILE, BOGPILOT_VOLUME_DEFAULTS
   assert AP1_VOLUME_PROFILE == BOGPILOT_VOLUME_DEFAULTS
-  assert runtime.AP1_VOLUME_PLATFORMS == frozenset({S, X})
+  assert runtime.AP1_VOLUME_PLATFORMS == frozenset({S, X, "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"})
 
 
 # ---- Pedal gauge regen scale ------------------------------------------------------------------------------------------
