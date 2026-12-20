@@ -183,6 +183,7 @@ class LongitudinalPlanner:
     if sm["controlsState"].forceDecel:
       v_cruise = 0.0
     v_cruise_slc = v_cruise   # what the SLC / stalk set published, before curve and Force Stop targets
+    self.v_cruise_slc = v_cruise_slc   # kept for the automatic-speed SLC slowdown floor (1.0)
     # The driver set speed (stalk set or tap latch, SLC): the car above it carries no positive accel (legacy Teslas). Taken here,
     # before the curve and forced-stop targets lower v_cruise further, so those keep their own behaviour.
     return SpeedSet(v_cruise_kph, v_cruise_sc, v_cruise, is_above_set(self.no_accel_above_set, v_cruise, v_ego))
@@ -370,7 +371,7 @@ class LongitudinalPlanner:
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
                                      ap1_shape=self.ap1_plan.active, above_set=above_set,
-                                     slc_floor=self._slc_floor(sm, v_cruise, v_cruise_slc))
+                                     slc_floor=self._slc_floor(sm, v_cruise, self.v_cruise_slc))
     # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
     # previous plan output (braking untouched).
     a_cruise_jerk = self.a_cruise
