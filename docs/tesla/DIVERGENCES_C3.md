@@ -163,6 +163,7 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/controls/lib/longitudinal_planner.py`: "Stop release after 0.35 s of continuous launch request".
 - `openpilot/selfdrive/controls/tests/test_stop_hold.py`: "Stop release after 0.35 s of continuous launch request".
 - `RELEASES.md`: "Stop release after 0.35 s of continuous launch request".
+- `openpilot/common/tests/test_prebuilt_device_hardware.py`: "Prebuilt device hardware check".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -1083,4 +1084,13 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Safety-relevant: no; the process runs only while the car is off.
 - Tests: `openpilot/system/bogpilot/log_upload/tests/`, `openpilot/selfdrive/ui/tests/test_log_upload_panel.py`,
   `openpilot/system/manager/test/test_log_upload_gate.py`.
+- Credits: BogPilot.
+
+## Prebuilt device hardware check
+- Platforms: comma 3.
+- Reference behavior: no automated test checks whether committed native binaries target comma hardware instead of PC mode.
+- Our behavior: rebuilds `openpilot/selfdrive/pandad/pandad` for comma hardware (`/data/params`) and adds `openpilot/common/tests/test_prebuilt_device_hardware.py` to verify that committed params binaries target comma hardware (`HardwareComma`, `/data/params`) and no tracked ELF binary contains `HardwarePC`.
+- Why: prevents committed device binaries from keeping params under `~/.comma` on the RAM-only tmpfs overlay (fix tmpfs overlay on AGNOS).
+- Safety-relevant: no; build artifact verification and params storage path only.
+- Tests: `openpilot/common/tests/test_prebuilt_device_hardware.py`.
 - Credits: BogPilot.
