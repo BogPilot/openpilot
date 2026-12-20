@@ -66,7 +66,7 @@ class DeveloperLayout(Widget):
     # refused while engaged (the row re-checks at the write).
     self._jetlink = jetlink_ui.ModeRow(self._params, onroad_policy.editor("", "JetlinkLink"),
                                        engaged=lambda: onroad_policy.state().engaged(),
-                                       on_change=lambda old, new: onroad_policy.row_changed("JetlinkLink", "jetlink_developer"))
+                                       on_change=lambda old, new: onroad_policy.row_changed("JetlinkLink", "jetlink_developer", old=old, new=new))
     self._jetlink_mode = gated_value_step_item(
       lambda: tr(jetlink_ui.TITLE),
       lambda: jetlink_ui.description(self._params),
@@ -158,9 +158,13 @@ class DeveloperLayout(Widget):
 
   def show_event(self):
     super().show_event()
-    onroad_policy.new_visit()   # the reboot prompt for a Jetlink change shows once per visit while the car is on
+    onroad_policy.new_visit()   # the reboot prompt for a Jetlink change is deferred until leaving the panel
     self._scroller.show_event()
     self._update_toggles()
+
+  def hide_event(self):
+    super().hide_event()
+    onroad_policy.flush_visit()
 
   def _update_toggles(self):
     ui_state.update_params()
@@ -211,8 +215,9 @@ class DeveloperLayout(Widget):
     self._jetlink.step(delta)
 
   def _on_jetlink_warp(self, on: bool):
+    old = jetlink_ui.warp_on(self._params)
     self._params.put_bool(jetlink_ui.WARP_KEY, bool(on))
-    onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer")
+    onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer", old=old, new=bool(on))
 
   def _on_enable_adb(self, state: bool):
     self._params.put_bool("AdbEnabled", state, block=True)

@@ -128,6 +128,7 @@ class ModelSelectorController:
     return snap
 
   def select(self, model_id) -> selection.SelectResult:
+    old = selection.read_selected_model(self.store) if hasattr(selection, "read_selected_model") else None
     try:
       # Block param writes here as well as in selection.select: the page must not start a write while onroad.
       try:
@@ -146,7 +147,11 @@ class ModelSelectorController:
     self.refresh()
     if getattr(result, "ok", False):
       try:
-        self.on_change()
+        if getattr(self.on_change, "_accepts_values", False) and old is not None:
+          new = selection.read_selected_model(self.store)
+          self.on_change("DrivingModel", old, new)
+        else:
+          self.on_change()
       except Exception:
         pass
     return result
@@ -313,7 +318,7 @@ def create_driving_model_layout(controller=None):
   if controller is None:
     from openpilot.selfdrive.ui.bogpilot import onroad_policy
     controller = ModelSelectorController(onroad_policy.editor("driving_model"), started=onroad_policy.is_started,
-                                         on_change=lambda: onroad_policy.changed("driving_model"), download_gate=parked_gate())
+                                         on_change=onroad_policy.on_change("driving_model"), download_gate=parked_gate())
 
   class DrivingModelLayout(Widget):
     def __init__(self):

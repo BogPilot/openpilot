@@ -104,12 +104,14 @@ class ModeRow:
   whether the USB-C port is held, is refused then, with `refused` saying why. `on_change(old, new)` runs after a write (the reboot
   prompt while the car is on)."""
 
-  def __init__(self, params, offroad, engaged=None, on_change=None):
+  def __init__(self, params, offroad, engaged=None, on_change=None, defer_write: bool = False):
     self._params = params
     self._offroad = offroad
     self._engaged = engaged
     self._on_change = on_change
+    self._defer_write = bool(defer_write)
     self.mode = mode_of(params)
+    self._committed = self.mode
     self.refused = ""   # why the last tap changed nothing, '' after a tap that did or one that had nowhere to go
 
   @property
@@ -117,11 +119,16 @@ class ModeRow:
     return self.mode != MODE_OFF
 
   @property
+  def dirty(self) -> bool:
+    return self._defer_write and self.mode != self._committed
+
+  @property
   def label(self) -> str:
     return mode_label(self.mode)
 
   def refresh(self) -> int:
     self.mode = mode_of(self._params)
+    self._committed = self.mode
     self.refused = ""
     return self.mode
 
@@ -148,6 +155,7 @@ class ModeRow:
       return False
     self._params.put("JetlinkLink", mode, block=True)
     self.mode = mode
+    self._committed = mode
     if self._on_change is not None:
       try:
         self._on_change(old, mode)
@@ -161,8 +169,28 @@ class ModeRow:
     return target != self.mode and self.set(target)
 
   def cycle(self) -> bool:
+    if self._defer_write:
+      self.refused = ""
+      try:
+        allowed = bool(self._offroad())
+      except Exception:
+        allowed = False
+      if not allowed:
+        return False
+      self.mode = cycle_mode(self.mode)
+      return True
     self.refresh()
     return self.set(cycle_mode(self.mode))
+
+  def commit(self) -> bool:
+    """When defer_write is enabled, write the buffered mode to JetlinkLink if it differs from the committed value."""
+    if not self._defer_write:
+      return False
+    target = self.mode
+    if target == self._committed:
+      return False
+    self.mode = self._committed
+    return self.set(target)
 
 
 def warp_on(params) -> bool:

@@ -160,6 +160,7 @@ class PickerController:
     """Write the pick (Default removes it). Refused when the write gate is closed."""
     if not self._offroad():
       return False
+    old = self.snapshot().pick
     if entry.id == DEFAULT_ID:
       self.params.remove(PARAM)
     else:
@@ -169,7 +170,11 @@ class PickerController:
       self.params.put(PARAM, value)
     if self.on_change is not None:
       try:
-        self.on_change()
+        from openpilot.selfdrive.ui.bogpilot import onroad_policy
+        if getattr(self.on_change, "_accepts_values", False):
+          self.on_change(PARAM, old, entry.id)
+        else:
+          self.on_change()
       except Exception:
         pass
     return True
@@ -245,7 +250,7 @@ def create_jetlink_model_layout(controller=None):
 
   params = Params()
   if controller is None:
-    controller = PickerController(params, onroad_policy.editor(PAGE_KEY), on_change=lambda: onroad_policy.changed(PAGE_KEY))
+    controller = PickerController(params, onroad_policy.editor(PAGE_KEY), on_change=onroad_policy.on_change(PAGE_KEY))
 
   class JetlinkModelLayout(Widget):
     def __init__(self):

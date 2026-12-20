@@ -243,14 +243,22 @@ def is_started() -> bool:
   return _state.started()
 
 
-# ---- reboot prompt (once per page visit while the car is on) ----------------------------------------------------------
-_prompted: set[str] = set()
+# ---- reboot prompt (deferred until Back / leaving the menu while the car is on) ---------------------------------------
+_UNSET = object()
+_visit_values: dict[tuple[str, str], tuple[object, object]] = {}
+_visit_untracked: list[str] = []
 _prompt_ui: Callable[[str], None] | None = None
 
 
 def new_visit() -> None:
-  """menu_097 calls this whenever the open page changes, so the next change on a REBOOT page prompts again."""
-  _prompted.clear()
+  """Clear pending reboot-prompt state for the current menu visit without prompting."""
+  _visit_values.clear()
+  _visit_untracked.clear()
+
+
+def has_visit_changes() -> bool:
+  """Whether any net reboot-requiring change has been recorded during the current visit."""
+  return bool(_visit_values or _visit_untracked)
 
 
 def set_prompt_ui(show: Callable[[str], None] | None) -> None:
@@ -259,29 +267,85 @@ def set_prompt_ui(show: Callable[[str], None] | None) -> None:
   _prompt_ui = show
 
 
-def changed(page_key: str) -> bool:
-  """A REBOOT-class page saved a change. Shows the reboot prompt once per page visit while the car is on.
-  Returns True when the prompt was shown."""
-  if not needs_reboot_prompt(page_class(page_key), is_started()) or page_key in _prompted:
-    return False
-  _prompted.add(page_key)
-  (_prompt_ui or _show_reboot_dialog)(page_key)
+def _record_visit_change(visit_key: str, item_key: str | None, old, new) -> bool:
+  if old is not _UNSET and new is not _UNSET:
+    slot = (visit_key, item_key or visit_key)
+    if slot not in _visit_values:
+      if old == new:
+        return False
+      _visit_values[slot] = (old, new)
+      return True
+    initial, _ = _visit_values[slot]
+    if new == initial:
+      _visit_values.pop(slot)
+      return False
+    _visit_values[slot] = (initial, new)
+    return True
+  if visit_key not in _visit_untracked:
+    _visit_untracked.append(visit_key)
   return True
 
 
-def row_changed(row_key: str, page_key: str | None = None) -> bool:
-  """A row saved a change. Shows the reboot prompt once per page visit when the ROW is REBOOT class and the car is on
-  (a row inside an ONROAD page, e.g. Gas / Brake personalities, or a menu control such as Tuning Level)."""
-  key = page_key or row_key
-  if not needs_reboot_prompt(row_class(row_key, page_key), is_started()) or key in _prompted:
+def changed(page_key: str, item_key: str | None = None, *, old=_UNSET, new=_UNSET) -> bool:
+  """A REBOOT-class page saved a change. Records it for the current visit without prompting immediately;
+  call flush_visit() on Back / exit to show the reboot prompt once if a net change remains.
+  Returns True when a net reboot-requiring change is recorded."""
+  if not needs_reboot_prompt(page_class(page_key), is_started()):
     return False
-  _prompted.add(key)
-  (_prompt_ui or _show_reboot_dialog)(key)
+  return _record_visit_change(page_key, item_key, old, new)
+
+
+def row_changed(row_key: str, page_key: str | None = None, *, old=_UNSET, new=_UNSET) -> bool:
+  """A row saved a change. Records it for the current visit without prompting immediately when the ROW is REBOOT class
+  and the car is on (e.g. Gas / Brake personalities, Tuning Level, Developer > Jetlink).
+  Returns True when a net reboot-requiring change is recorded."""
+  if not needs_reboot_prompt(row_class(row_key, page_key), is_started()):
+    return False
+  return _record_visit_change(page_key or row_key, row_key, old, new)
+
+
+def flush_visit() -> bool:
+  """Called on Back / leaving a settings page or panel. If any net reboot-requiring change remains and the car is still
+  on, shows the reboot prompt ONCE and clears visit state. Returns True when the prompt was shown."""
+  first_key: str | None = None
+  if _visit_values:
+    first_key = next(iter(_visit_values))[0]
+  elif _visit_untracked:
+    first_key = _visit_untracked[0]
+  _visit_values.clear()
+  _visit_untracked.clear()
+  if first_key is None or not is_started():
+    return False
+  (_prompt_ui or _show_reboot_dialog)(first_key)
   return True
 
 
 def on_change(page_key: str) -> Callable[..., None]:
-  return lambda *_args, **_kw: changed(page_key)
+  def _cb(*args, **kw):
+    if len(args) >= 3:
+      changed(page_key, item_key=str(args[0]), old=args[1], new=args[2])
+    elif len(args) == 1:
+      changed(page_key, item_key=str(args[0]), old=kw.get("old", _UNSET), new=kw.get("new", _UNSET))
+    else:
+      changed(page_key)
+  _cb._accepts_values = True
+  return _cb
+
+
+def notify_change(cb, key=None, old=_UNSET, new=_UNSET) -> None:
+  """Invoke an on_change callback, forwarding (key, old, new) when it accepts values and (key,) or () otherwise."""
+  if cb is None:
+    return
+  if getattr(cb, "_accepts_values", False):
+    if key is not None:
+      cb(key, old, new)
+    else:
+      cb()
+  else:
+    if key is not None:
+      cb(key)
+    else:
+      cb()
 
 
 def reboot_now(put_bool: Callable[[str, bool], object] | None = None,
@@ -423,6 +487,7 @@ def install(ui_state=None) -> None:
 
 
 __all__ = ["ONROAD", "REBOOT", "PARKED", "LOCKED", "CLASSES", "PAGE_CLASS", "MENU_CLASS", "ROW_CLASS", "ONROAD_CAVEATS",
-           "page_class", "row_class", "row_changed", "allowed", "downloads_allowed", "needs_reboot_prompt", "note", "DriveState",
-           "set_state", "state", "can_edit", "editor", "is_started", "new_visit", "set_prompt_ui", "changed", "row_changed", "on_change",
+           "page_class", "row_class", "allowed", "downloads_allowed", "needs_reboot_prompt", "note", "DriveState",
+           "set_state", "state", "can_edit", "editor", "is_started", "new_visit", "has_visit_changes", "flush_visit",
+           "set_prompt_ui", "changed", "row_changed", "on_change", "notify_change",
            "reboot_now", "stage", "pending", "has_pending", "clear_pending", "apply_pending", "register_applier", "install"]

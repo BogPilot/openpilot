@@ -111,15 +111,18 @@ class TestJetlinkModeRow(unittest.TestCase):
     self.offroad = False
     panel = self.panel3x()
     self.assertTrue(panel._jetlink_mode.action_item.enabled)
-    self.tap3x(panel, 2)                      # USB computer or Android to iPhone: saved at once
+    self.tap3x(panel, 2)                      # USB computer or Android to iPhone: saved, prompt deferred
     self.assertEqual(self.link(), 2)
-    self.assertEqual(self.prompts, ["jetlink_developer"])
-    self.tap3x(panel, 0)                      # back to USB: saved, no second prompt in the same visit
+    self.assertEqual(self.prompts, [])
+    self.tap3x(panel, 0)                      # back to USB before leaving: net change cancelled
     self.assertEqual(self.link(), 1)
-    self.assertEqual(self.prompts, ["jetlink_developer"])
-    panel.show_event()                        # a new visit prompts again
+    panel.hide_event()
+    self.assertEqual(self.prompts, [])
+    panel.show_event()                        # a new visit with a net change prompts once on exit
     self.tap3x(panel, 2)
-    self.assertEqual(self.prompts, ["jetlink_developer", "jetlink_developer"])
+    self.assertEqual(self.prompts, [])
+    panel.hide_event()
+    self.assertEqual(self.prompts, ["jetlink_developer"])
 
   def test_3x_no_prompt_with_the_car_off(self):
     self.put(0)
@@ -169,8 +172,10 @@ class TestJetlinkModeRow(unittest.TestCase):
     self.offroad = False
     panel = self.panel3x()
     self.assertTrue(panel._jetlink_warp.action_item.enabled)
-    panel._on_jetlink_warp(False)             # what the toggle calls
+    panel._on_jetlink_warp(False)             # what the toggle calls: deferred until leaving
     self.assertFalse(self.params.get_bool("JetlinkEarlyWarp"))
+    self.assertEqual(self.prompts, [])
+    panel.hide_event()
     self.assertEqual(self.prompts, ["jetlink_developer"])
 
   def test_3x_rows_under_it_follow_any_mode_but_off(self):
@@ -198,8 +203,11 @@ class TestJetlinkModeRow(unittest.TestCase):
     seen = []
     for _ in range(4):
       card._handle_mouse_release(MousePos(10, 10))
+      # Buffered in memory while tapping: param is NOT written mid-tap
       seen.append((self.link(), card.value))
-    self.assertEqual(seen, [(1, "usb computer or android"), (2, "iphone"), (0, "off"), (1, "usb computer or android")])
+    self.assertEqual(seen, [(0, "usb computer or android"), (0, "iphone"), (0, "off"), (0, "usb computer or android")])
+    panel.hide_event()
+    self.assertEqual(self.link(), 1)
 
   def test_4_wifi_shows_as_wifi_and_a_tap_leaves_it(self):
     self.put(3)
@@ -207,6 +215,8 @@ class TestJetlinkModeRow(unittest.TestCase):
     card = panel._jetlink_mode
     self.assertEqual(card.value, "wi-fi")
     card._handle_mouse_release(MousePos(10, 10))
+    self.assertEqual((self.link(), card.value), (3, "off"))
+    panel.hide_event()
     self.assertEqual(self.link(), 0)
 
   def test_4_card_works_with_the_car_on_and_prompts_once(self):
@@ -216,10 +226,33 @@ class TestJetlinkModeRow(unittest.TestCase):
     card = panel._jetlink_mode
     self.assertTrue(card.enabled)
     card._handle_mouse_release(MousePos(10, 10))
-    self.assertEqual((self.link(), card.value), (2, "iphone"))
-    self.assertEqual(self.prompts, ["jetlink_developer"])
+    self.assertEqual((self.link(), card.value), (1, "iphone"))   # deferred until Back
+    self.assertEqual(self.prompts, [])
     self.assertTrue(panel._jetlink_note.is_visible)
     self.assertTrue(panel._jetlink_warp.enabled)
+    panel.hide_event()
+    self.assertEqual(self.link(), 2)
+    self.assertEqual(self.prompts, ["jetlink_developer"])
+
+  def test_4_cycling_through_off_does_not_write_off_and_cycling_back_writes_nothing(self):
+    self.put(2)
+    self.offroad = False
+    panel = self.panel4()
+    card = panel._jetlink_mode
+    # iPhone -> Off -> USB: never writes Off mid-tap; commits USB on Back and prompts once
+    card._handle_mouse_release(MousePos(10, 10))
+    self.assertEqual((self.link(), card.value, self.prompts), (2, "off", []))
+    card._handle_mouse_release(MousePos(10, 10))
+    self.assertEqual((self.link(), card.value, self.prompts), (2, "usb computer or android", []))
+    panel.hide_event()
+    self.assertEqual((self.link(), self.prompts), (1, ["jetlink_developer"]))
+    # New visit: USB -> iPhone -> Off -> USB (back to original): writes nothing and does NOT prompt
+    panel.show_event()
+    for _ in range(3):
+      card._handle_mouse_release(MousePos(10, 10))
+    self.assertEqual(card.value, "usb computer or android")
+    panel.hide_event()
+    self.assertEqual((self.link(), self.prompts), (1, ["jetlink_developer"]))
 
   def test_4_engaged_card_refuses_off_and_says_why(self):
     self.put(2)
@@ -227,10 +260,24 @@ class TestJetlinkModeRow(unittest.TestCase):
     self.engaged = True
     panel = self.panel4()
     card = panel._jetlink_mode
-    card._handle_mouse_release(MousePos(10, 10))      # iPhone to Off
-    self.assertEqual((self.link(), card.value, self.prompts), (2, "iphone", []))
+    card._handle_mouse_release(MousePos(10, 10))      # iPhone to Off (buffered)
+    self.assertEqual((self.link(), card.value, self.prompts), (2, "off", []))
+    panel.hide_event()                                # commit refuses Off while engaged
+    self.assertEqual((self.link(), self.prompts), (2, []))
     panel._update_state()
     self.assertIn("disengage", panel._jetlink_note._sub_label.text)
+
+  def test_4_engaged_card_can_cycle_past_off_from_iphone_to_usb(self):
+    self.put(2)
+    self.offroad = False
+    self.engaged = True
+    panel = self.panel4()
+    card = panel._jetlink_mode
+    card._handle_mouse_release(MousePos(10, 10))      # iPhone -> Off (buffered)
+    card._handle_mouse_release(MousePos(10, 10))      # Off -> USB (buffered)
+    self.assertEqual((self.link(), card.value), (2, "usb computer or android"))
+    panel.hide_event()                                # net iPhone -> USB keeps port held: allowed while engaged
+    self.assertEqual((self.link(), self.prompts), (1, ["jetlink_developer"]))
 
   def test_4_note_is_only_there_with_the_car_on(self):
     self.put(1)
