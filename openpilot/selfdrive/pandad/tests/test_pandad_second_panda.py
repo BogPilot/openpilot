@@ -115,8 +115,8 @@ def flashed():
 
 
 def test_flashing_is_on_with_one_try_per_start():
-  assert pandad.BLACK_PANDA_AUTO_FLASH is True
-  assert pandad.BLACK_PANDA_FLASH_TRIES == 1
+  assert pandad.SECOND_PANDA_AUTO_FLASH is True
+  assert pandad.SECOND_PANDA_FLASH_TRIES == 1
 
 
 def test_only_the_internal_panda_changes_nothing(fake):
@@ -156,7 +156,7 @@ def test_out_of_date_black_panda_is_never_flashed_with_the_switch_off(fake):
 
 def test_dev_bootstub_and_wrong_firmware_flashes_once_by_default(fake):
   FakePanda.usb = [BLACK]
-  statuses, tries = pandad.check_second_pandas(pandad.BLACK_PANDA_FLASH_TRIES)
+  statuses, tries = pandad.check_second_pandas(pandad.SECOND_PANDA_FLASH_TRIES)
   assert flashed() == [("flash", BLACK)] and tries == 0
   assert statuses[0]["action"] == "use" and statuses[0]["bootstub_kind"] == pandad.BS_DEVELOPMENT
   assert not any(e[0] == "reset" and e[3] for e in FakePanda.log)          # never the ST bootloader / DFU
@@ -263,10 +263,45 @@ def test_missing_firmware_file_is_reported_never_flashed(fake, monkeypatch):
   assert statuses[0]["state"] == pandad.SP_NO_FIRMWARE and flashed() == []
 
 
-def test_external_h7_is_never_flashed_even_with_the_switch_on(fake):
+def test_external_h7_with_dev_bootstub_and_wrong_firmware_is_flashed_like_a_black_panda(fake):
   FakePanda.usb = [RED]
-  statuses, _ = pandad.check_second_pandas(1, auto_flash=True)
-  assert statuses[0]["action"] == "alert" and flashed() == []
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [("flash", RED)] and tries == 0
+  assert statuses[0]["action"] == "use" and not statuses[0]["black_panda"] and statuses[0]["flashable"]
+  assert not any(e[0] == "reset" and e[3] for e in FakePanda.log)          # never the ST bootloader / DFU
+  assert fake[-1][0] is False
+
+
+def test_external_h7_with_retail_release_bootstub_is_never_flashed(fake):
+  FakePanda.usb = [RED]
+  FakePanda.app_version = "v1.7.3-abcdef12-RELEASE"
+  FakePanda.bootstub_version = "v1.7.3-abcdef12-RELEASE"
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [] and tries == 1
+  assert statuses[0]["state"] == pandad.SP_NEEDS_DEV_BOOTSTUB and statuses[0]["action"] == "alert"
+
+
+def test_external_h7_never_flashed_with_the_car_on_or_the_switch_off(fake, monkeypatch):
+  FakePanda.usb = [RED]
+  statuses, _ = pandad.check_second_pandas(1, auto_flash=False)
+  assert flashed() == [] and statuses[0]["action"] == "alert"
+  monkeypatch.setattr(pandad, "internal_ignition_on", lambda: True)
+  statuses, _ = pandad.check_second_pandas(1)
+  assert flashed() == [] and statuses[0]["action"] == "alert"
+
+
+def test_external_h7_bootstub_recheck_stops_a_write(fake):
+  FakePanda.usb = [RED]
+  FakePanda.bootstub_version = "v1.7.3-abcdef12-RELEASE"
+  statuses, _ = pandad.check_second_pandas(1)
+  assert flashed() == [] and statuses[0]["state"] == pandad.SP_NEEDS_DEV_BOOTSTUB
+
+
+def test_external_h7_up_to_date_is_used_without_flashing(fake):
+  FakePanda.usb = [RED]
+  FakePanda.up_to_date_serials.add(RED)
+  statuses, tries = pandad.check_second_pandas(1)
+  assert flashed() == [] and tries == 1 and statuses[0]["action"] == "use"
 
 
 def test_unsupported_old_panda_is_reported(fake):
