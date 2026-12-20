@@ -39,15 +39,16 @@ def adopt(store, *, nudgeless=True, enabled=True):
 
 
 def test_defaults_are_the_existing_ones(store):
-  # Sources: bogpilot_defaults.py / BOGPILOT_PARAMS, plus the consumer fallback at controls/lib/phase3_lanechange.py:134.
+  # Sources: bogpilot_defaults.py / BOGPILOT_PARAMS, plus the consumer fallback in controls/lib/phase3_lanechange.py.
+  # Lane Change Delay 1.5 s and Minimum Lane Change Speed 35 mph are the fresh-install defaults.
   assert LC.STEP_DEFAULTS == {
-    "LaneChangeTime": "1.0",
+    "LaneChangeTime": "1.5",
     "LaneDetectionWidth": "0",
-    "MinimumLaneChangeSpeed": "20.0",
+    "MinimumLaneChangeSpeed": "35.0",
   }
-  assert LC.format_step_value(LC.STEP_DEFAULTS["LaneChangeTime"]) == "1"
+  assert LC.format_step_value(LC.STEP_DEFAULTS["LaneChangeTime"]) == "1.5"
   assert LC.format_step_value(LC.STEP_DEFAULTS["LaneDetectionWidth"]) == "0"
-  assert LC.format_step_value(LC.STEP_DEFAULTS["MinimumLaneChangeSpeed"]) == "20"
+  assert LC.format_step_value(LC.STEP_DEFAULTS["MinimumLaneChangeSpeed"]) == "35"
   adopt(store)
   assert LC.step_is_default(store, "LaneChangeTime")
   assert LC.step_is_default(store, "LaneDetectionWidth")
@@ -55,10 +56,13 @@ def test_defaults_are_the_existing_ones(store):
   store.put("LaneChangeTime", "2.0")
   assert not LC.step_is_default(store, "LaneChangeTime")
   assert LC.step_is_default(store, "LaneDetectionWidth")
-  store.put("LaneChangeTime", "1.0")
+  store.put("LaneChangeTime", "1.5")
   assert LC.step_is_default(store, "LaneChangeTime")
-  assert default_hint(LC.format_step_value("1.0")) == "default: 1"
-  assert not differs_from_default("1", "1.0")
+  store.put("LaneChangeTime", "1.0")          # an older saved 1.0 s is now a custom value, and is kept
+  assert not LC.step_is_default(store, "LaneChangeTime")
+  assert store.get("LaneChangeTime") == "1.0"
+  assert default_hint(LC.format_step_value("1.5")) == "default: 1.5"
+  assert not differs_from_default("1.5", "1.5")
 
 
 def test_nudgeless_reset_writes_only_delay_and_width(store):
@@ -69,7 +73,7 @@ def test_nudgeless_reset_writes_only_delay_and_width(store):
   store.put_bool("OneLaneChange", False)
   written = reset_section({k: LC.STEP_DEFAULTS[k] for k in LC.NUDGELESS_STEP_KEYS}, store.put)
   assert written == list(LC.NUDGELESS_STEP_KEYS)
-  assert store.get("LaneChangeTime") == "1.0"
+  assert store.get("LaneChangeTime") == "1.5"
   assert store.get("LaneDetectionWidth") == "0"
   assert store.get("MinimumLaneChangeSpeed") == "30.0"   # other section unchanged
   assert store.get_bool("OneLaneChange") is False
@@ -81,7 +85,7 @@ def test_speed_reset_writes_only_the_speed_key(store):
   store.put("MinimumLaneChangeSpeed", "30.0")
   written = reset_section({k: LC.STEP_DEFAULTS[k] for k in LC.SPEED_STEP_KEYS}, store.put)
   assert written == ["MinimumLaneChangeSpeed"]
-  assert store.get("MinimumLaneChangeSpeed") == "20.0"
+  assert store.get("MinimumLaneChangeSpeed") == "35.0"
   assert store.get("LaneChangeTime") == "2.5"
 
 
@@ -114,9 +118,9 @@ def test_rows_use_the_shared_value_row_with_hint_and_highlight(layout, store):
   from openpilot.selfdrive.ui.bogpilot.gated_actions import GatedValueStepAction
   from openpilot.selfdrive.ui.bogpilot.nesting import INDENT
   expected_hint = {
-    "LaneChangeTime": "default: 1",
+    "LaneChangeTime": "default: 1.5",
     "LaneDetectionWidth": "default: 0",
-    "MinimumLaneChangeSpeed": "default: 20",
+    "MinimumLaneChangeSpeed": "default: 35",
   }
   for key, row in layout.steps.items():
     a = row.action_item
@@ -154,7 +158,7 @@ def test_reset_rows_follow_their_value_rows_and_ask_first(layout, store):
   nudge.callback()
   assert len(layout.asked) == 1 and store.get("LaneChangeTime") == "2.5"   # nothing before the yes
   layout.asked[0][1]()
-  assert store.get("LaneChangeTime") == "1.0"
+  assert store.get("LaneChangeTime") == "1.5"
   assert store.get_bool("NudgelessLaneChange") is False   # its own switch: back to the shipped default (off)
   assert "LaneChangeTime" not in layout.steps and layout.resets["NudgelessLaneChange"] is None   # rebuilt like a toggle
   assert store.get("MinimumLaneChangeSpeed") == "30.0"   # other section left alone
@@ -162,7 +166,7 @@ def test_reset_rows_follow_their_value_rows_and_ask_first(layout, store):
   speed.callback()
   assert len(layout.asked) == 2 and store.get("MinimumLaneChangeSpeed") == "30.0"
   layout.asked[1][1]()
-  assert store.get("MinimumLaneChangeSpeed") == "20.0"
+  assert store.get("MinimumLaneChangeSpeed") == "35.0"
   assert store.get_bool("OneLaneChange") is True and store.get_bool("LaneChanges") is True   # shipped defaults
 
 
@@ -196,11 +200,11 @@ def test_reset_rows_follow_their_rows_tuning_level(layout, monkeypatch, level):
 @HEADLESS
 def test_section_resets_restore_the_whole_section_with_its_switch(layout, store):
   nudge = layout.resets["NudgelessLaneChange"].section_defaults()
-  assert nudge == {"LaneChangeTime": "1.0", "LaneDetectionWidth": "0", "NudgelessLaneChange": False}
+  assert nudge == {"LaneChangeTime": "1.5", "LaneDetectionWidth": "0", "NudgelessLaneChange": False}
   assert list(nudge)[-1] == "NudgelessLaneChange"            # the switch last (shipped default off)
   speed_item = layout.resets["LaneChanges"]
   speed = speed_item.section_defaults()
-  assert speed == {"MinimumLaneChangeSpeed": "20.0", "OneLaneChange": True, "LaneChanges": True}
+  assert speed == {"MinimumLaneChangeSpeed": "35.0", "OneLaneChange": True, "LaneChanges": True}
   assert list(speed)[-1] == "LaneChanges"
   # the switch at its non-default value (off): the reset writes it back on, and nothing outside the section moves
   store.put("LaneChangeTime", "2.5")
@@ -208,4 +212,4 @@ def test_section_resets_restore_the_whole_section_with_its_switch(layout, store)
   configure(store, "LaneChanges", False)
   reset_section(speed_item.section_defaults(), speed_item.section_write)
   assert store.get_bool("LaneChanges") is True and store.get_bool("OneLaneChange") is True
-  assert store.get("MinimumLaneChangeSpeed") == "20.0" and store.get("LaneChangeTime") == "2.5"
+  assert store.get("MinimumLaneChangeSpeed") == "35.0" and store.get("LaneChangeTime") == "2.5"

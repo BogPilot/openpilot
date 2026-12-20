@@ -96,15 +96,16 @@ def numeric_bounds(row, metric):
 
 
 # Existing defaults only (never invent a number). Each value cites its already-shipping source.
-# LaneChangeTime "1.0": bogpilot_defaults.py / common/bogpilot_params.py BOGPILOT_PARAMS
-#   ("PERSISTENT", "FLOAT", "1.0", 1, "0"); consumer fallback number(..., 1.0, ...) at
-#   openpilot/selfdrive/controls/lib/phase3_lanechange.py:134.
+# LaneChangeTime "1.5": bogpilot_defaults.py / common/bogpilot_params.py BOGPILOT_PARAMS
+#   ("PERSISTENT", "FLOAT", "1.5", 1, "0"); consumer fallback number(..., 1.5, ...) at
+#   openpilot/selfdrive/controls/lib/phase3_lanechange.py.
 # LaneDetectionWidth "0": bogpilot_defaults.py / BOGPILOT_PARAMS; FEATURE_SPECS declared_default "0".
-# MinimumLaneChangeSpeed "20.0": bogpilot_defaults.py / BOGPILOT_PARAMS; FEATURE_SPECS declared_default "20.0".
+# MinimumLaneChangeSpeed "35.0": bogpilot_defaults.py / BOGPILOT_PARAMS; FEATURE_SPECS declared_default "35.0".
+#   The runtime keeps its 20 mph safety floor for lower saved values.
 STEP_DEFAULTS = {
-  "LaneChangeTime": "1.0",
+  "LaneChangeTime": "1.5",
   "LaneDetectionWidth": "0",
-  "MinimumLaneChangeSpeed": "20.0",
+  "MinimumLaneChangeSpeed": "35.0",
 }
 NUDGELESS_STEP_KEYS = ("LaneChangeTime", "LaneDetectionWidth")
 SPEED_STEP_KEYS = ("MinimumLaneChangeSpeed",)

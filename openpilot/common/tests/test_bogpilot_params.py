@@ -73,6 +73,10 @@ REF.update(REQUESTED_MAPS_WEEKLY)
 # 5/5/5/5/10/10/10). Only Offset1, Offset5 and Offset6 differ; level and stock value unchanged.
 REQUESTED_SLC_OFFSETS = {"Offset1": ["4", 0, "0"], "Offset5": ["7", 0, "0"], "Offset6": ["8", 0, "0"]}
 REF.update(REQUESTED_SLC_OFFSETS)
+# Automatic Lane Change fresh defaults: Lane Change Delay 1.5 s (was 1.0) and Minimum Lane Change Speed 35 mph
+# (was 20) for fresh installs / unset keys. Level and stock-reset value unchanged.
+REQUESTED_LANE_CHANGE_DEFAULTS = {"LaneChangeTime": ["1.5", 1, "0"], "MinimumLaneChangeSpeed": ["35.0", 2, "20.0"]}
+REF.update(REQUESTED_LANE_CHANGE_DEFAULTS)
 STOCK_011_KEYS = set(bp.BOGPILOT_STOCK_KEY_DEFAULTS)
 # Screen Timeout (Onroad) registers 10 s, the stock value (the 367e1fe snapshot had the 0.9.7 value 30).
 REQUESTED_SCREEN_TIMEOUT_ONROAD = {"ScreenTimeoutOnroad": ["10", 2, "10"]}

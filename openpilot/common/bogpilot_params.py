@@ -225,7 +225,8 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   "KonikDongleId": ("PERSISTENT", "STRING", "", 0, ""),
   "KonikMinutes": ("PERSISTENT", "INT", "0", 0, "0"),
   "LaneChanges": ("PERSISTENT", "BOOL", "1", 0, "1"),
-  "LaneChangeTime": ("PERSISTENT", "FLOAT", "1.0", 1, "0"),
+  # Lane Change Delay: 1.5 s on fresh installs / unset keys (was 1.0); saved values are kept.
+  "LaneChangeTime": ("PERSISTENT", "FLOAT", "1.5", 1, "0"),
   "LaneDetectionWidth": ("PERSISTENT", "FLOAT", "0", 1, "0"),
   "LaneLinesWidth": ("PERSISTENT", "INT", "4", 2, "2"),
   "LastMapsUpdate": ("PERSISTENT", "STRING", None, None, None),
@@ -258,7 +259,9 @@ BOGPILOT_PARAMS: dict[str, tuple[str, str, str | None, int | None, str | None]] 
   "MapStyle": ("PERSISTENT", "INT", "1", 2, "0"),
   "MaxDesiredAcceleration": ("PERSISTENT", "FLOAT", "4.0", 2, "2.0"),
   "MinimumBackupSize": ("PERSISTENT", "INT", None, None, None),
-  "MinimumLaneChangeSpeed": ("PERSISTENT", "FLOAT", "20.0", 2, "20.0"),
+  # Minimum Lane Change Speed: 35 mph on fresh installs / unset keys (was 20); saved values are kept.
+  # The runtime safety floor stays 20 mph (controls/lib/phase3_lanechange.py STOCK_MIN_SPEED).
+  "MinimumLaneChangeSpeed": ("PERSISTENT", "FLOAT", "35.0", 2, "20.0"),
   "Model": ("PERSISTENT", "STRING", "dark-souls_default", 1, "dark-souls_default"),
   # BogPilot model downloader params (the downloader itself is not in this tree); not in the 367e1fe table
   "ModelCatalogCache": ("PERSISTENT", "STRING", None, None, None),
