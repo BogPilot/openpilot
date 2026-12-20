@@ -1,7 +1,8 @@
-"""comma 4 Software panel "check for update": greyed out onroad (Park included), enabled offroad.
+"""comma 4 Software panel "check for update": enabled offroad and onroad in Park, greyed out while driving.
 
-Same rule as the comma 3X Software panel: updated is only_offroad (system/manager/process_config.py), so onroad the
-SIGUSR1 / SIGHUP would reach no process. Onroad the button is disabled with "available when offroad" and sends nothing.
+Same rule as the comma 3X Software panel: updated also runs onroad (system/manager/process_config.py, always_run), so
+onroad in Park the SIGUSR1 / SIGHUP reach updated, as in BogPilot 0.9.7. While driving (onroad, not in Park) the button is
+disabled with "available in Park" and sends nothing. Install stays offroad only.
 """
 import os
 import tempfile
@@ -16,8 +17,9 @@ MICI_SOFTWARE = UI / "mici/layouts/settings/software.py"
 class TestSource(unittest.TestCase):
   def test_greyed_onroad_in_source(self):
     src = MICI_SOFTWARE.read_text()
-    self.assertIn('OFFROAD_ONLY_TEXT = "available when offroad"', src)
-    self.assertIn("if started or not onroad_policy.downloads_allowed(", src)
+    self.assertIn('PARK_ONLY_TEXT = "available in Park"', src)
+    self.assertNotIn("available when offroad", src)
+    self.assertIn("if not onroad_policy.downloads_allowed(", src)
     self.assertIn('self.set_visible(lambda: ui_state.is_offroad() and ui_state.params.get_bool("UpdateAvailable"))', src)
 
 
@@ -106,28 +108,45 @@ class TestComma4CheckUpdateButton(unittest.TestCase):
   def test_offroad_enabled(self):
     self._set(False)
     self.assertTrue(self.btn.enabled)
-    self.assertNotEqual(self.btn.get_value(), self.sw.OFFROAD_ONLY_TEXT)
+    self.assertNotEqual(self.btn.get_value(), self.sw.PARK_ONLY_TEXT)
 
-  def test_onroad_park_greyed_with_text(self):
+  def test_onroad_park_enabled(self):
     self._set(True, parked=True)
-    self.assertFalse(self.btn.enabled)
-    self.assertEqual(self.btn.get_value(), "available when offroad")
+    self.assertTrue(self.btn.enabled)
+    self.assertNotEqual(self.btn.get_value(), self.sw.PARK_ONLY_TEXT)
 
   def test_onroad_driving_greyed(self):
     self._set(True, parked=False)
     self.assertFalse(self.btn.enabled)
-    self.assertEqual(self.btn.get_value(), "available when offroad")
+    self.assertEqual(self.btn.get_value(), "available in Park")
 
-  def test_onroad_greyed_even_with_fetch_available_or_failures(self):
+  def test_onroad_park_fetch_available_shows_download(self):
+    self.params.vals["UpdaterFetchAvailable"] = True
+    self._set(True, parked=True)
+    self.assertTrue(self.btn.enabled)
+    self.assertEqual(self.btn.get_value(), "download update")
+
+  def test_onroad_driving_greyed_even_with_fetch_available_or_failures(self):
     for vals in ({"UpdaterFetchAvailable": True}, {"UpdateFailedCount": 2}):
       self.params.vals.update(vals)
-      self._set(True, parked=True)
+      self._set(True, parked=False)
       self.assertFalse(self.btn.enabled, vals)
-      self.assertEqual(self.btn.get_value(), "available when offroad", vals)
+      self.assertEqual(self.btn.get_value(), "available in Park", vals)
       self.params.vals = {"UpdaterState": "idle", "UpdateFailedCount": 0}
 
-  def test_signal_onroad_sends_nothing(self):
+  def test_signal_onroad_park_reaches_updated(self):
     self._set(True, parked=True)
+    self.btn.check_for_update()
+    self.assertEqual(len(self.runs), 1)
+    self.assertIn("-SIGUSR1", self.runs[0])
+    self.runs.clear()
+    self.btn._state = self.sw.UpdaterState.IDLE
+    self.btn._signal_updater(self.btn.DOWNLOAD_UPDATE)
+    self.assertEqual(len(self.runs), 1)
+    self.assertIn("-SIGHUP", self.runs[0])
+
+  def test_signal_onroad_driving_sends_nothing(self):
+    self._set(True, parked=False)
     self.btn.check_for_update()
     self.btn._signal_updater(self.btn.DOWNLOAD_UPDATE)
     self.assertEqual(self.runs, [])
@@ -141,10 +160,11 @@ class TestComma4CheckUpdateButton(unittest.TestCase):
     self.assertIn("openpilot.system.updated.updated", self.runs[0])
 
   def test_reenabled_and_text_cleared_after_going_offroad(self):
-    self._set(True, parked=True)
+    self._set(True, parked=False)
+    self.assertEqual(self.btn.get_value(), self.sw.PARK_ONLY_TEXT)
     self._set(False)
     self.assertTrue(self.btn.enabled)
-    self.assertNotEqual(self.btn.get_value(), self.sw.OFFROAD_ONLY_TEXT)
+    self.assertNotEqual(self.btn.get_value(), self.sw.PARK_ONLY_TEXT)
 
   def test_offroad_fetch_available_shows_download(self):
     self.params.vals["UpdaterFetchAvailable"] = True
@@ -156,9 +176,16 @@ class TestComma4CheckUpdateButton(unittest.TestCase):
     self._set(False)
     self.btn.check_for_update()
     self.assertEqual(self.btn._state, self.sw.UpdaterState.WAITING_FOR_UPDATER)
-    self._set(True, parked=True)
+    self._set(True, parked=False)
     self.assertEqual(self.btn._state, self.sw.UpdaterState.IDLE)
     self.assertFalse(self.btn.enabled)
+
+  def test_going_to_park_while_waiting_keeps_the_wait(self):
+    self._set(False)
+    self.btn.check_for_update()
+    self.assertEqual(self.btn._state, self.sw.UpdaterState.WAITING_FOR_UPDATER)
+    self._set(True, parked=True)
+    self.assertEqual(self.btn._state, self.sw.UpdaterState.WAITING_FOR_UPDATER)
 
 
 if __name__ == "__main__":

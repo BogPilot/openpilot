@@ -125,7 +125,10 @@ procs = [
   PythonProcess("radard", "openpilot.selfdrive.controls.radard", only_onroad),
   PythonProcess("hardwared", "openpilot.system.hardware.hardwared", always_run),
   PythonProcess("tombstoned", "openpilot.system.tombstoned", always_run, enabled=not PC),
-  PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
+  # BogPilot: updated also runs onroad (as BogPilot 0.9.7, always_run), so CHECK / DOWNLOAD work while the car is on in
+  # Park. updated itself does the gating: onroad it only acts on a CHECK / DOWNLOAD tap, and only while in Park; it never
+  # installs or reboots (the swap happens in launch_chffrplus.sh at the next boot, and Install stays offroad only).
+  PythonProcess("updated", "openpilot.system.updated.updated", always_run, enabled=not PC),
 
   # debug procs
   PythonProcess("joystick", "openpilot.tools.joystick.joystick_control", and_(joystick, iscar)),

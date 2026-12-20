@@ -43,6 +43,84 @@ class UserRequest:
   CHECK = 1
   FETCH = 2
 
+# BogPilot: updated also runs onroad (process_config always_run), so CHECK / DOWNLOAD work while the car is on in Park.
+# Onroad it only acts on a tap (SIGUSR1 check / SIGHUP download), and only while the car is in Park. While driving a tap is
+# ignored, and it never checks or downloads on its own schedule. Offroad the stock schedule is unchanged.
+ONROAD_POLL_S = 1.0          # onroad: how often the Park state is re-read while waiting
+ONROAD_IDLE_SLEEP_S = 60.0   # onroad in Park with nothing tapped: updated does nothing on its own, just waits for a tap
+DRIVE_STATE_MAX_AGE_S = 2.0  # carState / deviceState older than this: cannot tell, treat as driving
+LOW_NICE = 19                # always: lowest CPU priority, off the driving cores (as the BogPilot map downloader)
+LOW_CORES = (0, 1, 2)
+
+
+class DriveStateReader:
+  """started / parked for updated. started comes from deviceState (not the IsOffroad param, which stays True for a few
+  seconds after the car turns on, while the manager starts the onroad processes). Any failure reads as driving."""
+
+  def __init__(self):
+    self._sm = None
+
+  def read(self) -> tuple[bool, bool]:
+    """Returns (started, parked)."""
+    try:
+      import openpilot.cereal.messaging as messaging
+      from opendbc.car.structs import car
+      if self._sm is None:
+        self._sm = messaging.SubMaster(['deviceState', 'carState'])
+      sm = self._sm
+      sm.update(0)
+      if not sm.seen['deviceState']:
+        # nothing published yet (boot, before hardwared runs): the manager sets IsOffroad True at its start
+        return (False, True) if Params().get_bool("IsOffroad") else (True, False)
+      if not sm.alive['deviceState'] or not sm.valid['deviceState']:
+        return True, False
+      if not sm['deviceState'].started:
+        return False, True
+      if not sm.seen['carState'] or not sm.alive['carState'] or not sm.valid['carState']:
+        return True, False
+      now = time.monotonic()
+      for svc in ('deviceState', 'carState'):
+        if now - sm.logMonoTime[svc] / 1e9 > DRIVE_STATE_MAX_AGE_S:
+          return True, False
+      return True, sm['carState'].gearShifter == car.CarState.GearShifter.park
+    except Exception:
+      return True, False
+
+
+def onroad_request_allowed(started: bool, parked: bool, user_request: int) -> bool:
+  """May updated run a cycle now? Offroad: always (stock). Onroad: only for a CHECK / DOWNLOAD tap, and only in Park."""
+  if not started:
+    return True
+  return bool(parked) and user_request != UserRequest.NONE
+
+
+def set_low_priority() -> None:
+  """Always: nice 19, IO best-effort lowest, cores 0-2, for updated and every git / copy child it starts later, whenever
+  it starts. updated may now keep running from offroad into a drive (a download started in Park carries on), so it never
+  runs at normal priority. Children inherit these at spawn. Best effort; never stops updated."""
+  try:
+    from openpilot.system.bogpilot.osm import priority
+    priority.set_nice(0, LOW_NICE)
+    priority.set_ioprio(0)
+    priority.set_affinity(0, LOW_CORES)
+  except Exception:
+    pass
+
+
+def wait_for_request(wait_helper, timeout: float, drive: DriveStateReader) -> tuple[bool, bool]:
+  """Onroad wait: returns as soon as a tap arrives, when timeout passes, or when the car turns off or leaves / enters
+  Park. Returns the (started, parked) read at the end."""
+  deadline = time.monotonic() + timeout
+  state = drive.read()
+  while not wait_helper.ready_event.is_set() and time.monotonic() < deadline:
+    wait_helper.ready_event.wait(timeout=ONROAD_POLL_S)
+    new_state = drive.read()
+    if new_state != state:
+      state = new_state
+      break
+  return state
+
+
 class WaitTimeHelper:
   def __init__(self):
     self.ready_event = threading.Event()
@@ -435,6 +513,8 @@ def main() -> None:
     updater = Updater()
     update_failed_count = 0 # TODO: Load from param?
     wait_helper = WaitTimeHelper()
+    drive = DriveStateReader()
+    set_low_priority()
 
     # invalidate old finalized update
     set_consistent_flag(False)
@@ -446,6 +526,16 @@ def main() -> None:
     first_run = True
     while True:
       wait_helper.ready_event.clear()
+
+      # BogPilot: onroad, updated only acts on a tap, and only in Park
+      started, parked = drive.read()
+      if started and not onroad_request_allowed(started, parked, wait_helper.user_request):
+        if wait_helper.user_request != UserRequest.NONE:
+          cloudlog.info("ignoring update request, driving (not in Park)")
+          wait_helper.user_request = UserRequest.NONE
+        params.put("UpdaterState", "idle", block=True)
+        wait_for_request(wait_helper, ONROAD_IDLE_SLEEP_S, drive)
+        continue
 
       # Attempt an update
       exception = None
@@ -502,7 +592,12 @@ def main() -> None:
 
       # infrequent attempts if we successfully updated recently
       wait_helper.user_request = UserRequest.NONE
-      wait_helper.sleep(5*60 if update_failed_count > 0 else 1.5*60*60)
+      sleep_s = 5*60 if update_failed_count > 0 else 1.5*60*60
+      if drive.read()[0]:
+        # onroad (in Park): wait for a tap or for the car to turn off; no scheduled checks while the car is on
+        wait_for_request(wait_helper, sleep_s, drive)
+      else:
+        wait_helper.sleep(sleep_s)
 
 
 if __name__ == "__main__":
