@@ -64,7 +64,7 @@ _LEAD_FILTER_X = ("TESLA_AP1_MODELX", "TESLA_AP2_MODELX")
 
 def vision_only_gate_platform(car_fingerprint, op_long: bool = False) -> bool:
   """The camera-only lead gate runs on the AP1 Model S and the Pre-AP Model S, and on the AP1 Model X only while
-  openpilot longitudinal is on (AP1XOpenpilotLong). With stock cruise the X keeps the stock lead selection.
+  openpilot longitudinal is on (Disable openpilot Longitudinal Control off). With stock cruise the X keeps the stock lead selection.
   The AP2 / AP2.5 Model S follows the AP1 Model S and the AP2 / AP2.5 Model X follows the AP1 Model X."""
   fp = str(car_fingerprint)
   return fp in _LEAD_FILTER_S or is_preap(car_fingerprint) or (fp in _LEAD_FILTER_X and bool(op_long))
