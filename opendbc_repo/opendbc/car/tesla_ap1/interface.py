@@ -138,7 +138,10 @@ class CarInterface(CarInterfaceBase):
       ret.flags |= int(TeslaAp1Flags.PREAP_NO_PEDAL)
     ret.openpilotLongitudinalControl = long_on
     ret.pcmCruise = not long_on          # pedal long: openpilot owns the engage state (PreAPEngagement)
-    safety_param = flags_for_preap(pedal=long_on, radar=radar_on, behind_nosecone=nosecone)
+    # Pre-AP Tinkla Buddy (preap/buddy_hud.py): the panda passes the display frames only with this bit. Read once at car start.
+    from opendbc.car.tesla_ap1.preap.buddy_hud import tinkla_buddy_enabled
+    buddy_on = tinkla_buddy_enabled(CAR.TESLA_PREAP_MODELS)
+    safety_param = flags_for_preap(pedal=long_on, radar=radar_on, behind_nosecone=nosecone, tinkla_buddy=buddy_on)
     ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.tesla, safety_param)]
     ret.steerLimitTimer = 0.4
     ret.steerActuatorDelay = PREAP_STEER_ACTUATOR_DELAY

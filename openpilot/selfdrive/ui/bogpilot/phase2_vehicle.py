@@ -46,6 +46,7 @@ RADAR_NOSECONE = "TeslaRadarBehindNosecone"
 IBOOSTER = "TeslaHasIBooster"
 AUTO_SPEED = "TeslaPreApAutoSpeed"
 FROM_STOP = "TeslaPreApFromStopSpeed"
+TINKLA_BUDDY = "EnableTinklaBuddy"   # Pre-AP only, default off: Tinkla Buddy instrument-cluster display frames (opendbc tesla_ap1/preap/buddy_hud.py)
 RADAR_IGNORE_HW_FAIL = "TeslaRadarIgnoreHwFail"
 RADAR_READ_VIN = "TeslaRadarReadVin"
 RADAR_FLIP = "TeslaRadarUpsideDown"
@@ -140,7 +141,8 @@ TITLES = {LONG: "Disable openpilot Longitudinal Control",
           AUTO_SPEED: "Pre AP Auto Speed",
           FROM_STOP: "Pre-AP: From-Stop Speed",
           RADAR_IGNORE_HW_FAIL: "Ignore Radar Hardware Fault (Pre-AP)",
-          RADAR_FLIP: "Pre-AP: Flip Radar"}
+          RADAR_FLIP: "Pre-AP: Flip Radar",
+          TINKLA_BUDDY: "Pre-AP: Tinkla Buddy Instrument Cluster"}
 # Pre-AP wording for the shared Disable row (AP1 keeps the stock text).
 PREAP_LONG_TITLE = "Disable Pedal Longitudinal"
 PREAP_LONG_DESCRIPTION = ("Turn on to disable Comma Pedal longitudinal (steering only). Leave it off so BogPilot can control your speed through a "
@@ -200,6 +202,10 @@ DESCRIPTIONS = {
                         "Takes effect immediately.",
   RADAR_FLIP: "Turn on if the radar is mounted upside down, so objects on your left show on the right. Flips every radar track left to "
               "right. Shown while Bosch Radar is on. Takes effect the next time the car starts.",
+  TINKLA_BUDDY: "For a Pre-AP Model S with an MCU1 screen and a Tinkla Buddy. When on, BogPilot sends the Autopilot display "
+                "messages (driving state, set speed, speed limit, lane path, lead cars) on the chassis bus so the Tinkla Buddy can "
+                "show them on the instrument cluster. Display only: it never steers, accelerates or brakes. Off by default. "
+                "Takes effect the next time the car starts.",
 }
 
 
@@ -331,6 +337,8 @@ class VehicleSettings:
       return is_preap(cp) and preap_params.get_bool(RADAR)       # the screens read the Bosch radar: shown while it is on
     if key == HW_RESET:
       return is_preap(cp)
+    if key == TINKLA_BUDDY:
+      return is_preap(cp)              # Pre-AP MCU1 cars with a Tinkla Buddy; AP1 has its own cluster frames
     return False
 
   def enabled(self, key):
@@ -687,6 +695,9 @@ class VehicleSettings:
     if key in (DOUBLE_PULL, RADAR, RADAR_NOSECONE, IBOOSTER, RADAR_IGNORE_HW_FAIL, RADAR_FLIP, AUTO_SPEED, FROM_STOP):
       from opendbc.car.tesla_ap1.preap import params as preap_params
       return preap_params.get_bool(key)
+    if key == TINKLA_BUDDY:
+      from opendbc.car.tesla_ap1.preap.buddy_hud import tinkla_buddy_enabled
+      return tinkla_buddy_enabled(PREAP, path=self.file_dir / TINKLA_BUDDY)   # default off
     if key == AUTO_HEIGHT:
       return self.ride_height.enabled(path=self.ah_path)           # default off; a saved LowerOnPark carries over
     if key == SIDE_CHECK:
@@ -744,6 +755,9 @@ class VehicleSettings:
       self.side_check.set_side_check(state, path=self.side_check_path)
     elif key == STOPPED_GATE:
       self.stopped_gate.set_stopped_lead_gate(state, path=self.stopped_gate_path)
+    elif key == TINKLA_BUDDY:
+      from opendbc.car.tesla_ap1.preap.buddy_hud import set_tinkla_buddy
+      set_tinkla_buddy(state, path=self.file_dir / TINKLA_BUDDY)
     self.on_change(key)
     return True
 

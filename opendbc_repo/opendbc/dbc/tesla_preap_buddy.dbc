@@ -1,0 +1,97 @@
+VERSION "BogPilot Pre-AP Tinkla Buddy display frames (Tinkla / BogGyver opendbc tesla_can.dbc layout)"
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: XXX
+
+BO_ 569 DAS_lanes: 8 XXX
+ SG_ DAS_leftLaneExists : 0|1@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_rightLaneExists : 1|1@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_virtualLaneWidth : 4|4@1+ (0.3125,2) [2|7] "m" XXX
+ SG_ DAS_virtualLaneViewRange : 8|8@1+ (1,0) [0|160] "m" XXX
+ SG_ DAS_virtualLaneC0 : 16|8@1+ (0.035,-3.5) [-3.5|3.5] "m" XXX
+ SG_ DAS_virtualLaneC1 : 24|8@1+ (0.0016,-0.2) [-0.2|0.2] "rad" XXX
+ SG_ DAS_virtualLaneC2 : 32|8@1+ (2E-05,-0.0025) [-0.0025|0.0025] "m-1" XXX
+ SG_ DAS_virtualLaneC3 : 40|8@1+ (2.4E-07,-3E-05) [-3E-05|3E-05] "m-2" XXX
+ SG_ DAS_leftLineUsage : 48|2@1+ (1,0) [0|3] "" XXX
+ SG_ DAS_rightLineUsage : 50|2@1+ (1,0) [0|3] "" XXX
+ SG_ DAS_leftFork : 52|2@1+ (1,0) [0|3] "" XXX
+ SG_ DAS_rightFork : 54|2@1+ (1,0) [0|3] "" XXX
+ SG_ DAS_lanesCounter : 60|4@1+ (1,0) [0|0] "" XXX
+
+BO_ 777 DAS_object: 8 XXX
+ SG_ DAS_objectId : 0|3@1+ (1,0) [0|7] "" XXX
+ SG_ DAS_leadVehType : 3|3@1+ (1,0) [0|7] "" XXX
+ SG_ DAS_leadVehRelevantForControl : 7|1@1+ (1,0) [0|1] "" XXX
+ SG_ DAS_leadVehDx : 8|8@1+ (0.5,0) [0|127] "m" XXX
+ SG_ DAS_leadVehVxRel : 16|4@1+ (4,-30) [-30|26] "m/s" XXX
+ SG_ DAS_leadVehDy : 20|7@1+ (0.35,-22.05) [-22.05|22.4] "m" XXX
+ SG_ DAS_leadVehId : 27|7@1+ (1,0) [0|126] "" XXX
+ SG_ DAS_leadVeh2Type : 34|3@1+ (1,0) [0|7] "" XXX
+ SG_ DAS_leadVeh2RelevantForControl : 38|1@1+ (1,0) [0|1] "" XXX
+ SG_ DAS_leadVeh2Dx : 39|8@1+ (0.5,0) [0|127] "m" XXX
+ SG_ DAS_leadVeh2VxRel : 47|4@1+ (4,-30) [-30|26] "m/s" XXX
+ SG_ DAS_leadVeh2Dy : 51|7@1+ (0.35,-22.05) [-22.05|22.4] "m" XXX
+ SG_ DAS_leadVeh2Id : 58|6@1+ (1,0) [0|63] "" XXX
+
+BO_ 905 DAS_status2: 8 XXX
+ SG_ DAS_accSpeedLimit : 0|10@1+ (0.2,0) [0|204.6] "mph" GTW,APS
+ SG_ DAS_pmmObstacleSeverity : 10|3@1+ (1,0) [0|7] "" GTW,APS
+ SG_ DAS_pmmLoggingRequest : 13|1@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_activationFailureStatus : 14|2@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_pmmUltrasonicsFaultReason : 16|3@1+ (1,0) [0|7] "" GTW,APS
+ SG_ DAS_pmmRadarFaultReason : 19|2@1+ (1,0) [0|3] "" GTW,APS
+ SG_ DAS_pmmSysFaultReason : 21|3@1+ (1,0) [0|7] "" GTW,APS
+ SG_ DAS_pmmCameraFaultReason : 24|2@1+ (1,0) [0|3] "" GTW,APS
+ SG_ DAS_ACC_report : 26|5@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_relaxCruiseLimits : 31|1@1+ (1,0) [0|0] "" GTW,APS,APP
+ SG_ DAS_csaState : 32|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_radarTelemetry : 34|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_robState : 36|2@1+ (1,0) [0|3] "" GTW,APS
+ SG_ DAS_driverInteractionLevel : 38|2@1+ (1,0) [0|3] "" GTW,APS
+ SG_ DAS_ppOffsetDesiredRamp : 40|8@1+ (0.01,-1.28) [-1.28|1.27] "m" GTW,APS
+ SG_ DAS_longCollisionWarning : 48|4@1+ (1,0) [0|15] "" GTW,APS
+ SG_ DAS_status2Counter : 52|4@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_status2Checksum : 56|8@1+ (1,0) [0|0] "" GTW,APS
+
+BO_ 921 DAS_status: 8 XXX
+ SG_ DAS_autopilotState : 0|4@1+ (1,0) [0|0] "" GTW,APS,TAS2
+ SG_ DAS_blindSpotRearLeft : 4|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_blindSpotRearRight : 6|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_fusedSpeedLimit : 8|5@1+ (5,0) [0|150] "kph/mph" GTW,APS
+ SG_ DAS_suppressSpeedWarning : 13|1@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_summonObstacle : 14|1@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_summonClearedGate : 15|1@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_visionOnlySpeedLimit : 16|5@1+ (5,0) [0|150] "kph/mph" GTW,APS
+ SG_ DAS_heaterState : 21|1@1+ (1,0) [0|0] "" GTW
+ SG_ DAS_forwardCollisionWarning : 22|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_autoparkReady : 24|1@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_autoParked : 25|1@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_autoparkWaitingForBrake : 26|1@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_summonFwdLeashReached : 27|1@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_summonRvsLeashReached : 28|1@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_lssState : 29|3@1+ (1,0) [0|0] "" GTW,APS,EPB
+ SG_ DAS_sideCollisionAvoid : 32|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_sideCollisionWarning : 34|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_sideCollisionInhibit : 36|1@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_laneDepartureWarning : 37|3@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_fleetSpeedState : 40|2@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_autopilotHandsOnState : 42|4@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_autoLaneChangeState : 46|5@1+ (1,0) [0|0] "" GTW,APS
+ SG_ DAS_summonAvailable : 51|1@1+ (1,0) [0|1] "" GTW,APS
+ SG_ DAS_statusCounter : 52|4@1+ (1,0) [0|0] "" GTW,APS,TAS2
+ SG_ DAS_statusChecksum : 56|8@1+ (1,0) [0|0] "" GTW,APS,TAS2
+
+BO_ 937 DAS_telemetry: 8 XXX
+ SG_ DAS_telemetryMultiplexer : 0|8@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telLeftLaneType : 8|3@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telRightLaneType : 11|3@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telLeftMarkerQuality : 14|2@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telRightMarkerQuality : 16|2@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telLeftMarkerColor : 18|2@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telRightMarkerColor : 20|2@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telLeftLaneCrossing : 22|1@1+ (1,0) [0|0] "" XXX
+ SG_ DAS_telRightLaneCrossing : 23|1@1+ (1,0) [0|0] "" XXX
