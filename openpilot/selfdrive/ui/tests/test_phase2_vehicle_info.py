@@ -32,13 +32,13 @@ class TestVehicleInfo(unittest.TestCase):
 
   def test_support(self):
     rows = vehicle_info(cp(openpilotLongitudinalControl=False, radarUnavailable=True, autoResumeSng=False))
-    for key in INFO_KEYS[3:]:
+    for key in ("openpilot Longitudinal Support", "Radar Support", "Stop-and-Go Support"):
       self.assertEqual(rows[key], "No")
       self.assertEqual(vehicle_info(cp())[key], "Yes")
 
   def test_missing_fields_not_false(self):
     rows = vehicle_info(NS(carFingerprint="TEST_PLATFORM"))
-    for key in INFO_KEYS[3:]:
+    for key in INFO_KEYS[3:6]:
       self.assertEqual(rows[key], "Unavailable")
     self.assertEqual(rows["Detected Make"], "Unavailable")
 
@@ -139,6 +139,82 @@ class TestAirSuspensionRow(unittest.TestCase):
     src = (Path(__file__).resolve().parents[1] / "layouts/settings/bogpilot.py").read_text()
     self.assertIn('attach_help(self.items[AIR_SUSPENSION], "AirSuspensionInfo")', src)
     self.assertIn("for key in ALL_INFO_KEYS", src)
+
+
+class TestBlindSpotMonitoringRow(unittest.TestCase):
+  KEY = "Blind Spot Monitoring"
+
+  @staticmethod
+  def real_cp(fingerprint, brand):
+    from opendbc.car import structs
+    cp = structs.CarParams.new_message()
+    cp.carFingerprint, cp.brand = fingerprint, brand
+    return cp
+
+  def test_row_is_listed_after_stop_and_go(self):
+    self.assertIn(self.KEY, INFO_KEYS)
+    self.assertEqual(INFO_KEYS.index(self.KEY), INFO_KEYS.index("Stop-and-Go Support") + 1)
+    self.assertIn(self.KEY, ALL_INFO_KEYS)
+
+  def test_real_carparams_tesla_platforms(self):
+    from opendbc.car.tesla_ap1 import values
+    for fingerprint in ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX"):
+      for cp in (self.real_cp(fingerprint, "tesla_ap1"),):
+        self.assertEqual(vehicle_info(cp)[self.KEY], "Yes", fingerprint)
+        self.assertEqual(vehicle_info(cp.as_reader())[self.KEY], "Yes", fingerprint)
+    # AP2 / AP2.5 is a platform on branches whose AP1 family includes it; elsewhere it follows bsm_wired.
+    ap2_expected = "Yes" if values.is_ap1_family("TESLA_AP2_MODELS") else "No"
+    for fingerprint in ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX"):
+      cp = self.real_cp(fingerprint, "tesla_ap1")
+      self.assertEqual(vehicle_info(cp)[self.KEY], ap2_expected, fingerprint)
+      self.assertEqual(vehicle_info(cp.as_reader())[self.KEY], ap2_expected, fingerprint)
+    for cp in (self.real_cp("TESLA_MODEL_3", "tesla"), self.real_cp("TESLA_MODEL_3", "tesla").as_reader()):
+      self.assertEqual(vehicle_info(cp)[self.KEY], "Yes")
+    for cp in (self.real_cp("TESLA_PREAP_MODELS", "tesla_ap1"), self.real_cp("TESLA_PREAP_MODELS", "tesla_ap1").as_reader()):
+      self.assertEqual(vehicle_info(cp)[self.KEY], "No")
+
+  def test_real_carparams_have_no_enable_bsm_field(self):
+    from opendbc.car import structs
+    self.assertNotIn("enableBsm", structs.CarParams.schema.fields)
+
+  def test_deprecated_enable_bsm_attribute_is_ignored(self):
+    # Synthetic objects may carry enableBsm; the row follows bsm_wired, not that attribute.
+    self.assertEqual(vehicle_info(cp(carFingerprint="TESLA_PREAP_MODELS", brand="tesla_ap1", enableBsm=True),
+                                  air_suspension=None)[self.KEY], "No")
+    self.assertEqual(vehicle_info(cp(carFingerprint="TESLA_AP1_MODELS", brand="tesla_ap1", enableBsm=False),
+                                  air_suspension=None)[self.KEY], "Yes")
+
+  def test_no_car_mock_and_unidentified_are_unavailable(self):
+    for obj in (None, cp(notCar=True), cp(brand="mock"), cp(carFingerprint="mock"), cp(carFingerprint="")):
+      self.assertEqual(vehicle_info(obj)[self.KEY], "Unavailable")
+    mock = self.real_cp("MOCK", "mock")
+    self.assertEqual(vehicle_info(mock)[self.KEY], "Unavailable")
+
+  def test_refresh_updates_and_clears_the_row(self):
+    class Item:
+      def __init__(self):
+        self.action_item = self
+      def set_visible(self, value):
+        self.visible = value
+      def set_text(self, value):
+        self.text = value
+    items = {key: Item() for key in ALL_INFO_KEYS}
+    refresh_info_items(items, self.real_cp("TESLA_AP1_MODELS", "tesla_ap1"), air_suspension=None)
+    self.assertEqual(items[self.KEY].text, "Yes")
+    self.assertTrue(items[self.KEY].visible)
+    refresh_info_items(items, self.real_cp("TESLA_PREAP_MODELS", "tesla_ap1"), air_suspension=None)
+    self.assertEqual(items[self.KEY].text, "No")
+    refresh_info_items(items, None, air_suspension=None)
+    self.assertEqual(items[self.KEY].text, "Unavailable")
+    self.assertTrue(items[self.KEY].visible)
+
+  def test_layout_builds_rows_from_all_info_keys(self):
+    # The comma 4 page draws this same 3X Vehicle Info layout off screen and turns its rows into cards.
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "layouts/settings/bogpilot.py").read_text()
+    self.assertIn("for key in ALL_INFO_KEYS", src)
+    mici = (Path(__file__).resolve().parents[1] / "mici/layouts/settings/bogpilot/layout.py").read_text()
+    self.assertIn("menu_sections", mici)
 
 
 if __name__ == "__main__":
