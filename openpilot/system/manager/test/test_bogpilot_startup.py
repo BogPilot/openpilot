@@ -344,3 +344,18 @@ def test_pre_1_0_training_is_carried_over_at_startup(tmp_path):
   result = lifecycle.after_defaults(p, file_root=tmp_path)
   assert "training:carried" in result.events
   assert p.values["CompletedTrainingVersion"] in (training_version, training_version.encode())
+
+
+def test_startup_forces_saved_mapd_v2_off_back_on(monkeypatch, tmp_path):
+  """mapd v2 is the only map engine: a MapdV2 = 0 saved by an older build becomes 1 at startup; 1 / unset stay."""
+  monkeypatch.setenv("BOGPILOT_PARAMS_DIR", str(tmp_path))
+  for saved, want in ((b"0", True), ("0", True), (b"1", False), (None, False)):
+    p = MemoryParams()
+    if saved is not None:
+      p.values["MapdV2"] = saved
+    r = lifecycle.after_defaults(p, file_root=tmp_path)
+    assert not [e for e in r.errors if e.startswith("mapd-v2")], r.errors
+    if want:
+      assert "mapd-v2:forced-on" in r.events and p.values["MapdV2"] is True
+    else:
+      assert "mapd-v2:forced-on" not in r.events and p.values.get("MapdV2") == saved

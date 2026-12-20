@@ -38,7 +38,7 @@ CSC_TITLE = "Curve Speed Control"
 CSC_DESC = "Slow down before curves ahead, using the camera and the downloaded maps."
 MAP_CURVE_KEY = "CSCMapCurvature"   # read live by ap1_curve_speed, like CurveSpeedController
 MAP_CURVE_TITLE = "Map Curve Speed"
-MAP_CURVE_DESC = "Slow for curves from the downloaded maps before the camera sees them (needs Use mapd v2). Only ever slows for a curve."
+MAP_CURVE_DESC = "Slow for curves from the downloaded maps before the camera sees them (needs downloaded maps). Only ever slows for a curve."
 # The two curve rows, in page order: Curve Speed Control, then Map Curve Speed right below it.
 CURVE_ROWS = ((CSC_KEY, CSC_TITLE, CSC_DESC), (MAP_CURVE_KEY, MAP_CURVE_TITLE, MAP_CURVE_DESC))
 # Consumer-backed control IDs (feeds Page.controls so an empty page is omitted by the navigation).

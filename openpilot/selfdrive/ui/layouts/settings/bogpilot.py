@@ -101,7 +101,7 @@ def working_pages():
   }
 
 
-MAPS_CONTROLS = ("PreferredSchedule", "MapsSelected", "LastMapsUpdate", "MapdV2")   # map_data_page.CONTROLS (kept here: no raylib import)
+MAPS_CONTROLS = ("PreferredSchedule", "MapsSelected", "LastMapsUpdate")   # map_data_page.CONTROLS (kept here: no raylib import)
 
 
 def _maps_layout():

@@ -1,7 +1,7 @@
 """mapd v2 glue: engine switch, mapd settings, and the validated mapdOut reader shared by the planner consumers.
 
-Engine: param MapdV2 (BOOL, default "1"). Off = mapd v1.12.0 exactly as before (memory params, mapd downloads). On =
-mapd v2.4.0 (pinned in mapd_v2_manifest.json, installed next to v1 as osm/mapd_v2): msgq interface (mapdOut / mapdIn /
+Engine: mapd v2 is the only engine (the former Use mapd v2 toggle, param MapdV2, is gone and its saved value is
+ignored; startup writes MapdV2 = 1). mapd v2.4.0 (pinned in mapd_v2_manifest.json, installed next to v1 as osm/mapd_v2): msgq interface (mapdOut / mapdIn /
 mapdExtendedOut), downloads by cell_fetch.py in a separate low-priority process so speed limits stay live.
 
 BogPilot only READS mapd v2. mapd's own speed limit, map curve and vision curve controls stay OFF in the settings we
@@ -39,14 +39,8 @@ MIN_CURVE_MS, MAX_CURVE_MS = 4.0, 45.0          # mapd reports 0 for "no curve a
 
 
 def engine_v2(store=None) -> bool:
-  """MapdV2 toggle; any read problem -> False (v1, the existing behaviour)."""
-  try:
-    if store is None:
-      from openpilot.common.bogpilot_store import ParamStore
-      store = ParamStore()
-    return bool(store.get_bool(ENGINE_PARAM))
-  except Exception:
-    return False
+  """Always True: mapd v2 is the only map engine. A saved MapdV2 = 0 from an older build is ignored."""
+  return True
 
 
 def settings_json() -> str:

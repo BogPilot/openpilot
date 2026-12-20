@@ -82,8 +82,19 @@ class TestMainPage(MapsPageCase):
     titles = [r.title() for r in self.rows()]
     self.assertEqual(titles[1:], ["Automatically Update Maps", "Progress", "Time Elapsed", "Time Remaining",
                                   "Download Maps", "Last Updated", "Countries", "U.S. States", "Remove Maps", "Repair Map Downloads",
-                                  "Use mapd v2", "Storage Used", "\u00a9 OpenStreetMap contributors"])
+                                  "Storage Used", "\u00a9 OpenStreetMap contributors"])
     self.assertIn("\u00a9", EXTRA_FONT_CHARS)
+
+  def test_use_mapd_v2_toggle_is_gone(self):
+    # mapd v2 is the only map engine: no engine toggle on the Maps page (the comma 4 draws these same rows as cards)
+    self.assertNotIn("Use mapd v2", [r.title() for r in self.rows()])
+    from openpilot.selfdrive.ui.bogpilot import map_data_page as P
+    from openpilot.selfdrive.ui.layouts.settings.bogpilot import MAPS_CONTROLS
+    self.assertNotIn("engine", P.MAIN_ROWS)
+    self.assertEqual(MAPS_CONTROLS, P.CONTROLS)
+    self.assertNotIn("MapdV2", P.CONTROLS)
+    from openpilot.selfdrive.ui.bogpilot.toggle_help import HELP
+    self.assertNotIn("MapdV2", HELP)
 
   def test_every_row_is_a_comma4_kind_and_draws_without_question_marks(self):
     from openpilot.selfdrive.ui.bogpilot import row_model as rm
