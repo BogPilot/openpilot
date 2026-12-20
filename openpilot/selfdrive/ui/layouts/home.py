@@ -5,7 +5,6 @@ from enum import IntEnum
 from openpilot.common.params import Params
 from openpilot.common.version import get_build_metadata
 from openpilot.selfdrive.ui.widgets.offroad_alerts import UpdateAlert, OffroadAlert
-from openpilot.selfdrive.ui.widgets.exp_mode_button import ExperimentalModeButton
 from openpilot.selfdrive.ui.widgets.bogpilot_stats import BogPilotStatsWidget
 from openpilot.selfdrive.ui.widgets.bogpilot_upload_stats import UploadStatsCard
 from openpilot.selfdrive.ui.widgets.bogpilot_drive_summary import DriveSummaryCard
@@ -60,27 +59,25 @@ class HomeLayout(Widget):
     self.alert_notif_rect = rl.Rectangle(0, 0, 220, HEADER_HEIGHT - 10)
 
     self._stats_widget = BogPilotStatsWidget(self.params)
-    # Custom Log Upload Stats: drawn under the Experimental Mode button only while the toggle is on and a manually
-    # installed uploader reports fresh status; otherwise the column stays as it is.
+    # Custom Log Upload Stats: drawn at the top of the right column only while the toggle is on and a manually
+    # installed uploader reports fresh status; otherwise the right column stays empty (reserved for future parked
+    # comfort controls).
     self._upload_card = UploadStatsCard()
     # Drive Summary: copies BogPilotStats at onroad start and covers the stats card after the drive until tapped
     # or the screen times out.
     self._drive_summary = DriveSummaryController(lambda: self.params.get(STATS_KEY))
     self._drive_summary_card = DriveSummaryCard(self._drive_summary, self.params)
 
-    self._exp_mode_button = ExperimentalModeButton()
     self._setup_callbacks()
 
   def show_event(self):
     super().show_event()
-    self._exp_mode_button.show_event()
     self.last_refresh = time.monotonic()
     self._refresh()
 
   def _setup_callbacks(self):
     self.update_alert.set_dismiss_callback(lambda: self._set_state(HomeLayoutState.HOME))
     self.offroad_alert.set_dismiss_callback(lambda: self._set_state(HomeLayoutState.HOME))
-    self._exp_mode_button.set_click_callback(lambda: self.settings_callback() if self.settings_callback else None)
     ui_state.add_offroad_transition_callback(self._on_offroad_transition)
     device.add_interactive_timeout_callback(self._drive_summary.dismiss)
 
@@ -93,9 +90,6 @@ class HomeLayout(Widget):
   def _set_state(self, state: HomeLayoutState):
     # propagate show/hide events
     if state != self.current_state:
-      if state == HomeLayoutState.HOME:
-        self._exp_mode_button.show_event()
-
       if state in self._layout_widgets:
         self._layout_widgets[state].show_event()
       if self.current_state in self._layout_widgets:
@@ -212,14 +206,10 @@ class HomeLayout(Widget):
     self._stats_widget.render(self.left_column_rect)
 
   def _render_right_column(self):
-    exp_height = 125
-    exp_rect = rl.Rectangle(
-      self.right_column_rect.x, self.right_column_rect.y, self.right_column_rect.width, exp_height
-    )
-    self._exp_mode_button.render(exp_rect)
+    # The Experimental Mode / Chill Mode banner that used to sit at the top of this column is removed.
     if self._upload_card.refresh():
-      top = exp_rect.y + exp_height + SPACING
-      room = self.right_column_rect.y + self.right_column_rect.height - top
+      top = self.right_column_rect.y
+      room = self.right_column_rect.height
       if room > 0:
         self._upload_card.render(rl.Rectangle(self.right_column_rect.x, top, self.right_column_rect.width,
                                               min(self._upload_card.height(), room)))

@@ -1,4 +1,4 @@
-"""Offroad home card for Custom Log Upload Stats (right column, under the Experimental Mode button).
+"""Offroad home card for Custom Log Upload Stats (top of the right column).
 
 Shown only while the toggle is on and a manually installed uploader is writing fresh status
 (selfdrive/ui/bogpilot/upload_stats.py). Otherwise it reports itself hidden and the home screen keeps its default layout.
