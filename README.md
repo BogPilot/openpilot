@@ -108,6 +108,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
   pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
   openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
+  On the Model X these taps use the Model S stalk signals, which are not yet confirmed on a real Model X drive log, so Model X taps are provisional.
 - **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal, and Pre-AP Model S
   with the Bosch radar retrofit and Comma Pedal).** A car ahead in your lane, moving at 9 mph or more, that the radar
   has followed steadily and that you are closing on is used as the lead when the camera misses it or has its distance
@@ -160,6 +161,11 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - openpilot longitudinal is on by default on a detected AP1 Model X, with engage from a stop, the Model S comfort
   features, stalk follow distance, stalk personality sync, Stalk Controls and single pull Speed Limit Control.
   Disable openpilot Longitudinal Control is the single row to go back to stock TACC with openpilot steering.
+- With openpilot longitudinal on, the AP1 Model X also gets the Speed Limit Controller page and the standstill tap speed row
+  under Gas / Brake, and the Standby Brake Limit, Standby Jerk Down and Standby Jerk Up rows under Tesla Tuning, as on the
+  AP1 Model S. These rows were hidden on the Model X before; the car already used them at their default values, and no
+  default changed. Human-Like Lane Changes is on by default on the Model X as on the Model S (it needs the radar and
+  openpilot longitudinal; a saved Off is kept).
 - Every default setting matches the AP1 Model S. Only the measured steering values, the Model X regen stop numbers and
   the Very Low height below are specific to the Model X.
 - Blind spot monitoring as on the Model S: border, lane fill, the passing car effect and Loud Blindspot Alert, and lane

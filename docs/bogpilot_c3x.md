@@ -37,7 +37,7 @@ installer.bogpilot.app/bogpilot-tesla
 
 - Device: **comma 3X**
 - OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`)
-- Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested (see the README's testing status)
+- Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
 - Tesla **Model S / X AP2**: not supported yet, planned for a future release once we have AP2 rlogs. Today there is no second-panda / powertrain safety path, and Tinkla's AP2 Model X fingerprint is an identical copy of the AP1 Model X fingerprint

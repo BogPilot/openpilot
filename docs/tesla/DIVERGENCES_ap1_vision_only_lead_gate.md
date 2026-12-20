@@ -1,6 +1,6 @@
 # AP1 and Pre-AP: far camera-only leads need a higher model confidence
 
-AP1 Model S (`TESLA_AP1_MODELS`) and Pre-AP Model S (`TESLA_PREAP_MODELS`), and the AP1 Model X (`TESLA_AP1_MODELX`) only while openpilot longitudinal is on (AP1XOpenpilotLong). Nothing changes on the X with stock cruise, AP2 or any other platform. The real Model X data this rests on: the same Bosch radar and comma camera, and a Model X drive shows far, low-probability camera-only leads that this gate would ignore.
+AP1 Model S (`TESLA_AP1_MODELS`) and Pre-AP Model S (`TESLA_PREAP_MODELS`), and the AP1 Model X (`TESLA_AP1_MODELX`) only while openpilot longitudinal is on (Disable openpilot Longitudinal Control off). Nothing changes on the X with stock cruise, AP2 or any other platform. The real Model X data this rests on: the same Bosch radar and comma camera, and a Model X drive shows far, low-probability camera-only leads that this gate would ignore.
 
 ## Reference behaviour
 - Stock openpilot 0.11.2 `radard.get_lead` uses a camera lead (prob above the detection threshold) with no radar track
