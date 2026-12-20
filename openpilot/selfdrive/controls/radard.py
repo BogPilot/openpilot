@@ -58,7 +58,7 @@ def vision_only_lead_blocked(v_ego: float, lead_msg: capnp._DynamicStructReader,
 
 def vision_only_gate_platform(car_fingerprint, op_long: bool = False) -> bool:
   """The camera-only lead gate runs on the AP1 Model S and the Pre-AP Model S, and on the AP1 Model X only while
-  openpilot longitudinal is on (AP1XOpenpilotLong). With stock cruise the X keeps the stock lead selection."""
+  openpilot longitudinal is on (Disable openpilot Longitudinal Control off). With stock cruise the X keeps the stock lead selection."""
   fp = str(car_fingerprint)
   return fp == "TESLA_AP1_MODELS" or is_preap(car_fingerprint) or (fp == "TESLA_AP1_MODELX" and bool(op_long))
 
