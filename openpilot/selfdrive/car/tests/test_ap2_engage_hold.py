@@ -109,7 +109,7 @@ def events_of(ev):
 def test_ap2_engages_and_stays_engaged(candidate):
   CP = ap2_cp(candidate)
   assert not CP.dashcamOnly and CP.openpilotLongitudinalControl and CP.pcmCruise
-  assert [c.safetyParam for c in CP.safetyConfigs] == [9, 521]
+  assert [c.safetyParam for c in CP.safetyConfigs] == [25, 521]  # 9 | standstill 16: alpha turns standstill engage on by default on AP2 as on AP1
   assert not any(c.safetyParam & (1024 | 2048) for c in CP.safetyConfigs)   # Auto Height is AP1 only: no 0x308 sends
   CI, EV, sm = CarInterface(CP), CarEvents(CP), StateMachine()
   car, t, prev = Car(model_x=candidate == CAR.TESLA_AP2_MODELX), 0, structs.CarState()
