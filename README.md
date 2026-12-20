@@ -18,6 +18,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 
 > [!IMPORTANT]
 > **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
+> A comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation, so AGNOS 19.9 does not need to be installed first.
 > It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
 > Install URL: `installer.bogpilot.app/bogpilot-tesla`
 >
@@ -51,7 +52,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 | none | no | no | **Not supported yet.** An AP2 car is never treated as AP1. AP2 support is planned once we have AP2 drive logs—if you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta, on `bogpilot-tesla-alpha` only.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -220,7 +221,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
+Requirements: a comma 3X, a Konik A1M, or a comma 4, and a harness for your car. BogPilot runs on AGNOS 19.9, and a comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation, so you do not need to install AGNOS 19.9 first. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 1. On the setup screen, choose custom software and enter:
    `installer.bogpilot.app/bogpilot-tesla`
@@ -306,7 +307,7 @@ ferrite cores on it is a good choice.
 side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes
 major errors.
 
-Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
+BogPilot runs on AGNOS 19.9 on both devices, and a comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation. The cars are the ones in [Supported cars](#supported-cars) above;
 on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
 
 ### Turning Jetlink on
