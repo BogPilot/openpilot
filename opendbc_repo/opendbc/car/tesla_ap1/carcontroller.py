@@ -99,7 +99,7 @@ class CarController(CarControllerBase):
     # Structural AP1: after a card stall or a 0x488 gap (the panda forwarded the stock DAS), send nothing until the
     # stock stream is live again, then restart from the measured wheel (steer_resync.py).
     self.ap1_steer_resync = Ap1SteerResync() if is_ap1_family(CP.carFingerprint) else None
-    # Accel slew and comfort-band jerk limits: Model S, and a Model X only while its opt-in openpilot long is on (so the X never sends
+    # Accel slew and comfort-band jerk limits: Model S, and a Model X only while openpilot longitudinal is on (so the X never sends
     # raw planner accel with the +-8 default jerk). Both are off on a lateral-only Model X.
     long_tuned = CP.carFingerprint == CAR.TESLA_AP1_MODELS or (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl))
     self.ap1_accel_smoother = Ap1AccelSmoother() if long_tuned else None
@@ -117,7 +117,7 @@ class CarController(CarControllerBase):
 
     # Structural AP1 (Model S and Model X): hands pause, no hands-on cancel,
     # chassis DAS only, and the lateral session. Longitudinal messages still
-    # follow openpilotLongitudinalControl, which is false on Model X unless its opt-in is on.
+    # follow openpilotLongitudinalControl, which is false on Model X while Disable openpilot Longitudinal Control is on.
     ap1 = is_ap1_family(self.CP.carFingerprint)
     hands_on_fault = (not ap1) and CS.steer_warning == "EAC_ERROR_HANDS_ON" and CS.hands_on_level >= 3
     # AP1 longitudinal is chassis 0x2b9. Do not also plan powertrain 0x2bf.

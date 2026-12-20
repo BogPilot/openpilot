@@ -64,8 +64,8 @@ class CarInterface(CarInterfaceBase):
     # AP1 Model S and Model X: 0.35 s. Logged AP1 Model S drives measure about 0.2 s median command-to-accel lag
     # (0.27 s over a whole drive). A closed-loop replay of those drives at 0.35 s kept the same following gap and stop
     # gaps as 0.5 s with about 21% less jerk and 9% fewer accel reversals (3 to 4% less jerk with the AP1 slew in the
-    # loop), for about 1 s more firm braking per 48 min. The Model X has no openpilot-speed logs to measure yet, so it
-    # takes the Model S value until there are. Pre-AP (pedal) sets its own 0.4 s below.
+    # loop), for about 1 s more firm braking per 48 min. The Model X has few logs so far, so it
+    # takes the Model S value and it stays provisional. Pre-AP (pedal) sets its own 0.4 s below.
     ret.longitudinalActuatorDelay = AP1_LONG_ACTUATOR_DELAY  # s
 
     # 0.9.7: openpilot long = not DisableOpenpilotLongitudinal (default off, so
