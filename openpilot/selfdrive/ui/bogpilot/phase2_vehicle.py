@@ -398,7 +398,8 @@ class VehicleSettings:
       return None
     value = choices[(choices.index(current) + 1) % len(choices)] if current in choices else choices[0]
     setter(value, path=path)
-    self.on_change(key)
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    onroad_policy.notify_change(self.on_change, key, current, value)
     return value
 
   # ---- Trim (opendbc tesla_ap1/trims.py): one picker, filtered by what CAN detected; read once at car start ----
@@ -459,7 +460,8 @@ class VehicleSettings:
     if key == cur:
       return key
     self._trims().write_trim(key, path=self.trim_path())
-    self.on_change(TRIM)
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    onroad_policy.notify_change(self.on_change, TRIM, cur, key)
     return key
 
   # ---- Pre-AP Donor VIN typed by hand (opendbc tesla_ap1/preap/radar_donor.py) ----
@@ -476,16 +478,18 @@ class VehicleSettings:
       return "Turn on Bosch Radar first." if not self.visible(RADAR_DONOR_VIN) else "Turn the car off first."
     from opendbc.car.tesla_ap1.preap import params as preap_params
     from opendbc.car.tesla_ap1.preap.radar_donor import normalize_radar_donor_vin
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.donor_vin_stored()
     raw = "" if text is None else str(text)
     if not any(ch.isalnum() for ch in raw):
       preap_params.set_str(preap_params.PreApParamKeys.RADAR_DONOR_VIN, "")
-      self.on_change(RADAR_DONOR_VIN)
+      onroad_policy.notify_change(self.on_change, RADAR_DONOR_VIN, old, "")
       return None
     vin = normalize_radar_donor_vin(raw)
     if not vin:
       return RADAR_DONOR_VIN_BAD
     preap_params.set_str(preap_params.PreApParamKeys.RADAR_DONOR_VIN, vin)
-    self.on_change(RADAR_DONOR_VIN)
+    onroad_policy.notify_change(self.on_change, RADAR_DONOR_VIN, old, vin)
     return None
 
   def donor_vin_stored(self):
@@ -533,9 +537,11 @@ class VehicleSettings:
     if not self.enabled(RADAR_DONOR_TYPE):
       return None
     from opendbc.car.tesla_ap1.preap import params as preap_params
-    value = (self.donor_type() + 1) % 3
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.donor_type()
+    value = (old + 1) % 3
     preap_params.set_int(preap_params.PreApParamKeys.RADAR_DONOR_TYPE, value)
-    self.on_change(RADAR_DONOR_TYPE)
+    onroad_policy.notify_change(self.on_change, RADAR_DONOR_TYPE, old, value)
     return value
 
   # ---- Pre-AP Radar EPAS Type (NAP NAPRadarEpasType): 0..4 from the row, no wrap, read once at car start (edit gate: self.offroad) ----
@@ -552,9 +558,11 @@ class VehicleSettings:
     if not self.enabled(RADAR_EPAS_TYPE):
       return None
     from opendbc.car.tesla_ap1.preap import params as preap_params
-    value = preap_params.clamp_radar_epas_type(self.epas_type() + int(steps))
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.epas_type()
+    value = preap_params.clamp_radar_epas_type(old + int(steps))
     preap_params.set_int(preap_params.PreApParamKeys.RADAR_EPAS_TYPE, value)
-    self.on_change(RADAR_EPAS_TYPE)
+    onroad_policy.notify_change(self.on_change, RADAR_EPAS_TYPE, old, value)
     return value
 
   # ---- Pre-AP Radar Offset (Tinkla TinklaRadarOffset): -1.00 .. 1.00 m in 0.05 steps from the row, default 0, read at car start ----
@@ -573,11 +581,13 @@ class VehicleSettings:
     if not self.enabled(RADAR_OFFSET):
       return None
     from opendbc.car.tesla_ap1.preap import params as preap_params
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.radar_offset()
     limit = int(round(preap_params.RADAR_OFFSET_LIMIT_M * 100))
-    cents = max(-limit, min(limit, int(round(self.radar_offset() * 100)) + int(steps)))
+    cents = max(-limit, min(limit, int(round(old * 100)) + int(steps)))
     value = cents / 100
     preap_params.set_float(preap_params.PreApParamKeys.RADAR_OFFSET, value)
-    self.on_change(RADAR_OFFSET)
+    onroad_policy.notify_change(self.on_change, RADAR_OFFSET, old, value)
     return value
 
   def donor_vin_text(self):
@@ -730,16 +740,18 @@ class VehicleSettings:
   def write(self, key, state):
     if not self.enabled(key):
       return False
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.read(key)
     state = bool(state)
     if key in (DOUBLE_PULL, RADAR, RADAR_NOSECONE, IBOOSTER, RADAR_IGNORE_HW_FAIL, RADAR_FLIP, AUTO_SPEED, FROM_STOP):
       from opendbc.car.tesla_ap1.preap import params as preap_params
       preap_params.set_bool(key, state)
-      self.on_change(key)
+      onroad_policy.notify_change(self.on_change, key, old, state)
       return True
     if key == LONG:
       done = self._write_long(state)
       if done:
-        self.on_change(key)
+        onroad_policy.notify_change(self.on_change, key, old, state)
       return done
     elif key == AUTO_HEIGHT:
       self.ride_height.set_enabled(state, path=self.ah_path)
@@ -753,7 +765,7 @@ class VehicleSettings:
       self.side_check.set_side_check(state, path=self.side_check_path)
     elif key == STOPPED_GATE:
       self.stopped_gate.set_stopped_lead_gate(state, path=self.stopped_gate_path)
-    self.on_change(key)
+    onroad_policy.notify_change(self.on_change, key, old, state)
     return True
 
 

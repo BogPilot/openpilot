@@ -241,26 +241,49 @@ class _NotifyingStore:
   def __getattr__(self, name):
     return getattr(self._store, name)
 
-  def _notify(self, key):
+  def _read_old(self, key, *, is_bool: bool = False):
     from openpilot.selfdrive.ui.bogpilot import onroad_policy
     try:
-      onroad_policy.row_changed(key, self._page_key)
+      if is_bool and hasattr(self._store, "get_bool"):
+        return bool(self._store.get_bool(key))
+      if hasattr(self._store, "raw"):
+        return self._store.raw(key)
+      if hasattr(self._store, "get"):
+        return self._store.get(key)
+    except Exception:
+      pass
+    return onroad_policy._UNSET
+
+  def _notify(self, key, old=None, new=None, *, tracked: bool = False):
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    try:
+      if tracked and old is not onroad_policy._UNSET:
+        onroad_policy.row_changed(key, self._page_key, old=old, new=new)
+      else:
+        onroad_policy.row_changed(key, self._page_key)
     except Exception:
       pass
 
   def put(self, key, *args, **kw):
+    old = self._read_old(key, is_bool=False)
     out = self._store.put(key, *args, **kw)
-    self._notify(key)
+    new = self._read_old(key, is_bool=False) if args else None
+    if new is None and args:
+      new = args[0]
+    self._notify(key, old, new, tracked=bool(args))
     return out
 
   def put_bool(self, key, *args, **kw):
+    old = self._read_old(key, is_bool=True)
     out = self._store.put_bool(key, *args, **kw)
-    self._notify(key)
+    new = bool(args[0]) if args else None
+    self._notify(key, old, new, tracked=bool(args))
     return out
 
   def remove(self, key, *args, **kw):
+    old = self._read_old(key, is_bool=False)
     out = self._store.remove(key, *args, **kw)
-    self._notify(key)
+    self._notify(key, old, None, tracked=True)
     return out
 
 

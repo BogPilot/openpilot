@@ -39,8 +39,10 @@ class StalkMenu:
   def write(self, key, value):
     if not self.enabled(key):
       return False
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = getattr(self.store.read(), key, onroad_policy._UNSET)
     self.store.write(key, value)
-    self.on_change(key)
+    onroad_policy.notify_change(self.on_change, key, old, value)
     return True
 
   def step(self, key, hundredths):

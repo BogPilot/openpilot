@@ -142,22 +142,51 @@ def test_tuning_level_is_the_only_menu_wide_gate():
   src = (UI / "layouts/settings/menu_097.py").read_text()
   assert "_can_edit = can_edit or (lambda: bool(ui_state.is_offroad()))" not in src
   assert 'onroad_policy.editor("", "tuning_level")' in src
-  assert "on_move=onroad_policy.new_visit" in src and "onroad_policy.install(ui_state)" in src
+  assert "on_move=onroad_policy.flush_visit" in src and "onroad_policy.install(ui_state)" in src
 
 
 # ---- reboot prompt ----------------------------------------------------------------------------------------------------
 def test_reboot_prompt_once_per_visit_only_for_reboot_pages_while_started(drive):
   assert not op.changed("steering_tuning")                       # offroad: no prompt
+  assert not op.flush_visit()
   drive.started = True
   assert not op.changed("volume") and not op.changed("appearance")   # editable pages never prompt
+  assert not op.flush_visit()
   assert op.changed("steering_tuning")
-  assert not op.changed("steering_tuning")                       # same visit: once
+  assert drive.shown == []                                       # deferred: no prompt on tap
+  assert op.changed("steering_tuning")
   assert op.changed("vehicle_controls")
-  op.new_visit()
+  assert drive.shown == []                                       # still deferred until Back / exit
+  assert op.flush_visit()
+  assert drive.shown == ["steering_tuning"]                      # prompted ONCE on exit
+  assert not op.flush_visit()                                    # visit state cleared
   assert op.changed("steering_tuning")
-  assert drive.shown == ["steering_tuning", "vehicle_controls", "steering_tuning"]
+  assert op.flush_visit()
+  assert drive.shown == ["steering_tuning", "steering_tuning"]
   assert op.REBOOT_PROMPT == "Reboot required to take effect."   # 0.9.7 wording
   assert (op.REBOOT_NOW, op.REBOOT_LATER) == ("Reboot Now", "Reboot Later")
+
+
+def test_revert_to_original_suppresses_reboot_prompt(drive):
+  drive.started = True
+  # Single toggle: deferred until flush_visit
+  assert op.changed("steering_tuning", item_key="AdvancedLateralTune", old=False, new=True)
+  assert op.has_visit_changes() and drive.shown == []
+  # Toggle back to original value before leaving: net change cancelled
+  assert not op.changed("steering_tuning", item_key="AdvancedLateralTune", old=True, new=False)
+  assert not op.has_visit_changes()
+  assert not op.flush_visit()
+  assert drive.shown == []
+  # Multi-step change: A -> B -> C -> A cancels; A -> B -> C prompts once on flush
+  assert op.row_changed("JetlinkLink", "jetlink_developer", old=1, new=2)
+  assert op.row_changed("JetlinkLink", "jetlink_developer", old=2, new=0)
+  assert not op.row_changed("JetlinkLink", "jetlink_developer", old=0, new=1)
+  assert not op.flush_visit()
+  assert op.row_changed("JetlinkLink", "jetlink_developer", old=1, new=2)
+  assert op.row_changed("JetlinkLink", "jetlink_developer", old=2, new=0)
+  assert drive.shown == []
+  assert op.flush_visit()
+  assert drive.shown == ["jetlink_developer"]
 
 
 def test_reboot_now_refused_while_engaged_and_applies_staged_first(drive):
@@ -354,7 +383,11 @@ def test_stalk_menu_editable_while_driving_reports_change(drive, tmp_path):
   menu = StalkMenu(lambda: car, op.editor("stalk_controls"), Store(tmp_path / "s.json"),
                    on_change=op.on_change("stalk_controls"))
   assert menu.write("tip_round", False) and menu.store.read().tip_round is False
-  assert drive.shown == ["stalk_controls"]
+  assert drive.shown == []
+  assert op.flush_visit() and drive.shown == ["stalk_controls"]
+  # Toggle and revert before Back -> no prompt
+  assert menu.write("tip_round", True) and menu.write("tip_round", False)
+  assert not op.flush_visit() and drive.shown == ["stalk_controls"]
 
 
 def test_steering_editor_editable_while_driving_reports_change(drive):
@@ -373,7 +406,11 @@ def test_steering_editor_editable_while_driving_reports_change(drive):
   drive.started = True
   e = st.TuningEditor(cp, ParamStore(Mem()), op.editor("steering_tuning"), on_change=op.on_change("steering_tuning"))
   assert e.write("AdvancedLateralTune", True) and e.write("SteerRatio", round(cp.steerRatio + 1, 2))
-  assert drive.shown == ["steering_tuning"]
+  assert drive.shown == []
+  assert op.flush_visit() and drive.shown == ["steering_tuning"]
+  # Toggle and revert before Back -> no prompt
+  assert e.write("AdvancedLateralTune", False) and e.write("AdvancedLateralTune", True)
+  assert not op.flush_visit() and drive.shown == ["steering_tuning"]
 
 
 def test_model_selector_gate_and_status(drive, tmp_path, monkeypatch):
@@ -400,7 +437,7 @@ def test_car_selection_writes_while_driving_through_the_gate():
               put_bool=lambda *a, **k: calls.append(a), get=lambda k: None, get_bool=lambda k: False)
   assert not apply_choice(params, AUTO, offroad=False) and calls == []
   src = (UI / "bogpilot/phase2_car_selection.py").read_text()
-  assert 'editable = onroad_policy.editor("car_selection")' in src and 'onroad_policy.changed("car_selection")' in src
+  assert 'editable = onroad_policy.editor("car_selection")' in src and 'onroad_policy.changed("car_selection"' in src
 
 
 # ---- every lock site from the audit goes through the policy ---------------------------------------------------------------
@@ -462,8 +499,8 @@ def test_jetlink_developer_rows_go_through_the_policy_on_both_panels():
   for path in ("layouts/settings/developer.py", "mici/layouts/settings/developer.py"):
     src = (UI / path).read_text()
     assert 'onroad_policy.editor("", "JetlinkLink")' in src, path
-    assert 'onroad_policy.row_changed("JetlinkLink", "jetlink_developer")' in src, path
-    assert 'onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer")' in src, path
+    assert 'onroad_policy.row_changed("JetlinkLink", "jetlink_developer"' in src, path
+    assert 'onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer"' in src, path
     assert "engaged=lambda: onroad_policy.state().engaged()" in src, path
     # the Jetlink rows no longer take the raw offroad check; ADB and the maneuver rows keep theirs
     block = src[src.index("ModeRow("):src.index("self._joystick_toggle")]
@@ -528,14 +565,20 @@ def test_gas_brake_editor_is_open_onroad_and_long_lock_is_untouched(drive):
 
 def test_row_changed_prompts_once_per_visit_only_for_reboot_rows_while_started(drive):
   assert not op.row_changed("CustomPersonalities", "gas_brake")             # car off: no prompt
+  assert not op.flush_visit()
   drive.started = True
   for row in LIVE_GAS_ROWS:
     assert not op.row_changed(row, "gas_brake"), row                        # live rows never prompt
+  assert not op.flush_visit()
   assert op.row_changed("CustomPersonalities", "gas_brake")
-  assert not op.row_changed("LeadDetectionThreshold", "gas_brake")          # same visit: once
-  op.new_visit()
+  assert op.row_changed("LeadDetectionThreshold", "gas_brake")
+  assert drive.shown == []                                                  # deferred until Back / exit
+  assert op.flush_visit()
+  assert drive.shown == ["gas_brake"]                                       # once per visit
   assert op.row_changed("HumanFollowing", "gas_brake")
+  assert op.flush_visit()
   assert op.row_changed("tuning_level")                                     # menu control, its own key
+  assert op.flush_visit()
   assert drive.shown == ["gas_brake", "gas_brake", "tuning_level"]
 
 
@@ -545,18 +588,25 @@ def test_gas_brake_store_proxy_prompts_after_start_read_writes_only(drive):
   class Store:
     def __init__(self):
       self.w = []
+      self.d = {"x": True}
 
     def put(self, k, v, **kw):
       self.w.append((k, v))
+      self.d[k] = v
 
     def put_bool(self, k, v, **kw):
       self.w.append((k, v))
+      self.d[k] = bool(v)
 
     def remove(self, k):
       self.w.append((k, None))
+      self.d.pop(k, None)
 
-    def get_bool(self, k, default=None):
-      return True
+    def get_bool(self, k, default=False):
+      return bool(self.d.get(k, default))
+
+    def get(self, k, default=None):
+      return self.d.get(k, default)
 
   raw = Store()
   st = _NotifyingStore(raw)
@@ -564,13 +614,22 @@ def test_gas_brake_store_proxy_prompts_after_start_read_writes_only(drive):
   st.put_bool("SpeedLimitController", True)
   st.put("Offset3", 5)
   assert drive.shown == [] and st.get_bool("x") is True                     # live rows: written, no prompt, reads pass through
+  assert not op.flush_visit()
   st.put_bool("CustomPersonalities", True)
-  st.put("AggressiveFollow", 1.4)                                           # same visit: still one prompt
-  assert drive.shown == ["gas_brake"]
+  st.put("AggressiveFollow", 1.4)                                           # deferred until Back / exit
+  assert drive.shown == []
+  assert op.flush_visit()
+  assert drive.shown == ["gas_brake"]                                       # prompted once on exit
   assert raw.w == [("SpeedLimitController", True), ("Offset3", 5), ("CustomPersonalities", True), ("AggressiveFollow", 1.4)]
+  # Reverting a toggled reboot row before exit suppresses the prompt
+  st.put_bool("HumanFollowing", True)
+  st.put_bool("HumanFollowing", False)
+  assert not op.flush_visit()
+  assert drive.shown == ["gas_brake"]
   drive.started = False
   op.new_visit()
   st.put_bool("HumanFollowing", True)
+  assert not op.flush_visit()
   assert drive.shown == ["gas_brake"]                                       # car off: no prompt
 
 
@@ -613,10 +672,17 @@ def test_tuning_level_change_while_driving_writes_and_prompts_once(drive, tmp_pa
   can_edit = op.editor("", "tuning_level")
   assert can_edit()
   assert m.choose_tuning_level(1, can_edit=can_edit, show_warning=warned.append, store=store)
-  assert drive.shown == ["tuning_level"]
+  assert drive.shown == []                                                   # deferred until Back / exit
   assert m.choose_tuning_level(2, can_edit=can_edit, show_warning=warned.append, store=store)
-  assert drive.shown == ["tuning_level"]                                     # once per visit
+  assert drive.shown == []
+  assert op.flush_visit()
+  assert drive.shown == ["tuning_level"]                                     # once per visit on exit
   assert tl.effective_level(store) == 2
+  # Changing and reverting back to 2 before leaving does not prompt
+  assert m.choose_tuning_level(1, can_edit=can_edit, show_warning=warned.append, store=store)
+  assert m.choose_tuning_level(2, can_edit=can_edit, show_warning=warned.append, store=store)
+  assert not op.flush_visit()
+  assert drive.shown == ["tuning_level"]
 
 
 def test_nologging_and_device_master_writes_go_through_while_driving(drive):
@@ -639,3 +705,94 @@ def test_stock_offroad_only_actions_and_destructive_rows_still_locked(drive):
 def test_alert_volume_floors_untouched_by_full_parity():
   src = (UI / "bogpilot/onroad_policy.py").read_text()
   assert "volume" in src and 'AlertVolumeControl' not in src.split("ROW_CLASS", 1)[1]
+
+
+def test_3x_and_comma4_exit_hooks_flush_deferred_prompt(drive):
+  from openpilot.selfdrive.ui.layouts.settings import menu_097 as m
+
+  class DummyView:
+    def show_event(self): pass
+    def hide_event(self): pass
+
+  sections = (m.Section("driving", "Driving", "", (
+    m.Pill("steering", "Steering", "", (
+      m.Page("steering_tuning", "Steering Tuning", DummyView, controls=("AdvancedLateralTune",)),
+    )),
+  )),)
+  nav = m.MenuNavigation(sections, DummyView, lambda *a: DummyView(), level=lambda: 3, on_move=op.flush_visit)
+  nav.show_event()
+  drive.started = True
+  nav.open_page("steering", "steering_tuning")
+  assert drive.shown == []
+  # Change on REBOOT page: deferred until Back
+  assert op.changed("steering_tuning", item_key="AdvancedLateralTune", old=False, new=True)
+  assert drive.shown == []
+  assert nav.back()
+  assert drive.shown == ["steering_tuning"]
+  # Second visit: toggle and revert before Back -> no prompt
+  nav.open_page("steering", "steering_tuning")
+  assert op.changed("steering_tuning", item_key="AdvancedLateralTune", old=True, new=False)
+  assert not op.changed("steering_tuning", item_key="AdvancedLateralTune", old=False, new=True)
+  assert nav.back()
+  assert drive.shown == ["steering_tuning"]
+
+  # Verify exit hooks are wired in both comma 3X and comma 4 panels
+  for rel in (
+    "layouts/settings/menu_097.py",
+    "layouts/settings/developer.py",
+    "mici/layouts/settings/bogpilot/layout.py",
+    "mici/layouts/settings/developer.py",
+  ):
+    src = (UI / rel).read_text()
+    assert "onroad_policy.flush_visit" in src, rel
+  c4_dev = (UI / "mici/layouts/settings/developer.py").read_text()
+  assert "defer_write=True" in c4_dev
+  assert c4_dev.index("self._jetlink.commit()") < c4_dev.index("onroad_policy.flush_visit()")
+
+
+def test_jetlink_mode_row_3x_and_comma4_deferred_prompt_and_write(drive):
+  from openpilot.selfdrive.ui import jetlink_ui
+
+  class FakeParams:
+    def __init__(self, initial=0):
+      self.data = {"JetlinkLink": initial}
+      self.writes = []
+    def get(self, k):
+      return self.data.get(k)
+    def put(self, k, v, block=False):
+      self.data[k] = v
+      self.writes.append((k, v))
+
+  drive.started = True
+
+  # Comma 3X: step() writes immediately, reboot prompt deferred until flush_visit (Back/exit)
+  p3 = FakeParams(0)
+  row3 = jetlink_ui.ModeRow(p3, op.editor("", "JetlinkLink"), engaged=lambda: False,
+                            on_change=lambda old, new: op.row_changed("JetlinkLink", "jetlink_developer", old=old, new=new))
+  assert row3.step(1) and row3.mode == 1
+  assert drive.shown == []
+  assert row3.step(-1) and row3.mode == 0
+  assert not op.flush_visit() and drive.shown == []   # reverted to original -> no prompt
+  assert row3.step(1) and row3.step(1) and row3.mode == 2
+  assert drive.shown == []
+  assert op.flush_visit() and drive.shown == ["jetlink_developer"]
+
+  # Comma 4 (mici): defer_write=True buffers cycle() past Off and commits once on exit
+  p4 = FakeParams(2)
+  row4 = jetlink_ui.ModeRow(p4, op.editor("", "JetlinkLink"), engaged=lambda: True,
+                            on_change=lambda old, new: op.row_changed("JetlinkLink", "jetlink_developer", old=old, new=new),
+                            defer_write=True)
+  assert row4.cycle() and row4.mode == 0              # iPhone -> Off (buffered, not written)
+  assert row4.cycle() and row4.mode == 1              # Off -> USB (buffered, not written)
+  assert p4.writes == [] and drive.shown == ["jetlink_developer"]
+  assert row4.commit()                                # net iPhone -> USB keeps port held: allowed while engaged
+  assert p4.writes == [("JetlinkLink", 1)] and drive.shown == ["jetlink_developer"]
+  assert op.flush_visit() and drive.shown == ["jetlink_developer", "jetlink_developer"]
+
+  # Comma 4 full cycle back to original: no param write and no reboot prompt
+  p4.writes.clear()
+  for _ in range(3):
+    assert row4.cycle()
+  assert row4.mode == 1 and not row4.dirty
+  assert not row4.commit() and p4.writes == []
+  assert not op.flush_visit() and len(drive.shown) == 2

@@ -144,9 +144,13 @@ class LaneChangeLayout:
         # 0.9.7 Lateral: editable while driving with the reboot prompt).
         return offroad is not None and offroad()
 
-      def _changed(self, key):
+      def _changed(self, key, old=None, new=None, *, tracked: bool = False):
         if on_change is not None:
-          on_change(key)
+          from openpilot.selfdrive.ui.bogpilot import onroad_policy
+          if tracked:
+            onroad_policy.notify_change(on_change, key, old, new)
+          else:
+            on_change(key)
 
       def _build(self):
         by_key = {}
@@ -231,8 +235,10 @@ class LaneChangeLayout:
 
       def _toggle(self, key, state):
         if self._editable():
-          configure(self.store, key, bool(state))
-          self._changed(key)
+          old = display_bool(self.store, key)
+          new = bool(state)
+          configure(self.store, key, new)
+          self._changed(key, old, new, tracked=True)
           self._build()
           self.scroller.show_event()
 
@@ -241,8 +247,9 @@ class LaneChangeLayout:
           low, high, step = numeric_bounds(row, self.store.get_bool("IsMetric", False))
           key = row[0]
           value = self.store.get_float(key)
-          configure(self.store, key, str(round(max(low, min(high, value + direction * step)), 1)))
-          self._changed(key)
+          nxt = round(max(low, min(high, value + direction * step)), 1)
+          configure(self.store, key, str(nxt))
+          self._changed(key, round(value, 1), nxt, tracked=True)
 
       def show_event(self):
         super().show_event()

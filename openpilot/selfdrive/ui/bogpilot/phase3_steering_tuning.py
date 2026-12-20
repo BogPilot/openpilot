@@ -116,16 +116,22 @@ class TuningEditor:
         return False
     elif key not in ("AdvancedLateralTune", "QOLLateral", "PauseLateralOnSignal", "ForceAutoTune", "ForceAutoTuneOff") or not isinstance(value, bool):
       return False
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.store.raw(key) if hasattr(self.store, "raw") else onroad_policy._UNSET
     self.store.put(key, value)
     self.store.invalidate(key)
-    self.on_change(key)
+    new = self.store.raw(key) if hasattr(self.store, "raw") else value
+    onroad_policy.notify_change(self.on_change, key, old, new)
     return True
 
   def reset(self, key):
     if (key != OVERRIDE_SENSITIVITY and key not in self.rows) or not self.can_edit(key):
       return False
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.store.raw(key) if hasattr(self.store, "raw") else onroad_policy._UNSET
     self.store.remove(key)
-    self.on_change(key)
+    new = self.store.raw(key) if hasattr(self.store, "raw") else None
+    onroad_policy.notify_change(self.on_change, key, old, new)
     return True
 
   def level(self):

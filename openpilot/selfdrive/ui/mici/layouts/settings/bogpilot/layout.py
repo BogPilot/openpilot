@@ -267,8 +267,8 @@ class BogPilotLayoutMici(NavScroller):
     return out
 
   def _on_move(self):
-    onroad_policy.new_visit()
     self._sync()
+    onroad_policy.flush_visit()
 
   def _sync(self):
     if self._syncing:
@@ -317,6 +317,7 @@ class BogPilotLayoutMici(NavScroller):
     # 0.9.7: leaving the BogPilot settings closes every open sub-panel; it always reopens at the top level.
     self.navigation.reset()
     self.navigation.hide_event()
+    onroad_policy.flush_visit()
 
 
 __all__ = ["BogPilotLayoutMici", "PageHost", "PageList", "SectionPage", "TuningLevelChoice", "HOST_RECT", "LOGO"]

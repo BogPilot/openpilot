@@ -232,7 +232,7 @@ def choose_tuning_level(level, *, can_edit: Callable[[], bool], show_warning: Ca
     show_warning(DEVELOPER_WARNING)
   if level != before:
     try:
-      onroad_policy.row_changed("tuning_level")   # 0.9.7 allowed it live; some consumers read the level once at start
+      onroad_policy.row_changed("tuning_level", old=before, new=level)   # 0.9.7 allowed it live; some consumers read the level once at start
     except Exception:
       pass
   return True
@@ -424,7 +424,7 @@ def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None,
       self._store = store
       self._show_warning = show_warning or (lambda text: gui_app.push_widget(alert_dialog(tr(text))))
       self.navigation = MenuNavigation(sections, self._build_home, self._build_page_list, level=self.level,
-                                       on_move=onroad_policy.new_visit)
+                                       on_move=onroad_policy.flush_visit)
       onroad_policy.install(ui_state)   # staged reboot-class changes are applied when the car turns off
       # Title only: Back is the top-left item of the settings sidebar (see SettingsLayout), as in 0.9.7.
       self._header = text_item(lambda: tr(self.navigation.title), lambda: tr(self._page_note()))
@@ -497,6 +497,7 @@ def build_menu(sections, store=None, can_edit: Callable[[], bool] | None = None,
       super().hide_event()
       # 0.9.7 closes every open sub-panel when the BogPilot panel is left: it always reopens at the top level.
       self.navigation.reset()
+      onroad_policy.flush_visit()
 
     def _render(self, rect):
       if not self.navigation.path:

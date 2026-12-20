@@ -254,9 +254,10 @@ def create_car_selection_layout(params=None):
         sel = self._dialog.selection if self._dialog is not None else None
         self._dialog = None
         if result == DialogResult.CONFIRM and sel in labels:
+          prev = current_choice(self.params)
           choice = available_choices()[labels.index(sel)]
           if apply_choice(self.params, choice, offroad=editable()):
-            onroad_policy.changed("car_selection")   # 0.9.7: reboot prompt when changed while started
+            onroad_policy.changed("car_selection", item_key="CarSelection", old=prev, new=choice)
         self.refresh()
 
       self._dialog = MultiOptionDialog(tr("Car Selection"), labels, current, callback=done)
