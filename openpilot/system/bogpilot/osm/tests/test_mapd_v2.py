@@ -66,10 +66,12 @@ def test_launch_env_forces_openpilot_msgq_paths():
   assert env == {"PATH": "/bin", "USE_MSGQ_PREFIX": "true"}
 
 
-def test_engine_toggle_fails_closed():
+def test_engine_is_always_mapd_v2():
+  # mapd v2 is the only engine: a saved MapdV2 = 0 (the removed Use mapd v2 toggle) or an unreadable store changes nothing
+  assert M.engine_v2() is True
   assert M.engine_v2(SimpleNamespace(get_bool=lambda k: k == "MapdV2")) is True
-  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: False)) is False
-  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: (_ for _ in ()).throw(OSError()))) is False
+  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: False)) is True
+  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: (_ for _ in ()).throw(OSError()))) is True
 
 
 def out(**kw):

@@ -335,3 +335,18 @@ def test_default_adapters_block_unbacked_reset_scope(monkeypatch, tmp_path):
   assert "reset: backup scope mismatch" in result.errors
   assert called == ["backup"] and result.profile_suppressed
   assert not (tmp_path / "AP1StockReset1").exists()
+
+
+def test_startup_forces_saved_mapd_v2_off_back_on(monkeypatch, tmp_path):
+  """mapd v2 is the only map engine: a MapdV2 = 0 saved by an older build becomes 1 at startup; 1 / unset stay."""
+  monkeypatch.setenv("BOGPILOT_PARAMS_DIR", str(tmp_path))
+  for saved, want in ((b"0", True), ("0", True), (b"1", False), (None, False)):
+    p = MemoryParams()
+    if saved is not None:
+      p.values["MapdV2"] = saved
+    r = lifecycle.after_defaults(p, file_root=tmp_path)
+    assert not [e for e in r.errors if e.startswith("mapd-v2")], r.errors
+    if want:
+      assert "mapd-v2:forced-on" in r.events and p.values["MapdV2"] is True
+    else:
+      assert "mapd-v2:forced-on" not in r.events and p.values.get("MapdV2") == saved

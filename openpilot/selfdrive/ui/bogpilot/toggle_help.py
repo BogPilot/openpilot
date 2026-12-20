@@ -540,7 +540,7 @@ _add("CSCMapCurvature", "Map Curve Speed",
      "see them. The map's curve speed for the bend ahead joins the camera's curve speeds in one braking plan, using the same "
      "cornering limit Curve Speed Control has learned.",
      when="If the car enters tight or blind curves too fast and only brakes once it is already turning.",
-     note="Needs Use mapd v2 on (Navigation, then Maps) and maps downloaded for the area. Only ever lowers the speed, never below "
+     note="Needs maps downloaded for the area. Only ever lowers the speed, never below "
           "the normal braking limits; lead car braking and stops are not affected. On by default. "
           "Legacy Teslas only. " + _GB,
      default="On", default_param="CSCMapCurvature")
@@ -1152,13 +1152,6 @@ _add("menu.vehicle", "Vehicle Settings",
 
 
 # ---------------------------------------------------------------- Navigation > Maps (FrogPilot maps_settings.cc)
-_add("MapdV2", "Use mapd v2",
-     "Runs the newer map engine (mapd v2) for speed limits and curves from the downloaded maps. Speed limits keep working while "
-     "maps download, because downloads no longer pause the map engine. On by default; Off runs the older engine (mapd v1).",
-     when="Leave on for map curve speeds (Gas / Brake, then Map Curve Speed). Turn off only to compare with the older engine.",
-     note="The same downloaded maps work with both engines. Takes effect within a few seconds; nothing is downloaded again. "
-          "mapd is MIT licensed (Jacob Pfeifer); map data (c) OpenStreetMap contributors.",
-     default="On", default_param="MapdV2")
 _add("PreferredSchedule", "Automatically Update Maps",
      "How often the downloaded maps refresh from OpenStreetMap (OSM) with the latest speed limit information. Weekly updates run "
      "every Sunday and monthly updates run on the 1st. Manually never updates by itself.",

@@ -58,7 +58,6 @@ AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
 MAP_TOGGLE = "CSCMapCurvature"
-MAP_ENGINE = "MapdV2"
 
 
 def _service_ok(sm, name) -> bool:
@@ -136,7 +135,7 @@ class Ap1CurveSpeed:
 
   def _map_on(self) -> bool:
     try:
-      return bool(self.store.toggle_bool(MAP_TOGGLE)) and bool(self.store.get_bool(MAP_ENGINE))
+      return bool(self.store.toggle_bool(MAP_TOGGLE))   # mapd v2 is the only map engine (no Use mapd v2 toggle)
     except Exception:
       return False
 

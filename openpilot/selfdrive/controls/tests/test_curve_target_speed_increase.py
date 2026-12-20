@@ -121,7 +121,7 @@ def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged(
 
 
 def test_curve_off_or_map_off_unchanged_by_the_increase():
-  for vals in ({"map_curve": False}, {"engine": False}, {"csc": False}):
+  for vals in ({"map_curve": False}, {"csc": False}):   # a saved MapdV2 = 0 no longer turns map curves off
     for percent in (0, 20):
       c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store(**vals))
       c.map_scale = P.curve_target_speed_scale(percent)

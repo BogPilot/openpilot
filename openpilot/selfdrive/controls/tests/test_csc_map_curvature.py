@@ -59,7 +59,7 @@ def test_toggle_defaults_on_with_mapd_v2():
 
 
 def test_toggle_off_never_reads_mapd_and_output_is_unchanged():
-  for vals in ({"map_curve": False}, {"engine": False}):
+  for vals in ({"map_curve": False},):
     tick = Tick(MapdV2Data(True, 25.0, 0, 0, 12.0))
     c, base = csc(Store(**vals), tick), csc(Store(map_curve=False, engine=False), Tick())
     for _ in range(50):
@@ -180,3 +180,14 @@ def test_closed_loop_map_cap_reaches_map_speed_before_a_curve_vision_cannot_see_
   assert min(v for _, v in out) >= CRUISING_SPEED
   base = drive(planner(store=Store(map_curve=False)), 25.0, 30.0, road(), 25.0)
   assert base[-1][1] > 24.0
+
+
+def test_saved_mapd_v2_off_is_ignored():
+  """mapd v2 is the only map engine: a MapdV2 = 0 saved by an older build no longer turns Map Curve Speed off."""
+  c_off = csc(Store(engine=False), Tick(MapdV2Data(True, 25.0, 0, 0, 12.0)))
+  c_on = csc(Store(engine=True), Tick(MapdV2Data(True, 25.0, 0, 0, 12.0)))
+  assert c_off._map_on()
+  for _ in range(50):
+    assert step(c_off) == step(c_on)
+  assert c_off.map_cap > 0.0 and c_off.map_cap == pytest.approx(c_on.map_cap)
+  assert "MapdV2" not in c_off.store.reads
