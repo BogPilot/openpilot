@@ -83,11 +83,11 @@ def _closed_loop(v, params=(), lead=False):
 # closed loop (speed falls while braking, so the AP1 jerk grows a little): measured on today's code
 CLOSED = {
   (15.0, "eco_plus", False): {"final_875": 2.0, "final_12": None, "min_final": -0.875},
-  (25.0, "eco_plus", False): {"final_875": 2.7, "final_12": None, "min_final": -0.875},
-  (15.0, "eco_plus", True): {"final_12": 2.75},
-  (25.0, "eco_plus", True): {"final_12": 3.65},
-  (15.0, "eco", False): {"final_875": 2.0, "final_12": 2.75, "min_final": -1.75},
-  (25.0, "eco", False): {"final_875": 2.7, "final_12": 3.65, "min_final": -1.75},
+  (25.0, "eco_plus", False): {"final_875": 2.5, "final_12": None, "min_final": -0.875},
+  (15.0, "eco_plus", True): {"final_12": 2.7},
+  (25.0, "eco_plus", True): {"final_12": 3.5},
+  (15.0, "eco", False): {"final_875": 2.0, "final_12": 2.7, "min_final": -1.75},
+  (25.0, "eco", False): {"final_875": 2.5, "final_12": 3.5, "min_final": -1.75},
 }
 
 

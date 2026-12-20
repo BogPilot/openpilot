@@ -24,7 +24,7 @@ CP = NS(steerRatio=15.0, wheelbase=2.96)
 
 def old_get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle, profile_limits=None,
                          throttle_cut=None, ap1_shape=False, above_set=False):
-  """get_cruise_accel as it was at b5ea2d71 (before step 5), with its constants."""
+  """get_cruise_accel as it was at b5ea2d71 (before step 5), with its constants, minus the above_set zero snap and with the 1.5 m/s^3 above-set lift-off floor."""
   max_accel = ACCEL_MAX if e2e else np.interp(v_ego, [0., 10.0, 25., 40.], [1.6, 1.2, 0.8, 0.6])
   if profile_limits is not None and not e2e:
     max_accel = profile_limits[1]
@@ -44,10 +44,11 @@ def old_get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, 
   if ap1_shape and not e2e:
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
   target_accel = np.clip(speed_error, min_accel, max_accel)
-  if above_set:
-    a_cruise_prev = min(a_cruise_prev, 0.0)
+  # above_set no longer snaps a_cruise_prev to 0 (smooth tap-down ramp); while a positive accel is carried above the set
+  # speed it lifts off at no less than ABOVE_SET_LIFTOFF_JERK (1.5), same as get_cruise_accel / record_cruise_limits
   j_cruise = np.interp(v_ego, [0., 10.0, 25., 40.], [1.6, 1.2, 0.8, 0.6]) * j_scale
-  return float(np.clip(target_accel, a_cruise_prev - j_cruise * dt, a_cruise_prev + j_cruise * dt)), (min_accel, max_accel)
+  j_down = max(j_cruise, 1.5) if (above_set and a_cruise_prev > 0.0) else j_cruise
+  return float(np.clip(target_accel, a_cruise_prev - j_down * dt, a_cruise_prev + j_cruise * dt)), (min_accel, max_accel)
 
 
 GRID = list(itertools.product(
@@ -124,3 +125,28 @@ def test_record_winner_is_consistent_with_the_limits(e2e, v, angle, allow, profi
     assert a_out == pytest.approx(c["jerk_high"])
   else:
     assert winner == "speed_error" and a_out == pytest.approx(c["speed_error"])
+
+
+def test_above_set_liftoff_floor_while_positive_and_normal_jerk_once_not_positive():
+  assert lp.ABOVE_SET_LIFTOFF_JERK == 1.5
+  dt = 0.05
+  for v in (2.0, 12.0, 31.0):
+    for shape in (False, True):
+      j_cruise = float(np.interp(v, [0., 10.0, 25., 40.], [1.6, 1.2, 0.8, 0.6])) * (AP1_CRUISE_J_SCALE if shape else 1.0)
+      j_lift = max(j_cruise, 1.5)
+      # above the set, carrying +0.3: one lift-off step of j_lift * dt (the target is well below, v_cruise 1.0)
+      a = lp.get_cruise_accel(False, 1.0, v, 0.3, 0.0, CP, dt, -0.4, True, None, None, ap1_shape=shape, above_set=True)
+      assert a == pytest.approx(0.3 - j_lift * dt)
+      rec = StageRecord("accel_limits", ACCEL_LIMITS, ACCEL_LIMITS_EXTRA)
+      lp.record_cruise_limits(rec, a, False, 1.0, v, 0.3, 0.0, CP, dt, -0.4, True, None, None, ap1_shape=shape, above_set=True)
+      assert rec.contributors["jerk_low"] == pytest.approx(0.3 - j_lift * dt)
+      # above the set, but the carried accel is already <= 0: the normal cruise jerk
+      for prev in (0.0, -0.2):
+        a = lp.get_cruise_accel(False, 1.0, v, prev, 0.0, CP, dt, -0.4, True, None, None, ap1_shape=shape, above_set=True)
+        assert a == pytest.approx(prev - j_cruise * dt)
+        rec = StageRecord("accel_limits", ACCEL_LIMITS, ACCEL_LIMITS_EXTRA)
+        lp.record_cruise_limits(rec, a, False, 1.0, v, prev, 0.0, CP, dt, -0.4, True, None, None, ap1_shape=shape, above_set=True)
+        assert rec.contributors["jerk_low"] == pytest.approx(prev - j_cruise * dt)
+      # not above the set: the normal cruise jerk, even from a positive carried accel
+      a = lp.get_cruise_accel(False, 1.0, v, 0.3, 0.0, CP, dt, -0.4, True, None, None, ap1_shape=shape, above_set=False)
+      assert a == pytest.approx(0.3 - j_cruise * dt)
