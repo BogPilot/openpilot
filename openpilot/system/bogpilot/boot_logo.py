@@ -37,10 +37,10 @@ from typing import Callable
 
 log = logging.getLogger("boot_logo")
 
-BOOT_LOGO_SHA256 = "9077efdd277bfdd0ca59501fd8a73de3b090b864a8133d27d7a2be12d52892d6"
+BOOT_LOGO_SHA256 = "9681e22c8e05ac6645546f4c9699948a8386c5698f0c414ce8b8d6e2130366b7"
 STOCK_BG_SHA256 = "420c4402fb2a6efa5e4ec3fed5b8fff14e1d22ab43d2393ba7cffb42ff35fa18"
 # AGNOS 19.x magic.py shows /usr/comma/bg.png (2160x1080 grayscale) at boot; bg.jpg is only the old weston splash.
-BOOT_BG_PNG_SHA256 = "6bd29b3c41f9da490e38d32f88b6132fd28780a4fffc44ff0ffe3063df47826a"
+BOOT_BG_PNG_SHA256 = "83b9550cf9d37feeadbc8e1836aabfd93a8d965d7663d9a332eeb91ca0422788"
 STOCK_BG_PNG_SHA256 = "a00615fa3128a693e44bafce86e651f351174cb20e4efe1dec7d9dafe606eaab"  # AGNOS 19.9 stock bg.png
 BG_PNG_TARGET = Path("/usr/comma/bg.png")
 DEFAULT_TARGET = Path("/usr/comma/bg.jpg")
