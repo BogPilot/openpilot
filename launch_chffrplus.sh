@@ -57,6 +57,10 @@ function agnos_init {
   # set success flag for current boot slot
   sudo abctl --set_success
 
+  # udev does this, but sometimes we startup faster
+  sudo chgrp audio /dev/snd/*C*
+  sudo chmod 660 /dev/snd/*C*
+
   # Check if AGNOS update is required
   if [ "$(< /VERSION)" != "$AGNOS_VERSION" ]; then
     AGNOS_PY="$DIR/openpilot/common/hardware/comma/agnos.py"
