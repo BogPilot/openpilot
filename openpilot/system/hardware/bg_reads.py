@@ -34,7 +34,7 @@ THERMAL_STALE_S = 10.0
 # Once stale, fail hot after this much more time even if the last reading was cool.
 THERMAL_FAIL_HOT_S = 60.0
 # What stale temperatures do beyond the fan, read once when hardwared starts (stale_thermal_policy). None, the default, picks
-# per car: "nap" on the Tesla cars this fork drives (Pre-AP Model S, AP1 Model S and AP1 Model X: CarModel and the
+# per car: "nap" on the Tesla cars this fork drives (Pre-AP Model S, AP1 Model S and Model X, AP2 / AP2.5 Model S and Model X: CarModel and the
 # CarParamsPersistent fingerprint card writes, every one that is set naming one of NAP_FINGERPRINTS), "strict" on every other
 # car and while the car is not known yet (first boot, MOCK, a read error). Setting "nap" or "strict" here overrides that for
 # every car:
@@ -346,7 +346,7 @@ class StaleEntryGate:
 
 
 def stale_thermal_policy(params=None) -> str:
-  """STALE_THERMAL_POLICY if set ("strict" if it is not a known policy), else per car from params: "nap" on Pre-AP and AP1
+  """STALE_THERMAL_POLICY if set ("strict" if it is not a known policy), else per car from params: "nap" on Pre-AP, AP1 and AP2
   (NAP_FINGERPRINTS), "strict" on any other car and while the car is unknown (no params, no CarModel / persistent
   fingerprint, or any read error)."""
   if STALE_THERMAL_POLICY is not None:
@@ -361,8 +361,8 @@ def stale_thermal_policy(params=None) -> str:
 
 
 PREAP_FINGERPRINT = "TESLA_PREAP_MODELS"
-# Cars that get the "nap" stale rule by default: Pre-AP Model S, AP1 Model S, AP1 Model X (opendbc tesla_ap1 CAR names).
-NAP_FINGERPRINTS = frozenset((PREAP_FINGERPRINT, "TESLA_AP1_MODELS", "TESLA_AP1_MODELX"))
+# Cars that get the "nap" stale rule by default: Pre-AP Model S, AP1 Model S and X, AP2 / AP2.5 Model S and X (opendbc tesla_ap1 CAR names).
+NAP_FINGERPRINTS = frozenset((PREAP_FINGERPRINT, "TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"))
 
 
 def _car_model(params) -> str | None:
