@@ -20,6 +20,10 @@
 #define TESLA_FLAG_PREAP_PEDAL 64U
 #define TESLA_FLAG_PREAP_RADAR_BEHIND_NOSECONE 128U  // NAP TeslaSafetyFlags; only applied with flag 256
 #define TESLA_FLAG_PREAP_RADAR_EMULATION 256U         // NAP TeslaSafetyFlags on SafetyModel.tesla
+// Pre-AP Tinkla Buddy instrument-cluster display frames on chassis bus 0 (preap/buddy_hud.py). Default off: without this bit
+// none of the Buddy display addresses below is in the TX allow-list. With it, bus 0 TX is allowed for the display-only frames
+// 0x399, 0x389, 0x239, 0x309, 0x3A9, 0x329, 0x369, 0x349 and 0x659, checked by tesla_preap_buddy_tx_ok. Never 0x2B9 or 0x3E9.
+#define TESLA_FLAG_PREAP_TINKLA_BUDDY 8192U
 
 static bool tesla_preap = false;
 static bool tesla_preap_pedal = false;
@@ -40,6 +44,7 @@ static int tesla_preap_pedal_wrong_counters = 0;
 // Bosch radar GTW. tesla_preap_radar_emulation is set only when this is the Pre-AP mode and flag 256 is set.
 // Flag 128 without 256 is a no-op (position stays 0, no can_send). epas_type is 0 until a 0x560 record 0 sets it (NAP inits it to 0).
 static bool tesla_preap_radar_emulation = false;
+static bool tesla_preap_tinkla_buddy = false;
 static int tesla_preap_radar_position = 0;
 static int tesla_preap_radar_epas_type = 0;
 // Donor-VIN config from the host (0x560, never on the car). NAP tesla_preap.h:124-130,199-228 @ opendbc 5dbe36d37
@@ -336,6 +341,42 @@ static bool tesla_preap_radar_f190_tx_ok(const CANPacket_t *msg) {
   return ok;
 }
 
+// Tinkla Buddy display frames (bus 0). Display-only checks, applied only when the Buddy bit is set (otherwise the addresses
+// are not in the TX allow-list at all):
+//  - 0x399 DAS_status: an active DAS_autopilotState (3, 4 or 5) needs controls_allowed.
+//  - 0x659 Tinkla fake DAS frame: speed_control_enabled (byte 0 bit 7) or an active op_status (3, 4 or 5) needs
+//    controls_allowed; the steering field (bytes 6-7) must be angle 0 with steer enable 0 (0x4000), and the pedal bit
+//    (byte 5 bit 5) must be 0.
+//  - 0x389, 0x239, 0x309, 0x3A9, 0x329, 0x369, 0x349 carry no actuation bits: allowed as display frames.
+static bool tesla_preap_buddy_addr(int addr) {
+  return (addr == 0x399) || (addr == 0x389) || (addr == 0x239) || (addr == 0x309) || (addr == 0x3A9) ||
+         (addr == 0x329) || (addr == 0x369) || (addr == 0x349) || (addr == 0x659);
+}
+
+static bool tesla_preap_buddy_tx_ok(const CANPacket_t *msg) {
+  bool ok = tesla_preap_tinkla_buddy && (msg->bus == 0U) && (GET_LEN(msg) == 8U);
+  const int addr = msg->addr;
+  if (ok && (addr == 0x399)) {
+    const uint8_t op_status = msg->data[0] & 0x0FU;
+    if ((op_status >= 3U) && (op_status <= 5U) && !controls_allowed) {
+      ok = false;
+    }
+  }
+  if (ok && (addr == 0x659)) {
+    const uint8_t op_status = msg->data[0] & 0x0FU;
+    const bool speed_control = (msg->data[0] & 0x80U) != 0U;
+    const uint32_t steer_field = ((uint32_t)msg->data[7] << 8U) | (uint32_t)msg->data[6];
+    const bool pedal_bit = (msg->data[5] & 0x20U) != 0U;
+    if ((speed_control || ((op_status >= 3U) && (op_status <= 5U))) && !controls_allowed) {
+      ok = false;
+    }
+    if ((steer_field != 0x4000U) || pedal_bit) {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
 static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
   bool violation = false;
   const int addr = msg->addr;
@@ -447,6 +488,10 @@ static bool tesla_preap_tx_hook(const CANPacket_t *msg) {
     }
   }
 
+  if (tesla_preap_buddy_addr(addr) && !tesla_preap_buddy_tx_ok(msg)) {
+    violation = true;
+  }
+
   return !violation;
 }
 
@@ -454,6 +499,7 @@ static safety_config tesla_preap_init_config(uint16_t param) {
   tesla_preap_pedal = GET_FLAG(param, TESLA_FLAG_PREAP_PEDAL);
   // Radar GTW only when flag 256 is set. Flag 128 without 256 is a no-op.
   tesla_preap_radar_emulation = GET_FLAG(param, TESLA_FLAG_PREAP_RADAR_EMULATION);
+  tesla_preap_tinkla_buddy = GET_FLAG(param, TESLA_FLAG_PREAP_TINKLA_BUDDY);
   // Initial value only: the gateway stays closed until 0x560 record 0 arrives, which sets the position from the host's Radar
   // Donor Type, so flag 128 no longer picks the position the radar sees.
   tesla_preap_radar_position = (tesla_preap_radar_emulation && GET_FLAG(param, TESLA_FLAG_PREAP_RADAR_BEHIND_NOSECONE)) ? 1 : 0;
@@ -491,6 +537,25 @@ static safety_config tesla_preap_init_config(uint16_t param) {
     {0x560, 0, 8, .check_relay = false},  // donor config host->panda: the tx hook consumes it and returns false, never on the car
     {0x641, 1, 8, .check_relay = false},  // radar UDS, F190 read allow-list only, disengaged only
   };
+  // Tinkla Buddy display frames, bus 0 only, only with TESLA_FLAG_PREAP_TINKLA_BUDDY (display-only checks in the tx hook).
+  static const CanMsg TESLA_PREAP_BUDDY_TX_MSGS[] = {
+    {0x488, 0, 4, .check_relay = false},  // DAS_steeringControl
+    {0x214, 0, 3, .check_relay = false},  // EPB_epasControl
+    {0x45, 0, 8, .check_relay = false},   // STW_ACTN_RQ (cancel only)
+    {0x551, 0, 6, .check_relay = false},  // Comma Pedal GAS_COMMAND, pedal on bus 0
+    {0x551, 2, 6, .check_relay = false},  // Comma Pedal GAS_COMMAND, pedal on bus 2
+    {0x560, 0, 8, .check_relay = false},  // donor config host->panda: the tx hook consumes it and returns false, never on the car
+    {0x641, 1, 8, .check_relay = false},  // radar UDS, F190 read allow-list only, disengaged only
+    {0x399, 0, 8, .check_relay = false},  // DAS_status (Buddy display)
+    {0x389, 0, 8, .check_relay = false},  // DAS_status2 (Buddy display)
+    {0x239, 0, 8, .check_relay = false},  // DAS_lanes (Buddy display)
+    {0x309, 0, 8, .check_relay = false},  // DAS_object (Buddy display)
+    {0x3A9, 0, 8, .check_relay = false},  // DAS_telemetry (Buddy display)
+    {0x329, 0, 8, .check_relay = false},  // DAS_warningMatrix0 (Buddy display)
+    {0x369, 0, 8, .check_relay = false},  // DAS_warningMatrix1 (Buddy display)
+    {0x349, 0, 8, .check_relay = false},  // DAS_warningMatrix3 (Buddy display)
+    {0x659, 0, 8, .check_relay = false},  // Tinkla fake DAS frame (Buddy display)
+  };
 
   safety_config ret;
   if (tesla_preap_pedal) {
@@ -506,7 +571,8 @@ static safety_config tesla_preap_init_config(uint16_t param) {
       {.msg = {{0x552, 0, 6, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},
                {0x552, 2, 6, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},        // GAS_SENSOR
     };
-    ret = BUILD_SAFETY_CFG(tesla_preap_rx_checks_pedal, TESLA_PREAP_TX_MSGS);
+    ret = tesla_preap_tinkla_buddy ? BUILD_SAFETY_CFG(tesla_preap_rx_checks_pedal, TESLA_PREAP_BUDDY_TX_MSGS) :
+                                             BUILD_SAFETY_CFG(tesla_preap_rx_checks_pedal, TESLA_PREAP_TX_MSGS);
   } else {
     static RxCheck tesla_preap_rx_checks[] = {
       {.msg = {{0x370, 0, 8, 25U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // EPAS_sysStatus
@@ -518,7 +584,8 @@ static safety_config tesla_preap_init_config(uint16_t param) {
       {.msg = {{0x45, 0, 8, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},    // STW_ACTN_RQ
       {.msg = {{0x155, 0, 8, 50U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // ESP_B
     };
-    ret = BUILD_SAFETY_CFG(tesla_preap_rx_checks, TESLA_PREAP_TX_MSGS);
+    ret = tesla_preap_tinkla_buddy ? BUILD_SAFETY_CFG(tesla_preap_rx_checks, TESLA_PREAP_BUDDY_TX_MSGS) :
+                                             BUILD_SAFETY_CFG(tesla_preap_rx_checks, TESLA_PREAP_TX_MSGS);
   }
   ret.disable_forwarding = true;  // no harness relay on Pre-AP: nothing is ever forwarded
   return ret;

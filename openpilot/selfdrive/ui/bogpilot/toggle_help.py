@@ -299,6 +299,14 @@ _add("TeslaRadarUpsideDown", "Pre-AP: Flip Radar",
      note="Pre-AP only, shown while Bosch Radar is on. Takes effect the next time the car starts. "
           + _OFFROAD,
      default="Off")
+_add("EnableTinklaBuddy", "Pre-AP: Tinkla Buddy Instrument Cluster",
+     "For a Pre-AP Model S with an MCU1 screen and a Tinkla Buddy. When on, BogPilot sends the Autopilot display messages "
+     "(driving state, set speed, speed limit, lane path and lead cars) on the chassis bus, so the Tinkla Buddy can draw them "
+     "on the instrument cluster. The messages are display only: they never steer, accelerate or brake, and the panda only lets "
+     "them through while this setting is on.",
+     when="Only on a Pre-AP car that has a Tinkla Buddy installed.",
+     note="Pre-AP only. Off by default. Takes effect the next time the car starts.",
+     default="Off")
 _add("TeslaRadarOffset", "Pre-AP: Radar Offset",
      "Shifts every radar track sideways by this many meters to correct a radar that is not mounted in the middle of the car. "
      "Positive moves tracks to the left, negative to the right. 0.00 (the default) changes nothing.",

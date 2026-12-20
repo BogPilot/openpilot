@@ -155,6 +155,9 @@ class TeslaAp1SafetyFlags(IntFlag):
   # (opendbc cc39c7fa values.py FLAG_RADAR_BEHIND_NOSECONE / FLAG_RADAR_EMULATION).
   PREAP_RADAR_BEHIND_NOSECONE = 128
   PREAP_RADAR_EMULATION = 256
+  # Pre-AP Tinkla Buddy display frames on chassis bus 0 (tesla_preap.h TESLA_FLAG_PREAP_TINKLA_BUDDY). Pre-AP only, set at car
+  # start only while the Pre-AP Tinkla Buddy toggle (/data/params_bogpilot/EnableTinklaBuddy) is on. Default off.
+  PREAP_TINKLA_BUDDY = 8192
   # Auto Height, Park (car/tesla_ap1/ride_height.py, tesla_ap1.h; was Lower on Park): AP1 only, set at car start while it is on.
   AP1_RIDE_HEIGHT = 1024
   # Auto Height, Drive at standstill: AP1 only, set while Auto Height is on with a Drive height (not None), once the panda has the rule.

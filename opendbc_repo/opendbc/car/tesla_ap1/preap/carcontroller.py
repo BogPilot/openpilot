@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from opendbc.can import CANPacker
 from opendbc.car import Bus
+from opendbc.car.can_definitions import CanData
 from opendbc.car.carlog import carlog
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.tesla_ap1.actuator_plan import apply_std_steer_angle_limits
@@ -36,6 +37,9 @@ from opendbc.car.tesla_ap1.preap.pedal_can import PedalCommandCounter
 from opendbc.car.tesla_ap1.preap.radar_donor import RadarDonorStream
 from opendbc.car.tesla_ap1.safety_flags import FLAG_TESLA_PREAP_RADAR_EMULATION
 from opendbc.car.tesla_ap1.preap.stock_cc_spoofer import StockCCSpoofer
+from opendbc.car.tesla_ap1.hso import ap1_steering_pressed
+from opendbc.car.tesla_ap1.preap.buddy_hud import BuddyHud, BuddyInputs, tinkla_buddy_enabled
+from opendbc.car.tesla_ap1.safety_flags import FLAG_TESLA_PREAP_TINKLA_BUDDY
 
 
 class PreApCarController(CarControllerBase):
@@ -66,6 +70,14 @@ class PreApCarController(CarControllerBase):
     configs = list(getattr(CP, "safetyConfigs", None) or [])
     safety_param = int(configs[-1].safetyParam) if configs else 0
     radar_on = bool(safety_param & FLAG_TESLA_PREAP_RADAR_EMULATION)
+    # Tinkla Buddy display frames (buddy_hud.py). Only when the toggle was on at car start AND the panda was set with the
+    # Buddy safety bit, so the frames are never built for a panda that would refuse them. card sets the providers.
+    self.buddy = None
+    if tinkla_buddy_enabled(CP.carFingerprint) and (safety_param & FLAG_TESLA_PREAP_TINKLA_BUDDY):
+      self.buddy = BuddyHud()
+    self.buddy_model_provider = None    # latest modelV2 or None
+    self.buddy_radar_provider = None    # latest radarState or None
+    self.buddy_engageable = True        # selfdriveState.engageable
     self.radar_donor = RadarDonorStream(radar_on, get_str(PreApParamKeys.RADAR_DONOR_VIN) if radar_on else "",
                                         radar_donor_type() if radar_on else 0,
                                         radar_epas_type() if radar_on else 0)
@@ -135,6 +147,71 @@ class PreApCarController(CarControllerBase):
         set_stage(STAGE_IDLE)   # disarmed (Cancel / timeout / screen closed) or the pedal went quiet: no progress to show
     return detected
 
+  def buddy_frames(self, CC, CS, lat_active):
+    try:
+      from opendbc.car import structs
+      hud = CC.hudControl
+      cs = CS.out
+      model = None
+      if self.buddy_model_provider is not None:
+        try:
+          model = self.buddy_model_provider()
+        except Exception:
+          self.buddy_model_provider = None
+      leads = None
+      if self.buddy_radar_provider is not None:
+        try:
+          leads = self.buddy_radar_provider()
+        except Exception:
+          self.buddy_radar_provider = None
+      lane_width = 3.0
+      if model is not None:
+        try:
+          lines = model.laneLines
+          probs = list(model.laneLineProbs)
+          if len(lines) > 2 and len(probs) > 2 and probs[1] > 0.45 and probs[2] > 0.45:
+            w = float(lines[2].y[0]) - float(lines[1].y[0])
+            if 2.0 <= w <= 7.0:
+              lane_width = w
+        except Exception:
+          lane_width = 3.0
+      bp = getattr(cs, "bogpilot", None)
+      long_on = bool(self.CP.openpilotLongitudinalControl)
+      b = BuddyInputs(
+        enabled=bool(CC.enabled),
+        engageable=bool(self.buddy_engageable),
+        long_active=bool(CC.longActive) and long_on,
+        long_override=bool(CC.longActive) and bool(getattr(cs, "gasPressed", False)),
+        lat_active=bool(lat_active),
+        fcw=hud.visualAlert == structs.CarControl.HUDControl.VisualAlert.fcw,
+        steer_required=hud.visualAlert == structs.CarControl.HUDControl.VisualAlert.steerRequired,
+        audible=hud.audibleAlert != structs.CarControl.HUDControl.AudibleAlert.none,
+        human_steering=ap1_steering_pressed(getattr(CS, "hands_on_level", 0)),
+        left_lane_depart=bool(hud.leftLaneDepart),
+        right_lane_depart=bool(hud.rightLaneDepart),
+        left_blinker=bool(CC.leftBlinker),
+        right_blinker=bool(CC.rightBlinker),
+        left_blindspot=bool(getattr(cs, "leftBlindspot", False)),
+        right_blindspot=bool(getattr(cs, "rightBlindspot", False)),
+        in_drive=cs.gearShifter == structs.CarState.GearShifter.drive,
+        v_ego_ms=float(cs.vEgo),
+        cruise_speed_ms=float(cs.cruiseState.speed),
+        set_speed_ms=float(hud.setSpeed),
+        speed_limit_ms=float(getattr(bp, "dashboardSpeedLimit", 0.0) or 0.0),
+        metric=getattr(CS, "preap_speed_units", None) == "KPH",
+        curvature=float(CC.actuators.curvature),
+        lane_width=lane_width,
+        model_v2=model,
+        leads=leads,
+        adaptive_cruise=long_on,
+        pcc_available=long_on and bool(getattr(CS, "preap_pedal_detected", False)),
+      )
+      return [CanData(addr, dat, bus) for addr, dat, bus in self.buddy.update(b)]
+    except Exception:
+      carlog.exception("preap tinkla buddy frames disabled")
+      self.buddy = None
+      return []
+
   def update(self, CC, CS, now_nanos):
     actuators = CC.actuators
     can_sends = []
@@ -185,6 +262,11 @@ class PreApCarController(CarControllerBase):
     can_sends.extend(self.radar_donor.update(
       self.frame, bool(CC.enabled), bool(CC.latActive), link=getattr(CS, "preap_link", None),
       fsm_engaged=int(getattr(CS, "preap_fsm_mode", 0)) in ENGAGED_MODES))
+
+    # Tinkla Buddy display frames. Display only, added after every control frame. A failure turns them off for the rest of
+    # the drive and never touches the steering, pedal or spoof frames already built.
+    if self.buddy is not None:
+      can_sends.extend(self.buddy_frames(CC, CS, lat_active))
 
     new_actuators = actuators.as_builder()
     new_actuators.steeringAngleDeg = float(self.apply_angle_last)

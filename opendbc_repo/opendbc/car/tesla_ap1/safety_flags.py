@@ -88,15 +88,20 @@ FLAG_TESLA_PREAP = int(TeslaAp1SafetyFlags.PREAP)
 FLAG_TESLA_PREAP_PEDAL = int(TeslaAp1SafetyFlags.PREAP_PEDAL)
 FLAG_TESLA_PREAP_RADAR_BEHIND_NOSECONE = int(TeslaAp1SafetyFlags.PREAP_RADAR_BEHIND_NOSECONE)
 FLAG_TESLA_PREAP_RADAR_EMULATION = int(TeslaAp1SafetyFlags.PREAP_RADAR_EMULATION)
+FLAG_TESLA_PREAP_TINKLA_BUDDY = int(TeslaAp1SafetyFlags.PREAP_TINKLA_BUDDY)
 
 
-def flags_for_preap(pedal: bool, radar: bool = False, behind_nosecone: bool = False) -> int:
+def flags_for_preap(pedal: bool, radar: bool = False, behind_nosecone: bool = False, tinkla_buddy: bool = False) -> int:
   """Safety param for the Pre-AP Model S (SAFETY_TESLA + PREAP, never with the AP1 bit).
 
   pedal = Comma Pedal longitudinal. radar / behind_nosecone set flags 256 and 128
   (128 only when both are on). Defaults keep the param identical to PREAP / PREAP|PEDAL.
+  tinkla_buddy adds PREAP_TINKLA_BUDDY (8192), which lets the panda pass the Tinkla Buddy display frames on bus 0
+  (preap/buddy_hud.py). Default False keeps every param identical to before.
   """
   flags = FLAG_TESLA_PREAP
+  if tinkla_buddy:
+    flags |= FLAG_TESLA_PREAP_TINKLA_BUDDY
   if pedal:
     flags |= FLAG_TESLA_PREAP_PEDAL
   if radar:
