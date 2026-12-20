@@ -17,6 +17,7 @@ from jeepney.low_level import MessageType
 from jeepney.wrappers import Properties
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.system.ui.lib.wifi_boot_check import MISSING_MESSAGE, WifiBootCheck
 from openpilot.system.ui.lib.networkmanager import (NM, NM_WIRELESS_IFACE, NM_802_11_AP_SEC_PAIR_WEP40,
                                                     NM_802_11_AP_SEC_PAIR_WEP104, NM_802_11_AP_SEC_GROUP_WEP40,
                                                     NM_802_11_AP_SEC_GROUP_WEP104, NM_802_11_AP_SEC_KEY_MGMT_PSK,
@@ -174,6 +175,7 @@ class WifiManager:
 
     # Store wifi device path
     self._wifi_device: str | None = None
+    self._boot_check: WifiBootCheck | None = None
 
     # State
     self._connections: dict[str, str] = {}  # ssid -> connection path, updated via NM signals
@@ -518,12 +520,26 @@ class WifiManager:
       time.sleep(1 / 2.)
 
   def _wait_for_wifi_device(self):
+    boot_check = WifiBootCheck()
+    self._boot_check = boot_check
     while not self._exit:
       device_path = self._get_adapter(NM_DEVICE_TYPE_WIFI)
       if device_path is not None:
         self._wifi_device = device_path
+        boot_check.on_found()
         break
+      boot_check.on_missing()
       time.sleep(1)
+
+  @property
+  def wifi_hardware_missing(self) -> bool:
+    """True when no Wi-Fi device showed up on this boot (comma hardware only); see wifi_boot_check."""
+    boot_check = self._boot_check
+    return boot_check is not None and boot_check.missing and self._wifi_device is None
+
+  @property
+  def wifi_hardware_missing_message(self) -> str:
+    return MISSING_MESSAGE
 
   def _get_adapter(self, adapter_type: int) -> str | None:
     # Return the first NetworkManager device path matching adapter_type

@@ -294,7 +294,10 @@ class WifiManagerUI(Widget):
 
   def _render(self, rect: rl.Rectangle):
     if not self._networks:
-      gui_label(rect, tr("Scanning Wi-Fi networks..."), 72, alignment=TextAlignment.CENTER)
+      if self._wifi_manager.wifi_hardware_missing:
+        self._draw_centered_lines(rect, tr(self._wifi_manager.wifi_hardware_missing_message))
+      else:
+        gui_label(rect, tr("Scanning Wi-Fi networks..."), 72, alignment=TextAlignment.CENTER)
       return
 
     if self.state == UIState.NEEDS_AUTH and self._state_network:
@@ -325,6 +328,18 @@ class WifiManagerUI(Widget):
       self.forget_network(network)
     elif result == DialogResult.CANCEL:
       self.state = UIState.IDLE
+
+  def _draw_centered_lines(self, rect: rl.Rectangle, text: str):
+    from openpilot.system.ui.lib.application import FontWeight
+    from openpilot.system.ui.lib.wrap_text import wrap_text
+    font_size = 60
+    font = gui_app.font(FontWeight.NORMAL)
+    lines = wrap_text(font, text, font_size, rect.width - 80)
+    line_height = font_size * 1.3
+    y = rect.y + (rect.height - line_height * len(lines)) / 2
+    for line in lines:
+      gui_label(rl.Rectangle(rect.x + 40, y, rect.width - 80, line_height), line, font_size, alignment=TextAlignment.CENTER)
+      y += line_height
 
   def _draw_network_list(self, rect: rl.Rectangle):
     content_rect = rl.Rectangle(rect.x, rect.y, rect.width, len(self._networks) * ITEM_HEIGHT)
