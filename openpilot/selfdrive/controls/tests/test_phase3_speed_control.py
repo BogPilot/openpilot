@@ -183,7 +183,7 @@ class TestAp1Stalk(unittest.TestCase):
     already slower than the latch."""
     ctl, sm = make(), Sm()
     self.engage(ctl, sm, 20.0, 45 * MPH, rwd=True)               # set 50
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 46 * MPH, places=3)   # first tap: 44.7 mph -> 45, +1
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 51 * MPH, places=3)   # first up tap: the set 50 + 1
     run(ctl, sm, 10.0, 20.0)
     self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 35 * MPH, places=3)    # later deep down, car slowed to 40: previous 5 below 40
     run(ctl, sm, 10.0, 18.0)
@@ -217,7 +217,7 @@ class TestAp1Stalk(unittest.TestCase):
     ctl3, sm3 = make(), Sm()
     self.engage(ctl3, sm3, 20.0, 45 * MPH, rwd=True)
     run(ctl3, sm3, 10.0, 20.0, up=True, spd=16, n=int(0.45 / DT) + 2)
-    self.assertAlmostEqual(ctl3.holdoff.tip_ms, 46 * MPH, places=3)  # moving: the same hold is one first tap, travel 45 +1, no repeat
+    self.assertAlmostEqual(ctl3.holdoff.tip_ms, 51 * MPH, places=3)  # moving: the same hold is one first up tap, the set 50 +1, no repeat
     self.assertGreater(out, 0)
 
   def test_disengage_clears_and_cap(self):
@@ -844,12 +844,12 @@ class TestMaxSetSpeedGasOverride(unittest.TestCase):
     self._engage(ctl, sm, 45 * MPH, 45, v_set, rwd=True)
     run(ctl, sm, v_set, 45 * MPH, limit=45 * MPH, up=True, spd=16)
     tipped = run(ctl, sm, v_set, 45 * MPH, limit=45 * MPH)
-    self.assertAlmostEqual(tipped, 46 * MPH, places=3)   # the light up tap latched the travel speed +1 (was +1 from the set 50)
+    self.assertAlmostEqual(tipped, 51 * MPH, places=3)   # the first light up tap: the set 50 + 1
     out = [run(ctl, sm, v_set, 45 * MPH, limit=35 * MPH) for _ in range(int(3.0 / DT))]
-    self.assertAlmostEqual(out[-1], 46 * MPH, places=3)
+    self.assertAlmostEqual(out[-1], 51 * MPH, places=3)
     for long_active_on_gas in (False, True):
       after = self._gas_then_release(ctl, sm, v_set, 35, 55, long_active_on_gas)
-      self.assertAlmostEqual(after[-1], 46 * MPH, places=3)
+      self.assertAlmostEqual(after[-1], 51 * MPH, places=3)
 
 
 class TestEngageSetWithSlcOff(unittest.TestCase):
