@@ -408,7 +408,16 @@ def reset_for_stock(state, prev_desire=None):
   state_pairs) and the one packed host buffer (packed_input), and the desire
   edge. `state` is the ModelState, or a modeld_v2 native bundle's adapter,
   which keeps the same layout."""
-  return reset_queues([state.input_queues[name] for name in state.state_pairs], (state.packed_input,), prev_desire)
+  # openpilot 1.0's ModelState.run swaps input_queues[name] and outputs[next_name] every frame, so after an odd
+  # number of frames the live state is in the output buffer: zero both sides of each pair. Where the two names are
+  # the same buffer (0.11.2 aliases the output onto the input), it is zeroed once.
+  queues, seen = [], set()
+  for name, next_name in state.state_pairs.items():
+    for queue in (state.input_queues.get(name), getattr(state, 'outputs', {}).get(next_name)):
+      if queue is not None and id(queue) not in seen:
+        seen.add(id(queue))
+        queues.append(queue)
+  return reset_queues(queues, (state.packed_input,), prev_desire)
 
 
 def prepare_reset(model):

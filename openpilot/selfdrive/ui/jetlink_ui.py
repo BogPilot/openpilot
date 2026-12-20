@@ -215,7 +215,10 @@ def status_line(params) -> str:
   try:
     if not st.shown:
       return ""
-    msg = (st.progress or {}).get("msg") or ""
+    progress = st.progress or {}
+    if progress.get("code") == "index_missing":
+      return "Connect to Wi-Fi once to fetch model list"
+    msg = progress.get("msg") or ""
     return f"{st.phase}: {msg}" if msg else str(st.phase)
   except Exception:
     return ""
