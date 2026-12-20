@@ -45,6 +45,14 @@ across directories). Each line names the entry that explains the change.
 - `opendbc_repo/opendbc/car/tesla_ap1/preap/detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `opendbc_repo/opendbc/car/car_helpers.py`: "Legacy Tesla CarParams cache check: no-pedal Pre-AP".
 - `openpilot/common/bogpilot_models/__init__.py`: "Comment wording".
+- `docs/bogpilot_c3x.md`: "Comment wording".
+- `docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md`: "Comment wording".
+- `opendbc_repo/opendbc/car/tesla_ap1/carcontroller.py`: "Comment wording".
+- `opendbc_repo/opendbc/car/tesla_ap1/interface.py`: "Comment wording".
+- `opendbc_repo/opendbc/car/tesla_ap1/regen_aware.py`: "Comment wording".
+- `openpilot/selfdrive/controls/lib/comfort_regen.py`: "Comment wording".
+- `openpilot/selfdrive/controls/lib/csc_platform.py`: "Comment wording".
+- `openpilot/selfdrive/controls/radard.py`: "Comment wording".
 - `tools/bogpilot/BOGPILOT_MODEL_SELECTOR.md` — model selector doc title simplified (no process wording).
 - `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `tools/bogpilot/c3_divergence_report.py`: "Branch scaffolding".
@@ -1061,6 +1069,7 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - `openpilot/common/bogpilot_models/__init__.py`: the module docstring now reads "BogPilot driving-model registry and
   selector runtime, written for openpilot 0.11.2." Only the docstring changed; the code is unchanged.
 - `launch_env.sh`: the NVMe comment says the mount follows the stock fstab line. Only the comment changed.
+- Model X and log upload wording: comments in `opendbc_repo/opendbc/car/tesla_ap1/carcontroller.py`, `opendbc_repo/opendbc/car/tesla_ap1/interface.py`, `opendbc_repo/opendbc/car/tesla_ap1/regen_aware.py`, `openpilot/selfdrive/controls/lib/comfort_regen.py`, `openpilot/selfdrive/controls/lib/csc_platform.py`, `openpilot/selfdrive/controls/radard.py` and text in `docs/bogpilot_c3x.md` and `docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md` now say the AP1 Model X has openpilot longitudinal on unless Disable openpilot Longitudinal Control is on, that there are few Model X logs so far and the Model X values stay provisional, and that the AP1 Model S is the most tested car. Only comments and docs text changed; the code is unchanged.
 
 ## BogPilot Log Upload on the comma 3
 - Platforms: comma 3.
