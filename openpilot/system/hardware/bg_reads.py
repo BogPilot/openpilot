@@ -564,3 +564,73 @@ class PowerSaveWorker:
     self.thread = threading.Thread(target=self._loop, args=(end_event,), name="hardwared-power-save", daemon=True)
     self.thread.start()
     return self.thread
+
+
+# A Params write slower than this is logged by key.
+SLOW_PARAMS_WRITE_S = 0.25
+
+
+class ParamsWriteWorker:
+  """hardwared's lock-taking Params writes, on one daemon thread, so a storage stall never holds deviceState.
+
+  Params.put(block=True) and Params.remove() take the params directory lock, and a writer holds that lock across its
+  fsync. During an ext4 journal stall one writer stuck in fsync makes every other put/remove (in every process) wait on
+  that lock: a Model X tester log showed hardwared's loop held 8 s inside the temperature offroad alert's
+  Params().remove(), deviceState stopped and selfdrived raised commIssue. Here the loop only posts the write it wants
+  and never waits, as with PowerSaveWorker: one pending write per key, the latest post for a key wins (an older one not
+  yet written is dropped), and keys are written in the order they were last posted. A write that raises is logged and
+  the thread keeps going. When hardwared stops, whatever is still pending is written once. Params reads stay on the
+  loop (lock-free).
+  """
+
+  def __init__(self, slow_s: float = SLOW_PARAMS_WRITE_S, clock: Callable[[], float] = time.monotonic):
+    self._slow_s = slow_s
+    self._clock = clock
+    self._cond = threading.Condition()
+    self._pending: dict[str, Callable[[], Any]] = {}
+    self.thread: threading.Thread | None = None
+
+  def post(self, key: str, write: Callable[[], Any]) -> None:
+    """Queue write() as the latest wanted write for key. Never blocks on Params or the disk."""
+    with self._cond:
+      self._pending.pop(key, None)
+      self._pending[key] = write
+      self._cond.notify()
+
+  @property
+  def pending(self) -> list[str]:
+    with self._cond:
+      return list(self._pending)
+
+  def run_pending(self, timeout: float | None = 0.0) -> bool:
+    """Do the oldest pending write, waiting up to timeout for one. Returns True if a write ran."""
+    with self._cond:
+      if not self._pending:
+        self._cond.wait(timeout)
+      if not self._pending:
+        return False
+      key = next(iter(self._pending))
+      write = self._pending.pop(key)
+    t0 = self._clock()
+    try:
+      write()
+    except Exception:
+      cloudlog.exception(f"hardwared params write failed: {key}")
+    dt = self._clock() - t0
+    if dt > self._slow_s:
+      cloudlog.event("hardwared slow params write", error=True, key=key, ms=round(dt * 1e3, 1))
+    return True
+
+  def flush(self) -> None:
+    while self.run_pending():
+      pass
+
+  def _loop(self, end_event: threading.Event) -> None:
+    while not end_event.is_set():
+      self.run_pending(timeout=DT_HW)
+    self.flush()
+
+  def start(self, end_event: threading.Event) -> threading.Thread:
+    self.thread = threading.Thread(target=self._loop, args=(end_event,), name="hardwared-params-writer", daemon=True)
+    self.thread.start()
+    return self.thread
