@@ -64,7 +64,7 @@ class CurveArbiter:
 
   def arbitrate(self, candidates, dt: float, reset: bool, ages=None, above_set: bool = False):
     """candidates: [(name, accel)] -> (accel, winner name, record). `reset` re-seeds the comfort state. `above_set`: the car is above
-    the set speed, so the comfort state drops any positive accel before the slew and the cut is not spread over the down slew."""
+    the set speed (accepted for the callers and the record; it no longer drops a positive comfort state before the slew)."""
     dt = float(np.clip(dt, DT_MIN, DT_MAX))
     comfort_raw = min((a for n, a in candidates if n in COMFORT_NAMES), default=None)
     comfort = comfort_raw
@@ -77,8 +77,8 @@ class CurveArbiter:
         self.comfort = comfort_raw
         bypass = True
       else:
-        if above_set:
-          self.comfort = min(self.comfort, 0.0)
+        # above_set no longer drops a positive comfort state to 0 before the slew: the comfort output slews down from its
+        # previous value at COMFORT_JERK_DOWN, so a down tap ramps through 0 instead of stepping.
         self.comfort = float(np.clip(comfort_raw, self.comfort - COMFORT_JERK_DOWN * dt, self.comfort + COMFORT_JERK_UP * dt))
       comfort = self.comfort
     if bypass and not self.bypassing:

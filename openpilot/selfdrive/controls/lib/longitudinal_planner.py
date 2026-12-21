@@ -35,6 +35,7 @@ from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle, U
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
+ABOVE_SET_LIFTOFF_JERK = 1.5   # m/s^3, lift-off floor above the set speed while a positive accel is carried (AP1 comfort DAS_jerkMin envelope)
 A_CRUISE_MIN = -1.2
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
@@ -77,13 +78,13 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
     # stock one; there is no extra floor here, so it can never be applied twice. Lead braking is untouched.
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
   target_accel = np.clip(speed_error, min_accel, max_accel)
-  if above_set:
-    # Legacy Teslas, the car is above the driver set speed (a down tap, a lower set or limit): no positive accel is carried over.
-    # The jerk limit below shapes the braking from 0; without this it also ran the old positive accel down to 0 first
-    # (about 0.35 s at 15 m/s for +0.4, longer for more). The caller decides above_set from the set speed, not a planner target.
-    a_cruise_prev = min(a_cruise_prev, 0.0)
+  # above_set (legacy Teslas, the car is above the driver set speed: a down tap, a lower set or limit) no longer snaps
+  # a_cruise_prev to 0. While a positive accel is carried, it lifts off at no less than ABOVE_SET_LIFTOFF_JERK down to 0;
+  # once a_cruise_prev is <= 0 the normal cruise jerk shapes the regen ramp. above_set is kept in the signature so callers
+  # agree.
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
-  target_accel = float(np.clip(target_accel, a_cruise_prev - j_cruise * dt, a_cruise_prev + j_cruise * dt))
+  j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if (above_set and a_cruise_prev > 0.0) else j_cruise
+  target_accel = float(np.clip(target_accel, a_cruise_prev - j_down * dt, a_cruise_prev + j_cruise * dt))
 
   return target_accel
 
