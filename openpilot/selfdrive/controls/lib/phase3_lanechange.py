@@ -67,11 +67,12 @@ def human_lane_changes_adopted(store) -> bool:
 
 
 # Human-Like Lane Changes is on without a row change on the AP1 Model S, as in 0.9.7 (HumanLaneChanges default on, read
-# with no marker: frogpilot_variables.py:1003 @04d560f3), on the AP1 Model X (same as the S), and on a Pre-AP Model S that
+# with no marker: frogpilot_variables.py:1003 @04d560f3), on the AP1 Model X (same as the S), on the AP2 / AP2.5 Model S and Model X (same as AP1, effective only with openpilot
+# longitudinal, which on AP2 needs the second panda), and on a Pre-AP Model S that
 # started with the optional Bosch radar retrofit on (TeslaRadarEnabled, default Off; preap_radar_on_at_start). Every other
 # car keeps the marker rule. read_settings still needs radar and openpilot longitudinal, so an AP1 Model X with its
 # openpilot longitudinal turned off, and a Pre-AP without the retrofit, stay off. A saved HumanLaneChanges=0 is kept.
-HUMAN_LANE_CHANGES_DEFAULT_ON_FPS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX"})
+HUMAN_LANE_CHANGES_DEFAULT_ON_FPS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"})
 
 
 PREAP_FINGERPRINT = "TESLA_PREAP_MODELS"

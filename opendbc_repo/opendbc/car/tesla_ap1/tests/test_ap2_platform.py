@@ -116,7 +116,8 @@ def test_params_lateral_only_without_second_panda():
     assert cp.openpilotLongitudinalControl is False
     assert len(cp.safetyConfigs) == 1 and cp.safetyConfigs[0].safetyParam == 8
     assert cp.steerControlType == structs.CarParams.SteerControlType.angle
-    assert cp.steerActuatorDelay == pytest.approx(0.25)
+    # Model X (AP1 and AP2 / AP2.5) 0.15 s, Model S 0.25 s
+    assert cp.steerActuatorDelay == pytest.approx(0.15 if candidate == X2 else 0.25)
     assert cp.steerLimitTimer == pytest.approx(1.0)
     assert cp.radarUnavailable is False
 
@@ -129,7 +130,8 @@ def test_params_longitudinal_with_second_panda():
     # 9 | STANDSTILL (16) = 25: standstill engage is on by default on AP2 as on AP1 when openpilot longitudinal is on.
     assert [c.safetyParam for c in cp.safetyConfigs] == [25, 521]
     assert all(str(c.safetyModel) == "tesla" for c in cp.safetyConfigs)
-    assert cp.steerActuatorDelay == pytest.approx(0.25)
+    # Model X (AP1 and AP2 / AP2.5) 0.15 s, Model S 0.25 s
+    assert cp.steerActuatorDelay == pytest.approx(0.15 if candidate == X2 else 0.25)
 
 
 def test_params_long_off_when_user_disables_it(monkeypatch):
