@@ -7,8 +7,12 @@ import time
 
 # comma 3: the internal panda is the F4 "dos" built from panda_tici (hw type 6 only)
 from panda_tici.python import Panda, PandaDFU, PandaFirmwareMismatch, PandaRefused
-from panda.python import Panda as ExternalPanda
-from panda.python.constants import FW_PATH
+try:
+  from panda.python import Panda as ExternalPanda
+  from panda.python.constants import FW_PATH
+except Exception:
+  ExternalPanda = Panda
+  FW_PATH = ""
 from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
@@ -226,7 +230,7 @@ def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow
       cloudlog.warning("no panda found")
       record_panda_firmware("Not found")
       return MISSING
-    with Panda(serial, cli=False) as p:
+    with (Panda(serial, cli=False) if serial is not None else Panda(cli=False)) as p:
       last_hw_type = getattr(p, "hw_type", None)
       record_panda_firmware(panda_firmware_text(p.get_version(), bootstub=bool(p.bootstub), up_to_date=bool(p.bootstub) or p.up_to_date()))
       if p.bootstub:
