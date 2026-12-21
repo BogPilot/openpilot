@@ -15,7 +15,7 @@ from opendbc.car.tesla_ap1.ap2_gate import ap2_powertrain_present
 from opendbc.car.tesla_ap1.interface import CarInterface
 from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
 from opendbc.car.tesla_ap1.safety_flags import dashcam_only_for_candidate, flags_for_candidate
-from opendbc.car.tesla_ap1.tests.ap1_harness import decode, make_controller, record_requests
+from opendbc.car.tesla_ap1.tests.ap1_harness import make_controller, record_requests
 from opendbc.car.tesla_ap1.tests.tinkla_modelx_data import TINKLA_AP1_MODELX, TINKLA_AP2_MODELS, TINKLA_AP2_MODELX
 from opendbc.car.tesla_ap1.values import (
   CANBUS, CAR, CarControllerParams, TeslaAp1SafetyFlags, TeslaPlatform, is_ap1_family, is_ap2, is_model_x,
@@ -162,7 +162,7 @@ def _cs():
     out=SimpleNamespace(steeringAngleDeg=1.0, vEgo=10.0, gasPressed=False, standstill=False),
     steer_warning="EAC_ERROR_IDLE", hands_on_level=0, eac_fault=False, eac_status="EAC_ACTIVE",
     acc_state=4, das_control_counters=deque([1]), msg_stw_actn_req={}, cluster_stock={},
-    stock_steer_counters=[3], stock_ap_active=False,
+    stock_steer_counters=[3], stock_ap_active=False, stock_acc_state=4, ap2_stock_counter=2, ap2_stock_age=1,
   )
 
 
@@ -189,20 +189,18 @@ def _controller(candidate, long, configs):
   return ctl
 
 
-def test_controller_sends_das_control_on_both_buses_with_second_panda():
+def test_controller_sends_das_control_on_the_powertrain_bus_only_with_second_panda():
   for candidate in (S2, X2):
     ctl = _controller(candidate, True, [9, 521])
     assert ctl.ap1_steer_ramp is not None and ctl.ap1_steer_sync is not None
     assert ctl.cluster is not None and ctl.ic_lanes is not None   # AP1 dash takeover on AP2 / AP2.5
     assert ctl.ap1_accel_smoother is not None and ctl.ap1_jerk_limit is not None
-    _reqs, can = _step(ctl)
-    das = [(f[0], f[2]) for f in can if f[0] in (0x2B9, 0x2BF)]
-    assert (0x2B9, CANBUS.chassis) in das
-    assert (0x2BF, CANBUS.powertrain) in das
-    assert all(src in (CANBUS.chassis, CANBUS.powertrain) for _a, src in das)
-    # Both copies carry the same values and the same counter.
-    by_addr = {f[0]: decode(f[0], f[1])[1] for f in can if f[0] in (0x2B9, 0x2BF)}
-    assert by_addr[0x2B9] == by_addr[0x2BF]
+    das = []
+    for _ in range(8):
+      _reqs, can = _step(ctl)
+      das += [(f[0], f[2]) for f in can if f[0] in (0x2B9, 0x2BF)]
+    # One DAS_control per 25 Hz period, on the powertrain bus only; the stock chassis copy is all zeros on AP2, so none is sent.
+    assert das == [(0x2BF, CANBUS.powertrain)] * 2
 
 
 def test_controller_without_second_panda_is_lateral_only():

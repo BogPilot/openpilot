@@ -20,6 +20,7 @@ from openpilot.selfdrive.selfdrived.events import ET, EVENT_NAME, EVENTS
 from openpilot.selfdrive.selfdrived.state import State, StateMachine
 
 PACKER = CANPacker("tesla_ap1_can")
+PT_PACKER = CANPacker("tesla_powertrain")
 DV = CANDefine("tesla_ap1_can").dv
 PT_BUS = {0x106: 8, 0x116: 6, 0x1F8: 8, 0x256: 8}
 AP_PT_BUS = {0x2BF: 8}
@@ -68,9 +69,9 @@ class Car:
     c4 = i % 16
     out = []
 
-    def add(name, bus, values, every=1):
+    def add(name, bus, values, every=1, packer=PACKER):
       if i % every == 0:
-        a, d, _ = PACKER.make_can_msg(name, bus, values)
+        a, d, _ = packer.make_can_msg(name, bus, values)
         out.append((a, d, bus))
     b0, b2 = CANBUS.chassis, CANBUS.autopilot_chassis
     add("ESP_B", b0, {"ESP_vehicleSpeed": self.speed_kph}, 2)
@@ -93,7 +94,10 @@ class Car:
       add("RCM_status", b0, {"RCM_buckleDriverStatus": 1}, 10)
     else:
       add("SDM1", b0, {"SDM_bcklDrivStatus": 1}, 10)
-    add("DAS_control", b2, {"DAS_accState": 0, "DAS_controlCounter": i % 8}, 4)
+    # The AP2 computer: the chassis copy of DAS_control is all zeros (counter and checksum too) and the real stock frame is
+    # 0x2BF on the Autopilot-side powertrain bus (host bus 6), 25 Hz, counter rolling by one (AP2 Model S log, parked).
+    add("DAS_control", b2, {"DAS_accState": 0, "DAS_controlCounter": 0}, 4)
+    add("DAS_control", CANBUS.autopilot_powertrain, {"DAS_accState": 0, "DAS_controlCounter": (i // 4) % 8}, 4, PT_PACKER)
     return out
 
 
@@ -105,12 +109,13 @@ def events_of(ev):
 def test_ap2_engages_and_stays_engaged(candidate):
   CP = ap2_cp(candidate)
   assert not CP.dashcamOnly and CP.openpilotLongitudinalControl and CP.pcmCruise
-  assert [c.safetyParam for c in CP.safetyConfigs] == [9, 521]
+  assert [c.safetyParam for c in CP.safetyConfigs] == [25, 521]  # 9 | standstill 16: alpha turns standstill engage on by default on AP2 as on AP1
   assert not any(c.safetyParam & (1024 | 2048) for c in CP.safetyConfigs)   # Auto Height is AP1 only: no 0x308 sends
   CI, EV, sm = CarInterface(CP), CarEvents(CP), StateMachine()
   car, t, prev = Car(model_x=candidate == CAR.TESLA_AP2_MODELX), 0, structs.CarState()
   seen = {"no_entry": set(), "soft": set(), "immediate": set()}
   sends = {}
+  counters = []
 
   def step(enabled_cc):
     nonlocal t, prev
@@ -136,6 +141,8 @@ def test_ap2_engages_and_stays_engaged(candidate):
     if active:
       for a, _d, b in frames:
         sends[(a, b)] = sends.get((a, b), 0) + 1
+        if a == 0x2BF and b == CANBUS.powertrain:
+          counters.append((int.from_bytes(bytes(_d), 'little') >> 53) & 7)
     prev = cs
     return cs, ev
 
@@ -176,9 +183,11 @@ def test_ap2_engages_and_stays_engaged(candidate):
   assert seen["soft"] == set() and seen["immediate"] == set(), seen
   assert cs.canValid and not cs.steerFaultTemporary and not cs.steerFaultPermanent
   assert sends.get((0x488, CANBUS.chassis), 0) > 1000               # steering, 50 Hz
-  assert sends.get((0x2B9, CANBUS.chassis), 0) > 500                # chassis DAS_control
+  assert sends.get((0x2B9, CANBUS.chassis), 0) == 0                 # no chassis DAS_control on AP2 (its stock copy is zeros)
   assert sends.get((0x2BF, CANBUS.powertrain), 0) > 500             # powertrain DAS_control through the black panda
   assert not any(b == CANBUS.autopilot_powertrain for _a, b in sends)
+  # our own counter: +1 (mod 8) on every frame, no gap or repeat over the 30 s
+  assert len(counters) > 500 and all((y - x) % 8 == 1 for x, y in zip(counters, counters[1:], strict=False))
   # Drive layout after 30 s at speed with no DI_torque1Front (0x186) and fourWheelDrive 0: the S lands on the AP1 Model S
   # single-motor profile; every Model X is dual.
   det = CI.CS.drive_detect.detected()
