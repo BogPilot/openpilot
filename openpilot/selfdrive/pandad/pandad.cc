@@ -413,54 +413,60 @@ void process_peripheral_state(Panda *panda, PubMaster *pm, bool no_fan_control, 
   }
 }
 
-void pandad_run(Panda *panda) {
+void pandad_run(const std::vector<Panda *> &pandas) {
+  // the fan, IR and peripheral state belong to the internal comma 3 panda
+  Panda *panda = pandas[0];
   const bool no_fan_control = getenv("NO_FAN_CONTROL") != nullptr;
   const bool spoofing_started = getenv("STARTED") != nullptr;
   const bool fake_send = getenv("FAKESEND") != nullptr;
 
   // Start helper thread for event-driven sendcan.
-  std::thread send_thread(can_send_thread, panda, fake_send);
+  std::thread send_thread(can_send_thread, pandas, fake_send);
 
   RateKeeper rk("pandad", 100);
   SubMaster sm({"selfdriveState", "deviceState"});
   PubMaster pm({"can", "pandaStates", "peripheralState"});
-  PandaSafety panda_safety(panda);
+  PandaSafety panda_safety(pandas);
   bool engaged = false;
   bool is_onroad = false;
 
   // Main loop: receive CAN first, then process lower priority panda and peripheral state.
-  while (!do_exit && check_connected(panda)) {
-    can_recv(panda, &pm);
+  while (!do_exit && check_connected(pandas)) {
+    can_recv(pandas, &pm);
 
     // Process peripheral state at 20 Hz
     if (rk.frame() % 5 == 0) {
       process_peripheral_state(panda, &pm, no_fan_control, is_onroad);
     }
 
-    // Process panda state at 10 Hz
-    if (rk.frame() % 10 == 0) {
+    // Process panda state at 2 Hz
+    if (rk.frame() % 50 == 0) {
       sm.update(0);
-      engaged = sm.allAliveAndValid({"selfdriveState"}) && sm["selfdriveState"].getSelfdriveState().getEnabled();
+      if (sm.updated("selfdriveState")) {
+        engaged = sm["selfdriveState"].getSelfdriveState().getEnabled();
+      }
       if (sm.updated("deviceState")) {
         is_onroad = sm["deviceState"].getDeviceState().getStarted();
       }
-      process_panda_state(panda, &pm, engaged, is_onroad, spoofing_started);
+      process_panda_state(pandas, &pm, engaged, is_onroad, spoofing_started);
       panda_safety.configureSafetyMode(is_onroad);
     }
 
-    // Send out peripheralState at 2Hz
+    // send out peripheralState at 2Hz
     if (rk.frame() % 50 == 0) {
       send_peripheral_state(panda, &pm);
     }
 
     // Forward logs from panda to cloudlog if available
-    std::string log = panda->serial_read();
-    if (!log.empty()) {
-      if (log.find("Register 0x") != std::string::npos) {
-        // Log register divergent faults as errors
-        LOGE("%s", log.c_str());
-      } else {
-        LOGD("%s", log.c_str());
+    for (Panda *p : pandas) {
+      std::string log = p->serial_read();
+      if (!log.empty()) {
+        if (log.find("Register 0x") != std::string::npos) {
+          // Log register divergent faults as errors
+          LOGE("%s", log.c_str());
+        } else {
+          LOGD("%s", log.c_str());
+        }
       }
     }
 
@@ -469,8 +475,10 @@ void pandad_run(Panda *panda) {
 
   // Close relay on exit to prevent a fault
   if (is_onroad && !engaged) {
-    if (panda->connected()) {
-      panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    for (Panda *p : pandas) {
+      if (p->connected()) {
+        p->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+      }
     }
   }
 
@@ -478,29 +486,75 @@ void pandad_run(Panda *panda) {
 }
 
 void pandad_main_thread(std::string serial) {
-  if (serial.empty()) {
-    auto serials = Panda::list();
+  std::vector<std::string> serials;
+  if (!serial.empty()) {
+    // an explicit serial is the only panda used
+    serials.push_back(serial);
+  } else {
+    serials = Panda::list();
 
     if (serials.empty()) {
       LOGW("no pandas found, exiting");
       return;
     }
-    serial = serials[0];
   }
 
-  LOGW("connecting to panda: %s", serial.c_str());
-
+  // On comma 3 both the internal dos panda and any external second panda are on USB, so enumeration order is arbitrary.
+  // Find the internal dos panda first (connect with bus_offset=0 accepts only HW_TYPE_DOS and refuses others read-only).
+  std::vector<Panda *> pandas;
+  std::string internal_serial;
   Panda *panda = nullptr;
   while (!do_exit) {
-    panda = connect(serial);
+    if (serial.empty()) {
+      serials = Panda::list();
+    }
+    for (const auto &s : serials) {
+      LOGW("probing internal panda: %s", s.c_str());
+      panda = connect(s, 0);
+      if (panda) {
+        internal_serial = s;
+        break;
+      }
+    }
     if (panda) break;
     util::sleep_for(100);
   }
-
-  if (!do_exit) {
-    LOGW("connected to panda");
-    pandad_run(panda);
+  if (panda) {
+    pandas.push_back(panda);
   }
 
-  delete panda;
+  // Any further USB pandas are tried once as extra pandas (buses 4-7). One that is not a supported external type
+  // (black panda or external H7), or whose firmware is not the shipped image, is left alone.
+  for (const auto &s : serials) {
+    if (do_exit || s == internal_serial) {
+      continue;
+    }
+    if (pandas.size() >= MAX_PANDAS) {
+      LOGE("more than %d pandas found, not using panda: %s", MAX_PANDAS, s.c_str());
+      continue;
+    }
+    LOGW("connecting to extra panda: %s", s.c_str());
+    Panda *extra = nullptr;
+    try {
+      extra = connect(s, PANDA_BUS_OFFSET * pandas.size());
+    } catch (std::exception &e) {
+      LOGE("extra panda %s not used: %s", s.c_str(), e.what());
+      continue;
+    }
+    if (extra == nullptr) {
+      LOGE("could not use extra panda: %s", s.c_str());
+    } else {
+      LOGW("connected to extra panda %s, buses %u-%u", s.c_str(), extra->bus_offset, extra->bus_offset + PANDA_BUS_OFFSET - 1);
+      pandas.push_back(extra);
+    }
+  }
+
+  if (!do_exit && !pandas.empty()) {
+    LOGW("connected to %lu panda(s)", pandas.size());
+    pandad_run(pandas);
+  }
+
+  for (Panda *p : pandas) {
+    delete p;
+  }
 }
