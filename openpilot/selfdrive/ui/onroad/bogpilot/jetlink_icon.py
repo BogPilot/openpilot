@@ -33,7 +33,7 @@ READY_EXP, DRIVING_EXP = "ready_exp", "driving_exp"   # READY / DRIVING in Exper
 # LINK_READY: open and ready, waiting for a window to switch ("re-engage to switch").
 NO_LINK, LINK_UP, LINK_READY = 0, 1, 2
 READY_CODES = frozenset({"ready_waiting_window"})
-LINK_UP_CODES = frozenset({"finding_model", "model_missing", "download", "upload", "patch", "parse", "convert", "compile", "build",
+LINK_UP_CODES = frozenset({"index_missing", "finding_model", "model_missing", "download", "upload", "patch", "parse", "convert", "compile", "build",
                            "load", "warm", "engine_ready"})
 
 GAP_MARGIN = 8
