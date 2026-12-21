@@ -91,6 +91,35 @@ class TestGetCarOverride(unittest.TestCase):
     self.assertEqual(str(CI.CP.carFingerprint), "TESLA_AP1_MODELS")
     self.assertEqual(CI.CP.fingerprintSource, CPS.can)
 
+  def test_ap2_used_when_detection_fails(self):
+    for choice, platform in ((sel.AP2_S, "TESLA_AP2_MODELS"), (sel.AP2_X, "TESLA_AP2_MODELX")):
+      self.assertTrue(sel.apply_choice(self.p, choice, offroad=True))
+      self.assertEqual(self.p.get(sel.MODEL_KEY), platform)
+      self.assertEqual(sel.current_choice(self.p), choice)
+      CI = _run(self.p)
+      self.assertEqual(str(CI.CP.carFingerprint), platform)
+      self.assertEqual(CI.CP.fingerprintSource, CPS.fixed)
+      # A user-fixed model is taken as given, as for the AP1 cars (no chassis re-check, so not dashcam on an empty
+      # capture), but with no second panda traffic there is no openpilot longitudinal.
+      ap1_twin = {"TESLA_AP2_MODELS": sel.AP1_S, "TESLA_AP2_MODELX": sel.AP1_X}[platform]
+      self.assertTrue(sel.apply_choice(self.p, ap1_twin, offroad=True))
+      self.assertEqual(CI.CP.dashcamOnly, _run(self.p).CP.dashcamOnly)
+      self.assertFalse(CI.CP.openpilotLongitudinalControl)
+
+  def test_forced_ap2_replaces_only_its_ap1_twin(self):
+    sel.apply_choice(self.p, sel.AP2_X, offroad=True)
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELX").CP.carFingerprint), "TESLA_AP2_MODELX")
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELS").CP.carFingerprint), "TESLA_AP1_MODELS")
+    sel.apply_choice(self.p, sel.AP2_S, offroad=True)
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELS").CP.carFingerprint), "TESLA_AP2_MODELS")
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELX").CP.carFingerprint), "TESLA_AP1_MODELX")
+    self.assertEqual(str(_run(self.p, detected="TESLA_PREAP_MODELS").CP.carFingerprint), "TESLA_PREAP_MODELS")
+
+  def test_ap2_without_force_never_replaces_a_detection(self):
+    sel.apply_choice(self.p, sel.AP2_S, offroad=True)
+    self.p.put_bool(sel.FORCE_KEY, False, block=True)
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELS").CP.carFingerprint), "TESLA_AP1_MODELS")
+
   def test_default_signature_without_override_unchanged(self):
     fp = (None, {}, "", [], CPS.can, True)
     with mock.patch.object(car_helpers, "fingerprint", return_value=fp):

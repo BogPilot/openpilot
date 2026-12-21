@@ -72,7 +72,7 @@ class TestPhase2CarSelection(unittest.TestCase):
     self.assertFalse(cs.apply_choice(self.p, cs.AP1_X, offroad=False))
     self.assertIsNone(self.p.get(cs.MODEL_KEY))
     self.assertIn(cs.AP1_X, cs.available_choices())
-    self.assertEqual(cs.available_choices(), (cs.AUTO, cs.AP1_S, cs.AP1_X, cs.PREAP_S))
+    self.assertEqual(cs.available_choices(), (cs.AUTO, cs.AP1_S, cs.AP1_X, cs.AP2_S, cs.AP2_X, cs.PREAP_S))
     self.assertEqual(cs.CHOICE_LABELS[cs.AP1_X], "Tesla AP1 Model X")
     self.assertNotIn("unavailable", cs.CHOICE_LABELS[cs.AP1_X].lower())
     desc = cs.CHOICE_DESCRIPTIONS[cs.AP1_X]
