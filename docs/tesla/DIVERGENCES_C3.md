@@ -164,6 +164,9 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/controls/tests/test_stop_hold.py`: "Stop release after 0.35 s of continuous launch request".
 - `RELEASES.md`: "Stop release after 0.35 s of continuous launch request".
 - `openpilot/common/tests/test_prebuilt_device_hardware.py`: "Prebuilt device hardware check".
+- `openpilot/jetlink_adapter.py`: "Jetlink carState reader shared with modeld".
+- `openpilot/selfdrive/modeld/modeld.py`: "Jetlink carState reader shared with modeld".
+- `openpilot/selfdrive/test/test_carstate_readers.py`: "Jetlink carState reader shared with modeld".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -1094,3 +1097,19 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Safety-relevant: no; build artifact verification and params storage path only.
 - Tests: `openpilot/common/tests/test_prebuilt_device_hardware.py`.
 - Credits: BogPilot.
+
+## Jetlink carState reader shared with modeld
+- Platforms: comma 3.
+- Reference behavior: Jetlink's in-control check (`jetlink/openpilot/stock.py`, `in_control()`) opens its own SubMaster on
+  `carState`, `carControl` and `selfdriveState` inside modeld, so with Jetlink on, modeld holds two `carState` readers.
+- Our behavior: modeld hands its SubMaster to `openpilot/jetlink_adapter.py` (`set_modeld_sm()`), and the BogPilot adapter's
+  `in_control()` reads `carState` and `carControl` from it and subscribes only to `selfdriveState`. The answer is the same as
+  before: in control when any of the three is late or invalid, when openpilot is engaged, or on any failure. Without
+  modeld's SubMaster the check answers in control and opens nothing.
+- Why: each msgq queue holds 15 readers. While driving, 14 programs read `carState` (loggerd, ui, controlsd, selfdrived,
+  paramsd, lagd, locationd, calibrationd, torqued, radard, plannerd, dmonitoringd, modeld, bogpilot_trackd), and Jetlink's
+  extra reader made 15, with no room left. `openpilot/system/updated/updated.py` runs only offroad on this branch and does
+  not read `carState`. With the change the count is 14 with Jetlink off or on.
+- Safety-relevant: no direct control change; it keeps the `carState` readers from being reset by a reader over the limit.
+- Tests: `openpilot/selfdrive/test/test_carstate_readers.py`.
+- Credits: BogPilot; Jetlink (MIT).

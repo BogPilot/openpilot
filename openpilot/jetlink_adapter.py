@@ -70,8 +70,51 @@ def _adapter_class():
           time.sleep(0.05)
       return (clients[0], clients[-1]) if clients else None
 
+
+    def in_control(self) -> bool:
+      """Jetlink's is-openpilot-in-control check, reading carState and carControl from modeld's own SubMaster.
+      Only selfdriveState gets a reader of its own, so Jetlink adds no carState reader. Same answer as Stock.in_control():
+      True (in control, no swap) when any of the services is late or invalid or anything fails; never raises."""
+      try:
+        modeld_sm = _modeld_sm
+        if modeld_sm is None or not all(s in modeld_sm.services for s in ('carState', 'carControl')):
+          return True
+        if self._sm is None:
+          if time.monotonic() < self._sm_after:
+            return True
+          self._sm_after = time.monotonic() + 5.0
+          from openpilot.cereal import messaging
+          self._sm = messaging.SubMaster(['selfdriveState'])
+        self._sm.update(0)
+        shared = ('carState', 'carControl')
+        fresh = all(modeld_sm.alive[s] and modeld_sm.valid[s] for s in shared) and \
+          self._sm.all_alive(['selfdriveState']) and self._sm.all_valid(['selfdriveState'])
+        engaged = any(getattr(modeld_sm['carControl'], f) for f in ('enabled', 'latActive', 'longActive')) or \
+          any(getattr(self._sm['selfdriveState'], f) for f in ('enabled', 'active'))
+        result = not fresh or engaged
+      except Exception as e:
+        if self._in_control_error != (text := f"{type(e).__name__}: {e}"):
+          self._in_control_error = text
+          try:
+            self.log.error("jetlink: in_control() failed: %s", text)
+          except Exception:
+            pass
+        return True
+      self._in_control_error = None
+      return bool(result)
+
   return Adapter
 
+
+# modeld's SubMaster (shared with Jetlink below)
+_modeld_sm = None
+
+
+def set_modeld_sm(sm) -> None:
+  """modeld hands over its SubMaster, which already reads carState and carControl, so Jetlink's in_control() check reads
+  those from it instead of opening a second carState reader."""
+  global _modeld_sm
+  _modeld_sm = sm
 
 def settle_swap_catch_up() -> bool:
   """Raise Jetlink's settling frames after a swap to SWAP_CATCH_UP_FRAMES, in this process. Only ever raises it, and only

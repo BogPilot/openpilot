@@ -312,6 +312,7 @@ def main(demo=False):
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
                   "carControl", "controlsState", "lateralDelay"])
+  jetlink_adapter.set_modeld_sm(sm)   # Jetlink reads carState from modeld's SubMaster, no second carState reader
 
   publish_state = PublishState()
   params = Params()
