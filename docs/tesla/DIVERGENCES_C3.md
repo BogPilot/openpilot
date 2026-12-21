@@ -167,6 +167,49 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/jetlink_adapter.py`: "Jetlink carState reader shared with modeld".
 - `openpilot/selfdrive/modeld/modeld.py`: "Jetlink carState reader shared with modeld".
 - `openpilot/selfdrive/test/test_carstate_readers.py`: "Jetlink carState reader shared with modeld".
+- `openpilot/system/bogpilot/osm/mapd_v2.py`: "Mapd v2 GPS fix and accuracy gate".
+- `openpilot/system/bogpilot/osm/tests/test_mapd_v2.py`: "Mapd v2 GPS fix and accuracy gate".
+- `openpilot/selfdrive/controls/tests/test_csc_map_curvature.py`: "Mapd v2 GPS fix and accuracy gate".
+- `opendbc_repo/opendbc/car/tesla_ap1/slc_raise.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_op_long_set_speed.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `opendbc_repo/opendbc/car/tesla_ap1/tests/test_stalk_repeat_1mph.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/car/cruise.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/lib/ap1_curve_arbitration.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/tests/test_down_tap_accel_cut.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/tests/test_phase3_speed_control_pull_modes.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/tests/test_preap_restore_last_set.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/tests/test_stalk_gas_override_taps.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/tests/test_stalk_up_exits_slc_from_target_speed.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/selfdrive/controls/tests/test_tap_latch_travel_speed.py`: "Stalk up tap from cruise target and smooth tap-down ramp".
+- `openpilot/system/hardware/bg_reads.py`: "System and camera reliability updates".
+- `openpilot/system/hardware/tests/test_hardwared_params_stall.py`: "System and camera reliability updates".
+- `openpilot/selfdrive/ui/onroad/cameraview.py`: "System and camera reliability updates".
+- `openpilot/selfdrive/locationd/calibrationd.py`: "System and camera reliability updates".
+- `openpilot/selfdrive/locationd/test/test_calibrationd.py`: "System and camera reliability updates".
+- `openpilot/common/realtime.py`: "System and camera reliability updates".
+- `openpilot/system/qcomgpsd/modemdiag.py`: "System and camera reliability updates".
+- `openpilot/selfdrive/selfdrived/helpers.py`: "System and camera reliability updates".
+- `openpilot/common/params_keys.h`: "System and camera reliability updates".
+- `openpilot/common/bogpilot_fresh_defaults.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/common/bogpilot_params.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/common/params_keys_bogpilot.h`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/common/tests/test_bogpilot_params.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/common/tests/test_lane_change_fresh_defaults.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/controls/lib/phase3_lanechange.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/bogpilot/bogpilot_defaults.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/bogpilot/phase3_lanechange.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/bogpilot/phase3_system_settings_feature_specs.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/tests/test_phase3_lanechange_section_reset.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/system/manager/bogpilot_startup.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `jetlink/openpilot/link.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `jetlink/openpilot/status.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `jetlink/openpilot/warp.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/jetlink_offline.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/test/test_jetlink_offline.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/jetlink_ui.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/onroad/bogpilot/jetlink_icon.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/bogpilot/phase2_vehicle_info.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
+- `openpilot/selfdrive/ui/tests/test_phase2_vehicle_info.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
 
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
@@ -1112,4 +1155,40 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   not read `carState`. With the change the count is 14 with Jetlink off or on.
 - Safety-relevant: no direct control change; it keeps the `carState` readers from being reset by a reader over the limit.
 - Tests: `openpilot/selfdrive/test/test_carstate_readers.py`.
+- Credits: BogPilot; Jetlink (MIT).
+
+## Mapd v2 GPS fix and accuracy gate
+- Platforms: comma 3.
+- Reference behavior: MapdOutReader subscribed only to mapdOut, so during a GPS cold start or poor accuracy mapd v2 could snap to nearby streets and emit false low curve or speed-limit targets.
+- Our behavior: MapdOutReader subscribes to mapdOut, gpsLocation, and gpsLocationExternal and requires a fresh (<= 3.0 s) usable GPS fix via gps_fix.position_usable (valid fix, finite non-zero coordinates, horizontalAccuracy <= 30 m, keeping the qcomdiag zero-accuracy exception). Unusable or stale GPS immediately clears cached mapdOut. Existing MapdV2 toggle behavior is unchanged.
+- Why: prevents false low curve targets and speed limits during GPS cold starts or poor accuracy.
+- Safety-relevant: yes; prevents unexpected braking from bogus map curve speeds when GPS has no usable fix.
+- Tests: openpilot/system/bogpilot/osm/tests/test_mapd_v2.py, openpilot/selfdrive/controls/tests/test_csc_map_curvature.py.
+- Credits: BogPilot.
+
+## Stalk up tap from cruise target and smooth tap-down ramp
+- Platforms: comma 3.
+- Reference behavior: the first moving stalk UP tap latched travel speed, dropping set speed when slowed behind traffic, and above-set down taps snapped carried positive accel to zero on the first frame.
+- Our behavior: the first moving stalk UP tap leaves Speed Limit Control and steps up from the active cruise target speed (+1 light, +5 deep, never below the travel-speed rule) in both AP1 (slc_raise.py) and Pre-AP pedal (cruise.py), while stalk DOWN stays unchanged. Above the set speed, carried positive accel lifts off smoothly at >= ABOVE_SET_LIFTOFF_JERK (1.5 m/s^3) and comfort output slews down instead of snapping to zero.
+- Why: matches expected cruise-target resume behavior when following slower traffic and removes the abrupt throttle cut on down taps.
+- Safety-relevant: yes; longitudinal set-speed and acceleration shaping within existing cruise/jerk bounds.
+- Tests: openpilot/selfdrive/controls/tests/test_stalk_up_exits_slc_from_target_speed.py, openpilot/selfdrive/controls/tests/test_down_tap_accel_cut.py, opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_op_long_set_speed.py.
+- Credits: BogPilot.
+
+## System and camera reliability updates
+- Platforms: comma 3.
+- Reference behavior: lock-taking Params writes ran on hardwared's deviceState loop; camerad lacked a poll-stall watchdog and treated ISP IOMMU handle 0 as invalid; cameraview recreated camera clients; calibrationd did not reset on car change or seed warp on the first block; Ratekeeper ran catch-up frames after stalls; qcomgpsd left stale DIAG bytes; selfdrived had excessive-actuation false positives; ControlsReady, FirmwareQueryDone, and OBD multiplexing params were not cleared on offroad transition.
+- Our behavior: hardwared offloads lock-taking Params writes to ParamsWriteWorker (bg_reads.py); camerad adds a poll-stall watchdog with rate-limited onroad cycle recovery (stall_watchdog.h) and accepts ISP IOMMU handle 0 (spectra.cc/spectra.h) while preserving comma 3 AR0231 support; UI caches camera clients; calibrationd resets on car change (ignoring mock) and seeds warp on the first block; Ratekeeper resyncs after stalls; qcomgpsd drains leftover DIAG bytes; selfdrived fixes excessive-actuation false positives; params_keys.h clears ControlsReady, FirmwareQueryDone, and OBD multiplexing params on offroad transition. Prebuilt comma 3 binaries rebuilt cleanly for AGNOS 18.4 with -D__COMMA_HARDWARE__ and ION VisionBuf (libparams_c.so SHA-256 98c17ab7de34fbac14be3c82700ee152b942700ed6e1227a6bd39ebf6a4fc56d, pandad SHA-256 7a685ed8395139c009b4bb132285ba42b8b5446f4eef2dd02e4b633a2d037184, camerad SHA-256 d08a6c3bcef76ddf235e499212ae64768d9d13cd92ac38461c9538dce9d59586).
+- Why: prevents storage-stall commIssue, camera poll stalls, stale safety-mode params across drives, and other long-drive reliability issues.
+- Safety-relevant: yes; improves daemon liveness, camera recovery, calibration reset on car change, and offroad safety-param cleanup.
+- Tests: openpilot/system/hardware/tests/test_hardwared_params_stall.py, openpilot/system/camerad/tests/test_stall_watchdog.py, openpilot/selfdrive/locationd/test/test_calibrationd.py, openpilot/common/tests/test_prebuilt_device_hardware.py, openpilot/common/tests/test_prebuilt_params_keys.py.
+- Credits: BogPilot; comma.ai (MIT).
+
+## Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row
+- Platforms: comma 3.
+- Reference behavior: fresh installs used earlier lane-change defaults; Jetlink lacked offline missing model-list alerts, loaded-model fallback, and swapped-buffer reset; Vehicle Info had no Blind Spot Monitoring row.
+- Our behavior: fresh installs default MinimumLaneChangeSpeed to 35 mph and LaneChangeTime to 1.5 s via apply_unset_lane_change_defaults (ALC stays off, existing saved settings preserved); Jetlink adds offline alerts, loaded-model fallback, and swapped-buffer reset (openpilot/jetlink_offline.py, jetlink/openpilot/link.py, warp.py, status.py) without adding any carState msgq reader; Vehicle Info shows a read-only Blind Spot Monitoring row.
+- Why: aligns comma 3 defaults, Jetlink offline resilience, and Vehicle Info diagnostics.
+- Safety-relevant: no direct safety change; ALC remains off by default.
+- Tests: openpilot/common/tests/test_lane_change_fresh_defaults.py, openpilot/selfdrive/test/test_jetlink_offline.py, openpilot/selfdrive/ui/tests/test_phase2_vehicle_info.py.
 - Credits: BogPilot; Jetlink (MIT).
