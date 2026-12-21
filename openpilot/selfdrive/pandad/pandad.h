@@ -5,11 +5,17 @@
 #include "common/params.h"
 #include "selfdrive/pandad/panda.h"
 
+#include <vector>
+
+// At most this many pandas are used: the internal panda and one external (powertrain) panda
+#define MAX_PANDAS 2
+
 void pandad_main_thread(std::string serial);
 
 class PandaSafety {
 public:
-  PandaSafety(Panda *panda) : panda_(panda) {}
+  // pandas[0] is the internal panda; pandas[i] gets safety_configs[i]
+  PandaSafety(std::vector<Panda *> pandas) : pandas_(pandas) {}
   void configureSafetyMode(bool is_onroad);
 
 private:
@@ -21,6 +27,6 @@ private:
   bool log_once_ = false;
   bool safety_configured_ = false;
   bool prev_obd_multiplexing_ = false;
-  Panda *panda_;
+  std::vector<Panda *> pandas_;
   Params params_;
 };

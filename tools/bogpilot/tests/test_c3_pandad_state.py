@@ -39,20 +39,19 @@ def test_panda_state_fields_follow_release_tici():
 
 def test_ignition_and_power_save_use_v16_fields():
   f = _func("std::optional<bool> send_panda_states(")
-  assert "health.ignition_line_pkt = 1;" in f
-  assert "bool ignition_local = (health.ignition_line_pkt != 0U) || (health.ignition_can_pkt != 0U);" in f
+  assert "healths[p].ignition_line_pkt = 1;" in f
+  assert "(healths[p].ignition_line_pkt != 0U) || (healths[p].ignition_can_pkt != 0U)" in f
   assert "if ((health.power_save_enabled_pkt != 0U) != power_save_desired) {" in f
 
 
-def test_connect_sets_up_no_can_fd_and_refusal_returns_null():
-  f = _func("Panda *connect(std::string serial)")
-  assert "set_can_fd_auto" not in f and "set_data_speed_kbps" not in f and "set_canfd_non_iso" not in f
-  assert re.search(r"try \{\s*panda = std::make_unique<Panda>\(serial\);\s*\} catch \(std::exception &e\) \{\s*return nullptr;", f)
-  # nothing else in pandad configures CAN FD
-  assert "set_can_fd_auto(" not in PANDAD
+def test_connect_no_can_fd_on_f4_and_refusal_returns_null():
+  f = _func("Panda *connect(std::string serial, uint32_t bus_offset = 0)")
+  assert "set_data_speed_kbps" not in f and "set_canfd_non_iso" not in f
+  assert "if (!panda->is_internal() && panda->hw_type != cereal::PandaState::PandaType::BLACK_PANDA)" in f
+  assert re.search(r"try \{\s*panda = std::make_unique<Panda>\(serial, bus_offset\);\s*\} catch \(std::exception &e\) \{\s*return nullptr;", f)
 
 
 def test_safety_modes_unchanged():
   safety = (ROOT / "openpilot/selfdrive/pandad/panda_safety.cc").read_text()
-  assert safety.count("set_safety_model(") == 3
+  assert safety.count("set_safety_model(") == 4  # ELM327 init, ELM327 update, safety_configs[i], NO_OUTPUT fallback
   assert "SafetyModel::ELM327, 1U" in safety and "set_safety_model(safety_model, safety_param)" in safety

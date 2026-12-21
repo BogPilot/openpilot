@@ -137,3 +137,88 @@ inline const char *f4_refusal_name(F4Refusal r) {
 inline bool f4_health_len_ok(int len) { return len == (int)HEALTH_PACKET_SIZE; }
 inline bool f4_can_health_len_ok(int len) { return len == (int)CAN_HEALTH_PACKET_SIZE; }
 inline bool f4_can_data_len_ok(size_t len) { return len <= F4_CAN_DATA_LEN_MAX; }
+
+// External second panda (AP2 / AP2.5 powertrain bus): black panda (STM32F4, hw_type 3) or external H7 panda
+// (red panda 7, red panda v2 8, tres 9, cuatro 10), running firmware built from panda/ (health.h v2 packed struct).
+#define HW_TYPE_BLACK 3U
+#define HW_TYPE_RED_PANDA 7U
+#define HW_TYPE_RED_PANDA_V2 8U
+#define HW_TYPE_TRES 9U
+#define HW_TYPE_CUATRO 10U
+
+#define EXT_HEALTH_FLAG_IGNITION_LINE            (1U << 0)
+#define EXT_HEALTH_FLAG_IGNITION_CAN             (1U << 1)
+#define EXT_HEALTH_FLAG_CONTROLS_ALLOWED         (1U << 2)
+#define EXT_HEALTH_FLAG_POWER_SAVE_ENABLED       (1U << 3)
+#define EXT_HEALTH_FLAG_HEARTBEAT_LOST           (1U << 4)
+#define EXT_HEALTH_FLAG_SAFETY_RX_CHECKS_INVALID (1U << 5)
+#define EXT_HEALTH_FLAG_SOM_RESET_TRIGGERED      (1U << 6)
+
+struct __attribute__((packed)) external_health_t {
+  uint32_t uptime_pkt;
+  uint16_t voltage_pkt;
+  uint16_t current_pkt;
+  uint32_t safety_tx_blocked_pkt;
+  uint32_t safety_rx_invalid_pkt;
+  uint32_t tx_buffer_overflow_pkt;
+  uint32_t rx_buffer_overflow_pkt;
+  uint32_t faults_pkt;
+  uint16_t flags_pkt;
+  uint8_t car_harness_status_pkt;
+  uint8_t safety_mode_pkt;
+  uint16_t safety_param_pkt;
+  uint8_t fault_status_pkt;
+  uint16_t alternative_experience_pkt;
+  uint8_t interrupt_load_pkt;
+  uint8_t fan_power;
+  uint16_t spi_error_count_pkt;
+  uint16_t sbu1_voltage_mV;
+  uint16_t sbu2_voltage_mV;
+  uint16_t sound_output_level_pkt;
+  uint8_t temperature_pkt;
+};
+
+#define EXTERNAL_HEALTH_PACKET_SIZE 48U
+static_assert(sizeof(struct external_health_t) == EXTERNAL_HEALTH_PACKET_SIZE, "external_health_t must match panda/board/health.h");
+
+inline bool is_supported_external_panda(uint8_t hw_type) {
+  return hw_type == HW_TYPE_BLACK || hw_type == HW_TYPE_RED_PANDA || hw_type == HW_TYPE_RED_PANDA_V2 ||
+         hw_type == HW_TYPE_TRES || hw_type == HW_TYPE_CUATRO;
+}
+
+inline F4Refusal external_identity_check(uint16_t usb_pid, int hw_type_len, uint8_t hw_type) {
+  if (usb_pid != PANDA_USB_PID_APP) return F4Refusal::NOT_APPLICATION;
+  if (hw_type_len != 1) return F4Refusal::HW_TYPE_UNREADABLE;
+  if (!is_supported_external_panda(hw_type)) return F4Refusal::HW_TYPE;
+  return F4Refusal::NONE;
+}
+
+inline health_t external_health_to_v16(const external_health_t &ext) {
+  health_t h = {};
+  h.uptime_pkt = ext.uptime_pkt;
+  h.voltage_pkt = ext.voltage_pkt;
+  h.current_pkt = ext.current_pkt;
+  h.safety_tx_blocked_pkt = ext.safety_tx_blocked_pkt;
+  h.safety_rx_invalid_pkt = ext.safety_rx_invalid_pkt;
+  h.tx_buffer_overflow_pkt = ext.tx_buffer_overflow_pkt;
+  h.rx_buffer_overflow_pkt = ext.rx_buffer_overflow_pkt;
+  h.faults_pkt = ext.faults_pkt;
+  h.ignition_line_pkt = (ext.flags_pkt & EXT_HEALTH_FLAG_IGNITION_LINE) ? 1U : 0U;
+  h.ignition_can_pkt = (ext.flags_pkt & EXT_HEALTH_FLAG_IGNITION_CAN) ? 1U : 0U;
+  h.controls_allowed_pkt = (ext.flags_pkt & EXT_HEALTH_FLAG_CONTROLS_ALLOWED) ? 1U : 0U;
+  h.car_harness_status_pkt = ext.car_harness_status_pkt;
+  h.safety_mode_pkt = ext.safety_mode_pkt;
+  h.safety_param_pkt = ext.safety_param_pkt;
+  h.fault_status_pkt = ext.fault_status_pkt;
+  h.power_save_enabled_pkt = (ext.flags_pkt & EXT_HEALTH_FLAG_POWER_SAVE_ENABLED) ? 1U : 0U;
+  h.heartbeat_lost_pkt = (ext.flags_pkt & EXT_HEALTH_FLAG_HEARTBEAT_LOST) ? 1U : 0U;
+  h.alternative_experience_pkt = ext.alternative_experience_pkt;
+  h.interrupt_load_pkt = ext.interrupt_load_pkt / 255.0f;
+  h.fan_power = ext.fan_power;
+  h.safety_rx_checks_invalid_pkt = (ext.flags_pkt & EXT_HEALTH_FLAG_SAFETY_RX_CHECKS_INVALID) ? 1U : 0U;
+  h.spi_error_count_pkt = ext.spi_error_count_pkt;
+  h.sbu1_voltage_mV = ext.sbu1_voltage_mV;
+  h.sbu2_voltage_mV = ext.sbu2_voltage_mV;
+  h.som_reset_triggered = (ext.flags_pkt & EXT_HEALTH_FLAG_SOM_RESET_TRIGGERED) ? 1U : 0U;
+  return h;
+}

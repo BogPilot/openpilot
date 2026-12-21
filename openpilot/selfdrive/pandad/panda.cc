@@ -12,13 +12,13 @@
 
 const bool PANDAD_MAXOUT = getenv("PANDAD_MAXOUT") != nullptr;
 
-Panda::Panda(std::string serial) {
+Panda::Panda(std::string serial, uint32_t bus_offset_) : bus_offset(bus_offset_) {
   handle = std::make_unique<PandaUsbHandle>(serial);
   LOGW("connected to %s over USB", serial.c_str());
   init_checked();
 }
 
-Panda::Panda(std::unique_ptr<PandaCommsHandle> comms) : handle(std::move(comms)) {
+Panda::Panda(std::unique_ptr<PandaCommsHandle> comms, uint32_t bus_offset_) : handle(std::move(comms)), bus_offset(bus_offset_) {
   init_checked();
 }
 
@@ -29,14 +29,24 @@ Panda::Panda(std::unique_ptr<PandaCommsHandle> comms) : handle(std::move(comms))
 void Panda::init_checked() {
   uint8_t hw[2] = {0};
   int hw_len = handle->control_read(0xc1, 0, 0, hw, sizeof(hw));
-  uint8_t versions[8] = {0};  // larger than the 3-byte reply, so a longer reply is seen and refused
-  int versions_len = handle->control_read(0xdd, 0, 0, versions, sizeof(versions));
 
-  refusal = f4_identity_check(handle->usb_pid, hw_len, hw[0], versions_len, versions);
-  if (refusal != F4Refusal::NONE) {
-    LOGE_100("panda refused: %s (pid 0x%04x, hw type %u, %d hw bytes, %d version bytes: %u %u %u)",
-             f4_refusal_name(refusal), handle->usb_pid, hw[0], hw_len, versions_len, versions[0], versions[1], versions[2]);
-    throw std::runtime_error(std::string("panda refused: ") + f4_refusal_name(refusal));
+  if (bus_offset == 0) {
+    uint8_t versions[8] = {0};  // larger than the 3-byte reply, so a longer reply is seen and refused
+    int versions_len = handle->control_read(0xdd, 0, 0, versions, sizeof(versions));
+
+    refusal = f4_identity_check(handle->usb_pid, hw_len, hw[0], versions_len, versions);
+    if (refusal != F4Refusal::NONE) {
+      LOGE_100("panda refused: %s (pid 0x%04x, hw type %u, %d hw bytes, %d version bytes: %u %u %u)",
+               f4_refusal_name(refusal), handle->usb_pid, hw[0], hw_len, versions_len, versions[0], versions[1], versions[2]);
+      throw std::runtime_error(std::string("panda refused: ") + f4_refusal_name(refusal));
+    }
+  } else {
+    refusal = external_identity_check(handle->usb_pid, hw_len, hw[0]);
+    if (refusal != F4Refusal::NONE) {
+      LOGE_100("external panda refused: %s (pid 0x%04x, hw type %u, %d hw bytes)",
+               f4_refusal_name(refusal), handle->usb_pid, hw[0], hw_len);
+      throw std::runtime_error(std::string("external panda refused: ") + f4_refusal_name(refusal));
+    }
   }
 
   hw_type = (cereal::PandaState::PandaType)(hw[0]);
@@ -49,6 +59,10 @@ bool Panda::connected() {
 
 bool Panda::comms_healthy() {
   return handle->comms_healthy;
+}
+
+bool Panda::is_internal() {
+  return hw_type == cereal::PandaState::PandaType::DOS;
 }
 
 std::string Panda::hw_serial() {
@@ -108,16 +122,28 @@ void Panda::set_ir_pwr(uint16_t ir_pwr) {
 }
 
 std::optional<health_t> Panda::get_state() {
-  // the whole v16 struct or nothing: request exact HEALTH_PACKET_SIZE (<= 64-byte EP0 packet)
-  uint8_t buf[HEALTH_PACKET_SIZE] = {0};
+  if (is_internal()) {
+    // the whole v16 struct or nothing: request exact HEALTH_PACKET_SIZE (<= 64-byte EP0 packet)
+    uint8_t buf[HEALTH_PACKET_SIZE] = {0};
+    int len = handle->control_read(0xd2, 0, 0, buf, sizeof(buf));
+    if (!f4_health_len_ok(len)) {
+      LOGE_100("panda health reply refused: %d bytes", len);
+      return std::nullopt;
+    }
+    health_t health;
+    memcpy(&health, buf, sizeof(health));
+    return health;
+  }
+  // External second panda (black panda F4 or external H7): firmware built from panda/board/health.h (44 bytes)
+  uint8_t buf[EXTERNAL_HEALTH_PACKET_SIZE] = {0};
   int len = handle->control_read(0xd2, 0, 0, buf, sizeof(buf));
-  if (!f4_health_len_ok(len)) {
-    LOGE_100("panda health reply refused: %d bytes", len);
+  if (len != (int)EXTERNAL_HEALTH_PACKET_SIZE) {
+    LOGE_100("external panda health reply refused: %d bytes", len);
     return std::nullopt;
   }
-  health_t health;
-  memcpy(&health, buf, sizeof(health));
-  return health;
+  external_health_t ext;
+  memcpy(&ext, buf, sizeof(ext));
+  return external_health_to_v16(ext);
 }
 
 std::optional<can_health_t> Panda::get_can_state(uint16_t can_number) {
@@ -153,9 +179,17 @@ std::optional<std::string> Panda::get_serial() {
 
 bool Panda::up_to_date() {
   if (auto fw_sig = get_firmware_version()) {
-    // comma 3: the F4 image built by panda_tici
-    for (auto fn : { "panda.bin.signed" }) {
-      auto content = util::read_file(std::string("../../../panda_tici/board/obj/") + fn);
+    if (is_internal()) {
+      // comma 3 internal panda: the F4 image built by panda_tici
+      auto content = util::read_file("../../../panda_tici/board/obj/panda.bin.signed");
+      if (content.size() >= fw_sig->size() &&
+          memcmp(content.data() + content.size() - fw_sig->size(), fw_sig->data(), fw_sig->size()) == 0) {
+        return true;
+      }
+    } else {
+      // External second panda: black panda (F4) or external H7 image built by panda/
+      const char *fn = (hw_type == cereal::PandaState::PandaType::BLACK_PANDA) ? "panda.bin.signed" : "panda_h7.bin.signed";
+      auto content = util::read_file(std::string("../../../panda/board/obj/") + fn);
       if (content.size() >= fw_sig->size() &&
           memcmp(content.data() + content.size() - fw_sig->size(), fw_sig->data(), fw_sig->size()) == 0) {
         return true;
@@ -181,9 +215,13 @@ void Panda::set_can_speed_kbps(uint16_t bus, uint16_t speed) {
   handle->control_write(0xde, bus, (speed * 10));
 }
 
-// The F4 has classic CAN only: the CAN FD requests (0xe8, 0xf9, 0xfc) are never sent.
+// Classic CAN only on the internal F4 (dos) and black panda (F4); external H7 supports CAN FD auto.
 void Panda::set_can_fd_auto(uint16_t bus, bool enabled) {
-  LOGE("CAN FD auto not supported on the comma 3 panda (bus %u)", bus);
+  if (is_internal() || hw_type == cereal::PandaState::PandaType::BLACK_PANDA) {
+    LOGE("CAN FD auto not supported on classic-CAN F4 panda (bus %u)", bus);
+    return;
+  }
+  handle->control_write(0xe8, bus, enabled);
 }
 
 void Panda::set_data_speed_kbps(uint16_t bus, uint16_t speed) {
@@ -211,15 +249,16 @@ void Panda::pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data
   uint8_t send_buf[2 * USB_TX_SOFT_LIMIT];
 
   for (const auto &cmsg : can_data_list) {
-    // check if the message is intended for this panda
-    uint8_t bus = cmsg.getSrc();
-    if (bus >= PANDA_BUS_OFFSET) {
+    // check if the message is intended for this panda: its buses are bus_offset .. bus_offset + 3
+    uint32_t src = cmsg.getSrc();
+    if (src < bus_offset || src >= bus_offset + PANDA_BUS_OFFSET) {
       continue;
     }
+    uint8_t bus = src - bus_offset;
     auto can_data = cmsg.getDat();
-    if (!f4_can_data_len_ok(can_data.size())) {
+    if ((is_internal() || hw_type == cereal::PandaState::PandaType::BLACK_PANDA) && !f4_can_data_len_ok(can_data.size())) {
       // classic CAN only: a frame longer than 8 bytes is dropped here (the firmware would drop it too)
-      LOGE_100("CAN frame too long for the comma 3 panda: 0x%x, %zu bytes", cmsg.getAddress(), can_data.size());
+      LOGE_100("CAN frame too long for classic-CAN panda: 0x%x, %zu bytes", cmsg.getAddress(), can_data.size());
       continue;
     }
     uint8_t data_len_code = len_to_dlc(can_data.size());
@@ -305,7 +344,7 @@ bool Panda::unpack_can_buffer(uint8_t *data, uint32_t &size, std::vector<can_fra
 
     can_frame &canData = out_vec.emplace_back();
     canData.address = header.addr;
-    canData.src = header.bus;
+    canData.src = header.bus + bus_offset;
     if (header.rejected) {
       canData.src += CAN_REJECTED_BUS_OFFSET;
     }

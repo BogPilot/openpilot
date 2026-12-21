@@ -31,11 +31,39 @@ bool check_connected(Panda *panda) {
   return true;
 }
 
-Panda *connect(std::string serial) {
+bool check_connected(const std::vector<Panda *> &pandas) {
+  bool all_connected = true;
+  for (Panda *panda : pandas) {
+    all_connected = check_connected(panda) && all_connected;
+  }
+  return all_connected;
+}
+
+// A second panda is an external H7 panda or, for the AP2 and AP2.5 powertrain bus, a black panda (STM32F4: USB full
+// speed, classic CAN only). Like any second panda it is used only when it runs the firmware this tree ships.
+static bool is_supported_extra_panda(cereal::PandaState::PandaType hw_type) {
+  return hw_type == cereal::PandaState::PandaType::RED_PANDA || hw_type == cereal::PandaState::PandaType::RED_PANDA_V2 ||
+         hw_type == cereal::PandaState::PandaType::TRES || hw_type == cereal::PandaState::PandaType::CUATRO ||
+         hw_type == cereal::PandaState::PandaType::BLACK_PANDA;
+}
+
+Panda *connect(std::string serial, uint32_t bus_offset = 0) {
   std::unique_ptr<Panda> panda;
   try {
-    panda = std::make_unique<Panda>(serial);
+    panda = std::make_unique<Panda>(serial, bus_offset);
   } catch (std::exception &e) {
+    return nullptr;
+  }
+
+  // A second panda must be a supported external panda; anything else is not touched further
+  if (bus_offset > 0 && (panda->is_internal() || !is_supported_extra_panda(panda->hw_type))) {
+    LOGE("panda %s is not a supported external panda, not using it", serial.c_str());
+    return nullptr;
+  }
+
+  // A black panda is never the main panda: the internal comma 3 panda owns buses 0-3, ignition, fan and IR
+  if (bus_offset == 0 && !panda->is_internal()) {
+    LOGE("panda %s is not the internal panda, not using it as main panda", serial.c_str());
     return nullptr;
   }
 
@@ -45,6 +73,13 @@ Panda *connect(std::string serial) {
   }
   //panda->enable_deepsleep();
 
+  // Classic CAN only on the internal F4 (dos) and black panda (F4); enable CAN FD auto only on external H7 pandas
+  if (!panda->is_internal() && panda->hw_type != cereal::PandaState::PandaType::BLACK_PANDA) {
+    for (int i = 0; i < PANDA_CAN_CNT; i++) {
+      panda->set_can_fd_auto(i, true);
+    }
+  }
+
   if (!panda->up_to_date() && !getenv("BOARDD_SKIP_FW_CHECK")) {
     throw std::runtime_error("Panda firmware out of date. Run pandad.py to update.");
   }
@@ -52,7 +87,7 @@ Panda *connect(std::string serial) {
   return panda.release();
 }
 
-void can_send_thread(Panda *panda, bool fake_send) {
+void can_send_thread(std::vector<Panda *> pandas, bool fake_send) {
   util::set_thread_name("pandad_can_send");
 
   AlignedBuffer aligned_buf;
@@ -62,7 +97,7 @@ void can_send_thread(Panda *panda, bool fake_send) {
   subscriber->setTimeout(100);
 
   // run as fast as messages come in
-  while (!do_exit && check_connected(panda)) {
+  while (!do_exit && check_connected(pandas)) {
     std::unique_ptr<Message> msg(subscriber->receive());
     if (!msg) {
       continue;
@@ -73,20 +108,26 @@ void can_send_thread(Panda *panda, bool fake_send) {
 
     // Don't send if older than 1 second
     if ((nanos_since_boot() - event.getLogMonoTime() < 1e9) && !fake_send) {
-      LOGT("sending sendcan to panda: %s", (panda->hw_serial()).c_str());
-      panda->can_send(event.getSendcan());
-      LOGT("sendcan sent to panda: %s", (panda->hw_serial()).c_str());
+      // each panda sends only the frames on its own buses (bus_offset .. bus_offset + 3)
+      for (Panda *panda : pandas) {
+        LOGT("sending sendcan to panda: %s", (panda->hw_serial()).c_str());
+        panda->can_send(event.getSendcan());
+        LOGT("sendcan sent to panda: %s", (panda->hw_serial()).c_str());
+      }
     } else {
       LOGE("sendcan too old to send: %" PRIu64 ", %" PRIu64, nanos_since_boot(), event.getLogMonoTime());
     }
   }
 }
 
-void can_recv(Panda *panda, PubMaster *pm) {
+void can_recv(const std::vector<Panda *> &pandas, PubMaster *pm) {
   static std::vector<can_frame> raw_can_data;
   {
     raw_can_data.clear();
-    bool comms_healthy = panda->can_receive(raw_can_data);
+    bool comms_healthy = true;
+    for (Panda *panda : pandas) {
+      comms_healthy = panda->can_receive(raw_can_data) && comms_healthy;
+    }
 
     MessageBuilder msg;
     auto evt = msg.initEvent();
@@ -158,72 +199,84 @@ void fill_panda_can_state(cereal::PandaState::PandaCanState::Builder &cs, const 
   cs.setCanCoreResetCnt(can_health.can_core_reset_cnt);
 }
 
-std::optional<bool> send_panda_states(PubMaster *pm, Panda *panda, bool is_onroad, bool spoofing_started) {
+// Every connected panda gets one entry in pandaStates, internal panda first. The ignition and the
+// close-the-relay decision are made once and applied to every panda.
+std::optional<bool> send_panda_states(PubMaster *pm, const std::vector<Panda *> &pandas, bool is_onroad, bool spoofing_started) {
   // build msg
   MessageBuilder msg;
   auto evt = msg.initEvent();
-  auto pss = evt.initPandaStates(1);
+  auto pss = evt.initPandaStates(pandas.size());
 
-  auto health_opt = panda->get_state();
-  if (!health_opt) {
-    return std::nullopt;
-  }
+  std::vector<health_t> healths(pandas.size());
+  std::vector<std::array<can_health_t, PANDA_CAN_CNT>> can_healths(pandas.size());
+  bool ignition_local = false;
 
-  health_t health = *health_opt;
-
-  std::array<can_health_t, PANDA_CAN_CNT> can_health{};
-  for (uint32_t i = 0; i < PANDA_CAN_CNT; i++) {
-    auto can_health_opt = panda->get_can_state(i);
-    if (!can_health_opt) {
+  for (size_t p = 0; p < pandas.size(); p++) {
+    auto health_opt = pandas[p]->get_state();
+    if (!health_opt) {
       return std::nullopt;
     }
-    can_health[i] = *can_health_opt;
+
+    healths[p] = *health_opt;
+
+    for (uint32_t i = 0; i < PANDA_CAN_CNT; i++) {
+      auto can_health_opt = pandas[p]->get_can_state(i);
+      if (!can_health_opt) {
+        return std::nullopt;
+      }
+      can_healths[p][i] = *can_health_opt;
+    }
+
+    if (spoofing_started) {
+      healths[p].ignition_line_pkt = 1;
+    }
+
+    ignition_local = ignition_local || (healths[p].ignition_line_pkt != 0U) || (healths[p].ignition_can_pkt != 0U);
   }
 
-  if (spoofing_started) {
-    health.ignition_line_pkt = 1;
-  }
+  for (size_t p = 0; p < pandas.size(); p++) {
+    Panda *panda = pandas[p];
+    health_t &health = healths[p];
 
-  bool ignition_local = (health.ignition_line_pkt != 0U) || (health.ignition_can_pkt != 0U);
+    // Make sure CAN buses are live: safety_setter_thread does not work if Panda CAN are silent and there is only one other CAN node
+    if (health.safety_mode_pkt == (uint8_t)(cereal::CarParams::SafetyModel::SILENT)) {
+      panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    }
 
-  // Make sure CAN buses are live: safety_setter_thread does not work if Panda CAN are silent and there is only one other CAN node
-  if (health.safety_mode_pkt == (uint8_t)(cereal::CarParams::SafetyModel::SILENT)) {
-    panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
-  }
+    bool power_save_desired = !ignition_local;
+    if ((health.power_save_enabled_pkt != 0U) != power_save_desired) {
+      panda->set_power_saving(power_save_desired);
+    }
 
-  bool power_save_desired = !ignition_local;
-  if ((health.power_save_enabled_pkt != 0U) != power_save_desired) {
-    panda->set_power_saving(power_save_desired);
-  }
+    // set safety mode to NO_OUTPUT when car is off or we're not onroad. ELM327 is an alternative if we want to leverage athenad/connect
+    bool should_close_relay = !ignition_local || !is_onroad;
+    if (should_close_relay && (health.safety_mode_pkt != (uint8_t)(cereal::CarParams::SafetyModel::NO_OUTPUT))) {
+      panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    }
 
-  // set safety mode to NO_OUTPUT when car is off or we're not onroad. ELM327 is an alternative if we want to leverage athenad/connect
-  bool should_close_relay = !ignition_local || !is_onroad;
-  if (should_close_relay && (health.safety_mode_pkt != (uint8_t)(cereal::CarParams::SafetyModel::NO_OUTPUT))) {
-    panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
-  }
+    if (!panda->comms_healthy()) {
+      evt.setValid(false);
+    }
 
-  if (!panda->comms_healthy()) {
-    evt.setValid(false);
-  }
+    auto ps = pss[p];
+    fill_panda_state(ps, panda->hw_type, health);
 
-  auto ps = pss[0];
-  fill_panda_state(ps, panda->hw_type, health);
+    auto cs = std::array{ps.initCanState0(), ps.initCanState1(), ps.initCanState2()};
+    for (uint32_t j = 0; j < PANDA_CAN_CNT; j++) {
+      fill_panda_can_state(cs[j], can_healths[p][j]);
+    }
 
-  auto cs = std::array{ps.initCanState0(), ps.initCanState1(), ps.initCanState2()};
-  for (uint32_t j = 0; j < PANDA_CAN_CNT; j++) {
-    fill_panda_can_state(cs[j], can_health[j]);
-  }
+    // Convert faults bitset to capnp list
+    std::bitset<sizeof(health.faults_pkt) * 8> fault_bits(health.faults_pkt);
+    auto faults = ps.initFaults(fault_bits.count());
 
-  // Convert faults bitset to capnp list
-  std::bitset<sizeof(health.faults_pkt) * 8> fault_bits(health.faults_pkt);
-  auto faults = ps.initFaults(fault_bits.count());
-
-  size_t j = 0;
-  for (size_t f = size_t(cereal::PandaState::FaultType::RELAY_MALFUNCTION);
-       f <= size_t(cereal::PandaState::FaultType::HEARTBEAT_LOOP_WATCHDOG); f++) {
-    if (fault_bits.test(f)) {
-      faults.set(j, cereal::PandaState::FaultType(f));
-      j++;
+    size_t j = 0;
+    for (size_t f = size_t(cereal::PandaState::FaultType::RELAY_MALFUNCTION);
+         f <= size_t(cereal::PandaState::FaultType::HEARTBEAT_LOOP_WATCHDOG); f++) {
+      if (fault_bits.test(f)) {
+        faults.set(j, cereal::PandaState::FaultType(f));
+        j++;
+      }
     }
   }
 
@@ -255,22 +308,24 @@ void send_peripheral_state(Panda *panda, PubMaster *pm) {
   pm->send("peripheralState", msg);
 }
 
-void process_panda_state(Panda *panda, PubMaster *pm, bool engaged, bool is_onroad, bool spoofing_started) {
-  auto ignition_opt = send_panda_states(pm, panda, is_onroad, spoofing_started);
+void process_panda_state(const std::vector<Panda *> &pandas, PubMaster *pm, bool engaged, bool is_onroad, bool spoofing_started) {
+  auto ignition_opt = send_panda_states(pm, pandas, is_onroad, spoofing_started);
   if (!ignition_opt) {
     LOGE("Failed to get ignition_opt");
     return;
   }
 
-  // check if we should have pandad reconnect
-  if (!ignition_opt.value()) {
-    if (!panda->comms_healthy()) {
-      LOGE("Reconnecting, communication to panda not healthy");
-      do_exit = true;
+  for (Panda *panda : pandas) {
+    // check if we should have pandad reconnect
+    if (!ignition_opt.value()) {
+      if (!panda->comms_healthy()) {
+        LOGE("Reconnecting, communication to panda not healthy");
+        do_exit = true;
+      }
     }
-  }
 
-  panda->send_heartbeat(engaged);
+    panda->send_heartbeat(engaged);
+  }
 }
 
 void process_peripheral_state(Panda *panda, PubMaster *pm, bool no_fan_control, bool is_onroad) {

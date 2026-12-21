@@ -48,13 +48,17 @@ private:
   std::unique_ptr<PandaCommsHandle> handle;  // USB: the comma 3 panda has no SPI link
 
 public:
-  Panda(std::string serial);
+  // bus_offset is where this panda's buses start in openpilot's bus numbering: 0 for the internal panda, 4 for the
+  // second panda, so the second panda's buses 0-3 are openpilot buses 4-7.
+  Panda(std::string serial, uint32_t bus_offset = 0);
 
   cereal::PandaState::PandaType hw_type = cereal::PandaState::PandaType::UNKNOWN;
   F4Refusal refusal = F4Refusal::NONE;
+  uint32_t bus_offset = 0;
 
   bool connected();
   bool comms_healthy();
+  bool is_internal();
   std::string hw_serial();
 
   // Static functions
@@ -92,7 +96,7 @@ protected:
   uint32_t receive_buffer_size = 0;
 
   Panda() {}
-  explicit Panda(std::unique_ptr<PandaCommsHandle> comms);
+  explicit Panda(std::unique_ptr<PandaCommsHandle> comms, uint32_t bus_offset = 0);
   void init_checked();
   void pack_can_buffer(const capnp::List<cereal::CanData>::Reader &can_data_list,
                          std::function<void(uint8_t *, size_t)> write_func);
