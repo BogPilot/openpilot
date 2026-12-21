@@ -191,3 +191,43 @@ def test_saved_mapd_v2_off_is_ignored():
     assert step(c_off) == step(c_on)
   assert c_off.map_cap > 0.0 and c_off.map_cap == pytest.approx(c_on.map_cap)
   assert "MapdV2" not in c_off.store.reads
+
+
+def test_bad_gps_cold_start_blocks_map_curve_speed_in_csc():
+  from types import SimpleNamespace
+  from openpilot.system.bogpilot.osm import mapd_v2 as M
+
+  class ColdStartSM:
+    def __init__(self):
+      self.map_msg = SimpleNamespace(tileLoaded=True, speedLimit=11.2, nextSpeedLimit=0.0,
+                                     nextSpeedLimitDistance=0.0, mapCurveSpeed=5.54, roadName="")
+      self.gps_msg = SimpleNamespace(hasFix=False, latitude=1.0, longitude=2.0,
+                                     horizontalAccuracy=4_294_967.5, source="ublox")
+      self.updated = {"mapdOut": False, "gpsLocation": False, "gpsLocationExternal": False}
+      self.valid = {"mapdOut": True, "gpsLocation": True, "gpsLocationExternal": True}
+
+    def update(self, _t):
+      self.updated["mapdOut"] = True
+      self.updated["gpsLocationExternal"] = True
+
+    def __getitem__(self, k):
+      return self.map_msg if k == "mapdOut" else self.gps_msg
+
+  sm, t = ColdStartSM(), [0.0]
+  reader = M.MapdOutReader(sm_factory=lambda: sm, mono=lambda: t[0])
+  tick = M.SharedTick(reader, mono=lambda: t[0], period=0.0)
+  c = csc(Store(), tick)
+
+  # Cold start with no-fix / 4,295 km accuracy and 136 km accuracy: bogus 5.54 m/s (12.4 mph) curve must NOT cap cruise.
+  for acc in (4_294_967.5, 136_000.0):
+    sm.gps_msg = SimpleNamespace(hasFix=False, latitude=1.0, longitude=2.0, horizontalAccuracy=acc, source="ublox")
+    t[0] += 0.05
+    assert step(c, v_ego=20.0, v_cruise=20.0) == pytest.approx(20.0)
+    assert c.map_cap == 0.0 and not c.controlling and c.target == pytest.approx(20.0)
+
+  # Once GPS locks (~2.5 m accuracy), map curve speed works normally.
+  sm.gps_msg = SimpleNamespace(hasFix=True, latitude=1.0, longitude=2.0, horizontalAccuracy=2.5, source="ublox")
+  sm.map_msg.mapCurveSpeed = 12.0
+  t[0] += 0.05
+  assert step(c, v_ego=20.0, v_cruise=20.0) == pytest.approx(20.0)
+  assert c.map_cap > 0.0 and c.v_cruise_out == pytest.approx(c.map_cap)
