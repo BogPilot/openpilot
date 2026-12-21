@@ -1,7 +1,11 @@
 """AP2 / AP2.5 Model S and Model X CAN detection and AP1 guard.
 
 AP2_S_ONLY holds CAN addresses that Tinkla's AP2 Model S capture carries and
-its AP1 Model S captures do not, with the length seen on that capture (bus 0).
+its AP1 Model S captures do not, with the length seen on that capture. They are read on
+the chassis bus (0) and on the Autopilot-side bus (2). On a panda between the
+Autopilot computer and the chassis, the Autopilot computer's own frames only
+arrive on bus 2 (a real AP2 Model S drive log showed 19 of the 26 on
+bus 2 and none on bus 0), so reading bus 0 alone never saw them.
 
 0x32B and 0x350 are also AP2-only in Tinkla's dicts but they appear on the AP1
 radar bus (bus 1) in our own AP1 Model S logs, so they are not markers. No
@@ -36,12 +40,15 @@ AP2_S_MIN_MARKERS = 3
 
 
 def ap2_s_evidence(fp) -> frozenset:
-  """AP2-only addresses on bus 0 whose observed length matches Tinkla."""
+  """AP2-only addresses on the chassis bus or the Autopilot-side bus whose observed length matches Tinkla."""
   try:
-    bus0 = fp.get(CANBUS.chassis)
-    if not isinstance(bus0, dict):
-      return frozenset()
-    return frozenset(addr for addr, length in AP2_S_ONLY.items() if bus0.get(addr) == length)
+    seen = set()
+    for bus in (CANBUS.chassis, CANBUS.autopilot_chassis):
+      frames = fp.get(bus)
+      if not isinstance(frames, dict):
+        continue
+      seen.update(addr for addr, length in AP2_S_ONLY.items() if frames.get(addr) == length)
+    return frozenset(seen)
   except Exception:
     return frozenset()
 
