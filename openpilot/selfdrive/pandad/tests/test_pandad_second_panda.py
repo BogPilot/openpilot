@@ -332,5 +332,5 @@ def test_pandad_cc_accepts_a_black_panda_only_as_the_second_panda():
   supported = src[src.index("static bool is_supported_extra_panda"):src.index("Panda *connect(")]
   assert "BLACK_PANDA" in supported
   assert "bus_offset == 0 && panda->hw_type == cereal::PandaState::PandaType::BLACK_PANDA" in src
-  assert "panda->set_can_fd_auto(i, can_fd_auto)" in src
+  assert "!panda->is_internal() && panda->hw_type != cereal::PandaState::PandaType::BLACK_PANDA" in src
 

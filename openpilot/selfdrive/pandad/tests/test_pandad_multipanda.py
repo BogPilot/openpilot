@@ -113,7 +113,7 @@ def test_flash_only_touches_the_internal_panda(fake, monkeypatch):
     def __init__(self, *a): pass
     def __enter__(self): return self
     def __exit__(self, *a): return False
-    def recover(self): pass
+    def recover(self, *a, **k): pass
 
   monkeypatch.setattr(pandad, "PandaDFU", FakeDFU)
   monkeypatch.setattr(pandad, "require_c3_flasher", lambda: None)
