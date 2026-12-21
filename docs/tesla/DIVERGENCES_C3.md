@@ -211,6 +211,26 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/ui/bogpilot/phase2_vehicle_info.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
 - `openpilot/selfdrive/ui/tests/test_phase2_vehicle_info.py`: "Fresh-install lane change defaults, Jetlink offline alerts, and Vehicle Info BSM row".
 
+- `opendbc_repo/opendbc/car/tesla_ap1/**`: AP2 / AP2.5 Model S and X car port, auto-detection, stalk, radar/lead filters, dash takeover, and powertrain DAS_control counter ("AP2 / AP2.5 Model S and X and second-panda support").
+- `opendbc_repo/opendbc/car/torque_data/substitute.toml`: AP2 Model S and X torque data substitution ("AP2 / AP2.5 Model S and X and second-panda support").
+- `opendbc_repo/opendbc/safety/modes/tesla.h`: AP2 powertrain safety mode dispatch ("AP2 / AP2.5 Model S and X and second-panda support").
+- `opendbc_repo/opendbc/safety/modes/tesla_ap2_pt.h`: AP2 powertrain panda safety mode ("AP2 / AP2.5 Model S and X and second-panda support").
+- `opendbc_repo/opendbc/safety/tests/test_tesla_ap2_*.py`: AP2 powertrain panda safety and engage-hold tests ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/common/bogpilot_ap1_profile.py`: AP2 / AP2.5 parity with AP1 profile ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/common/bogpilot_onroad_toggles.py`: AP2 / AP2.5 onroad toggles parity ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/common/tests/test_decel_profile_forced_eco_plus.py`: AP2 / AP2.5 decel profile tests ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/common/tests/test_legacy_tesla_long_defaults.py`: AP2 / AP2.5 longitudinal defaults tests ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/selfdrive/car/**`: AP2 / AP2.5 stalk, runtime, longitudinal mode, trim persistence, and engage-hold tests ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/selfdrive/controls/**`: AP2 / AP2.5 radar/lead filters, planning, regen/decel, lane change, and parity tests ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/selfdrive/ui/**`: AP2 / AP2.5 Car Selection, Vehicle, Vehicle Info, tuning, gas/brake mounts, and pedal gauge parity ("AP2 / AP2.5 Model S and X and second-panda support").
+- `openpilot/system/hardware/**`: AP2 / AP2.5 stale-thermal policy scope ("AP2 / AP2.5 Model S and X and second-panda support").
+- `panda/SConscript`: STM32F4 black-panda build support and per-MCU include directory ("AP2 / AP2.5 Model S and X and second-panda support").
+- `panda/board/**`: STM32F4 black-panda firmware source and rebuilt H7 + F4 prebuilts ("AP2 / AP2.5 Model S and X and second-panda support").
+- `panda/python/**`: STM32F4 black-panda Python host support ("AP2 / AP2.5 Model S and X and second-panda support").
+- `panda/tests/**`: STM32F4 black-panda MISRA/Python tests and rebuilt libpanda.so ("AP2 / AP2.5 Model S and X and second-panda support").
+
+- `openpilot/selfdrive/selfdrived/alerts_offroad.json`: Offroad_SecondPandaFirmware alert ("AP2 / AP2.5 Model S and X and second-panda support").
+
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
 and their paths are listed in the index above.
@@ -1192,3 +1212,12 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Safety-relevant: no direct safety change; ALC remains off by default.
 - Tests: openpilot/common/tests/test_lane_change_fresh_defaults.py, openpilot/selfdrive/test/test_jetlink_offline.py, openpilot/selfdrive/ui/tests/test_phase2_vehicle_info.py.
 - Credits: BogPilot; Jetlink (MIT).
+
+### AP2 / AP2.5 Model S and X and second-panda support
+- Files: `opendbc_repo/opendbc/safety/modes/tesla_ap2_pt.h`, `opendbc_repo/opendbc/safety/modes/tesla.h`, `opendbc_repo/opendbc/car/tesla_ap1/**`, `openpilot/common/params_keys.h`, `openpilot/selfdrive/selfdrived/alerts_offroad.json`, `openpilot/selfdrive/pandad/**`, `panda/**`, `panda_tici/board/obj/**`, and rebuilt params-carrying device binaries (`openpilot/common/libparams_c.so`, `openpilot/selfdrive/pandad/pandad`, `openpilot/system/camerad/camerad`, `openpilot/system/loggerd/bootlog`, `openpilot/system/loggerd/encoderd`, `openpilot/system/loggerd/loggerd`).
+- What changed: adds AP2 and AP2.5 Model S and X car port, auto-detection (AP1 by CAN -> Pre-AP by CAN -> AP2, with Car Selection as fallback only), Car Selection UI, AP1 stalk/radar/lead filters, AP1 instrument cluster takeover and lane scaling, regen/decel tuning, powertrain-bus-only independent `DAS_control` counter, AP2 powertrain panda safety mode (`tesla_ap2_pt.h`), STM32F4 black-panda firmware build support in `panda/`, and `Offroad_SecondPandaFirmware`.
+- Comma 3 (`tici`) specifics: `openpilot/selfdrive/pandad/` keeps comma 3's USB-only internal `dos` panda gate (`panda_f4.h`, `panda_comms_usb.cc`, `usb_access.py`, `panda_tici/board/obj/panda.bin.signed`, v16 health struct) intact while discovering an optional external second panda (STM32F4 black panda or external H7 panda) on USB in any enumeration order, assigning it buses 4-7 (`bus_offset = 4`), decoding its `panda/board/health.h` health packet into `health_t`, and verifying its signature against `panda/board/obj/panda.bin.signed` (black panda) or `panda/board/obj/panda_h7.bin.signed` (external H7). Second-panda automatic app updates in `pandad.py` stay strictly gated on an existing development (`-DEBUG`) bootloader and ignition off, never touching bootloaders or using DFU.
+- Why: brings verified AP2 / AP2.5 lateral, openpilot longitudinal, and Experimental Mode support to comma 3 while preserving comma 3's internal USB F4 panda isolation.
+- Safety-relevant: yes (`tesla_ap2_pt.h` powertrain safety mode, strict internal vs external panda identity separation, dev-bootloader-only second-panda app flashing).
+- Tests: `test_ap2_platform.py`, `test_ap2_autodetect_dash.py`, `test_ap2_das_counter.py`, `test_ap2_fingerprint.py`, `test_ap2_stalk.py`, `test_tesla_ap2_pt.py`, `test_tesla_ap2_engage_hold.py`, `test_ap2_engage_hold.py`, `test_ap2_parity.py`, `test_pandad_multipanda.py`, `test_pandad_second_panda.py`, `test_black_panda_python.py`, and `tools/bogpilot/tests/test_c3_pandad_*.py`.
+- Credits: BogPilot; Tinkla; comma.ai panda (MIT).
