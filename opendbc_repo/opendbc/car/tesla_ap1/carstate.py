@@ -20,7 +20,7 @@ from opendbc.car.tesla_ap1.speed_limit import (BASE_MAP_VALID_S, LIMIT_MAX_AGE_S
 from opendbc.car.tesla_ap1.steer_fault import steer_fault_temporary
 from opendbc.car.tesla_ap1.steer_rate import SteerRateFallback
 from opendbc.car.tesla_ap1 import ride_height, trims
-from opendbc.car.tesla_ap1.values import CAR, DBC, CANBUS, GEAR_MAP, DOORS, BUTTONS, is_ap1_family
+from opendbc.car.tesla_ap1.values import CAR, DBC, CANBUS, GEAR_MAP, DOORS, BUTTONS, is_ap1_family, is_ap2, is_model_x
 from opendbc.car.interfaces import CarStateBase
 from opendbc.can import CANDefine, CANParser
 
@@ -276,8 +276,8 @@ class CarState(CarStateBase):
     ret.leftBlinker = (cp.vl["GTW_carState"]["BC_indicatorLStatus"] == 1)
     ret.rightBlinker = (cp.vl["GTW_carState"]["BC_indicatorRStatus"] == 1)
 
-    # Seatbelt. Model X reads RCM_status (0x211); Model S keeps SDM1.
-    if self.CP.carFingerprint == CAR.TESLA_AP1_MODELX:
+    # Seatbelt. Model X (AP1 and AP2) reads RCM_status (0x211); Model S keeps SDM1.
+    if is_model_x(self.CP.carFingerprint):
       ret.seatbeltUnlatched = cp.vl["RCM_status"]["RCM_buckleDriverStatus"] != 1
     else:
       ret.seatbeltUnlatched = (cp.vl["SDM1"]["SDM_bcklDrivStatus"] != 1)
@@ -649,7 +649,7 @@ class CarState(CarStateBase):
       messages.append(("UI_rideHeightRequest", OPTIONAL))
 
     # Model X seatbelt is RCM_status (0x211). SDM1 stays in this slot for Model S.
-    if CP.carFingerprint == CAR.TESLA_AP1_MODELX:
+    if is_model_x(CP.carFingerprint):
       messages.append(("RCM_status", 10))
     else:
       messages.append(("SDM1", 10))
@@ -677,6 +677,10 @@ class CarState(CarStateBase):
       messages.append(("EPB_epasControl", OPTIONAL))
       # 0x208 outside air temperature for regen_aware.py (cold regen ceiling). Frequency 0 (no canValid effect).
       messages.append(("GTW_ESP1", OPTIONAL))
+    elif is_ap2(CP.carFingerprint):
+      # AP2 and AP2.5: the lateral path needs the EPB EAC allow frame. Map, GPS and outside temperature stay AP1 only until an AP2
+      # capture shows them.
+      messages.append(("EPB_epasControl", OPTIONAL))
 
     cam_messages = [
       # sig_address, frequency
@@ -702,6 +706,9 @@ class CarState(CarStateBase):
       # DAS_fusedSpeedLimit. The Model X also follows the stock 0x488 counter.
       for addr in CLUSTER_ADDRS:
         cam_messages.append((MSG_NAMES[addr], OPTIONAL))
+      cam_messages.append(("DAS_steeringControl", OPTIONAL))
+    elif is_ap2(CP.carFingerprint):
+      # AP2 and AP2.5 follow the stock 0x488 counter. Cluster RX stays AP1 only until an AP2 capture shows the AP2 computer's frames.
       cam_messages.append(("DAS_steeringControl", OPTIONAL))
 
     return {
