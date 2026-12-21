@@ -46,7 +46,7 @@ COLUMN_CX = 126
 OP_ACCEL_FULL_SCALE = ACCEL_MAX
 
 PREAP = "TESLA_PREAP_MODELS"
-AP1 = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX")
+AP1 = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 DI_BRAKE_STATE_ON = 1             # bogpilotCarState.ap1BrakePedalState ON (tesla_ap1 brake_level.DI_BRAKE_STATE_ON)
 
 PEDAL_ON, PEDAL_OFF = 0.02, 0.01        # pedal 0..1; 2 % = the Pre-AP stock pressed threshold (DI_pedalPos noise)
@@ -61,7 +61,7 @@ SOURCE_HOLD_S = 0.25                    # steady request needed to change a bar'
 TORQUE_DEAD_RPM_ON, TORQUE_DEAD_RPM_OFF = 6000.0, 5000.0
 # The AP1 Model X rear drive unit spins slower per mph (rpm per m/s 249.9 vs 265.5 on the S), so its gate is 5500 rpm, about the
 # same road speed as 6000 on the S. Release stays 5000. Only used while the gauge is in single-motor mode (no fresh 0x186).
-TORQUE_DEAD_RPM_ON_BY_FP = {"TESLA_AP1_MODELX": 5500.0}
+TORQUE_DEAD_RPM_ON_BY_FP = {"TESLA_AP1_MODELX": 5500.0, "TESLA_AP2_MODELX": 5500.0}
 
 
 def dead_rpm_on(fingerprint) -> float:

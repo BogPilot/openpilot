@@ -35,6 +35,7 @@ AUTO = "Auto"
 
 S, X = "S", "X"
 AP1_S, AP1_X, PREAP = "TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"
+AP2_S, AP2_X = "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"
 
 # Drive layout / Performance rear codes (also the bogpilot carState fields ap1DriveLayout / ap1PerfRear)
 LAYOUT_UNKNOWN, LAYOUT_SINGLE, LAYOUT_DUAL = 0, 1, 2
@@ -96,7 +97,7 @@ TRIMS: tuple[Trim, ...] = (
 TRIM_BY_KEY = {t.key: t for t in TRIMS}
 
 # Base (Auto) mass per platform: exactly the values the shaper used before trim profiles (regen_aware MASS_KG / MODELX_MASS_KG).
-BASE_MASS_KG = {AP1_S: 2100.0, PREAP: 2100.0, AP1_X: 2400.0}
+BASE_MASS_KG = {AP1_S: 2100.0, AP2_S: 2100.0, PREAP: 2100.0, AP1_X: 2400.0, AP2_X: 2400.0}
 
 # ---- rpm per m/s of each motor (motor rpm / vEgo): seeds and sanity clamps ----
 # Measured on real drives (rpm per mph): X P dual rear 111.8 / front 109.1; S non-P dual rear 115.1 / front 114.9; S single 120.1.
@@ -129,9 +130,9 @@ SHAPER_NOMINAL_FRAC = 30.0 / 42.0     # regen_aware: 30 kW nominal against the 4
 
 def chassis_of(fingerprint) -> str | None:
   fp = str(fingerprint or "")
-  if fp in (AP1_S, PREAP):
+  if fp in (AP1_S, AP2_S, PREAP):
     return S
-  if fp == AP1_X:
+  if fp in (AP1_X, AP2_X):
     return X
   return None
 
@@ -322,7 +323,7 @@ def profile_for(fingerprint, trim: str | None = None, det: Detected | None = Non
   use = bool(in_platform and not mismatch and t.mass_kg is not None)
   mass = t.mass_kg if use else BASE_MASS_KG[fp]
   layout, perf = det.layout, det.perf
-  if layout == LAYOUT_UNKNOWN and fp == AP1_X:
+  if layout == LAYOUT_UNKNOWN and fp in (AP1_X, AP2_X):
     layout = LAYOUT_DUAL                           # every Model X is dual motor
   if use and layout == LAYOUT_DUAL and perf == PERF_UNKNOWN:
     perf = PERF_YES if t.perf_rear else PERF_NO    # the picked trim fills in what CAN has not measured yet

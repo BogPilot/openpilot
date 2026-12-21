@@ -61,7 +61,7 @@ def test_legacy_tesla_platforms_adopt_without_an_ack(platform):
   assert s.writes == []                       # reading never writes
 
 
-@pytest.mark.parametrize("platform", [None, "", "TESLA_AP2_MODELS", "TOYOTA_COROLLA_TSS2", "HYUNDAI_IONIQ_5"])
+@pytest.mark.parametrize("platform", [None, "", "TOYOTA_COROLLA_TSS2", "HYUNDAI_IONIQ_5"])   # AP2 / AP2.5 follow AP1 adoption
 def test_every_other_car_keeps_the_explicit_ack_rule(platform):
   s = Store(**STORED_097)
   assert not profiles_default_on(platform)

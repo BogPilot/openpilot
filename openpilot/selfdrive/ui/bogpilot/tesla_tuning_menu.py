@@ -22,7 +22,7 @@ RESET_CONFIRM = "Reset every Tesla Tuning value to its Tesla starting value?"
 MINUS = "-"
 PLUS = "+"
 GROUP_TITLES = (("accel_braking", "Acceleration and Braking"), ("stop_start", "Stopping and Starting"), ("curves_preap", "Curves and Pre-AP"))
-LEGACY_TESLAS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS")
+LEGACY_TESLAS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX", "TESLA_PREAP_MODELS")
 
 
 def _tt():

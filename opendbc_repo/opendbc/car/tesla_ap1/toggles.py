@@ -79,9 +79,8 @@ def enable_ic_integration(fingerprint: str | None, stored: str | bytes | None = 
   TX immediately so the panda forwards stock 0x399 / 0x389 / 0x239.
   `stored` overrides the file when not None (tests). Not applied to CarParams.
   """
-  from opendbc.car.tesla_ap1.values import is_ap1_family, is_ap2
-  # AP2 and AP2.5: always off until a capture shows the AP2 computer's own cluster frames.
-  if not is_ap1_family(fingerprint) or is_ap2(fingerprint):
+  from opendbc.car.tesla_ap1.values import is_ap1_family
+  if not is_ap1_family(fingerprint):
     return False
   if stored is not None:
     text = _as_text(stored)
@@ -130,8 +129,8 @@ _ap1_standstill_path = AP1_STANDSTILL_PATH
 def ap1_standstill_engage(fingerprint: str | None, stored: str | bytes | None = None) -> bool:
   """AP1 Model S and Model X. On unless the file (or `stored`) says 0/false/off. It only takes effect with openpilot long
   (interface.py), which on both cars is Disable openpilot Longitudinal Control off."""
-  from opendbc.car.tesla_ap1.values import CAR
-  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+  from opendbc.car.tesla_ap1.values import is_ap1_family
+  if not is_ap1_family(fingerprint):
     return False
   if stored is None:
     try:
@@ -176,8 +175,8 @@ _ap1_tip_round_path = AP1_TIP_ROUND_PATH
 def ap1_tip_round_set(fingerprint: str | None, stored: str | bytes | None = None) -> bool:
   """AP1 Model S and Model X. Off only when the file (or `stored`) says 0/false/off. Missing, empty, unreadable, or any other
   text = on."""
-  from opendbc.car.tesla_ap1.values import CAR
-  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+  from opendbc.car.tesla_ap1.values import is_ap1_family
+  if not is_ap1_family(fingerprint):
     return False
   if stored is None:
     try:

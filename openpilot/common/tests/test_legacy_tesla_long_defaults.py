@@ -58,8 +58,9 @@ def test_adoption_file_names_match_the_consumers():
   assert set(F.PERSONALITY_KEYS) | set(F.HUMAN_FOLLOWING_KEYS) | set(L.PROFILE_KEYS) >= set(ALL_KEYS)
 
 
-def test_platforms_are_the_three_tesla_ap1_platforms_and_not_ap2():
-  assert P.LEGACY_TESLA_PLATFORMS == {"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"}
+def test_platforms_are_the_legacy_tesla_platforms_including_ap2():
+  assert P.LEGACY_TESLA_PLATFORMS == {"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX",
+                                      "TESLA_PREAP_MODELS"}
   from opendbc.car.tesla_ap1.values import CAR
   assert {str(c) for c in CAR} == P.LEGACY_TESLA_PLATFORMS      # a new platform must be decided on purpose
 
@@ -82,7 +83,7 @@ def test_persistent_fingerprint_is_enough_when_car_model_is_unset(tmp_path, monk
   assert set(run(FakeParams(), tmp_path)) == set(ALL_KEYS)
 
 
-@pytest.mark.parametrize("model", ["TESLA_AP2_MODELS", "TOYOTA_COROLLA_TSS2", "", None])
+@pytest.mark.parametrize("model", ["TOYOTA_COROLLA_TSS2", "", None])   # AP2 / AP2.5 now get the legacy Tesla long defaults
 def test_other_platforms_and_unknown_car_get_nothing_and_retry_later(model, tmp_path):
   p = FakeParams(**({"CarModel": model} if model else {}))
   assert run(p, tmp_path) == [] and p.puts == []

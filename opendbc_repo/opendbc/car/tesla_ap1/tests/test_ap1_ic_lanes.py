@@ -70,7 +70,8 @@ def test_default_on_for_ap1_model_s_and_x_only(toggle):
   assert L.ic_lanes_mode(CAR.TESLA_AP1_MODELX) == L.MODE_OFF
   toggle.write_text("1")
   assert L.ic_lanes_mode(CAR.TESLA_PREAP_MODELS) == L.MODE_OFF
-  assert L.ic_lanes_mode("TESLA_AP2_MODELS") == L.MODE_OFF
+  assert L.ic_lanes_mode("TESLA_AP2_MODELS") == L.MODE_LANES   # AP2 / AP2.5 now use the AP1 IC lanes
+  assert L.ic_lanes_mode("TESLA_AP2_MODELX") == L.MODE_LANES
   assert L.ic_lanes_mode(None) == L.MODE_OFF
 
 

@@ -57,7 +57,7 @@ CONFIRM_TIMEOUT_S = 30.0      # speed_limit_controller.handle_limit_change: deni
 OFFSET_BOUNDS = {False: 99, True: 150}   # 0.9.7 longitudinal_settings.cc Offset range: +-99 mph / +-150 km/h
 AP1 = "TESLA_AP1_MODELS"
 # Legacy Teslas that run the SLC consumer and settings panel (Dashboard authority + OSM look-ahead).
-SLC_PLATFORMS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"})
+SLC_PLATFORMS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX", "TESLA_PREAP_MODELS"})
 # Look-ahead: horizon is SLCLookaheadLower, 0-15 s, 0 = off. Higher is not used to raise early.
 EARLY_DECEL_MPH_S = 2.0
 EARLY_DECEL_MS2 = EARLY_DECEL_MPH_S * MPH_TO_MS
@@ -126,7 +126,7 @@ def _finite(x, default=0.0) -> float:
 
 
 V_CRUISE_UNSET_KPH = 255.   # selfdrive/car/cruise.V_CRUISE_UNSET
-AP1_CLUSTER_LIFT_FPS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX")   # card.py ap1_cluster_lift (AP1 S/X, op long)
+AP1_CLUSTER_LIFT_FPS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX")   # card.py ap1_cluster_lift (AP1 S/X, op long)
 
 
 def unlifted_cluster_kph(CS) -> float:

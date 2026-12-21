@@ -75,10 +75,18 @@ class CarInterface(CarInterfaceBase):
     # second config only when the fingerprint shows that panda's traffic (ap2_gate.py), so long follows len(safety_params).
     # Without it the car is lateral-only on the stock cruise control. No standstill engage and no Auto Height on AP2.
     if is_ap2(candidate):
-      safety_params = flags_for_candidate(candidate, fingerprint)
-      long_on = len(safety_params) == 2 and not ret.dashcamOnly and not disable_openpilot_long()
+      ap2_car = not ret.dashcamOnly and ride_height.PANDA_TX_SUPPORTED
+      long_wanted = not ret.dashcamOnly and not disable_openpilot_long()
+      standstill = long_wanted and ap1_standstill_engage(candidate)
+      safety_params = flags_for_candidate(candidate, fingerprint, standstill=standstill,
+                                          ride_height=ap2_car and ride_height.park_burst_wanted(),
+                                          ride_height_drive=(ap2_car and ride_height.PANDA_DRIVE_TX_SUPPORTED
+                                                             and ride_height.drive_burst_wanted()),
+                                          ride_height_very_low=(ap2_car and candidate == CAR.TESLA_AP2_MODELX
+                                                                and ride_height.PANDA_VERY_LOW_SUPPORTED))
+      long_on = len(safety_params) == 2 and long_wanted
       if not long_on:
-        safety_params = (safety_params[0] & ~int(TeslaAp1SafetyFlags.LONG_CONTROL),)
+        safety_params = (safety_params[0] & ~(int(TeslaAp1SafetyFlags.LONG_CONTROL) | int(TeslaAp1SafetyFlags.STANDSTILL)),)
       # Radar: the AP1 Bosch radar path, unchanged (radarUnavailable stays False, bus 1, tesla_radar_bosch_generated, the same
       # track messages and TeslaRadarSguInfo checks, the same missing and faulted radar handling). This follows Tinkla's code,
       # which treats the AP2 Model S radar exactly like AP1. Not verified on an AP2 or AP2.5 car log, and whether AP2.5 sends

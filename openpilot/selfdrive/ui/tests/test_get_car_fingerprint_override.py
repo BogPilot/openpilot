@@ -106,12 +106,12 @@ class TestGetCarOverride(unittest.TestCase):
       self.assertEqual(CI.CP.dashcamOnly, _run(self.p).CP.dashcamOnly)
       self.assertFalse(CI.CP.openpilotLongitudinalControl)
 
-  def test_forced_ap2_replaces_only_its_ap1_twin(self):
+  def test_forced_ap2_never_replaces_a_positive_detection(self):
     sel.apply_choice(self.p, sel.AP2_X, offroad=True)
-    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELX").CP.carFingerprint), "TESLA_AP2_MODELX")
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELX").CP.carFingerprint), "TESLA_AP1_MODELX")
     self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELS").CP.carFingerprint), "TESLA_AP1_MODELS")
     sel.apply_choice(self.p, sel.AP2_S, offroad=True)
-    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELS").CP.carFingerprint), "TESLA_AP2_MODELS")
+    self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELS").CP.carFingerprint), "TESLA_AP1_MODELS")
     self.assertEqual(str(_run(self.p, detected="TESLA_AP1_MODELX").CP.carFingerprint), "TESLA_AP1_MODELX")
     self.assertEqual(str(_run(self.p, detected="TESLA_PREAP_MODELS").CP.carFingerprint), "TESLA_PREAP_MODELS")
 

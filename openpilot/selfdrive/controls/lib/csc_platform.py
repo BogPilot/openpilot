@@ -23,6 +23,8 @@ from __future__ import annotations
 
 AP1 = "TESLA_AP1_MODELS"
 AP1_X = "TESLA_AP1_MODELX"
+AP2_S = "TESLA_AP2_MODELS"
+AP2_X = "TESLA_AP2_MODELX"
 PREAP = "TESLA_PREAP_MODELS"
 PREAP_FSM_FULL = 4   # opendbc tesla_ap1/preap/engagement.py Mode.FULL, published as carState.bogpilot.preapFsmMode
 
@@ -41,7 +43,7 @@ def csc_supported(CP, pedal_ok: bool | None = None) -> bool:
   if CP is None or not bool(getattr(CP, "openpilotLongitudinalControl", False)):
     return False
   fp = str(getattr(CP, "carFingerprint", "") or "")
-  if fp in (AP1, AP1_X):
+  if fp in (AP1, AP1_X, AP2_S, AP2_X):
     return True
   if fp == PREAP:
     if bool(getattr(CP, "pcmCruise", True)):

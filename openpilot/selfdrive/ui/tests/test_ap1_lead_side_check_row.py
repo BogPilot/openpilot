@@ -37,8 +37,9 @@ def test_visibility(tmp_path, car, shown):
   assert model(car, tmp_path).visible(KEY) is shown
 
 
-def test_stopped_gate_row_stays_ap1_only(tmp_path):
-  assert model(cp("TESLA_AP2_MODELS"), tmp_path).visible(pv.STOPPED_GATE) is False
+def test_stopped_gate_row_follows_ap1_on_ap2(tmp_path):
+  assert model(cp("TESLA_AP2_MODELS"), tmp_path).visible(pv.STOPPED_GATE) is True
+  assert model(cp("TESLA_AP2_MODELS", long=False), tmp_path).visible(pv.STOPPED_GATE) is False
 
 
 def test_default_off_and_write(tmp_path):

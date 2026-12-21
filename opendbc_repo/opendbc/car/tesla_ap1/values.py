@@ -4,7 +4,7 @@ Legacy chassis-bus port (BogPilot). Separate brand from opendbc.car.tesla so
 the Model 3/Y port stays untouched. Panda safety: SafetyModel.tesla with the AP1 flag.
 AP1 Model X is lateral-only. AP2 and AP2.5 Model S and X steer on the same chassis
 path; their longitudinal also needs a second panda on the powertrain bus (ap2_gate.py).
-AP2 platforms are never auto-detected: they are selected by CarModel and ForceFingerprint.
+AP2 Model S (bus-0 markers or second panda) and 2-panda AP2 Model X auto-detect after AP1 and Pre-AP; CarModel is fallback.
 """
 from collections import namedtuple
 from dataclasses import dataclass, field
@@ -235,8 +235,8 @@ def bsm_wired(CP) -> bool:
   if CP is None:
     return False
   fp = str(getattr(CP, "carFingerprint", "") or "")
-  # AP2 and AP2.5: the cluster frames (0x399) are not read on AP2 until a capture shows them, so no blind spot source yet.
-  if is_ap1_family(fp) and not is_ap2(fp):
+  # AP1 and AP2 / AP2.5 Model S and Model X: carstate reads stock 0x399 blind-spot fields on bus 2 (blindspot.py).
+  if is_ap1_family(fp):
     return True
   return str(getattr(CP, "brand", "") or "") == "tesla"
 

@@ -91,7 +91,8 @@ def can_fingerprint(can_recv: CanRecvCallable) -> tuple[str | None, dict[int, di
 
 def legacy_tesla_can_platform(finger, car_fw) -> str | None:
   """Platform name the live CAN fingerprint selects for a legacy Tesla, the same order get_car uses: AP1 Model X/S
-  (car_fw only adds Model X EPS evidence), then Pre-AP Model S. None when neither matches."""
+  (car_fw only adds Model X EPS evidence), then Pre-AP Model S, then AP2 Model S/X. None when none matches."""
+  from opendbc.car.tesla_ap1.ap2_fingerprint import detect_ap2_candidate
   from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
   from opendbc.car.tesla_ap1.preap.detection import car_config, detect_preap_candidate
   try:
@@ -100,6 +101,8 @@ def legacy_tesla_can_platform(finger, car_fw) -> str | None:
       # same gateway car configuration (0x398) as the full fingerprinting path in get_car, so a no-pedal Pre-AP
       # Model S is recognised here too and its cached CarParams can be reused
       candidate = detect_preap_candidate(finger, car_config(LAST_CAR_CONFIG) if LAST_CAR_CONFIG else None)
+    if candidate is None:
+      candidate = detect_ap2_candidate(finger, car_fw)
   except Exception:
     return None
   return None if candidate is None else str(candidate)
@@ -199,12 +202,17 @@ def get_car(can_recv: CanRecvCallable, can_send: CanSendCallable, set_obd_multip
   candidate, fingerprints, vin, car_fw, source, exact_match = fingerprint(can_recv, can_send, set_obd_multiplexing, cached_params)
 
   if candidate is None:
+    # Startup detection order: AP1 by CAN -> Pre-AP by CAN -> AP2 by CAN.
     from opendbc.car.tesla_ap1.modelx_fingerprint import detect_ap1_candidate
     detected_ap1 = detect_ap1_candidate(fingerprints, car_fw)
     if detected_ap1 is None:
       # Pre-AP Model S: AP1 detection first; only a positive Comma Pedal + no-Mobileye signature selects it.
       from opendbc.car.tesla_ap1.preap.detection import car_config, detect_preap_candidate
       detected_ap1 = detect_preap_candidate(fingerprints, car_config(LAST_CAR_CONFIG) if LAST_CAR_CONFIG else None)
+    if detected_ap1 is None:
+      # AP2 / AP2.5 Model S and X: bus-0 AP2-S markers or second-panda powertrain traffic (buses 4 and 6).
+      from opendbc.car.tesla_ap1.ap2_fingerprint import detect_ap2_candidate
+      detected_ap1 = detect_ap2_candidate(fingerprints, car_fw)
     if detected_ap1 is not None:
       candidate = detected_ap1
       source = CarParams.FingerprintSource.can

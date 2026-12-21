@@ -5,10 +5,10 @@ pick a Tesla AP1 or AP2 Model S or Model X when automatic detection returned
 None (unmatched CAN / no signature). Auto (default) clears the override.
 
 SAFETY: the saved model is applied ONLY when detection returned None. A
-positively detected different car always wins — ForceFingerprint must never
-replace a recognised identity. The one exception is an AP2 choice made on
-purpose (ForceFingerprint on), which replaces only its AP1 twin: AP2 Model X is
-CAN-identical to AP1 Model X, and AP2 Model S can look like AP1 Model S.
+positively detected car ALWAYS wins — ForceFingerprint never replaces a
+recognised identity. AP2 Model S (via bus-0 markers or second panda) and
+2-panda AP2 Model X auto-detect after AP1 and Pre-AP; Car Selection is strictly
+the fallback when nothing is detected.
 Do not invent FW_VERSIONS rows.
 
 AP1 Model X is lateral only (stock cruise) and unverified on a car. A saved
@@ -59,8 +59,8 @@ CHOICE_DESCRIPTIONS = {
   AUTO: "Automatic detection (chassis + Mobileye when present). Default. Clears any saved CarModel / ForceFingerprint. Takes effect the next time the car starts.",
   AP1_S: "Use Tesla AP1 Model S (TESLA_AP1_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected different car always wins. With no Autopilot camera on the bus (a Pre-AP car) it runs as dashcam only. Takes effect the next time the car starts.",
   AP1_X: "Use Tesla AP1 Model X (TESLA_AP1_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected different car always wins. Same defaults as the AP1 Model S: openpilot longitudinal control unless Disable openpilot Longitudinal Control is on; then it is lateral only, with stock cruise. With no Autopilot camera on the bus (a Pre-AP car) it runs as dashcam only. Takes effect the next time the car starts.",
-  AP2_S: "Tesla AP2 and AP2.5 Model S (TESLA_AP2_MODELS). Steering always; openpilot longitudinal only with a second panda on the powertrain bus. Never auto-detected, so it is used when automatic detection returns no car, or over an AP1 Model S detection when ForceFingerprint is on. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
-  AP2_X: "Tesla AP2 and AP2.5 Model X (TESLA_AP2_MODELX). Steering always; openpilot longitudinal only with a second panda on the powertrain bus. An AP2 Model X looks exactly like an AP1 Model X on the CAN bus, so this choice is used over an AP1 Model X detection when ForceFingerprint is on. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
+  AP2_S: "Use Tesla AP2 and AP2.5 Model S (TESLA_AP2_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Steering always; openpilot longitudinal only with a second panda on the powertrain bus. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
+  AP2_X: "Use Tesla AP2 and AP2.5 Model X (TESLA_AP2_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Auto-detected with a second panda on the powertrain bus; with one panda, bus-0 frames identical to AP1 Model X detect as AP1 Model X. Steering always; openpilot longitudinal only with a second panda. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
   PREAP_S: "Use Tesla Pre-Autopilot Model S (TESLA_PREAP_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. Steering needs the Pre-AP panda safety mode in the installed panda firmware; longitudinal needs a calibrated Comma Pedal. Takes effect the next time the car starts.",
 }
 
@@ -97,12 +97,7 @@ def selected_fingerprint(params, detected: str | None, platforms=None) -> tuple[
     return detected, False
   if detected is None:
     return saved, True
-  # An AP2 car cannot be told from its AP1 twin on the CAN bus (Model X exactly, Model S when the AP2 markers are
-  # absent from the fingerprint window), so an AP2 choice made on purpose (ForceFingerprint on) replaces only that twin.
-  twin = AP2_TWINS.get(saved)
-  if twin is not None and detected == twin and params.get_bool(FORCE_KEY):
-    return saved, True
-  # detected is a real identity (same or different): detection wins
+  # detected is a real identity (same or different): positive detection always wins
   return detected, False
 
 

@@ -18,7 +18,9 @@ def _run(seq, **kw):
 
 def test_only_ap1_gets_a_gate():
   assert isinstance(ap1_throttle_gate_for("TESLA_AP1_MODELS"), Ap1ThrottleCap)
-  assert ap1_throttle_gate_for("TESLA_AP2_MODELS") is None
+  assert ap1_throttle_gate_for("TESLA_AP2_MODELS") is None            # AP2 only with openpilot longitudinal (second panda)
+  assert isinstance(ap1_throttle_gate_for("TESLA_AP2_MODELS", True), Ap1ThrottleCap)
+  assert isinstance(ap1_throttle_gate_for("TESLA_AP2_MODELX", True), Ap1ThrottleCap)
   assert ap1_throttle_gate_for("TOYOTA_RAV4") is None
 
 
