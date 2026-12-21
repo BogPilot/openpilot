@@ -235,7 +235,7 @@ def test_auto_speed_on_engages_the_automatic_speed_never_restores():
   limit = 55 * MPH
   first = _first_full_at(s, 47.0, limit_kph=limit)
   assert first == round(int(round(limit)) / MPH, 1)
-  assert s.tip(LIGHT_UP) == 48.0                    # the travel speed 47 +1 (was +1 from the limit set: 56)
+  assert s.tip(LIGHT_UP) == 56.0                    # the limit set 55 +1
   s.cancel()
   s.v = 40.0
   s.pull_engage(limit_kph=limit)
@@ -307,12 +307,12 @@ def test_taps_after_a_restore_step_from_the_travel_speed_and_that_set_is_restore
   s.v = 30.0
   s.pull_engage()
   assert s.double_pull_full() == 50.0
-  assert s.tip(LIGHT_UP, secs=1.2) == 31.0          # moving: the first tap, held, is the travel speed +1 once (was 51..56)
+  assert s.tip(LIGHT_UP, secs=1.2) == 51.0          # moving: the first up tap, held, is the restored set 50 +1 once
   s.v = 33.4
-  assert s.tip(DEEP_UP) == 35.0                     # a later deep tap steps from that latch to the next 5
+  assert s.tip(DEEP_UP) == 55.0                     # a later deep tap steps from that latch (51) to the next 5
   s.cancel()
   s.pull_engage()
-  assert s.double_pull_full() == 35.0               # and that set is what the next re-engage restores
+  assert s.double_pull_full() == 55.0               # and that set is what the next re-engage restores
 
 
 def test_metric_restore_is_exact():

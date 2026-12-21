@@ -30,6 +30,10 @@ Engage / tip policy (simplified):
     current travel speed -1 (light) or the previous multiple of 5 below it (deep) when the standard step would stay
     above that; a later UP tap
     always steps up from its latch and never lowers the set (UP_TAP_MAY_PULL_DOWN_TO_TRAVEL).
+    The first moving UP tap is different: it leaves SLC and steps UP from the current cruise target speed (the active
+    set / SLC target, e.g. 40 mph while following a 32 mph lead): light +1, deep +5 display units (up_tap_from_target_ms),
+    never below the travel speed +1 / the next 5 above it; a light tap that reaches the deep detent while held becomes
+    target +5 once. The first moving DOWN tap keeps latching the travel speed -1 / the previous 5 below it.
     A down tap with the gas pressed, first or later, latches the current (pressed) travel speed, no step. An up tap with the
     gas pressed never lowers the set: max(set, pressed travel speed), then the set follows the travel speed upward while the
     gas stays down and is the travel speed at the gas release (never lower than the set it had).
@@ -86,6 +90,7 @@ FIRST_TAP_MIN_MS = 1.0 * CV.MPH_TO_MS   # lowest set a first down tap can reach 
 # like any other up tap and never lowers the set (a lead slowing the car then cannot ratchet the set down with each up tap).
 # True = the tap sets travel +1 / the next 5 instead (the later-tap rule of the down taps), which can lower the set. Open question.
 UP_TAP_MAY_PULL_DOWN_TO_TRAVEL = False
+FIRST_UP_DEEP_UNITS = 5   # first moving up tap, deep detent: current cruise target + 5 display units
 
 
 def is_ap1(fingerprint: str | None) -> bool:
@@ -201,6 +206,19 @@ def first_tap_set_ms(travel_ms: float, direction: int, deep: bool, is_metric: bo
   if up:
     return min(new, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
   return min(travel, max(new, FIRST_TAP_MIN_MS))
+
+
+def up_tap_from_target_ms(target_ms: float, travel_ms: float | None, deep: bool, is_metric: bool = False) -> float:
+  """The set the first moving stalk UP tap gives: the current cruise target speed (the active set / SLC target, even
+  while a lead or CSC holds the car slower) in a whole display unit, plus 1 (light) or plus 5 (deep) display units
+  (km/h in metric). Never below what the travel-speed rule gives for the same tap (travel +1 / the next 5 above travel),
+  so an up tap never sets a speed at or below the speed the car is doing. Capped at the cruise maximum."""
+  unit = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
+  target, _ = _speed_units(max(float(target_ms), 0.0), True, is_metric)
+  new = (target + (FIRST_UP_DEEP_UNITS if deep else FIRST_TAP_LIGHT_UNITS)) * unit
+  if travel_ms is not None and float(travel_ms) > 0.0:
+    new = max(new, first_tap_set_ms(float(travel_ms), 1, bool(deep), is_metric))
+  return min(new, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
 
 
 def next_5_ms(speed_ms: float, round_whole: bool = False, is_metric: bool = False) -> float:
@@ -343,6 +361,9 @@ class Ap1RaiseHoldoff:
     # An up tap with the gas pressed: the set follows the whole-unit travel speed upward while the gas stays down and
     # takes the travel speed at the gas release (never lower than the set it had). False = not following.
     self._gas_follow = False
+    # The first moving UP tap stepped from the cruise target: its base (whole display unit, m/s) while that press is still
+    # down, so a light tap that reaches the deep detent becomes target +5 once. 0 = not a target-based up press.
+    self._first_up_target_ms = 0.0
 
   @property
   def driver_set_ms(self) -> float:
@@ -388,6 +409,7 @@ class Ap1RaiseHoldoff:
     self._tip_repeated = False
     self._first_tap_travel_ms = 0.0
     self._gas_follow = False
+    self._first_up_target_ms = 0.0
     self._tip_rpt.reset()
 
   def _latch_tap(self, v_ego_ms: float, direction: int = 1, deep: bool = False) -> bool:
@@ -507,6 +529,7 @@ class Ap1RaiseHoldoff:
         self._tip_press_active = True
         self.tip_dir = 1
         self._first_tap_travel_ms = 0.0
+        self._first_up_target_ms = 0.0
         if self.tap_from_zero_ms > 0.0 and base <= 0.0 and float(v_ego_ms) < 0.1:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
@@ -538,6 +561,15 @@ class Ap1RaiseHoldoff:
             self._gas_follow = True
           else:
             self._travel_ref_ms = float(self._first_tap_travel_ms)   # the travel speed the first tap acknowledged
+            # First moving up tap: leave SLC and step up from the current cruise target speed (light +1, deep +5), not
+            # from the travel speed. A light tap stays open to one deep upgrade (target +5) while held; never repeats.
+            if base > 0.0 and math.isfinite(base):
+              target, to_ms = _speed_units(base, True, self.is_metric)
+              self._first_up_target_ms = float(target) * to_ms
+              self.tip_ms = min(up_tap_from_target_ms(base, self._travel_ref_ms, tip_full, self.is_metric), self.V_CRUISE_MAX_MS)
+              self._tip_base_ms = self._first_up_target_ms
+              self._first_tap_travel_ms = 0.0
+              self._tip_upgraded = bool(tip_full)
         elif base <= 0.0:
           # Rolling with no existing set: latch vEgo in a whole display unit (v6; was exact; no 5 mph rounding, no tap-from-0).
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)
@@ -559,6 +591,7 @@ class Ap1RaiseHoldoff:
         self._tip_press_active = True
         self.tip_dir = -1
         self._first_tap_travel_ms = 0.0
+        self._first_up_target_ms = 0.0
         if self.tap_from_zero_ms > 0.0 and base <= 0.0 and float(v_ego_ms) < 0.1:
           self.tip_ms = float(self.tap_from_zero_ms)  # standstill tap from 0 (AP1 openpilot long)
           self._tip_upgraded = True
@@ -596,7 +629,13 @@ class Ap1RaiseHoldoff:
           self.tip_ms = self._dn_set_ms(base, dn1)
           self._tip_upgraded = False
       rpt_events = self._tip_rpt.update(1 if up_pressed else (-1 if decel_pressed else 0), tip_full, dt)
-      if self._tip_press_active and not self._tip_upgraded and self._first_tap_travel_ms > 0.0:
+      if self._tip_press_active and not self._tip_upgraded and self._first_up_target_ms > 0.0:
+        # First moving up tap from the cruise target, still held: reaching the deep detent makes it target +5, once.
+        if tip_full and self.tip_dir > 0:
+          self.tip_ms = min(up_tap_from_target_ms(self._first_up_target_ms, self._travel_ref_ms, True, self.is_metric),
+                            self.V_CRUISE_MAX_MS)
+          self._tip_upgraded = True
+      elif self._tip_press_active and not self._tip_upgraded and self._first_tap_travel_ms > 0.0:
         # First moving tap still held: a light tap that reaches the deep detent becomes the next / previous 5 once; a held light tap
         # never repeats.
         if tip_full:

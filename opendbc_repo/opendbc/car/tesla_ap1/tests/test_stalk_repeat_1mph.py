@@ -232,25 +232,26 @@ def drive_moving(h, seq, base_mph=50, v=V_MOVING):
 
 
 @pytest.mark.parametrize("seq,want", [
-  ([(LIGHT_UP, 0.30), (0, 1.0)], [46]), ([(LIGHT_DOWN, 0.30), (0, 1.0)], [44]),
-  ([(LIGHT_UP, 1.20), (0, 0.5)], [46]), ([(LIGHT_DOWN, 1.20), (0, 0.5)], [44]),
-  ([(DEEP_UP, 1.5), (0, 0.5)], [50]), ([(DEEP_DOWN, 0.2), (0, 0.5)], [40]),
-  ([(LIGHT_UP, 0.3), (DEEP_UP, 1.5), (0, 0.3)], [46, 50]), ([(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)], [44, 40]),
+  ([(LIGHT_UP, 0.30), (0, 1.0)], [51]), ([(LIGHT_DOWN, 0.30), (0, 1.0)], [44]),
+  ([(LIGHT_UP, 1.20), (0, 0.5)], [51]), ([(LIGHT_DOWN, 1.20), (0, 0.5)], [44]),
+  ([(DEEP_UP, 1.5), (0, 0.5)], [55]), ([(DEEP_DOWN, 0.2), (0, 0.5)], [40]),
+  ([(LIGHT_UP, 0.3), (DEEP_UP, 1.5), (0, 0.3)], [51, 55]), ([(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)], [44, 40]),
 ], ids=["light_up", "light_dn", "light_up_held", "light_dn_held", "deep_up_held", "deep_dn", "light_then_deep_up",
         "light_held_then_deep_dn"])
 def test_ap1_moving_first_tap_is_travel_speed_plus_or_minus_the_tap_depth(seq, want):
-  """Moving (44.7 mph = 45), set 50: the first tap is 45 +1 / -1 (light) or +5 / -5 (deep). A light tap held into the deep
-  detent becomes +-5 once. A held first tap never repeats."""
+  """Moving (44.7 mph = 45), set 50: the first up tap is the set 50 +1 (light) / +5 (deep); the first down tap is the travel
+  speed 45 -1 (light) / the previous 5 (deep). A light tap held into the deep detent becomes +5 / the previous 5 once. A held
+  first tap never repeats."""
   h = make_hold(50)
   assert stepped(drive_moving(h, seq)) == want
 
 
 def test_ap1_moving_later_held_tap_steps_from_the_latch():
-  """The first held light up gives 46 (travel 45 +1) and does not repeat. A later held light up steps +1 from that latch on
-  the press and repeats +1 after 0.35 s: 46 -> 47 -> 48 (the car is still at 45, the speed the first tap acknowledged)."""
+  """The first held light up gives 51 (set 50 +1) and does not repeat. A later held light up steps +1 from that latch on
+  the press and repeats +1 after 0.35 s: 51 -> 52 -> 53 (the car is still at 45, the speed the first tap acknowledged)."""
   h = make_hold(50)
   seq = [(LIGHT_UP, 0.40), (0, 0.10), (LIGHT_UP, 0.40), (0, 0.5)]
-  assert stepped(drive_moving(h, seq)) == [46, 47, 48]
+  assert stepped(drive_moving(h, seq)) == [51, 52, 53]
 
 
 def test_ap1_moving_metric_latch_is_whole_kph():
@@ -260,7 +261,7 @@ def test_ap1_moving_metric_latch_is_whole_kph():
     h.update(True, False, False, False, base, base, current_set_ms=base, dt=DT, cruise_on=True)
   for up in [True] * 10 + [False] * 4:
     h.update(True, False, up, False, base, 61.6 * CV.KPH_TO_MS, current_set_ms=h.tip_ms or base, dt=DT, cruise_on=True)
-  assert h.tip_ms * CV.MS_TO_KPH == pytest.approx(63)   # 61.6 -> 62 whole km/h, +1
+  assert h.tip_ms * CV.MS_TO_KPH == pytest.approx(81)   # the set 80 km/h + 1
 
 
 def test_ap1_tip_while_fully_disengaged_still_latches_and_does_not_step():
