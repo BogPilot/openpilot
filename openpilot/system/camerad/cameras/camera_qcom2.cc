@@ -1,8 +1,10 @@
 #include "system/camerad/cameras/camera_common.h"
 #include "system/camerad/cameras/spectra.h"
+#include "system/camerad/cameras/stall_watchdog.h"
 
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cassert>
@@ -244,7 +246,7 @@ void CameraState::sendState() {
   pm->send(camera.cc.publish_name, msg);
 }
 
-void camerad_thread() {
+int camerad_thread() {
   // TODO: centralize enabled handling
 
   VisionIpcServer v("camerad");
@@ -267,23 +269,49 @@ void camerad_thread() {
   LOG("-- Starting devices");
   for (auto &cam : cams) cam->camera.sensors_start();
 
+  int ret_code = 0;
+  bool stalled = false;
+  PollStallWatchdog stall_watchdog;
+
   // poll events
   LOG("-- Dequeueing Video events");
   while (!do_exit) {
     struct pollfd fds[1] = {{.fd = m.video0_fd, .events = POLLPRI}};
-    int ret = poll(fds, std::size(fds), 1000);
+    int ret = poll(fds, std::size(fds), PollStallWatchdog::POLL_TIMEOUT_MS);
+    if (do_exit) break;
     if (ret < 0) {
       if (errno == EINTR || errno == EAGAIN) continue;
       LOGE("poll failed (%d - %d)", ret, errno);
+      ret_code = 1;
       break;
     }
 
-    if (!(fds[0].revents & POLLPRI)) continue;
+    if (ret == 0) {
+      if (stall_watchdog.on_timeout()) {
+        LOGE("camera poll timed out %d consecutive times (%d ms) with no events",
+             stall_watchdog.timeouts(), stall_watchdog.timeouts() * PollStallWatchdog::POLL_TIMEOUT_MS);
+        stalled = true;
+        ret_code = 1;
+        break;
+      }
+      continue;
+    }
+
+    if (!(fds[0].revents & POLLPRI)) {
+      if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        LOGE("camera poll error revents=0x%x", fds[0].revents);
+        stalled = true;
+        ret_code = 1;
+        break;
+      }
+      continue;
+    }
 
     struct v4l2_event ev = {0};
     ret = HANDLE_EINTR(ioctl(fds[0].fd, VIDIOC_DQEVENT, &ev));
     if (ret == 0) {
       if (ev.type == V4L_EVENT_CAM_REQ_MGR_EVENT) {
+        stall_watchdog.on_event();
         struct cam_req_mgr_message *event_data = (struct cam_req_mgr_message *)ev.u.data;
         if (env_debug_frames) {
           printf("sess_hdl 0x%6X, link_hdl 0x%6X, frame_id %lu, req_id %lu, timestamp %.2f ms, sof_status %d\n", event_data->session_hdl, event_data->u.frame_msg.link_hdl,
@@ -306,4 +334,20 @@ void camerad_thread() {
       LOGE("VIDIOC_DQEVENT failed, errno=%d", errno);
     }
   }
+
+  if (stalled && !do_exit) {
+    if (!Params().getBool("IsOffroad")) {
+      const int64_t now_s = static_cast<int64_t>(nanos_since_boot() / 1000000000ULL);
+      if (WatchdogRetryLimiter::record_and_allow(now_s)) {
+        LOGE("requesting onroad cycle after camera stall");
+        Params().putBool("OnroadCycleRequested", true);
+      } else {
+        LOGE("camera stall watchdog retry limit reached; skipping onroad cycle");
+      }
+    }
+    // Bound Spectra ISP/CAM-CRM teardown so a wedged kernel ioctl cannot hang recovery.
+    alarm(5);
+  }
+
+  return ret_code;
 }
