@@ -1,8 +1,9 @@
-"""Software panel CHECK / DOWNLOAD: greyed out onroad (Park included), enabled offroad.
+"""Software panel CHECK / DOWNLOAD: enabled offroad and onroad in Park, hidden while driving; Install offroad only.
 
-updated is only_offroad (system/manager/process_config.py), so onroad the button's SIGUSR1 / SIGHUP would reach no
-process. The row keeps the 0.9.7 layout (shown offroad or onroad in Park) but is disabled onroad with
-"available when offroad", and a press onroad sends nothing.
+updated also runs onroad (system/manager/process_config.py, always_run), so onroad in Park the CHECK / DOWNLOAD tap
+reaches updated, as in BogPilot 0.9.7 (downloads while the car is off or in park). While driving (onroad, not in Park)
+the row is hidden and the label says updates are only downloaded while the car is off or in park. Install stays
+offroad only: it is hidden onroad, Park included, and a press onroad sets no reboot.
 """
 import os
 import tempfile
@@ -16,16 +17,17 @@ PROCESS_CONFIG = UI.parents[1] / "system/manager/process_config.py"
 
 
 class TestSource(unittest.TestCase):
-  def test_updated_is_offroad_only(self):
+  def test_updated_runs_onroad_too(self):
     src = PROCESS_CONFIG.read_text()
-    self.assertIn('PythonProcess("updated", "openpilot.system.updated.updated", only_offroad', src)
+    self.assertIn('PythonProcess("updated", "openpilot.system.updated.updated", always_run', src)
+    self.assertNotIn('PythonProcess("updated", "openpilot.system.updated.updated", only_offroad', src)
 
-  def test_button_greyed_onroad_in_source(self):
+  def test_no_offroad_only_grey_out_in_source(self):
     src = SOFTWARE.read_text()
-    self.assertIn('tr("available when offroad")', src)
-    self.assertIn("if started:", src)
-    self.assertIn("self._download_btn.set_visible(can_download)", src)   # 0.9.7 layout kept
+    self.assertNotIn('tr("available when offroad")', src)
+    self.assertIn("self._download_btn.set_visible(can_download)", src)   # 0.9.7 layout: offroad or in Park
     self.assertIn("self._install_btn.set_visible(ui_state.is_offroad() and update_available)", src)
+    self.assertIn('tr("Updates are only downloaded while the car is off or in park.")', src)
 
 
 def _native_missing() -> str | None:
@@ -41,6 +43,7 @@ def _native_missing() -> str | None:
 class FakeParams:
   def __init__(self, **vals):
     self.vals = vals
+    self.puts = []
 
   def get(self, key, *a, **k):
     return self.vals.get(key)
@@ -51,8 +54,8 @@ class FakeParams:
   def put(self, *a, **k):
     pass
 
-  def put_bool(self, *a, **k):
-    pass
+  def put_bool(self, key, value, *a, **k):
+    self.puts.append((key, value))
 
 
 class TestSoftwareButton(unittest.TestCase):
@@ -106,29 +109,52 @@ class TestSoftwareButton(unittest.TestCase):
     self.assertTrue(self.btn.is_visible)
     self.assertTrue(self.btn.action_item.enabled)
     self.assertEqual(self.btn.action_item.text, self.tr("CHECK"))
-    self.assertNotEqual(self.btn.action_item.value, self.tr("available when offroad"))
+    self.assertFalse(self.sw._onroad_label.is_visible)
 
-  def test_onroad_park_visible_but_greyed(self):
+  def test_onroad_park_visible_and_enabled_check(self):
     self._set(True, parked=True)
     self.assertTrue(self.btn.is_visible)
-    self.assertFalse(self.btn.action_item.enabled)
-    self.assertEqual(self.btn.action_item.value, self.tr("available when offroad"))
+    self.assertTrue(self.btn.action_item.enabled)
+    self.assertEqual(self.btn.action_item.text, self.tr("CHECK"))
+    self.assertNotEqual(self.btn.action_item.value, self.tr("available when offroad"))
+    self.assertFalse(self.sw._onroad_label.is_visible)
 
-  def test_onroad_driving_hidden_and_greyed(self):
+  def test_onroad_park_fetch_available_shows_download(self):
+    self.params.vals["UpdaterFetchAvailable"] = True
+    self._set(True, parked=True)
+    self.assertTrue(self.btn.is_visible)
+    self.assertTrue(self.btn.action_item.enabled)
+    self.assertEqual(self.btn.action_item.text, self.tr("DOWNLOAD"))
+
+  def test_onroad_park_shows_progress(self):
+    self.params.vals["UpdaterState"] = "downloading..."
+    self._set(True, parked=True)
+    self.assertFalse(self.btn.action_item.enabled)
+    self.assertEqual(self.btn.action_item.value, self.tr("downloading..."))
+
+  def test_onroad_driving_hidden_with_park_label(self):
     self._set(True, parked=False)
     self.assertFalse(self.btn.is_visible)          # 0.9.7 layout: the row only shows offroad or in Park
-    self.assertFalse(self.btn.action_item.enabled)
+    self.assertTrue(self.sw._onroad_label.is_visible)
 
-  def test_onroad_greyed_even_with_fetch_available_or_failures(self):
-    for vals in ({"UpdaterFetchAvailable": True}, {"UpdateFailedCount": 2}, {"UpdaterState": "checking..."}):
-      self.params.vals.update(vals)
-      self._set(True, parked=True)
-      self.assertFalse(self.btn.action_item.enabled, vals)
-      self.assertEqual(self.btn.action_item.value, self.tr("available when offroad"), vals)
-      self.params.vals = {"UpdaterState": "idle", "UpdateFailedCount": 0}
-
-  def test_press_onroad_sends_nothing(self):
+  def test_press_onroad_park_check_signals_updated(self):
     self._set(True, parked=True)
+    self.sw._on_download_update()
+    self.assertEqual(len(self.runs), 1)
+    self.assertIn("-SIGUSR1", self.runs[0])
+    self.assertIn("openpilot.system.updated.updated", self.runs[0])
+    self.assertTrue(self.sw._waiting_for_updater)
+
+  def test_press_onroad_park_download_signals_updated(self):
+    self.params.vals["UpdaterFetchAvailable"] = True
+    self._set(True, parked=True)
+    self.assertEqual(self.btn.action_item.text, self.tr("DOWNLOAD"))
+    self.sw._on_download_update()
+    self.assertEqual(len(self.runs), 1)
+    self.assertIn("-SIGHUP", self.runs[0])
+
+  def test_press_onroad_driving_sends_nothing(self):
+    self._set(True, parked=False)
     self.sw._on_download_update()
     self.assertEqual(self.runs, [])
     self.assertFalse(self.sw._waiting_for_updater)
@@ -140,18 +166,38 @@ class TestSoftwareButton(unittest.TestCase):
     self.assertIn("-SIGUSR1", self.runs[0])
     self.assertIn("openpilot.system.updated.updated", self.runs[0])
 
-  def test_reenabled_after_going_offroad(self):
+  def test_leaving_park_then_back_to_park(self):
     self._set(True, parked=True)
-    self.assertFalse(self.btn.action_item.enabled)
-    self._set(False)
     self.assertTrue(self.btn.action_item.enabled)
-    self.assertNotEqual(self.btn.action_item.value, self.tr("available when offroad"))
+    self._set(True, parked=False)
+    self.assertFalse(self.btn.is_visible)
+    self._set(True, parked=True)
+    self.assertTrue(self.btn.is_visible)
+    self.assertTrue(self.btn.action_item.enabled)
 
   def test_offroad_fetch_available_shows_download(self):
     self.params.vals["UpdaterFetchAvailable"] = True
     self._set(False)
     self.assertTrue(self.btn.action_item.enabled)
     self.assertEqual(self.btn.action_item.text, self.tr("DOWNLOAD"))
+
+  def test_install_hidden_onroad_even_in_park(self):
+    self.params.vals["UpdateAvailable"] = True
+    self._set(False)
+    self.assertTrue(self.sw._install_btn.is_visible)
+    for parked in (True, False):
+      self._set(True, parked=parked)
+      self.assertFalse(self.sw._install_btn.is_visible, parked)
+
+  def test_install_press_onroad_sets_no_reboot(self):
+    self.params.vals["UpdateAvailable"] = True
+    for parked in (True, False):
+      self._set(True, parked=parked)
+      self.sw._on_install_update()
+    self.assertEqual([p for p in self.params.puts if p[0] == "DoReboot"], [])
+    self._set(False)
+    self.sw._on_install_update()
+    self.assertEqual(self.params.puts, [("DoReboot", True)])
 
 
 if __name__ == "__main__":

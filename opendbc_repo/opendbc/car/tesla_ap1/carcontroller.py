@@ -1,3 +1,5 @@
+from collections import deque
+
 from opendbc.can import CANPacker
 from opendbc.car import Bus, structs
 from opendbc.car.can_definitions import CanData
@@ -6,6 +8,7 @@ from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.tesla_ap1.actuator_plan import (
   ap1_standby_allowed,
   AP1_ENGAGE_SOFT_START_FRAMES,
+  DAS_CONTROL_CHASSIS,
   DAS_CONTROL_POWERTRAIN,
   ap1_gas_neutral,
   ap1_hold_measured_angle,
@@ -13,6 +16,7 @@ from opendbc.car.tesla_ap1.actuator_plan import (
   build_actuator_plan,
   longitudinal_command_allowed,
 )
+from opendbc.car.tesla_ap1.ap2_das_counter import Ap2DasCounter, due as ap2_das_due
 from opendbc.car.tesla_ap1.cancel_hold import Ap1CancelHold
 from opendbc.car.tesla_ap1.cluster import (
   CLUSTER_BUS, ClusterController, HudInputs, lead_distance_from_model_v2, path_from_model_v2,
@@ -30,7 +34,7 @@ from opendbc.car.tesla_ap1.teslacan import TeslaCAN
 from opendbc.car.tesla_ap1 import ride_height
 from opendbc.car.tesla_ap1.slc_raise import cruise_set_mph
 from opendbc.car.tesla_ap1.toggles import enable_ic_integration
-from opendbc.car.tesla_ap1.values import DBC, CANBUS, CAR, TeslaAp1SafetyFlags, is_ap1_family
+from opendbc.car.tesla_ap1.values import DBC, CANBUS, CAR, TeslaAp1SafetyFlags, is_ap1_family, is_ap2
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 AudibleAlert = structs.CarControl.HUDControl.AudibleAlert
@@ -50,10 +54,11 @@ class CarController(CarControllerBase):
     # Auto Height, Drive part: same cars, one burst per shift from Park into Drive at standstill.
     self.height_on_drive = ride_height.HeightOnDrive() if is_ap1_family(CP.carFingerprint) else None
     # AP1 Model S and Model X. Dash cluster substitution (0x399 / 0x389 / 0x239); Pre-AP never sends cluster frames.
+    # AP2 and AP2.5: no cluster substitution until a capture shows the AP2 computer's own cluster frames.
     self.cluster = ClusterController() if is_ap1_family(CP.carFingerprint) else None
     # IC set digit (DAS_accSpeedLimit): the Model X with stock TACC (openpilot longitudinal off) keeps the stock
     # value, since the car's own cruise owns the set speed there. The Model S keeps its existing behavior.
-    self.cluster_set_overlay = not (CP.carFingerprint == CAR.TESLA_AP1_MODELX and not CP.openpilotLongitudinalControl)
+    self.cluster_set_overlay = not (CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX) and not CP.openpilotLongitudinalControl)
     # modelV2 path for the cluster lanes. opendbc cannot subscribe to messaging,
     # so openpilot's card sets this to a callable returning the latest modelV2
     # (or None). Unset or failing: build_das_lanes falls back to actuator
@@ -99,16 +104,22 @@ class CarController(CarControllerBase):
     # Structural AP1: after a card stall or a 0x488 gap (the panda forwarded the stock DAS), send nothing until the
     # stock stream is live again, then restart from the measured wheel (steer_resync.py).
     self.ap1_steer_resync = Ap1SteerResync() if is_ap1_family(CP.carFingerprint) else None
-    # Accel slew and comfort-band jerk limits: Model S, and a Model X only while openpilot longitudinal is on (so the X never sends
-    # raw planner accel with the +-8 default jerk). Both are off on a lateral-only Model X.
-    long_tuned = CP.carFingerprint == CAR.TESLA_AP1_MODELS or (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl))
+    # AP2 with the second panda: DAS_control goes out on the powertrain bus only (the second safety config), with our own counter
+    # (ap2_das_counter.py); the chassis copy is not sent.
+    self.ap2_powertrain_das = bool(is_ap2(CP.carFingerprint) and CP.openpilotLongitudinalControl and len(CP.safetyConfigs) > 1)
+    self.ap2_das_counter = Ap2DasCounter() if self.ap2_powertrain_das else None
+    # Accel slew and comfort-band jerk limits: Model S, a Model X only while openpilot longitudinal is on (so the X never sends
+    # raw planner accel with the +-8 default jerk), and AP2 only with its second panda. All are off on a lateral-only car.
+    long_tuned = (CP.carFingerprint == CAR.TESLA_AP1_MODELS or (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl))
+                  or self.ap2_powertrain_das)
     self.ap1_accel_smoother = Ap1AccelSmoother() if long_tuned else None
     self.ap1_jerk_limit = Ap1JerkLimit() if long_tuned else None
     self.ap1_brake_guard = Ap1BrakeLatencyGuard() if long_tuned else None
     # Standstill engage follows the safety param: Model S, and Model X only with openpilot long (the X sets the bit only then).
     configs = list(getattr(CP, "safetyConfigs", []) or [])
     standstill_car = (CP.carFingerprint == CAR.TESLA_AP1_MODELS or
-                      (CP.carFingerprint == CAR.TESLA_AP1_MODELX and bool(CP.openpilotLongitudinalControl)))
+                      (CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX)
+                       and bool(CP.openpilotLongitudinalControl)))
     self.ap1_standstill = (standstill_car and len(configs) > 0 and
                            bool(int(getattr(configs[0], "safetyParam", 0)) & TeslaAp1SafetyFlags.STANDSTILL))
 
@@ -120,7 +131,8 @@ class CarController(CarControllerBase):
     # follow openpilotLongitudinalControl, which is false on Model X while Disable openpilot Longitudinal Control is on.
     ap1 = is_ap1_family(self.CP.carFingerprint)
     hands_on_fault = (not ap1) and CS.steer_warning == "EAC_ERROR_HANDS_ON" and CS.hands_on_level >= 3
-    # AP1 longitudinal is chassis 0x2b9. Do not also plan powertrain 0x2bf.
+    # AP1 longitudinal is chassis 0x2b9. AP2 with its second panda plans powertrain 0x2bf only (powertrain_das below).
+    # chassis_das_only also carries the AP1 steering and gas handling, so AP2 keeps it.
     chassis_das_only = ap1
     soft_start = False
     driver_yield = False
@@ -223,6 +235,11 @@ class CarController(CarControllerBase):
     pcm_cancel = bool(CC.cruiseControl.cancel)
     if self.ap1_cancel_hold is not None:
       pcm_cancel = self.ap1_cancel_hold.update(pcm_cancel)
+    # AP2 / AP2.5 with the second panda: one DAS_control per 25 Hz period with our own counter (ap2_das_counter.py), not the
+    # chassis copy's counters (all zeros on AP2). The plan only decides whether a frame goes out on a due step.
+    das_counters = CS.das_control_counters
+    if self.ap2_das_counter is not None:
+      das_counters = deque([0]) if ap2_das_due(self.frame) else deque()
     plan = build_actuator_plan(
       self.frame,
       lat_active,
@@ -235,8 +252,8 @@ class CarController(CarControllerBase):
       self.apply_angle_last,
       CS.out.vEgo,
       accel,
-      CS.acc_state,
-      CS.das_control_counters,
+      CS.stock_acc_state if self.ap2_das_counter is not None else CS.acc_state,
+      das_counters,
       pcm_cancel,
       chassis_das_only=chassis_das_only,
       # Code 6 is AP1-only. Model 3/Y still treats it as a temporary fault
@@ -253,6 +270,7 @@ class CarController(CarControllerBase):
       # AP1: neutral DAS_control while the driver presses the accelerator.
       gas_pressed=bool(getattr(CS.out, "gasPressed", False)) if ap1 else False,
       steer_tick=steer_tick,
+      powertrain_das=self.ap2_powertrain_das,
       steer_session=steer_session if ap1 else None,
       standby=ap1_standby_allowed(self.ap1_standstill, self.CP.openpilotLongitudinalControl, CC.enabled,
                                   CS.out.gearShifter == GearShifter.drive,
@@ -283,10 +301,17 @@ class CarController(CarControllerBase):
 
     # Longitudinal control (in sync with stock message, about 40Hz)
     chassis_only = DAS_CONTROL_POWERTRAIN not in plan.longitudinal_addrs
+    powertrain_only = DAS_CONTROL_CHASSIS not in plan.longitudinal_addrs
+    if self.ap2_das_counter is not None and ap2_das_due(self.frame) and not plan.longitudinal:
+      self.ap2_das_counter.reset()       # a gap in our frames: the next run is seeded from the stock counter again
     for cmd in plan.longitudinal:
       jl = jerk_limits if cmd.jerk_min is None else {"jerk_min": cmd.jerk_min, "jerk_max": cmd.jerk_max}
+      counter = cmd.counter
+      if self.ap2_das_counter is not None:
+        counter = self.ap2_das_counter.take(CS.ap2_stock_counter, CS.ap2_stock_age)
       can_sends.extend(self.tesla_can.create_longitudinal_commands(cmd.acc_state, cmd.target_speed, cmd.min_accel, cmd.max_accel,
-                                                                   cmd.counter, chassis_only=chassis_only, **jl))
+                                                                   counter, chassis_only=chassis_only,
+                                                                   powertrain_only=powertrain_only, **jl))
 
     # Cancel on user steering override, since there is no steering torque blending
     if plan.cancel:
@@ -331,7 +356,7 @@ class CarController(CarControllerBase):
     if self.lower_on_park is None:
       return None
     try:
-      param = int(self.CP.safetyConfigs[-1].safetyParam)
+      param = int(self.CP.safetyConfigs[0].safetyParam)
     except (AttributeError, IndexError, TypeError, ValueError):
       param = 0
     # The panda flag is fixed at car start, so without it no burst can start this drive: skip the step entirely.
@@ -346,14 +371,14 @@ class CarController(CarControllerBase):
       new_sources=getattr(CS, "ride_height_frames", ()),
       prefs=lambda: (ride_height.enabled(),
                      ride_height.level_for(model_x=ride_height.very_low_tx_supported(
-                       self.CP.carFingerprint == CAR.TESLA_AP1_MODELX, param))))
+                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
 
   def height_on_drive_frame(self, CC, CS):
     """The Auto Height Drive 0x308 payload to send this step, or None. Inert unless the panda allows it this drive."""
     if self.height_on_drive is None:
       return None
     try:
-      param = int(self.CP.safetyConfigs[-1].safetyParam)
+      param = int(self.CP.safetyConfigs[0].safetyParam)
     except (AttributeError, IndexError, TypeError, ValueError):
       param = 0
     if not ride_height.drive_tx_supported(param):
@@ -369,7 +394,7 @@ class CarController(CarControllerBase):
       new_sources=getattr(CS, "ride_height_frames", ()),
       prefs=lambda: (ride_height.enabled(),
                      ride_height.drive_level_for(model_x=ride_height.very_low_tx_supported(
-                       self.CP.carFingerprint == CAR.TESLA_AP1_MODELX, param))))
+                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
 
   def _ic_integration_on(self):
     """EnableICIntegration, read at most once a second (the first call reads it)."""

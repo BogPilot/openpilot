@@ -1,4 +1,4 @@
-"""Out-of-process map cell fetcher for mapd v2 ("Use mapd v2" on).
+"""Out-of-process map cell fetcher for mapd v2 (the only map engine).
 
 With mapd v2 BogPilot downloads the map archives itself, in this small low-priority process, instead of asking mapd.
 mapd keeps running the whole time (no restart, no request through its loop), so speed limits stay live while maps

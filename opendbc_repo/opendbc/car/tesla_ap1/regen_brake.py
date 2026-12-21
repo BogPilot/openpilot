@@ -49,7 +49,7 @@ def regen_comfort_brake_enabled(fingerprint: str | None, stored: str | bytes | N
   `stored` overrides the file when not None (tests).
   """
   from opendbc.car.tesla_ap1.values import CAR
-  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX, CAR.TESLA_PREAP_MODELS):
+  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX, CAR.TESLA_PREAP_MODELS):
     return False
   if stored is not None:
     text = _as_text(stored)

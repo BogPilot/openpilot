@@ -66,3 +66,27 @@ def apply_fresh_install_defaults(params, confirm_experimental: bool | None = Non
     params.put(FRESH_INSTALL_PERSONALITY_KEY, FRESH_INSTALL_PERSONALITY, block=True)
     written.append(FRESH_INSTALL_PERSONALITY_KEY)
   return written
+
+
+# Lane change defaults for keys that were never written (fresh install, or a key removed by a reset).
+# The committed prebuilt params library still carries the earlier compiled defaults (LaneChangeTime "1.0",
+# MinimumLaneChangeSpeed "20.0"), and manager_init writes a compiled default to every unset key. Writing the
+# new defaults here, before that loop, makes an unset key land on 1.5 s / 35 mph. A key that already holds a
+# value (saved by the user, or written by an earlier build) is never changed.
+UNSET_LANE_CHANGE_DEFAULTS: tuple[tuple[str, str], ...] = (
+  ("LaneChangeTime", "1.5"),
+  ("MinimumLaneChangeSpeed", "35.0"),
+)
+
+
+def apply_unset_lane_change_defaults(params) -> list[str]:
+  """Write the lane change defaults only where the key is unset. Returns the keys written. Never raises."""
+  written: list[str] = []
+  for key, value in UNSET_LANE_CHANGE_DEFAULTS:
+    try:
+      if params.get(key) is None:
+        params.put(key, value, block=True)
+        written.append(key)
+    except Exception:
+      continue
+  return written

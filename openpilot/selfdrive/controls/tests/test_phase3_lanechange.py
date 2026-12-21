@@ -416,6 +416,8 @@ class ConsumerReplayTests(unittest.TestCase):
       'car': NS(RadarData=object),
     }
     exec(compile(tree, 'proposed-radard-functions', 'exec'), cls.radar)
+    from openpilot.selfdrive.controls.lib.arbitration_record import LeadRecord
+    cls.radar['LeadRecord'] = LeadRecord
 
   def helper(self, cfg):
     dh = self.desire.DesireHelper()
@@ -622,6 +624,8 @@ class ConsumerReplayTests(unittest.TestCase):
       rd.ghost_filter = rd.far_hold = rd.stuck_filter = rd.radar_priority = rd.stopped_gate = None
       rd.lead_lock, rd.lead_lock_id, rd.side_check, rd.low_speed_override = False, -1, False, True
       rd.radar_only = NS(enabled=False)
+      # The lead selection record RadarD.__init__ creates (arbitration_record.LeadRecord); update() records into it.
+      rd.lead_record = self.radar['LeadRecord']()
       return rd
 
     rd = make(False)

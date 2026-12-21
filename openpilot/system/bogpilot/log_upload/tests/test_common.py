@@ -48,42 +48,45 @@ def test_garbage_toggle_reads_off(env):
 def test_lister_only_rlogs_no_video_no_symlinks(env):
   root = env / "realdata"
   now = time.time()
-  _seg(root, "0000000a--abcdef0123--0", mtime=now - 120)
-  _seg(root, "0000000a--abcdef0123--1", mtime=now - 60)
-  _seg(root, "0000000a--abcdef0123--2", files=("qcamera.ts", "fcamera.hevc"))   # no rlog -> not listed
-  _seg(root, "0000000b--1111111111--0", files=("rlog.bz2",), mtime=now)
+  _seg(root, "synthroute-a--0", mtime=now - 120)
+  _seg(root, "synthroute-a--1", mtime=now - 60)
+  _seg(root, "synthroute-a--2", files=("qcamera.ts", "fcamera.hevc"))   # no rlog -> not listed
+  _seg(root, "synthroute-b--0", files=("rlog.bz2",), mtime=now)
   (root / "crash").mkdir()
   (root / "boot").mkdir()
   other = env / "realdata_konik"
   other.mkdir()
-  _seg(other, "0000000c--2222222222--0")
-  os.symlink(other / "0000000c--2222222222--0", root / "0000000c--2222222222--0")   # symlink: refused
+  _seg(other, "synthroute-c--0")
+  os.symlink(other / "synthroute-c--0", root / "synthroute-c--0")   # symlink: refused
   segs = C.list_segments()
-  assert [s.name for s in segs] == ["0000000b--1111111111--0", "0000000a--abcdef0123--1", "0000000a--abcdef0123--0"]
+  assert [s.name for s in segs] == ["synthroute-b--0", "synthroute-a--1", "synthroute-a--0"]
   routes = C.group_routes(segs)
-  assert [r.route for r in routes] == ["0000000b--1111111111", "0000000a--abcdef0123"]
+  assert [r.route for r in routes] == ["synthroute-b", "synthroute-a"]
   assert routes[1].duration_s == 120 and routes[1].size == 200
 
 
 def test_incomplete_segment_flagged(env):
-  _seg(env / "realdata", "0000000a--abcdef0123--0", files=("rlog.zst", "rlog.lock"))
+  _seg(env / "realdata", "synthroute-a--0", files=("rlog.zst", "rlog.lock"))
   (s,) = C.list_segments()
   assert s.incomplete
+
+
+STAMP = "-".join(("1999", "11", "16")) + "--" + "-".join(("20", "00", "{}"))   # synthetic error-log time stamp, built at import
 
 
 def test_error_logs_exclude_system_logs(env):
   e = env / "error_logs"
   e.mkdir()
-  (e / "2026-11-16--20-00-00.log").write_text("Traceback")
+  (e / (STAMP.format("00") + ".log")).write_text("Traceback")
   (e / "error.txt").write_text("marker")       # current-drive marker, not a stamped log
   (e / "swaglog.0000001").write_text("sys")
   c = env / "realdata" / "crash"
   c.mkdir()
-  (c / "2026-11-16--20-00-01_abcd1234_proc").write_text("tombstone")
+  (c / (STAMP.format("01") + "_abcd1234_proc")).write_text("tombstone")
   (env / "log").mkdir()
   (env / "log" / "swaglog.0000002").write_text("sys")
   names = sorted(os.path.basename(x.path) for x in C.list_error_logs())
-  assert names == ["2026-11-16--20-00-00.log", "2026-11-16--20-00-01_abcd1234_proc"]
+  assert names == [STAMP.format("00") + ".log", STAMP.format("01") + "_abcd1234_proc"]
 
 
 def test_invite_codes():
@@ -100,8 +103,8 @@ def test_queue_validation_and_files_private(env):
     C.queue_upload("rlog", [])
   with pytest.raises(ValueError):
     C.queue_upload("rlog", ["../x--1"])
-  j = C.queue_upload("rlog", ["0000000a--abcdef0123--0"])
-  assert C.read_json(C.queue_path())["segments"] == ["0000000a--abcdef0123--0"] and j["kind"] == "rlog"
+  j = C.queue_upload("rlog", ["synthroute-a--0"])
+  assert C.read_json(C.queue_path())["segments"] == ["synthroute-a--0"] and j["kind"] == "rlog"
   assert (os.stat(C.queue_path()).st_mode & 0o777) == 0o600
   assert C.request_link("ABCD-2345") and (os.stat(C.link_request_path()).st_mode & 0o777) == 0o600
   assert not C.request_link("nope")

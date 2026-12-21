@@ -30,8 +30,8 @@ def _seg(root, name, size, mtime):
 def test_labels_and_options(env):
   from openpilot.selfdrive.ui.bogpilot import log_upload_logic as L
   t = time.mktime((2026, 11, 16, 20, 15, 0, 0, 0, -1))
-  _seg(env / "realdata", "0000000a--abcdef0123--0", 9_000_000, t)
-  _seg(env / "realdata", "0000000a--abcdef0123--1", 9_500_000, t + 60)
+  _seg(env / "realdata", "synthroute-a--0", 9_000_000, t)
+  _seg(env / "realdata", "synthroute-a--1", 9_500_000, t + 60)
   routes = C.group_routes(C.list_segments())
   opts = L.route_options(routes)
   (label,) = opts
@@ -103,7 +103,7 @@ def test_panel_glue(env, monkeypatch):
   sec._on_invite(DialogResult.CONFIRM)
   assert C.read_json(C.link_request_path())["invite_code"] == "ABCD2345"
   # one rlog: what -> drive -> part -> queue
-  _seg(env / "realdata", "0000000a--abcdef0123--0", 1000, time.time())
+  _seg(env / "realdata", "synthroute-a--0", 1000, time.time())
   sec._on_upload()
   what = pushed[-1]
   what.selection = "One rlog"
@@ -114,7 +114,7 @@ def test_panel_glue(env, monkeypatch):
   part = pushed[-1]
   part.selection = part.options[0]
   part._callback(DialogResult.CONFIRM)
-  assert C.read_json(C.queue_path())["segments"] == ["0000000a--abcdef0123--0"]
+  assert C.read_json(C.queue_path())["segments"] == ["synthroute-a--0"]
   # pause / cancel
   sec._on_pause()
   assert C.pause_path().exists()

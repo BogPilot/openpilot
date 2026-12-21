@@ -105,13 +105,12 @@ def test_conflicts_and_incomplete_x_are_not_detected():
   assert detect_ap1_candidate(high) == X
 
 
-def test_ap2_and_preap_are_not_platforms():
+def test_ap2_and_preap_are_not_detected():
   # Tinkla's AP2 Model X dict is an identical copy of the AP1 Model X dict.
-  # There is no AP2 candidate. The same bytes detect as AP1 Model X.
+  # Detection can never return the AP2 platform. The same bytes detect as AP1 Model X.
   assert TINKLA_AP2_MODELX == TINKLA_AP1_MODELX
-  assert not hasattr(CAR, "TESLA_AP2_MODELX")
-  assert not hasattr(CAR, "TESLA_AP2_MODELS")
   assert detect_ap1_candidate(_fp(TINKLA_AP2_MODELX)) == X
+  assert detect_ap1_candidate(_fp(TINKLA_AP2_MODELS)) is None
 
   # AP2 Model S has no X marker but carries AP2-only bus-0 markers, so it is
   # not auto-detected as AP1 Model S.

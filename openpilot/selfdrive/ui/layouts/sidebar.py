@@ -8,7 +8,10 @@ from openpilot.selfdrive.ui.bogpilot.sidebar_metrics import (Reading, device_rea
                                                               IpReader, next_chip, chip_writes, cycle_memory, temp_mode, temp_writes,
                                                               power_reading, read_upper_slot, write_upper_slot, cycle_upper_slot,
                                                               upper_slot_shown, read_vehicle_slot, write_vehicle_slot,
-                                                              cycle_vehicle_slot, vehicle_slot_shown)
+                                                              cycle_vehicle_slot, vehicle_slot_shown,
+                                                              AIR_TEMPS, AIR_LABELS, CHIP_SLOT_KEY, MEMORY_SLOT_KEY,
+                                                              air_temp_reading, read_air_slot, write_air_slot, next_in_cycle,
+                                                              CHIP_CYCLE, MEMORY_CYCLE, memory_writes)
 from openpilot.selfdrive.ui.onroad.bogpilot.overlay_gate import OverlayGate
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight, MousePos, FONT_SCALE
@@ -171,7 +174,10 @@ class Sidebar(Widget):
     # NumericalTemp / Fahrenheit while Power is showing leaves Power and shows that temp mode.
     stored_upper = read_upper_slot()
     shown_upper = upper_slot_shown(stored_upper, numerical_temp, fahrenheit)
-    if shown_upper == "power":
+    if shown_upper in AIR_TEMPS:
+      self._power_temp_mode = None
+      self._slot_upper = shown_upper
+    elif shown_upper == "power":
       snapshot = getattr(self, "_power_temp_mode", None)
       if snapshot is None:
         self._power_temp_mode = self._temp_mode
@@ -200,6 +206,10 @@ class Sidebar(Widget):
     flags = slot_flags_from_params(self._params) | {"ShowCPU": show_cpu, "ShowMemoryUsage": show_memory}
     self._slot_chip, self._slot_memory = slot_choices(flags)
     self._slot_vehicle = read_vehicle_slot()   # onroad middle box (file choice), read with the other slots, not every frame
+    # Cabin / outdoor air chosen for the offroad middle box or the lower box (file choices; None = the older contents)
+    self._air_chip = read_air_slot(CHIP_SLOT_KEY)
+    self._air_memory = read_air_slot(MEMORY_SLOT_KEY)
+    self._update_air_temps(fahrenheit)
     if not hasattr(self, "_extra_status"):
       self._extra_status = {"gpu": MetricData(tr_noop("GPU"), "--", Colors.GRAY),
                             "storage_left": MetricData(tr_noop("LEFT"), "--", Colors.GRAY),
@@ -210,6 +220,25 @@ class Sidebar(Widget):
       extra[which] = storage_reading(device_state, which, usage, fresh=fresh)
     for which, metric in self._extra_status.items():
       metric.update(metric.label, extra[which].value, colors[extra[which].level])
+
+  def _update_air_temps(self, fahrenheit: bool):
+    """Cabin / outdoor air readings from carState.bogpilot (card, legacy Model S / X). '--' offroad or when unavailable."""
+    if not hasattr(self, "_air_status"):
+      self._air_status = {which: MetricData(AIR_LABELS[which], "--", Colors.GRAY) for which in AIR_TEMPS}
+    car_state = None
+    fresh = False
+    try:
+      sm = ui_state.sm
+      if ui_state.started and sm.valid["carState"] and sm.alive["carState"]:
+        car_state, fresh = sm["carState"], True
+    except Exception:
+      car_state, fresh = None, False
+    for which, metric in self._air_status.items():
+      try:
+        reading = air_temp_reading(car_state, which, fresh=fresh, fahrenheit=fahrenheit)
+      except Exception:
+        reading = Reading()
+      metric.update(metric.label, reading.value, Colors.GOOD if reading.level == "good" else Colors.GRAY)
 
   def _update_network_status(self, device_state):
     self._net_type = NETWORK_TYPES.get(device_state.networkType.raw, tr_noop("Unknown"))
@@ -260,17 +289,35 @@ class Sidebar(Widget):
     """A tap inside a metric box moves that box to its next content and saves it (0.9.7 sidebar.cc:75-120). The index
     starts from what is stored, so the first tap after a restart advances what is on screen."""
     if kind == "chip":
-      choice = next_chip(getattr(self, "_slot_chip", "cpu"))
-      writes = chip_writes(choice)
+      # Offroad middle box: CPU -> GPU -> outdoor air -> cabin air -> CPU.
+      current = getattr(self, "_air_chip", None) or getattr(self, "_slot_chip", "cpu")
+      choice = next_in_cycle((*CHIP_CYCLE, *AIR_TEMPS), current)
+      if choice in AIR_TEMPS:
+        if write_air_slot(CHIP_SLOT_KEY, choice):
+          self._air_chip = choice
+        return
+      write_air_slot(CHIP_SLOT_KEY, None)
+      self._air_chip = None
+      writes = chip_writes(choice)   # choice is CPU or GPU: the step after cabin air is CPU
     elif kind == "memory":
-      writes = cycle_memory(getattr(self, "_slot_memory", "memory"))
+      # Lower box: RAM -> storage left -> storage used -> outdoor air -> cabin air -> RAM.
+      current = getattr(self, "_air_memory", None) or getattr(self, "_slot_memory", "memory")
+      nxt = next_in_cycle((*MEMORY_CYCLE, *AIR_TEMPS), current)
+      if nxt in AIR_TEMPS:
+        if write_air_slot(MEMORY_SLOT_KEY, nxt):
+          self._air_memory = nxt
+        return
+      write_air_slot(MEMORY_SLOT_KEY, None)
+      self._air_memory = None
+      # From cabin air the box returns to RAM; otherwise advance the stored RAM / storage choice as before.
+      writes = memory_writes("memory") if current in AIR_TEMPS else cycle_memory(getattr(self, "_slot_memory", "memory"))
     elif kind == "temp":
-      # Upper box, offroad and onroad: status -> celsius -> fahrenheit -> power -> status.
+      # Upper box, offroad and onroad: status -> celsius -> fahrenheit -> power -> outdoor air -> cabin air -> status.
       current = getattr(self, "_slot_upper", getattr(self, "_temp_mode", "celsius"))
       nxt = cycle_upper_slot(current)
-      if nxt == "power":
-        if write_upper_slot("power"):
-          self._slot_upper = "power"
+      if nxt == "power" or nxt in AIR_TEMPS:
+        if write_upper_slot(nxt):
+          self._slot_upper = nxt
           self._power_temp_mode = getattr(self, "_temp_mode", "celsius")
         self._update_hardware_metrics(self._hw_args[0], fresh=self._hw_args[1])
         return
@@ -360,18 +407,27 @@ class Sidebar(Widget):
 
   def _draw_metrics(self, rect: rl.Rectangle):
     # Keep thermal and vehicle readiness onroad; show genuine RAM instead of removed cloud status.
+    air = getattr(self, "_air_status", None)
+    if air is None:
+      air = {which: MetricData(AIR_LABELS[which], "--", Colors.GRAY) for which in AIR_TEMPS}
     # visualsTheme: gate CPU/RAM/numeric temp from preserved ShowCPU / ShowMemoryUsage / NumericalTemp.
     numerical_temp = getattr(self, "_numerical_temp", True)
     chip = getattr(self, "_slot_chip", "cpu" if getattr(self, "_show_cpu", True) else None)
     memory = getattr(self, "_slot_memory", "memory" if getattr(self, "_show_memory", True) else None)
     extra = getattr(self, "_extra_status", {})
     chip_metric = {"cpu": self._cpu_status, "gpu": extra.get("gpu")}.get(chip)
+    if getattr(self, "_air_chip", None) in AIR_TEMPS and chip_metric is not None:
+      chip_metric = air[self._air_chip]
     memory_metric = {"memory": self._ram_status, "storage_left": extra.get("storage_left"),
                      "storage_used": extra.get("storage_used")}.get(memory)
+    if getattr(self, "_air_memory", None) in AIR_TEMPS and memory_metric is not None:
+      memory_metric = air[self._air_memory]
     slots = (338, 496, 654)
     # The upper box shows GOOD / HIGH, the number in C or F, or Power, onroad as well as offroad, as saved by tapping it.
     slot_upper = getattr(self, "_slot_upper", "celsius" if numerical_temp else "status")
-    if slot_upper == "power":
+    if slot_upper in AIR_TEMPS:
+      temp_metric = air[slot_upper]
+    elif slot_upper == "power":
       temp_metric = getattr(self, "_power_status", MetricData(tr_noop("POWER"), "--", Colors.GRAY))
     else:
       temp_metric = self._offroad_temp_status if slot_upper != "status" else self._temp_status
@@ -379,7 +435,8 @@ class Sidebar(Widget):
       # The middle box is the vehicle status, or CPU when the driver tapped it to CPU (SidebarVehicleSlot). "NO PANDA"
       # always takes it back, so a missing panda is never hidden.
       shown = vehicle_slot_shown(getattr(self, "_slot_vehicle", "vehicle"), getattr(self, "_panda_seen", True))
-      middle = {"cpu": self._cpu_status, "gpu": extra.get("gpu", self._panda_status)}.get(shown, self._panda_status)
+      middle = {"cpu": self._cpu_status, "gpu": extra.get("gpu", self._panda_status),
+                "outdoor": air["outdoor"], "cabin": air["cabin"]}.get(shown, self._panda_status)
       chosen = [(temp_metric, "temp"), (middle, "vehicle")]
       if memory_metric is not None:
         chosen.append((memory_metric, "memory"))

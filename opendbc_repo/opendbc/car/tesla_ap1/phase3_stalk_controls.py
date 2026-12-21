@@ -13,6 +13,8 @@ import time
 
 AP1 = 'TESLA_AP1_MODELS'
 AP1_X = 'TESLA_AP1_MODELX'
+AP2_S = 'TESLA_AP2_MODELS'
+AP2_X = 'TESLA_AP2_MODELX'
 DEFAULT_HOLD_S = 1.23
 MIN_HOLD_S = 1.10
 MAX_HOLD_S = 5.00
@@ -50,12 +52,13 @@ class Settings:
 
 
 def stalk_follow_car(cp) -> bool:
-  """AP1 Model S, and AP1 Model X only while its openpilot longitudinal is on. The X reuses the Model S stalk signals
-  (STW_ACTN_RQ SpdCtrlLvr_Stat / DTR_Dist_Rq); they are not yet verified on a real X log."""
+  """AP1 Model S and AP2 Model S, and AP1 or AP2 Model X only while its openpilot longitudinal is on. AP2 Model S shares the
+  AP1 Model S cruise stalk; AP2 Model X follows the AP1 Model X rule. The X reuses the Model S stalk signals
+  (STW_ACTN_RQ SpdCtrlLvr_Stat / DTR_Dist_Rq); they are not yet verified on a real X log, and nothing is verified on AP2."""
   if cp is None:
     return False
   fp = str(cp.carFingerprint)
-  return fp == AP1 or (fp == AP1_X and bool(getattr(cp, 'openpilotLongitudinalControl', False)))
+  return fp in (AP1, AP2_S) or (fp in (AP1_X, AP2_X) and bool(getattr(cp, 'openpilotLongitudinalControl', False)))
 
 
 def supported(cp):

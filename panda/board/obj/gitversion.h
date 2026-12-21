@@ -1,4 +1,4 @@
 #pragma once
 
 extern const uint8_t gitversion[62];
-const uint8_t gitversion[62] = "DEV-08c9e682d6e0463496f2f6e5884fbaab91a0ecf6-c-94f4da07-DEBUG";
+const uint8_t gitversion[62] = "DEV-a617de60b89123921b00d45fd54efe1eeb6a7efb-c-faa0f756-DEBUG";

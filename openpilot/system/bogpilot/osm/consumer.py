@@ -137,7 +137,7 @@ class MapContext:
           from openpilot.system.bogpilot.osm import mapd_v2
           self.v2 = mapd_v2.engine_v2(self._store)
       except Exception:
-        self.v2 = False
+        self.v2 = self._engine is None   # production: mapd v2 is the only engine; an injected test engine that fails reads as v1
     return self.v2
 
   def _read_v2(self) -> MapData:

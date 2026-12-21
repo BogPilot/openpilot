@@ -49,6 +49,10 @@ def test_write_is_blocking_and_gated():
   assert not GB.set_csc(s, False, can_edit=lambda: True, long_on=lambda: False) and s.writes == []
   assert GB.set_csc(s, False, can_edit=lambda: True, long_on=lambda: True)
   assert s.writes == [(GB.CSC_KEY, False, True)] and s.get_bool(GB.CSC_KEY) is False
+  # Map Curve Speed is gated behind Curve Speed Control: refused while CSC is off, written once CSC is back on
+  assert not GB.set_csc(s, False, can_edit=lambda: True, long_on=lambda: True, key=GB.MAP_CURVE_KEY)
+  assert s.writes == [(GB.CSC_KEY, False, True)] and s.get_bool(GB.MAP_CURVE_KEY) is True
+  assert GB.set_csc(s, True, can_edit=lambda: True, long_on=lambda: True)
   assert GB.set_csc(s, False, can_edit=lambda: True, long_on=lambda: True, key=GB.MAP_CURVE_KEY)
   assert s.writes[-1] == (GB.MAP_CURVE_KEY, False, True) and s.get_bool(GB.MAP_CURVE_KEY) is False
   assert not GB.set_csc(s, True, can_edit=lambda: True, long_on=lambda: True, key="LongitudinalTune")   # curve rows only

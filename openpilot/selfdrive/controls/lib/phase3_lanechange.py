@@ -24,6 +24,8 @@ import numpy as np
 
 MPH_TO_MS = 0.44704
 STOCK_MIN_SPEED = 20 * MPH_TO_MS
+# Fresh-install / unset default (MinimumLaneChangeSpeed registry default). The floor stays STOCK_MIN_SPEED.
+DEFAULT_MIN_SPEED = 35 * MPH_TO_MS
 
 # Adoption markers — report these to INT/sysUtilities for reset clearing.
 LANE_CHANGE_ACK = "Phase3LaneChangeEnabled"
@@ -65,11 +67,12 @@ def human_lane_changes_adopted(store) -> bool:
 
 
 # Human-Like Lane Changes is on without a row change on the AP1 Model S, as in 0.9.7 (HumanLaneChanges default on, read
-# with no marker: frogpilot_variables.py:1003 @04d560f3), on the AP1 Model X (same as the S), and on a Pre-AP Model S that
+# with no marker: frogpilot_variables.py:1003 @04d560f3), on the AP1 Model X (same as the S), on the AP2 / AP2.5 Model S and Model X (same as AP1, effective only with openpilot
+# longitudinal, which on AP2 needs the second panda), and on a Pre-AP Model S that
 # started with the optional Bosch radar retrofit on (TeslaRadarEnabled, default Off; preap_radar_on_at_start). Every other
 # car keeps the marker rule. read_settings still needs radar and openpilot longitudinal, so an AP1 Model X with its
 # openpilot longitudinal turned off, and a Pre-AP without the retrofit, stay off. A saved HumanLaneChanges=0 is kept.
-HUMAN_LANE_CHANGES_DEFAULT_ON_FPS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX"})
+HUMAN_LANE_CHANGES_DEFAULT_ON_FPS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"})
 
 
 PREAP_FINGERPRINT = "TESLA_PREAP_MODELS"
@@ -161,8 +164,8 @@ def read_settings(store, CP=None) -> LaneChangeSettings:
 
   if lane_change_adopted(store):
     enabled = boolean("LaneChanges", True, True)
-    minimum = number("MinimumLaneChangeSpeed", STOCK_MIN_SPEED / speed_unit, 0, 150 if metric else 99, STOCK_MIN_SPEED / speed_unit) * speed_unit
-    delay = number("LaneChangeTime", 1.0, 0, 5, 0)
+    minimum = number("MinimumLaneChangeSpeed", DEFAULT_MIN_SPEED / speed_unit, 0, 150 if metric else 99, STOCK_MIN_SPEED / speed_unit) * speed_unit
+    delay = number("LaneChangeTime", 1.5, 0, 5, 0)
     width = number("LaneDetectionWidth", 0.0, 0, 5 if metric else 15, 0) * width_unit
     nudgeless = enabled and not invalid_number and boolean("NudgelessLaneChange", False)
     one_per_signal = enabled and boolean("OneLaneChange", True)

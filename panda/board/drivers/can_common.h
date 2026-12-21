@@ -19,14 +19,27 @@ bool can_loopback = false;
   extern can_ring can_##x; \
   can_ring can_##x = { .w_ptr = 0, .r_ptr = 0, .fifo_size = (size), .elems = (CANPacket_t *)&(elems_##x) };
 
+#ifdef STM32F4
+// Black panda (STM32F4): CANPacket_t now always carries 64 data bytes, so the H7 queue sizes
+// (4096 RX, 416 TX per bus) would need about 380 KB. RX and TX1/TX2 live in the upper 128 KB of
+// SRAM1 (.ram_hi in stm32f4_flash.ld). BogPilot sizes, not from comma.
+#define CAN_RX_BUFFER_SIZE 1024U
+#define CAN_TX_BUFFER_SIZE 128U
+#else
 #define CAN_RX_BUFFER_SIZE 4096U
 #define CAN_TX_BUFFER_SIZE 416U
+#endif
 
 #ifdef STM32H7
 // ITCM RAM and DTCM RAM are the fastest for Cortex-M7 core access
 __attribute__((section(".axisram"))) can_buffer(rx_q, CAN_RX_BUFFER_SIZE)
 __attribute__((section(".itcmram"))) can_buffer(tx1_q, CAN_TX_BUFFER_SIZE)
 __attribute__((section(".itcmram"))) can_buffer(tx2_q, CAN_TX_BUFFER_SIZE)
+#elif defined(STM32F4)
+// upper half of SRAM1, see stm32f4_flash.ld
+__attribute__((section(".ram_hi"))) can_buffer(rx_q, CAN_RX_BUFFER_SIZE)
+__attribute__((section(".ram_hi"))) can_buffer(tx1_q, CAN_TX_BUFFER_SIZE)
+__attribute__((section(".ram_hi"))) can_buffer(tx2_q, CAN_TX_BUFFER_SIZE)
 #else  // kept for PC
 can_buffer(rx_q, CAN_RX_BUFFER_SIZE)
 can_buffer(tx1_q, CAN_TX_BUFFER_SIZE)

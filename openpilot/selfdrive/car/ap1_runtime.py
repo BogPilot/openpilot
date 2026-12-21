@@ -3,8 +3,11 @@ from pathlib import Path
 
 AP1 = "TESLA_AP1_MODELS"
 AP1_X = "TESLA_AP1_MODELX"
-# The AP1 alert-volume defaults apply to the AP1 Model S and the AP1 Model X (alerts only, no driving effect).
-AP1_VOLUME_PLATFORMS = frozenset({AP1, AP1_X})
+AP2 = "TESLA_AP2_MODELS"
+AP2_X = "TESLA_AP2_MODELX"
+# The AP1 alert-volume defaults apply to the AP1 Model S and the AP1 Model X, and to the AP2 / AP2.5 Model S and Model X
+# (alerts only, no driving effect).
+AP1_VOLUME_PLATFORMS = frozenset({AP1, AP1_X, AP2, AP2_X})
 
 
 def read_option(params, key, default=""):

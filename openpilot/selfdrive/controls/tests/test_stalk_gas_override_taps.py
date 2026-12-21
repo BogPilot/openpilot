@@ -18,11 +18,11 @@ GAS_TICKS = {"0.3s": 6, "1.5s": 30, "25s": 500}
 
 
 def highway(model):
-  """Pull engage on a 55 road at 58 mph, then deep up taps to a stored set of 75 (60, 65, 70, 75)."""
+  """Pull engage on a 55 road at 58 mph (set 62), then deep up taps to a stored set of 75 (67, 70, 75)."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 58 * MPH, LIM, 62 * MPH)
   run(ctl, sm, 62 * MPH, 58 * MPH, limit=LIM, n=10)
-  for want in (60, 65, 70, 75):
+  for want in (67, 70, 75):
     assert tap(ctl, sm, 62 * MPH, 58.4 * MPH, "up", 4, limit=LIM) == pytest.approx(want * MPH, abs=1e-3)
   return ctl, sm
 
@@ -116,17 +116,17 @@ def test_set_flash_on_every_tap_also_with_gas(model, held):
 
 @pytest.mark.parametrize("model", list(CPS))
 def test_later_up_tap_under_csc_steps_the_stored_set_and_flashes_it(model):
-  # CSC holding 55.8 mph, stored set 65: a deep up tap steps it to 70 (it keeps stepping) and the
-  # set digit shows 70 for SET_FLASH_S instead of the curve speed.
+  # CSC holding 55.8 mph, stored set 70 (deep up taps from the pull set 62: 67, 70): a deep up tap steps it to 75 (it keeps
+  # stepping) and the set digit shows 75 for SET_FLASH_S instead of the curve speed.
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 58 * MPH, LIM, 62 * MPH)
-  for want in (60, 65):
+  for want in (67, 70):
     tap(ctl, sm, 62 * MPH, 58.4 * MPH, "up", 4, limit=LIM)
   run(ctl, sm, 62 * MPH, 55.8 * MPH, limit=LIM, n=60)
   assert not ctl.set_flash
-  assert tap(ctl, sm, 62 * MPH, 55.8 * MPH, "up", 4, limit=LIM) == pytest.approx(70 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 62 * MPH, 55.8 * MPH, "up", 4, limit=LIM) == pytest.approx(75 * MPH, abs=1e-3)
   assert ctl.set_flash
-  assert tap(ctl, sm, 62 * MPH, 55.8 * MPH, "up", 16, limit=LIM) == pytest.approx(71 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 62 * MPH, 55.8 * MPH, "up", 16, limit=LIM) == pytest.approx(76 * MPH, abs=1e-3)
 
 
 def test_curve_speed_shows_the_stored_set_during_the_flash():

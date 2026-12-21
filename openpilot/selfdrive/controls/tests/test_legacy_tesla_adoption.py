@@ -61,7 +61,7 @@ def test_legacy_tesla_platforms_adopt_without_an_ack(platform):
   assert s.writes == []                       # reading never writes
 
 
-@pytest.mark.parametrize("platform", [None, "", "TESLA_AP2_MODELS", "TOYOTA_COROLLA_TSS2", "HYUNDAI_IONIQ_5"])
+@pytest.mark.parametrize("platform", [None, "", "TOYOTA_COROLLA_TSS2", "HYUNDAI_IONIQ_5"])   # AP2 / AP2.5 follow AP1 adoption
 def test_every_other_car_keeps_the_explicit_ack_rule(platform):
   s = Store(**STORED_097)
   assert not profiles_default_on(platform)
@@ -116,7 +116,9 @@ def test_lead_braking_restores_the_full_floor_and_the_output_clip_stays():
   import inspect
   src = inspect.getsource(lp.LongitudinalPlanner.update)
   assert "np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)" in src
-  assert "a_x_allowed" in inspect.getsource(lp.get_cruise_accel)
+  # control-layering step 5: the cruise law's limits (with the lateral cap) are stage 2a, accel_limits.cruise_limits
+  assert "cruise_limits(" in inspect.getsource(lp.get_cruise_accel)
+  assert "a_x_allowed" in inspect.getsource(lp.cruise_limits)
 
 
 def run(v_set, v, prev=0.0, profile=None, steps=1, dt=0.05, shape=True):

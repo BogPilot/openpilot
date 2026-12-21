@@ -15,7 +15,7 @@ NOT_DETECTED = "not detected"
 LAST_UNVERIFIED = "LAST-DETECTED / UNVERIFIED"
 CURRENT = "CURRENT"
 INFO_KEYS = ("Vehicle Info", "Detected Make", "Detected Model / Fingerprint",
-             "openpilot Longitudinal Support", "Radar Support", "Stop-and-Go Support")
+             "openpilot Longitudinal Support", "Radar Support", "Stop-and-Go Support", "Blind Spot Monitoring")
 
 # AP1 Model S / Model X only: the air suspension flag card last read from 0x398 GTW_carConfig (opendbc tesla_ap1/ride_height.py,
 # file AirSuspensionDetected). Like the rows above it is the last reported value, not proof of the car attached now.
@@ -25,7 +25,7 @@ ALL_INFO_KEYS = INFO_KEYS + AP1_INFO_KEYS
 AIR_DETECTED = "Detected"
 AIR_NOT_DETECTED = "Not Detected"
 AIR_UNKNOWN = "Unknown (not reported yet)"
-AIR_SUSPENSION_FINGERPRINTS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX")
+AIR_SUSPENSION_FINGERPRINTS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 
 
 def _field(cp, name):
@@ -45,6 +45,19 @@ def _support(cp, name, *, inverted=False):
   if not isinstance(value, bool):
     return UNAVAILABLE
   return "Yes" if (not value if inverted else value) else "No"
+
+
+BLIND_SPOT_MONITORING = "Blind Spot Monitoring"
+
+
+def blind_spot_monitoring_text(cp):
+  """Yes / No from tesla_ap1 values.bsm_wired: CarParams.enableBsm is deprecated in 0.11.2 and never set.
+  Yes when the car's carstate reads blind spot data (AP1 family, stock tesla brand); No otherwise."""
+  try:
+    from opendbc.car.tesla_ap1.values import bsm_wired
+    return "Yes" if bsm_wired(cp) else "No"
+  except Exception:
+    return UNAVAILABLE
 
 
 def air_suspension_text(state):
@@ -90,6 +103,7 @@ def vehicle_info(cp, *, current=False, air_suspension=read_air_suspension):
   rows["openpilot Longitudinal Support"] = _support(cp, "openpilotLongitudinalControl")
   rows["Radar Support"] = _support(cp, "radarUnavailable", inverted=True)
   rows["Stop-and-Go Support"] = _support(cp, "autoResumeSng")
+  rows[BLIND_SPOT_MONITORING] = blind_spot_monitoring_text(cp)
   if fp in AIR_SUSPENSION_FINGERPRINTS:
     rows[AIR_SUSPENSION] = air_suspension_text(air_suspension() if callable(air_suspension) else air_suspension)
   return rows

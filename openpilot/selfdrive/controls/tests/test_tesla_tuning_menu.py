@@ -53,7 +53,7 @@ def set_level(root, level, confirmed=True):
 
 # ---------------------------------------------------------------- table
 def test_table_shape():
-  assert len(tt.KEYS) == len(set(tt.KEYS)) == 23
+  assert len(tt.KEYS) == len(set(tt.KEYS)) == 24
   for r in tt.ROWS:
     assert r.lo <= r.shipped <= r.hi, r.key
     assert r.step > 0 and r.cars and set(r.cars) <= set(tt.ALL)
@@ -131,7 +131,9 @@ def test_reset_table_restores_everything(pdir):
   assert all(not menu.is_default(r.key) for r in tt.ROWS)
   for key, value in menu.reset_table().items():
     menu.set_value(key, value)
-  assert all(menu.is_default(r.key) for r in tt.ROWS) and list(pdir.glob("TeslaTuning*")) == []
+  # Increase Curve Target Speed moved to Gas / Brake: the Tesla Tuning reset no longer touches it
+  assert all(menu.is_default(r.key) for r in menu.menu_rows()) and not menu.is_default("CurveTargetSpeedIncrease")
+  assert [f.name for f in pdir.glob("TeslaTuning*")] == ["TeslaTuningCurveTargetSpeedIncrease"]
 
 
 # ---------------------------------------------------------------- consumers use the edited values
@@ -167,7 +169,12 @@ def test_edits_below_advanced_are_ignored_by_the_consumers(pdir, tmp_path):
     menu.set_value(key, value)
   set_level(tmp_path / "params", 1)
   v = run_probe("values", pdir, tmp_path / "params")
-  assert all(v[r.key] == pytest.approx(r.shipped, abs=1e-9) for r in tt.ROWS)
+  edits = edited_values()
+  for r in tt.ROWS:
+    if r.key == "CurveTargetSpeedIncrease":   # Gas / Brake driver preference: used at every Tuning Level
+      assert v[r.key] == pytest.approx(edits[r.key], abs=1e-9)
+    else:
+      assert v[r.key] == pytest.approx(r.shipped, abs=1e-9), r.key
 
 
 # ---------------------------------------------------------------- untouched replay is identical
@@ -208,7 +215,11 @@ def test_tuning_level_page_class_and_help():
     assert entry is not None and entry.default and entry.range
     text = toggle_help.help_plain(entry) + sv.tuning_start_text(r.key) + sv.tuning_start_text(r.key, S)
     assert text.isascii() and "<" not in text and ">" not in text and "\u2212" not in text, r.key
-    assert "Advanced" in entry.note and "panda" in entry.note and "next time the car starts" in entry.note
+    if r.key == "CurveTargetSpeedIncrease":   # moved to Gas / Brake, used at every Tuning Level
+      assert "Advanced" not in entry.note and "every Tuning Level" in entry.note
+    else:
+      assert "Advanced" in entry.note
+    assert "panda" in entry.note and "next time the car starts" in entry.note
   assert tuning_level.page_level(menu.controls()) == tuning_level.ADVANCED
 
 
@@ -231,7 +242,8 @@ def test_menu_registration():
   pill = next(p for p in vehicle.pills if p.key == "tesla_tuning")
   assert pill.title == "Tesla Tuning" and [pg.key for pg in pill.pages] == ["tesla_tuning"] and pill.visible is menu.pill_visible
   page = next(pg for pg in working_pages()["vehicle"] if pg.key == "tesla_tuning")
-  assert page.controls == menu.controls() and len(page.controls) == 23
+  # 24 table rows, minus Increase Curve Target Speed which moved to Gas / Brake
+  assert page.controls == menu.controls() and len(page.controls) == 23 and "CurveTargetSpeedIncrease" not in page.controls
 
 
 @pytest.fixture

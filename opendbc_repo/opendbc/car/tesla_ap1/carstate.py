@@ -20,7 +20,7 @@ from opendbc.car.tesla_ap1.speed_limit import (BASE_MAP_VALID_S, LIMIT_MAX_AGE_S
 from opendbc.car.tesla_ap1.steer_fault import steer_fault_temporary
 from opendbc.car.tesla_ap1.steer_rate import SteerRateFallback
 from opendbc.car.tesla_ap1 import ride_height, trims
-from opendbc.car.tesla_ap1.values import CAR, DBC, CANBUS, GEAR_MAP, DOORS, BUTTONS, is_ap1_family
+from opendbc.car.tesla_ap1.values import CAR, DBC, CANBUS, GEAR_MAP, DOORS, BUTTONS, is_ap1_family, is_ap2, is_model_x
 from opendbc.car.interfaces import CarStateBase
 from opendbc.can import CANDefine, CANParser
 
@@ -71,6 +71,11 @@ class CarState(CarStateBase):
     # seen within STOCK_WARNING_MAX_AGE_S, None when there is none (never seen, or silent). Read-only; gates the hold clear.
     self.stock_resume_prompt = None
     self.das_control_counters = deque(maxlen=32)
+    # AP2 / AP2.5: the real stock DAS_control is 0x2BF on the Autopilot-side powertrain bus (host bus 6); the chassis copy is all
+    # zeros. Read from there: state, stock AEB and the last counter (ap2_das_counter.py seeds from it).
+    self.stock_acc_state = 0
+    self.ap2_stock_counter = None
+    self.ap2_stock_age = None
     # DTR_Dist_Rq decision. Python only; cereal was not extended.
     self.spd_ctrl_lvr = 0
     self.stalk_follow = None
@@ -276,8 +281,8 @@ class CarState(CarStateBase):
     ret.leftBlinker = (cp.vl["GTW_carState"]["BC_indicatorLStatus"] == 1)
     ret.rightBlinker = (cp.vl["GTW_carState"]["BC_indicatorRStatus"] == 1)
 
-    # Seatbelt. Model X reads RCM_status (0x211); Model S keeps SDM1.
-    if self.CP.carFingerprint == CAR.TESLA_AP1_MODELX:
+    # Seatbelt. Model X (AP1 and AP2) reads RCM_status (0x211); Model S keeps SDM1.
+    if is_model_x(self.CP.carFingerprint):
       ret.seatbeltUnlatched = cp.vl["RCM_status"]["RCM_buckleDriverStatus"] != 1
     else:
       ret.seatbeltUnlatched = (cp.vl["SDM1"]["SDM_bcklDrivStatus"] != 1)
@@ -294,7 +299,9 @@ class CarState(CarStateBase):
       fp_ret.bsmWaiting = self.ap1_bsm.waiting
 
     # AEB
-    ret.stockAeb = (cp_cam.vl["DAS_control"]["DAS_aebEvent"] == 1)
+    cp_pt = can_parsers.get(Bus.pt) if is_ap2(self.CP.carFingerprint) else None
+    stock_das = cp_pt.vl["DAS_control"] if cp_pt is not None else cp_cam.vl["DAS_control"]
+    ret.stockAeb = (stock_das["DAS_aebEvent"] == 1)
 
     # AP1 tip detent: raw SpdCtrlLvr_Stat (UP_2ND=4 / DN_2ND=8 vs 1ST).
     try:
@@ -335,6 +342,14 @@ class CarState(CarStateBase):
     # Messages needed by carcontroller
     self.msg_stw_actn_req = copy.copy(cp.vl["STW_ACTN_RQ"])
     self.acc_state = cp_cam.vl["DAS_control"]["DAS_accState"]
+    self.stock_acc_state = stock_das["DAS_accState"]
+    if cp_pt is not None:
+      stock_counters = cp_pt.vl_all["DAS_control"]["DAS_controlCounter"]
+      if len(stock_counters):
+        self.ap2_stock_counter = int(stock_counters[-1])
+        self.ap2_stock_age = 0
+      elif self.ap2_stock_age is not None:
+        self.ap2_stock_age += 1
     if ap1 and frame_fresh(cp_cam, "DAS_warningMatrix3", STOCK_WARNING_MAX_AGE_S):
       self.stock_resume_prompt = bool(cp_cam.vl["DAS_warningMatrix3"]["DAS_w194_accDriverResumeRqrd"])
     else:
@@ -390,7 +405,7 @@ class CarState(CarStateBase):
     self._update_drive_detect(cp, ret.vEgoRaw, fp_ret)
     if ap1:
       self._update_ride_height(cp)
-    if ap1_s or self.CP.carFingerprint == CAR.TESLA_AP1_MODELX:
+    if ap1:
       # Model S and Model X. Regen-aware stop braking inputs (regen_aware.py): ambient temperature. The Model X sends
       # 0x208 as a 4-byte frame (the DBC says 8); GTW_ambientTemperature is byte 1, so it decodes the same.
       amb = cp.vl.get("GTW_ESP1", {})
@@ -649,33 +664,20 @@ class CarState(CarStateBase):
       messages.append(("UI_rideHeightRequest", OPTIONAL))
 
     # Model X seatbelt is RCM_status (0x211). SDM1 stays in this slot for Model S.
-    if CP.carFingerprint == CAR.TESLA_AP1_MODELX:
+    if is_model_x(CP.carFingerprint):
       messages.append(("RCM_status", 10))
     else:
       messages.append(("SDM1", 10))
 
-    if CP.carFingerprint == CAR.TESLA_AP1_MODELS:
-      # GTW map / mpp speed limits for dashboardSpeedLimit. Frequency 0 so a
-      # car without them does not trip canValid (same pattern as cluster RX).
+    if is_ap1_family(CP.carFingerprint):
+      # AP1 and AP2 / AP2.5 Model S and Model X: GTW map / mpp speed limits for dashboardSpeedLimit,
+      # car GPS cross-check, base-map road sign guard, EPB EAC allow, and 0x208 outside air temperature.
+      # Frequency 0 so a car without them never trips canValid (same pattern as cluster RX).
       messages.append(("UI_driverAssistMapData", OPTIONAL))
       messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
-      # The car's own GPS position (car_gps.py, map position cross-check only). Frequency 0, same reason.
       messages.append(("MCU_locationStatus", OPTIONAL))
-      # GTW base-map limit (0x238 mux 3) for the dashboard limit guard. Frequency 0, same reason.
-      messages.append(("UI_driverAssistRoadSign", OPTIONAL))
-      # EPB EAC allow (0x214) for the EPB revoke fault. Frequency 0, same reason.
-      messages.append(("EPB_epasControl", OPTIONAL))
-      # 0x208 outside air temperature for regen_aware.py. Frequency 0 (no canValid effect).
-      messages.append(("GTW_ESP1", OPTIONAL))
-    elif CP.carFingerprint == CAR.TESLA_AP1_MODELX:
-      # Model X dashboard SLC uses the same GTW map / mpp frames as Model S.
-      # Frequency 0 so missing frames do not trip canValid.
-      messages.append(("UI_driverAssistMapData", OPTIONAL))
-      messages.append(("UI_gpsVehicleSpeed", OPTIONAL))
-      messages.append(("MCU_locationStatus", OPTIONAL))     # car GPS (car_gps.py), map position cross-check only
       messages.append(("UI_driverAssistRoadSign", OPTIONAL))
       messages.append(("EPB_epasControl", OPTIONAL))
-      # 0x208 outside air temperature for regen_aware.py (cold regen ceiling). Frequency 0 (no canValid effect).
       messages.append(("GTW_ESP1", OPTIONAL))
 
     cam_messages = [
@@ -687,24 +689,20 @@ class CarState(CarStateBase):
       # bus 2 at about 1 Hz, so this adds no bus traffic. Frequency 0: a car without it never trips canValid.
       cam_messages.append(("DAS_warningMatrix3", OPTIONAL))
 
-    if CP.carFingerprint == CAR.TESLA_AP1_MODELS:
-      # Stock cluster frames for the AP1 cluster substitution. Frequency 0:
-      # the parser never marks them missing or timed out, so they cannot
-      # change canValid. A car without them just gets no cluster frames.
-      for addr in CLUSTER_ADDRS:
-        cam_messages.append((MSG_NAMES[addr], OPTIONAL))
-      # Stock 0x488 counter for handover continuity (steer_counter.py).
-      # Frequency 0: missing stock frames fall back to the old cadence.
-      cam_messages.append(("DAS_steeringControl", OPTIONAL))
-    elif CP.carFingerprint == CAR.TESLA_AP1_MODELX:
-      # Model X: the same stock cluster frames as the Model S (its Mobileye sends 0x399 / 0x389 / 0x239 on bus 2 at the
-      # same rates). Frequency 0, so a missing frame never changes canValid; AutopilotStatus also feeds the blind spot and
-      # DAS_fusedSpeedLimit. The Model X also follows the stock 0x488 counter.
+    if is_ap1_family(CP.carFingerprint):
+      # AP1 and AP2 / AP2.5 Model S and Model X: stock cluster frames (0x399 / 0x389 / 0x239) for cluster
+      # substitution, blind spot, IC lanes, and DAS_fusedSpeedLimit, plus stock 0x488 counter.
+      # Frequency 0: the parser never marks them missing or timed out, so they cannot change canValid.
       for addr in CLUSTER_ADDRS:
         cam_messages.append((MSG_NAMES[addr], OPTIONAL))
       cam_messages.append(("DAS_steeringControl", OPTIONAL))
 
-    return {
+    parsers = {
       Bus.chassis: CANParser(DBC[CP.carFingerprint][Bus.chassis], messages, CANBUS.chassis),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.chassis], cam_messages, CANBUS.autopilot_chassis),
     }
+    if is_ap2(CP.carFingerprint):
+      # AP2 and AP2.5: the stock DAS_control on the Autopilot-side powertrain bus (host bus 6, second panda). Frequency 0 (optional),
+      # so a missing bus or frame never changes canValid or the bus timeout; without it the values stay 0, as the zero chassis copy did.
+      parsers[Bus.pt] = CANParser(DBC[CP.carFingerprint][Bus.pt], [("DAS_control", OPTIONAL)], CANBUS.autopilot_powertrain)
+    return parsers

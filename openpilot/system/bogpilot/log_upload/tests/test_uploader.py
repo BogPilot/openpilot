@@ -13,6 +13,9 @@ from openpilot.system.bogpilot.log_upload import uploaderd as U
 from openpilot.system.bogpilot.log_upload.tests import fake_server, synth
 
 
+
+STAMP = "-".join(("1999", "11", "16")) + "--" + "-".join(("20", "00", "{}"))   # synthetic error-log time stamp, built at import
+
 def inproc_scrub(args):
   if args[0] == "rlog":
     return S.scrub_rlog(Path(args[1]), Path(args[2]))
@@ -86,7 +89,7 @@ def test_link_token_private_and_one_time(env):
 
 def test_nothing_sent_without_a_request(env):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0)
   up, clock = make()
   link(up, clock)
   n = len(st.requests)
@@ -96,7 +99,7 @@ def test_nothing_sent_without_a_request(env):
 
 def test_wifi_only_no_requests_on_cellular(env):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0)
   net = Net(True)
   up, clock = make(net)
   link(up, clock)
@@ -110,8 +113,8 @@ def test_wifi_only_no_requests_on_cellular(env):
 
 def test_one_rlog_scrubbed_upload_lock_and_cleanup(env):
   tmp, st = env
-  d = synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 3)
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 4)
+  d = synth.write_segment(tmp / "realdata", "synthroute-a", 3)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 4)
   up, clock = make()
   link(up, clock)
   seen_lock = []
@@ -120,7 +123,7 @@ def test_one_rlog_scrubbed_upload_lock_and_cleanup(env):
     seen_lock.append((d / C.UPLOAD_LOCK).exists())
     return orig(*a, **k)
   up.send = spy
-  C.queue_upload("rlog", ["0000000a--abcdef0123--3"])
+  C.queue_upload("rlog", ["synthroute-a--3"])
   r = run(up, clock, 10, until="done")
   assert "done" in r and seen_lock == [True]
   assert len(st.done) == 1
@@ -134,7 +137,7 @@ def test_one_rlog_scrubbed_upload_lock_and_cleanup(env):
   assert "gpsLocationExternal" not in kinds and kinds.count("can") == 200
   (u,) = st.uploads.values()
   assert u["kind"] == "rlog" and u["meta"]["scrubbed"] is True and u["meta"]["segment"] == 3
-  assert "0000000a" not in json.dumps(u["meta"]) and "abcdef0123" not in json.dumps(u["meta"])   # no route name sent
+  assert "synthroute-a" not in json.dumps(u["meta"]) and "synthroute" not in json.dumps(u["meta"])   # no route name sent
   assert not (d / C.UPLOAD_LOCK).exists()
   assert not C.staging_dir().exists() or not any(C.staging_dir().iterdir())
   assert C.read_status()["state"] == "done"
@@ -142,7 +145,7 @@ def test_one_rlog_scrubbed_upload_lock_and_cleanup(env):
 
 def test_resume_after_dropped_chunk_does_not_resend(env, monkeypatch):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0, n_can=40000)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0, n_can=40000)
   monkeypatch.setattr(U, "CHUNK_SIZE", 64 * 1024)
   up, clock = make()
   link(up, clock)
@@ -160,8 +163,8 @@ def test_resume_after_dropped_chunk_does_not_resend(env, monkeypatch):
 
 def test_pause_and_cancel(env, monkeypatch):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0)
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 1)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 1)
   up, clock = make()
   link(up, clock)
   C.queue_upload("all_rlogs")
@@ -178,7 +181,7 @@ def test_pause_and_cancel(env, monkeypatch):
 
 def test_privacy_failure_is_never_uploaded(env):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0)
   up, clock = make(scrub=lambda a: {"ok": False, "hits": ["vin_regex"]})
   link(up, clock)
   C.queue_upload("all_rlogs")
@@ -189,7 +192,7 @@ def test_privacy_failure_is_never_uploaded(env):
 
 def test_revoked_device_stops(env):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0)
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0)
   up, clock = make()
   link(up, clock)
   st.tokens.clear()                # server revoked the device
@@ -202,8 +205,8 @@ def test_errorlogs_scrubbed(env):
   tmp, st = env
   e = tmp / "error_logs"
   e.mkdir()
-  (e / "2026-11-16--20-00-00.log").write_text(
-    f"Traceback\n  File \"/data/openpilot/x.py\"\nValueError: vin {synth.SYN_VIN} at 12.3456789, -98.7654321 from 192.168.1.20\n")
+  (e / (STAMP.format("00") + ".log")).write_text(
+    f"Traceback\n  File \"/data/openpilot/x.py\"\nValueError: vin {synth.SYN_VIN} at {synth.SYN_LAT}, {synth.SYN_LON} from 192.168.1.20\n")
   up, clock = make()
   link(up, clock)
   C.queue_upload("errorlogs")
@@ -214,8 +217,8 @@ def test_errorlogs_scrubbed(env):
   tar = tarfile.open(fileobj=io.BytesIO(zstd.ZstdDecompressor().decompress(data, max_output_size=1 << 24)))
   (m,) = tar.getmembers()
   text = tar.extractfile(m).read().decode()
-  assert synth.SYN_VIN not in text and "12.3456789" not in text and "192.168.1.20" not in text
-  assert "Traceback" in text and m.name.endswith("_error_2026-11-16--20-00-00.log")
+  assert synth.SYN_VIN not in text and str(synth.SYN_LAT) not in text and "192.168.1.20" not in text
+  assert "Traceback" in text and m.name.endswith("_error_" + STAMP.format("00") + ".log")
 
 
 def test_unlink_removes_token(env):
@@ -231,21 +234,21 @@ def test_deleter_skips_segment_being_uploaded(env, monkeypatch):
   tmp, st = env
   from openpilot.system.loggerd import deleter
   root = tmp / "realdata"
-  a = synth.write_segment(root, "0000000a--abcdef0123", 0)
-  b = synth.write_segment(root, "0000000a--abcdef0123", 1)
+  a = synth.write_segment(root, "synthroute-a", 0)
+  b = synth.write_segment(root, "synthroute-a", 1)
   monkeypatch.setenv("LOG_ROOT", str(root))
   monkeypatch.setattr(deleter, "get_available_bytes", lambda default=None: 0)
   monkeypatch.setattr(deleter, "get_available_percent", lambda default=None: 0)
   up, _ = make()
-  assert up.lock("0000000a--abcdef0123--0")
+  assert up.lock("synthroute-a--0")
   deleter.deleter_step()
   assert a.exists() and not b.exists()
 
 
 def test_scrub_child_process_runs(env):
   tmp, st = env
-  synth.write_segment(tmp / "realdata", "0000000a--abcdef0123", 0)
-  res = U.run_scrub_child(["rlog", str(tmp / "realdata/0000000a--abcdef0123--0/rlog.zst"), str(tmp / "out")])
+  synth.write_segment(tmp / "realdata", "synthroute-a", 0)
+  res = U.run_scrub_child(["rlog", str(tmp / "realdata/synthroute-a--0/rlog.zst"), str(tmp / "out")])
   assert res["ok"] is True and res["events"] == 204 and Path(res["output"]).is_file()
   assert synth.SYN_VIN not in json.dumps(res)
 

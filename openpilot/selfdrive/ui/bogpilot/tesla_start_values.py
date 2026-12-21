@@ -16,10 +16,13 @@ LAG_INITIAL_OFFSET = 0.2
 STOCK_STOP_ACCEL = -2.0
 STOCK_STOPPING_RATE = 1.0
 
-CARS = (("AP1 Model S", CAR.TESLA_AP1_MODELS), ("AP1 Model X", CAR.TESLA_AP1_MODELX), ("Pre-AP Model S", CAR.TESLA_PREAP_MODELS))
+CARS = (("AP1 Model S", CAR.TESLA_AP1_MODELS), ("AP1 Model X", CAR.TESLA_AP1_MODELX),
+        ("AP2 Model S", CAR.TESLA_AP2_MODELS), ("AP2 Model X", CAR.TESLA_AP2_MODELX), ("Pre-AP Model S", CAR.TESLA_PREAP_MODELS))
 STEER_DELAY = {CAR.TESLA_AP1_MODELS: AP1_S_STEER_ACTUATOR_DELAY, CAR.TESLA_AP1_MODELX: AP1_X_STEER_ACTUATOR_DELAY,
+               CAR.TESLA_AP2_MODELS: AP1_S_STEER_ACTUATOR_DELAY, CAR.TESLA_AP2_MODELX: AP1_X_STEER_ACTUATOR_DELAY,
                CAR.TESLA_PREAP_MODELS: PREAP_STEER_ACTUATOR_DELAY}
 LONG_DELAY = {CAR.TESLA_AP1_MODELS: AP1_LONG_ACTUATOR_DELAY, CAR.TESLA_AP1_MODELX: AP1_LONG_ACTUATOR_DELAY,
+              CAR.TESLA_AP2_MODELS: AP1_LONG_ACTUATOR_DELAY, CAR.TESLA_AP2_MODELX: AP1_LONG_ACTUATOR_DELAY,
               CAR.TESLA_PREAP_MODELS: PREAP_LONG_ACTUATOR_DELAY}
 PROFILE_NAMES = {"AccelerationProfile": ("Standard", "Eco", "Sport", "Sport+"), "DecelerationProfile": ("Standard", "Eco", "Eco+")}
 
@@ -37,9 +40,9 @@ def _registry_default(key):
 
 
 def _profile_value(key, car):
-  """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 Model S, AP1 Model X and
-  Pre-AP Model S), else the registry default."""
-  if key == "DecelerationProfile" or car == CAR.TESLA_AP1_MODELS:
+  """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 and AP2 / AP2.5 Model S
+  and Model X and the Pre-AP Model S), else the registry default."""
+  if key == "DecelerationProfile" or car in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP2_MODELS):
     from openpilot.common.bogpilot_ap1_profile import AP1_PARAM_PROFILE
     if key in AP1_PARAM_PROFILE:
       return int(float(AP1_PARAM_PROFILE[key]))
@@ -92,7 +95,8 @@ def all_cars_text(key):
 
 # ---- Tesla Tuning rows (Settings > Vehicle Settings > Tesla Tuning). The table lives with the consumers
 # (opendbc tesla_ap1/tesla_tuning.py): the shipped value of each row is the constant the car code uses.
-_CAR_TITLES = {"TESLA_AP1_MODELS": "AP1 Model S", "TESLA_AP1_MODELX": "AP1 Model X", "TESLA_PREAP_MODELS": "Pre-AP Model S"}
+_CAR_TITLES = {"TESLA_AP1_MODELS": "AP1 Model S", "TESLA_AP1_MODELX": "AP1 Model X", "TESLA_AP2_MODELS": "AP2 Model S",
+               "TESLA_AP2_MODELX": "AP2 Model X", "TESLA_PREAP_MODELS": "Pre-AP Model S"}
 _TUNING_NOTES = {
   "AP1RiseJerk": "Model S and Model X (with openpilot longitudinal on). The panda does not limit jerk.",
   "AP1BrakeHardAccel": "Requests at or below this still pass through at once, so hard braking is never slowed. Closer to -2.0 is the shipped behavior.",
@@ -100,6 +104,10 @@ _TUNING_NOTES = {
   "AP1StandbyAccelMin": "Model S and Model X (with openpilot longitudinal on). The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
+  "CurveTargetSpeedIncrease": ("Needs Curve Speed Control and Map Curve Speed. Only the curve speeds from the maps are raised; "
+                               "the camera curve slowdown, braking for cars ahead and stopping are not changed. It is added after the Curve Speed "
+                               "Lateral Cap, so 10 % faster in a curve means about 21 % more sideways force and 20 % about 44 % more "
+                               "(about 0.24 g and 0.29 g with the 0.20 g cap). The curve braking limits stay the same."),
   "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range. Pre-AP pedal cars may use the Pedal Regen Limit unless this is gentler.",
   "PreApPedalAccelMax": "Pre-AP only. Cannot go below 1.1 m/s^2, the top of the Pre-AP accel profiles.",
   "PreApPedalRegenMax": "Pre-AP only. Cannot be weaker than -1.0 m/s^2, so the pedal always has real regen braking.",
@@ -136,9 +144,16 @@ def tuning_help(key):
   """(title, what, when, note, default, range) strings for the help entry of a Tesla Tuning row. ASCII only."""
   row = _tuning_row(key)
   bounds = f"{_fmt(row, row.lo)} to {_fmt(row, row.hi)}"
-  note = " ".join(part for part in (
-    f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
-    "Takes effect the next time the car starts. Used only while the Tuning Level is Advanced or higher.",
-    "Reset to Tesla defaults puts every row in this section back.") if part)
+  if key == "CurveTargetSpeedIncrease":
+    # Moved to Gas / Brake next to the curve rows: a driver preference used at every Tuning Level.
+    note = " ".join(part for part in (
+      f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
+      "Takes effect the next time the car starts. Shown under Gas / Brake at every Tuning Level; it can be changed only "
+      "while Curve Speed Control and Map Curve Speed are both on.") if part)
+  else:
+    note = " ".join(part for part in (
+      f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
+      "Takes effect the next time the car starts. Used only while the Tuning Level is Advanced or higher.",
+      "Reset to Tesla defaults puts every row in this section back.") if part)
   return (row.title, row.what + " Tesla starting values are listed under the row.", "Only if you know why the Tesla value does not suit your car.",
           note, _fmt(row, row.shipped), bounds)

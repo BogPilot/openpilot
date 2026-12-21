@@ -38,7 +38,7 @@ class Comma4LeadStyle:
 
 @dataclass(frozen=True)
 class LeadDraw:
-  key: str                 # "left", "right" (adjacent) or "primary"
+  key: str                 # "left", "right" (adjacent), "second" (leadTwo, the second car ahead) or "primary"
   box: tuple               # (x0, y0, x1, y1) screen px
   d_rel: float
   speed: str               # display text ("" = box only)
@@ -51,7 +51,7 @@ class Comma4Leads:
     self.lock = lock if lock is not None else LeadLockOn(style=self.style)
 
   def update(self, model_renderer, sm, started_frame, *, longitudinal, adjacent, hide_marker, metric, gauge):
-    """Leads to draw this frame, adjacent left / right first, then the primary. enabled=True: the comma 4 layout is
+    """Leads to draw this frame, adjacent left / right first, then the second car ahead, then the primary. enabled=True: the comma 4 layout is
     always the BogPilot layout (no RedesignUI switch on this device); engagement is left to the core."""
     self.style.gauge = gauge
     target = self.lock.update(model_renderer, sm, started_frame, enabled=True, longitudinal=longitudinal, local=True,
@@ -61,6 +61,10 @@ class Comma4Leads:
       b = a.box
       out.append(LeadDraw("left" if a.side == 0 else "right", (b.x, b.y, b.x + b.width, b.y + b.height), a.d_rel,
                           a.speed, None))
+    s = getattr(self.lock, "second", None)
+    if s is not None:   # under the primary; the core already left it out where it would sit on the primary box
+      b = s.box
+      out.append(LeadDraw("second", (b.x, b.y, b.x + b.width, b.y + b.height), s.d_rel, s.speed, None))
     if target is not None:
       lbl = LL.lead_labels(sm["radarState"].leadOne, metric)
       b = target.box

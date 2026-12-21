@@ -2,7 +2,9 @@
 
 The rules (radar lead lock, stopped lead gate, steady-track radar priority and its braking and acceleration limits, the opt-in
 close radar-only lead, the close stopped ghost guard and the far lead hold) run on:
-  - the AP1 Model S, and the AP1 Model X with openpilot longitudinal (as before), and
+  - the AP1 Model S, and the AP1 Model X with openpilot longitudinal (as before),
+  - the AP2 / AP2.5 Model S and Model X, the same way, while openpilot longitudinal is on (the second panda on the
+    powertrain bus; a one-panda AP2 car is lateral-only on stock cruise and never runs them), and
   - the Pre-AP Model S, only while ALL of these hold: the Bosch radar retrofit is on (CarParams.radarUnavailable is False),
     openpilot longitudinal is on (the Comma Pedal is present; CarParams.openpilotLongitudinalControl), and the platform is the
     Pre-AP Model S.
@@ -19,7 +21,8 @@ regen-limit alert (selfdrived/preap_regen.py), which is what a driver needs to s
 """
 from opendbc.car.tesla_ap1.values import is_preap
 
-_AP1 = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX")
+# AP1 Model S / X and the AP2 / AP2.5 Model S / X (the AP1 family: one chassis steering and radar path).
+_AP1 = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 
 
 def preap_radar_fusion_platform(fingerprint, op_long: bool, radar_unavailable) -> bool:
@@ -29,7 +32,7 @@ def preap_radar_fusion_platform(fingerprint, op_long: bool, radar_unavailable) -
 
 
 def fusion_rules_platform(fingerprint, op_long: bool, preap_radar: bool = False) -> bool:
-  """The cars the radar lead-fusion rules may run on: AP1 Model S / X with openpilot longitudinal, or the Pre-AP Model S when
+  """The cars the radar lead-fusion rules may run on: AP1 and AP2 / AP2.5 Model S / X with openpilot longitudinal, or the Pre-AP Model S when
   the caller computed preap_radar (preap_radar_fusion_platform). openpilot longitudinal is required either way."""
   if not op_long:
     return False

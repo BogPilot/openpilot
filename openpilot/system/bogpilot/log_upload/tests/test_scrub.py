@@ -5,7 +5,7 @@ from openpilot.system.bogpilot.log_upload.tests import synth
 
 
 def test_rlog_scrub_removes_vin_dongle_gps_keeps_can(tmp_path):
-  d = synth.write_segment(tmp_path, "0000000a--abcdef0123", 0)
+  d = synth.write_segment(tmp_path, "synthroute-a", 0)
   res = S.scrub_rlog(d / "rlog.zst", tmp_path / "out")
   assert res["ok"] and res["hits"] == []
   import zstandard as zstd
@@ -22,9 +22,9 @@ def test_rlog_scrub_removes_vin_dongle_gps_keeps_can(tmp_path):
 
 
 def test_text_scrub_and_post_check():
-  text = f"x {synth.SYN_VIN} y 12.3456789, -98.7654321 z /home/someone/a 10.1.2.3\n"
+  text = f"x {synth.SYN_VIN} y {synth.SYN_LAT}, {synth.SYN_LON} z /home/someone/a 10.1.2.3\n"
   out, n = S.scrub_text(text, ["MYSECRETID"])
-  assert synth.SYN_VIN not in out and "12.3456789" not in out and "/home/someone" not in out and "10.1.2.3" not in out
+  assert synth.SYN_VIN not in out and str(synth.SYN_LAT) not in out and "/home/someone" not in out and "10.1.2.3" not in out
   assert n >= 3 and S.post_check(out, ["MYSECRETID"]) == []
   assert S.post_check(f"vin {synth.SYN_VIN}", []) == ["vin_like"]
   assert S.post_check("id MYSECRETID", ["MYSECRETID"]) == ["known_identifier"]

@@ -34,6 +34,6 @@ def test_engaged_tip_from_zero_is_15_mph():
 
 
 def test_sticky_zero_is_none_only_when_asked():
-  assert ap1_cruise_ms(5.0, 0.0, 0.0, False, None, 0.0, 6.7, False, 0.0) == 0.0
-  assert ap1_cruise_ms(5.0, 0.0, 0.0, False, None, 0.0, 6.7, False, 0.0, sticky_zero_is_none=True) == 5.0
-  assert ap1_cruise_ms(5.0, 3.0, 0.0, False, None, 0.0, 6.7, False, 0.0, sticky_zero_is_none=True) == 3.0
+  assert ap1_cruise_ms(5.0, 0.0, 0.0, False, None, 0.0, 6.7) == 0.0
+  assert ap1_cruise_ms(5.0, 0.0, 0.0, False, None, 0.0, 6.7, sticky_zero_is_none=True) == 5.0
+  assert ap1_cruise_ms(5.0, 3.0, 0.0, False, None, 0.0, 6.7, sticky_zero_is_none=True) == 3.0

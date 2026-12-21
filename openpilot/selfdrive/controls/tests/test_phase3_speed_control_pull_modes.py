@@ -187,8 +187,8 @@ class TestDoublePullMode(unittest.TestCase):
     long_on(ctl, sm, 0.5, 50 * MPH, rwd=True)
     run(ctl, sm, V_CRUISE, V_EGO, up=True, spd=4, limit=50 * MPH, cruise=True, long_active=True)
     held = long_on(ctl, sm, 0.3, 50 * MPH)[-1]
-    self.assertAlmostEqual(held, V_UP5, places=3)                  # the deep up tap latched the travel speed +5 (was next 5 of 55 = 60)
-    self.assertAlmostEqual(long_on(ctl, sm, 0.5, 25 * MPH)[-1], V_UP5, places=3)   # holds through a limit drop
+    self.assertAlmostEqual(held, 60 * MPH, places=3)              # the first deep up tap: the set 55 + 5
+    self.assertAlmostEqual(long_on(ctl, sm, 0.5, 25 * MPH)[-1], 60 * MPH, places=3)   # holds through a limit drop
 
   def test_brief_longactive_dip_keeps_a_tip(self):
     ctl, sm = make(), Sm()

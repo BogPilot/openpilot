@@ -13,7 +13,9 @@ and a hardcoded 0.3 s lag) and the second Smooth Curve Braking envelope that ran
      moment the curve is inside mapd's trigger distance (map_curve.go: jerk-limited distance at MAPD_ACCEL / MAPD_JERK
      plus MAPD_TIME_OFFSET seconds at the curve speed; the settings BogPilot writes, mapd_v2.settings_json). MapCurvePoint
      seeds the distance from that same rule when a new value appears and counts it down with the distance driven.
-   Both use one lateral limit: a_lat = min(learned cornering limit, CurveMaxLatAccel).
+   Both use one lateral limit: a_lat = min(learned cornering limit, CurveMaxLatAccel). The map speed is then raised by
+   Increase Curve Target Speed (CurveTargetSpeedIncrease, ap1_curve_speed._map_point), after that limit so it is not
+   clamped away; vision points are not raised.
 2. One braking stage. For each point, the steady decel that reaches its speed (CURVE_LEAD_S + action_delay) before it:
    (v^2 - v_curve^2) / (2 * (d - v * (CURVE_LEAD_S + action_delay))). The strongest one is the request, so braking
    starts as soon as a curve is known, at the gentlest steady pull that makes it. It is capped so the car lands on the
@@ -42,6 +44,11 @@ import numpy as np
 from opendbc.car.tesla_ap1 import tesla_tuning as _tt   # Settings > Vehicle > Tesla Tuning (shipped value unless saved)
 
 TESLA_CSC_MAX_LAT_ACCEL = _tt.get("CurveMaxLatAccel", 2.0)   # m/s^2, cap on the learned cornering limit
+# %, Increase Curve Target Speed: map (mapd v2) curve speeds are raised by this much AFTER the lateral limit above, so the
+# cap cannot silently undo it. A speed s times higher is s^2 times the lateral accel (+10 % = 1.21x, +20 % = 1.44x).
+# Vision curve points, the braking limits and the jerks are not touched.
+CURVE_TARGET_SPEED_INCREASE = _tt.get("CurveTargetSpeedIncrease", 10.0)
+TARGET_SPEED_INCREASE_MAX = 20.0   # %, same top as the Tesla Tuning row
 A_MIN = _tt.get("CurveMaxDecel", -1.2)                        # m/s^2, stays in the regen range (no friction thunk)
 A_MIN_SHIPPED = -1.2                                          # m/s^2, the shipped CurveMaxDecel (the setting only goes gentler)
 ONSET_JERK = _tt.get("CurveOnsetJerk", 1.5)                   # m/s^3
@@ -103,6 +110,13 @@ def _finite(x, fallback):
   except (TypeError, ValueError):
     return fallback
   return x if math.isfinite(x) else fallback
+
+
+def curve_target_speed_scale(percent=CURVE_TARGET_SPEED_INCREASE) -> float:
+  """Speed factor for map curve points: 1 + percent / 100, percent kept in 0..TARGET_SPEED_INCREASE_MAX. Anything that is not
+  a finite number is 1.0 (no increase)."""
+  p = _finite(percent, 0.0)
+  return 1.0 + min(max(p, 0.0), TARGET_SPEED_INCREASE_MAX) / 100.0
 
 
 def _median3(a):

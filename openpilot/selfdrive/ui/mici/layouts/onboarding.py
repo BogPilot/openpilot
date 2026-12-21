@@ -118,8 +118,15 @@ class TrainingGuideDMTutorial(NavWidget):
     self._dialog.show_event()
     self._progress.x = 0.0
 
+  def hide_event(self):
+    super().hide_event()
+    self._dialog.hide_event()  # cabin camera off once the check page leaves the stack
+
   def _update_state(self):
     super()._update_state()
+    # don't turn the cabin camera back on while the check page slides away or after it leaves the stack
+    if self.is_dismissing or not gui_app.widget_in_stack(self):
+      return
     if device.awake and not ui_state.params.get_bool("IsDriverViewEnabled"):
       ui_state.params.put_bool("IsDriverViewEnabled", True)
 

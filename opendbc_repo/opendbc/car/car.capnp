@@ -823,4 +823,8 @@ struct BogPilotCarState {
   # AP1 steering handover (tesla_ap1/steer_handover.py): quiet-hands wait, measured-angle soft-start or engage ramp,
   # plus 0.5 s. controlsd does not count steer saturation while it is true. False on every other car.
   ap1SteerHandover @51 :Bool;
+  # Legacy Model S / X sidebar air temperatures (tesla_ap1/air_temps.py), display only. NaN when unavailable:
+  # no frame yet, SNA / INIT, or a car that is not a legacy Tesla.
+  cabinAirTempC @52 :Float32 = nan;    # BODY_R1 (0x283) AirTemp_Insd, bus 0
+  outdoorAirTempC @53 :Float32 = nan;  # BODY_R1 AirTemp_Outsd, else GTW_ESP1 (0x208) GTW_ambientTemperature
 }

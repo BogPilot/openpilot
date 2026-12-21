@@ -66,10 +66,12 @@ def test_launch_env_forces_openpilot_msgq_paths():
   assert env == {"PATH": "/bin", "USE_MSGQ_PREFIX": "true"}
 
 
-def test_engine_toggle_fails_closed():
+def test_engine_is_always_mapd_v2():
+  # mapd v2 is the only engine: a saved MapdV2 = 0 (the removed Use mapd v2 toggle) or an unreadable store changes nothing
+  assert M.engine_v2() is True
   assert M.engine_v2(SimpleNamespace(get_bool=lambda k: k == "MapdV2")) is True
-  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: False)) is False
-  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: (_ for _ in ()).throw(OSError()))) is False
+  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: False)) is True
+  assert M.engine_v2(SimpleNamespace(get_bool=lambda k: (_ for _ in ()).throw(OSError()))) is True
 
 
 def out(**kw):
@@ -86,16 +88,31 @@ def test_parse_bounds():
   assert M.parse(object()) == M.NO_V2
 
 
+def gps(**kw):
+  d = dict(hasFix=True, latitude=1.0, longitude=2.0, horizontalAccuracy=2.5, source="ublox")
+  d.update(kw)
+  return SimpleNamespace(**d)
+
+
 class FakeSM:
-  def __init__(self):
+  def __init__(self, gps_svc="gpsLocationExternal", with_gps=True):
+    self.gps_svc = gps_svc
     self.msg, self.valid_flag, self.new = out(), True, False
-    self.updated, self.valid = {"mapdOut": False}, {"mapdOut": True}
+    self.gps_msg, self.gps_valid, self.gps_new = gps(), True, with_gps
+    self.updated = {"mapdOut": False, "gpsLocation": False, "gpsLocationExternal": False}
+    self.valid = {"mapdOut": True, "gpsLocation": True, "gpsLocationExternal": True}
 
   def update(self, _t):
     self.updated["mapdOut"], self.valid["mapdOut"], self.new = self.new, self.valid_flag, False
+    for svc in M.GPS_SERVICES:
+      if svc == self.gps_svc:
+        self.updated[svc], self.valid[svc] = self.gps_new, self.gps_valid
+      else:
+        self.updated[svc] = False
+    self.gps_new = False
 
   def __getitem__(self, k):
-    return self.msg
+    return self.msg if k == "mapdOut" else self.gps_msg
 
 
 def test_reader_freshness_and_invalid():
@@ -111,6 +128,65 @@ def test_reader_freshness_and_invalid():
   sm.new, sm.valid_flag = True, False
   assert r.update() == M.NO_V2
   assert M.MapdOutReader(sm_factory=lambda: (_ for _ in ()).throw(RuntimeError())).update() == M.NO_V2
+
+
+def test_reader_gates_on_gps_fix_and_accuracy():
+  # Cold start: no GPS fix ever received -> mapdOut is ignored.
+  sm, t = FakeSM(with_gps=False), [0.0]
+  r = M.MapdOutReader(sm_factory=lambda: sm, mono=lambda: t[0])
+  sm.new = True
+  assert r.update() == M.NO_V2
+
+  # No-fix / multi-km cold-start accuracy (136 km .. 4,295 km) and poor accuracy (> 30 m): all rejected.
+  bad_fixes = [
+    gps(hasFix=False, horizontalAccuracy=4_294_967.5),
+    gps(hasFix=False, horizontalAccuracy=136_000.0),
+    gps(hasFix=False, horizontalAccuracy=2.0),
+    gps(hasFix=True, horizontalAccuracy=13_000.0),
+    gps(hasFix=True, horizontalAccuracy=60.0),
+    gps(hasFix=True, horizontalAccuracy=30.1),
+    gps(hasFix=True, horizontalAccuracy=0.0, source="ublox"),
+    gps(hasFix=True, horizontalAccuracy=-1.0),
+    gps(hasFix=True, horizontalAccuracy=float("nan")),
+    gps(hasFix=True, horizontalAccuracy=float("inf")),
+    gps(hasFix=True, latitude=0.0, longitude=0.0, horizontalAccuracy=2.0),
+  ]
+  for bad in bad_fixes:
+    t[0] += 0.1
+    sm.gps_msg, sm.gps_valid, sm.gps_new = bad, True, True
+    sm.new = True
+    assert r.update() == M.NO_V2
+
+  # Valid locked fix (~2 m .. 15 m .. 30 m): mapdOut is accepted.
+  for acc in (2.0, 15.0, 30.0):
+    t[0] += 0.1
+    sm.gps_msg, sm.gps_valid, sm.gps_new = gps(hasFix=True, horizontalAccuracy=acc), True, True
+    sm.new = True
+    d = r.update()
+    assert d.fresh and d.speed_limit == 20.0 and d.curve_speed == 12.0
+
+  # Losing GPS fix mid-drive immediately clears held mapdOut (does not hold stale curve/limit).
+  t[0] += 0.1
+  sm.gps_msg, sm.gps_valid, sm.gps_new = gps(hasFix=False, horizontalAccuracy=136_000.0), True, True
+  assert r.update() == M.NO_V2
+
+  # Re-acquire good fix, then GPS goes silent past GPS_FRESH_S -> expires cleanly even if mapdOut keeps arriving.
+  t[0] += 0.1
+  sm.gps_msg, sm.gps_valid, sm.gps_new = gps(hasFix=True, horizontalAccuracy=3.0), True, True
+  sm.new = True
+  assert r.update().fresh
+  t[0] += M.GPS_FRESH_S + 0.05
+  sm.new = True
+  assert r.update() == M.NO_V2
+
+
+def test_reader_accepts_qcomdiag_zero_accuracy_fix():
+  sm, t = FakeSM(gps_svc="gpsLocation", with_gps=False), [0.0]
+  r = M.MapdOutReader(sm_factory=lambda: sm, mono=lambda: t[0])
+  sm.gps_msg = gps(hasFix=True, horizontalAccuracy=0.0, source="qcomdiag")
+  sm.gps_valid, sm.gps_new, sm.new = True, True, True
+  d = r.update()
+  assert d.fresh and d.curve_speed == 12.0
 
 
 def test_shared_tick_reads_once_per_period():

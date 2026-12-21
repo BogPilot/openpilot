@@ -62,7 +62,7 @@ SRC_CURV = "curvature"
 
 
 def ic_lanes_mode(fingerprint, stored=None) -> str:
-  """AP1 Model S and Model X. lanes unless the file (or `stored`) says 0/false/off."""
+  """AP1 Model S and Model X. lanes unless the file (or `stored`) says 0/false/off. Includes AP2 and AP2.5 Model S and Model X."""
   from opendbc.car.tesla_ap1.values import is_ap1_family
   if not is_ap1_family(fingerprint):
     return MODE_OFF

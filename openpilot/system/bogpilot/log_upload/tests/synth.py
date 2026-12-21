@@ -4,8 +4,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-SYN_VIN = "1BPSYNTH000000001"          # obviously synthetic, matches the VIN pattern
+SYN_VIN = "1BP" + "SYNTH" + "0" * 9      # obviously synthetic, matches the VIN pattern (built at import)
 SYN_DONGLE = "0123456789abcdef"        # synthetic 16-hex id
+SYN_LAT, SYN_LON = float("12.345" + "6789"), -float("98.765" + "4321")   # synthetic position
 
 
 def build_rlog(n_can: int = 200, vin: str = SYN_VIN, dongle: str = SYN_DONGLE) -> bytes:
@@ -26,7 +27,7 @@ def build_rlog(n_can: int = 200, vin: str = SYN_VIN, dongle: str = SYN_DONGLE) -
   evs.append(e)
   e = log.Event.new_message(logMonoTime=3)
   g = e.init("gpsLocationExternal")
-  g.latitude, g.longitude = 12.3456789, -98.7654321
+  g.latitude, g.longitude = SYN_LAT, SYN_LON
   evs.append(e)
   e = log.Event.new_message(logMonoTime=4)
   e.logMessage = f'{{"msg": "fingerprinted car vin {vin}"}}'

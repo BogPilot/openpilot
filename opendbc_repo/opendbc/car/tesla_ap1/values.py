@@ -1,8 +1,10 @@
-"""Tesla Autopilot 1 (HW1, Mobileye) Model S and Model X.
+"""Tesla Autopilot 1 (HW1, Mobileye) and Autopilot 2 / 2.5 Model S and Model X.
 
 Legacy chassis-bus port (BogPilot). Separate brand from opendbc.car.tesla so
 the Model 3/Y port stays untouched. Panda safety: SafetyModel.tesla with the AP1 flag.
-Model X is lateral-only. AP2 is not a platform in this tree.
+AP1 Model X is lateral-only. AP2 and AP2.5 Model S and X steer on the same chassis
+path; their longitudinal also needs a second panda on the powertrain bus (ap2_gate.py).
+AP2 Model S (bus-0 markers or second panda) and 2-panda AP2 Model X auto-detect after AP1 and Pre-AP; CarModel is fallback.
 """
 from collections import namedtuple
 from dataclasses import dataclass, field
@@ -56,6 +58,16 @@ class CAR(Platforms):
     [CarDocs("Tesla Model X (Autopilot 1) 2016", "Autopilot", support_type=SupportType.COMMUNITY, support_link="#community")],
     CarSpecs(wheelbase=2.965, steerRatio=16.8),
   )
+  # AP2 and AP2.5 Model S and X (2016.5-2019). Same chassis steering, same specs as AP1. Tinkla's AP2 S and X use
+  # the AP1 values. No AP2 car or capture has been measured here.
+  TESLA_AP2_MODELS = TeslaAp1PlatformConfig(
+    [CarDocs("Tesla Model S (Autopilot 2 / 2.5) 2016-19", "Autopilot", support_type=SupportType.COMMUNITY, support_link="#community")],
+    CarSpecs(wheelbase=2.959, steerRatio=15.0),
+  )
+  TESLA_AP2_MODELX = TeslaAp1PlatformConfig(
+    [CarDocs("Tesla Model X (Autopilot 2 / 2.5) 2016-19", "Autopilot", support_type=SupportType.COMMUNITY, support_link="#community")],
+    CarSpecs(wheelbase=2.964, steerRatio=15.0),
+  )
 
 
 # Per-car actuator delays (s). The menus quote these same constants, so a help text can never drift from the car code.
@@ -91,7 +103,7 @@ class CANBUS:
   radar = 1
   autopilot_chassis = 2
 
-  # Longitudinal harness (second panda; not used by AP1)
+  # Longitudinal harness (second panda; AP2 and AP2.5 only)
   powertrain = 4
   private = 5
   autopilot_powertrain = 6
@@ -152,6 +164,9 @@ class TeslaAp1SafetyFlags(IntFlag):
   AP1_RIDE_HEIGHT_DRIVE = 2048
   # Auto Height Very Low (0x308 byte 0 = 0x47): AP1 Model X only, set at car start with the Park or Drive bit.
   AP1_RIDE_HEIGHT_VERY_LOW = 4096
+  # Second panda on the AP2 powertrain bus (opendbc/safety/modes/tesla_ap2_pt.h). Set together with AP1, only in the second
+  # safety config. 512 is the first bit no other mode uses (256 is the Pre-AP radar emulation bit).
+  AP2_POWERTRAIN = 512
 
 
 class TeslaAp1Flags(IntFlag):
@@ -196,15 +211,17 @@ def is_preap(candidate) -> bool:
     return False
 
 
-_AP1_FAMILY = frozenset((str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX)))
+_AP2 = frozenset((str(CAR.TESLA_AP2_MODELS), str(CAR.TESLA_AP2_MODELX)))
+_MODEL_X = frozenset((str(CAR.TESLA_AP1_MODELX), str(CAR.TESLA_AP2_MODELX)))
+# Platforms whose chassis path is the AP1 Mobileye-era one: hands pause, EAC handling, engage ramp, steer counter sync.
+_AP1_FAMILY = frozenset((str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX))) | _AP2
 
 
-def is_ap1_family(candidate) -> bool:
-  """True for Model S AP1 and Model X AP1. Accepts a CAR member or its name."""
+def _in(candidate, names) -> bool:
   if candidate is None or isinstance(candidate, bool):
     return False
   try:
-    return str(candidate) in _AP1_FAMILY
+    return str(candidate) in names
   except Exception:
     return False
 
@@ -214,13 +231,15 @@ def bsm_wired(CP) -> bool:
 
   0.11.2 moved CarParams.enableBsm into the deprecated group, so nothing sets it. This is the capability the
   BogPilot BSM UI (half border, lane fill, flames, Loud Blindspot Alert row) and the onroad toggles read:
-  - the AP1 family (Model S and Model X): tesla_ap1 carstate reads the stock 0x399 fields on bus 2 (blindspot.py),
+  - AP1 Model S and Model X: tesla_ap1 carstate reads the stock 0x399 fields on bus 2 (blindspot.py); not AP2 or AP2.5,
   - brand "tesla": the stock tesla carstate reads DAS_status on every car it drives.
   Pre-AP (no Autopilot ECU) and every other car: False. No CarParams: False.
   """
   if CP is None:
     return False
-  if is_ap1_family(str(getattr(CP, "carFingerprint", "") or "")):
+  fp = str(getattr(CP, "carFingerprint", "") or "")
+  # AP1 and AP2 / AP2.5 Model S and Model X: carstate reads stock 0x399 blind-spot fields on bus 2 (blindspot.py).
+  if is_ap1_family(fp):
     return True
   return str(getattr(CP, "brand", "") or "") == "tesla"
 
@@ -234,6 +253,21 @@ def bsm_wired(CP) -> bool:
 # FrequencyTracker floor is 8.0 Hz (0.8 x half of the 20 Hz service). radard
 # applies this lower-only override on AP1 Model S and Model X.
 AP1_RADARTRACKS_MIN_FREQ_HZ = 6.69
+
+
+def is_ap1_family(candidate) -> bool:
+  """True for AP1 Model S and X and for AP2 Model S and X: one chassis steering path. Accepts a CAR member or its name."""
+  return _in(candidate, _AP1_FAMILY)
+
+
+def is_ap2(candidate) -> bool:
+  """True for the AP2 / AP2.5 Model S and Model X platforms."""
+  return _in(candidate, _AP2)
+
+
+def is_model_x(candidate) -> bool:
+  """True for Model X on AP1 or AP2 (X-only CAN: RCM_status seatbelt, no SDM1)."""
+  return _in(candidate, _MODEL_X)
 
 
 DBC = CAR.create_dbc_map()

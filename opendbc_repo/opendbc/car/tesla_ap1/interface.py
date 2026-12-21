@@ -13,7 +13,7 @@ from opendbc.car.tesla_ap1.preap.carstate import PreApCarState
 from opendbc.car.tesla_ap1.preap.vdas_constants import PEDAL_LONG_K_BP, PEDAL_LONG_KI_V
 from opendbc.car.tesla_ap1.toggles import ap1_standstill_engage, disable_openpilot_long
 from opendbc.car.tesla_ap1.preap.detection import ap1_camera_missing, pedal_present, preap_chassis_signature
-from opendbc.car.tesla_ap1.values import (CAR, ForcedFingerprint, TeslaAp1Flags, is_preap, match_ap1_chassis, AP1_LONG_ACTUATOR_DELAY,
+from opendbc.car.tesla_ap1.values import (CAR, ForcedFingerprint, TeslaAp1Flags, TeslaAp1SafetyFlags, is_ap2, is_model_x, is_preap, match_ap1_chassis, AP1_LONG_ACTUATOR_DELAY,
                                           PREAP_LONG_ACTUATOR_DELAY, AP1_S_STEER_ACTUATOR_DELAY, AP1_X_STEER_ACTUATOR_DELAY,
                                           PREAP_STEER_ACTUATOR_DELAY)
 
@@ -53,7 +53,7 @@ class CarInterface(CarInterfaceBase):
                        or no_camera)
     if no_camera:
       ret.flags |= int(TeslaAp1Flags.AP1_NO_CAMERA)
-    if candidate == CAR.TESLA_AP1_MODELX:
+    if is_model_x(candidate):
       # S-only CAN on a manually selected Model X stays dashcam (no output).
       ret.dashcamOnly = ret.dashcamOnly or s_contradicts_x(fingerprint)
 
@@ -71,38 +71,59 @@ class CarInterface(CarInterfaceBase):
     # 0.9.7: openpilot long = not DisableOpenpilotLongitudinal (default off, so
     # long is ON). Chassis 0x2b9 only, no 0x2bf powertrain DAS. AP1StandstillEngage
     # only matters with openpilot long on.
-    # Model X: Tinkla's X long path also sends AP2-style DAS_control on powertrain bus 4, which needs a second panda this tree does
-    # not have. This tree uses the Model S chassis-only path on the X too. Both cars use the same single setting,
-    # DisableOpenpilotLongitudinal (default off, so openpilot long is on), read once here at car start, for a car that is not
-    # dashcam-only. It sets both layers together: openpilotLongitudinalControl and the AP1 safety LONG_CONTROL flag. Standstill
-    # engage (AP1StandstillEngage) follows openpilot long on both cars, so the X engages from 0 mph like the S. The old Model X
-    # file AP1XOpenpilotLong is no longer read here: a saved Off is carried over to Disable on at start
-    # (bogpilot_ap1_profile.merge_ap1x_long_into_disable).
-    long_wanted = not ret.dashcamOnly and not disable_openpilot_long()
-    s_long = candidate == CAR.TESLA_AP1_MODELS and long_wanted
-    x_long = candidate == CAR.TESLA_AP1_MODELX and long_wanted
-    long_on = s_long or x_long
-    standstill = long_on and ap1_standstill_engage(candidate)
-    # Auto Height (ride_height.py): read once here at car start, like the other file-backed car settings. The Park bit (1024) is
-    # set only while Auto Height is on with a Park height, and the Drive bit (2048) only with a Drive height and once this tree's
-    # panda has the Drive rule. A height set to None leaves its bit off, so with both None the panda refuses every 0x308.
-    ap1_car = candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX) and not ret.dashcamOnly and ride_height.PANDA_TX_SUPPORTED
-    safety_params = flags_for_candidate(candidate, fingerprint, standstill=standstill, x_long=x_long, s_long=s_long,
-                                        ride_height=ap1_car and ride_height.park_burst_wanted(),
-                                        ride_height_drive=(ap1_car and ride_height.PANDA_DRIVE_TX_SUPPORTED
-                                                           and ride_height.drive_burst_wanted()),
-                                        ride_height_very_low=(ap1_car and candidate == CAR.TESLA_AP1_MODELX
-                                                              and ride_height.PANDA_VERY_LOW_SUPPORTED))
+    # AP2 and AP2.5: openpilot longitudinal also needs the second panda on the powertrain bus. flags_for_candidate returns the
+    # second config only when the fingerprint shows that panda's traffic (ap2_gate.py), so long follows len(safety_params).
+    # Without it the car is lateral-only on the stock cruise control. No standstill engage and no Auto Height on AP2.
+    if is_ap2(candidate):
+      ap2_car = not ret.dashcamOnly and ride_height.PANDA_TX_SUPPORTED
+      long_wanted = not ret.dashcamOnly and not disable_openpilot_long()
+      standstill = long_wanted and ap1_standstill_engage(candidate)
+      safety_params = flags_for_candidate(candidate, fingerprint, standstill=standstill,
+                                          ride_height=ap2_car and ride_height.park_burst_wanted(),
+                                          ride_height_drive=(ap2_car and ride_height.PANDA_DRIVE_TX_SUPPORTED
+                                                             and ride_height.drive_burst_wanted()),
+                                          ride_height_very_low=(ap2_car and candidate == CAR.TESLA_AP2_MODELX
+                                                                and ride_height.PANDA_VERY_LOW_SUPPORTED))
+      long_on = len(safety_params) == 2 and long_wanted
+      if not long_on:
+        safety_params = (safety_params[0] & ~(int(TeslaAp1SafetyFlags.LONG_CONTROL) | int(TeslaAp1SafetyFlags.STANDSTILL)),)
+      # Radar: the AP1 Bosch radar path, unchanged (radarUnavailable stays False, bus 1, tesla_radar_bosch_generated, the same
+      # track messages and TeslaRadarSguInfo checks, the same missing and faulted radar handling). This follows Tinkla's code,
+      # which treats the AP2 Model S radar exactly like AP1. Not verified on an AP2 or AP2.5 car log, and whether AP2.5 sends
+      # the same radar messages is unconfirmed.
+    else:
+      # Model X: Tinkla's X long path also sends AP2-style DAS_control on powertrain bus 4, which needs a second panda this tree does
+      # not have. This tree uses the Model S chassis-only path on the X too. Both cars use the same single setting,
+      # DisableOpenpilotLongitudinal (default off, so openpilot long is on), read once here at car start, for a car that is not
+      # dashcam-only. It sets both layers together: openpilotLongitudinalControl and the AP1 safety LONG_CONTROL flag. Standstill
+      # engage (AP1StandstillEngage) follows openpilot long on both cars, so the X engages from 0 mph like the S. The old Model X
+      # file AP1XOpenpilotLong is no longer read here: a saved Off is carried over to Disable on at start
+      # (bogpilot_ap1_profile.merge_ap1x_long_into_disable).
+      long_wanted = not ret.dashcamOnly and not disable_openpilot_long()
+      s_long = candidate == CAR.TESLA_AP1_MODELS and long_wanted
+      x_long = candidate == CAR.TESLA_AP1_MODELX and long_wanted
+      long_on = s_long or x_long
+      standstill = long_on and ap1_standstill_engage(candidate)
+      # Auto Height (ride_height.py): read once here at car start, like the other file-backed car settings. The Park bit (1024) is
+      # set only while Auto Height is on with a Park height, and the Drive bit (2048) only with a Drive height and once this tree's
+      # panda has the Drive rule. A height set to None leaves its bit off, so with both None the panda refuses every 0x308.
+      ap1_car = candidate in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX) and not ret.dashcamOnly and ride_height.PANDA_TX_SUPPORTED
+      safety_params = flags_for_candidate(candidate, fingerprint, standstill=standstill, x_long=x_long, s_long=s_long,
+                                          ride_height=ap1_car and ride_height.park_burst_wanted(),
+                                          ride_height_drive=(ap1_car and ride_height.PANDA_DRIVE_TX_SUPPORTED
+                                                             and ride_height.drive_burst_wanted()),
+                                          ride_height_very_low=(ap1_car and candidate == CAR.TESLA_AP1_MODELX
+                                                                and ride_height.PANDA_VERY_LOW_SUPPORTED))
     ret.openpilotLongitudinalControl = long_on
     if ret.dashcamOnly:
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.noOutput)]
     else:
-      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.tesla, safety_params[0])]
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.tesla, params) for params in safety_params]
 
     ret.steerLimitTimer = 1.0
-    # Model X: lagd measured 0.34-0.36 s total lateral lag on a real AP1 Model X drive (status estimated, std <= 0.03),
+    # Model X (AP1 and AP2 / AP2.5): lagd measured 0.34-0.36 s total lateral lag on a real AP1 Model X drive (status estimated, std <= 0.03),
     # which is steerActuatorDelay 0.15 under lagd's "steerActuatorDelay + 0.2" start value. Model S keeps 0.25.
-    ret.steerActuatorDelay = AP1_X_STEER_ACTUATOR_DELAY if candidate == CAR.TESLA_AP1_MODELX else AP1_S_STEER_ACTUATOR_DELAY
+    ret.steerActuatorDelay = AP1_X_STEER_ACTUATOR_DELAY if is_model_x(candidate) else AP1_S_STEER_ACTUATOR_DELAY
     return ret
 
   @staticmethod
