@@ -64,10 +64,27 @@ def test_carstate_uses_shared_stalk_follow_rule():
   assert "stalk_follow_on = stalk_follow_car(self.CP)" in src
 
 
-def test_card_personality_sync_includes_x_with_long():
+def test_card_personality_sync_includes_x_with_long(monkeypatch):
+  # The stalk twist -> LongitudinalPersonality sync lives in selfdrived (phase3_following.ap1_personality_sync_for), and card.py
+  # feeds the stalk twist through the shared stalk_follow_car rule, so check those gates instead of a card.py source string.
+  import inspect
   from openpilot.selfdrive.car import card
-  src = open(card.__file__).read()
-  assert '(self.CP.carFingerprint == "TESLA_AP1_MODELX" and self.CP.openpilotLongitudinalControl)' in src
+  from openpilot.selfdrive.controls.lib import phase3_following as F
+  from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
+  from opendbc.car.tesla_ap1.phase3_stalk_controls import stalk_follow_car
+
+  monkeypatch.setattr(F, "personality_adopted", lambda store=None: True)
+  params = object()
+  for fp in (X, "TESLA_AP2_MODELX"):
+    assert isinstance(F.ap1_personality_sync_for(cp(fp, True), params), F.Ap1PersonalitySync), fp
+    assert F.ap1_personality_sync_for(cp(fp, False), params) is None, fp   # Model X without openpilot long stays out
+    assert stalk_follow_car(cp(fp, True)), fp
+    assert not stalk_follow_car(cp(fp, False)), fp
+  assert isinstance(F.ap1_personality_sync_for(cp(S, True), params), F.Ap1PersonalitySync)
+  assert "stalk_follow_car(self.CP)" in open(card.__file__).read()
+  # selfdrived builds the sync from that gate and applies it every step.
+  assert "ap1_personality_sync_for(self.CP, self.params)" in inspect.getsource(SelfdriveD.__init__)
+  assert "ap1_personality_step(" in inspect.getsource(SelfdriveD.step)
 
 
 def test_planner_passes_op_long_to_throttle_gate():
