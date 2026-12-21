@@ -30,7 +30,9 @@ def test_write_round_trip(tmp_path):
 
 @pytest.mark.parametrize("fp,op_long,expected", [("TESLA_AP1_MODELS", False, True), ("TESLA_AP1_MODELS", True, True),
                                                  ("TESLA_AP1_MODELX", True, True), ("TESLA_AP1_MODELX", False, False),
-                                                 ("TESLA_PREAP_MODELS", True, False), ("TESLA_MODEL_3", True, False), ("", True, False)])
+                                                 ("TESLA_PREAP_MODELS", True, False), ("TESLA_MODEL_3", True, False), ("", True, False),
+                                                 ("TESLA_AP2_MODELS", False, True), ("TESLA_AP2_MODELS", True, True),
+                                                 ("TESLA_AP2_MODELX", True, True), ("TESLA_AP2_MODELX", False, False)])
 def test_platform(fp, op_long, expected):
   assert lsc.side_check_platform(fp, op_long) is expected
   assert lsc.side_check_active(fp, op_long, stored="1") is expected

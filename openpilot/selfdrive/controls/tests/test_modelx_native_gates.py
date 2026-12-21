@@ -24,6 +24,22 @@ def test_lead_filters_x_only_with_op_long():
       assert not ap1_lead_filter_platform(other, long) and not vision_only_gate_platform(other, long)
 
 
+def test_lead_filters_ap2_follow_ap1_twin(tmp_path):
+  from openpilot.selfdrive.controls.radard import radar_lead_lock_enabled
+  S2, X2 = "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"
+  for long in (False, True):
+    assert ap1_lead_filter_platform(S2, long) and vision_only_gate_platform(S2, long)
+  assert ap1_lead_filter_platform(X2, True) and vision_only_gate_platform(X2, True)
+  assert not ap1_lead_filter_platform(X2, False) and not vision_only_gate_platform(X2, False)
+  missing = str(tmp_path / "missing")
+  off = tmp_path / "off"
+  off.write_text("0")
+  for fp in (S2, X2):                                                 # lead lock: only with openpilot long, default on
+    assert radar_lead_lock_enabled(fp, True, path=missing)
+    assert not radar_lead_lock_enabled(fp, False, path=missing)
+    assert not radar_lead_lock_enabled(fp, True, path=str(off))
+
+
 def test_radard_main_wires_both_gates_to_op_long():
   src = (Path(__file__).parents[1] / "radard.py").read_text()
   assert "op_long = bool(CP.openpilotLongitudinalControl)" in src

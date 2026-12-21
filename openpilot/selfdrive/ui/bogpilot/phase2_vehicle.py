@@ -21,6 +21,7 @@ X_LONG = "AP1XOpenpilotLong"
 SIDE_CHECK = "AP1LeadSideCheck"
 STOPPED_GATE = "AP1StoppedLeadGate"
 AP1_X = "TESLA_AP1_MODELX"
+AP2_CARS = ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 AUTO_HEIGHT = "AutoHeight"                 # was LowerOnPark; the saved LowerOnPark / LowerOnParkHeight values carry over
 AUTO_HEIGHT_PARK = "AutoHeightPark"
 AUTO_HEIGHT_DRIVE = "AutoHeightDrive"
@@ -208,6 +209,11 @@ def supported(cp):
           and not getattr(cp, "dashcamOnly", True))
 
 
+def is_ap2_car(cp):
+  """AP2 / AP2.5 Model S or Model X picked in Car Selection (never a dashcam-only or unknown car)."""
+  return cp is not None and str(cp.carFingerprint) in AP2_CARS and not getattr(cp, "dashcamOnly", True)
+
+
 def is_x(cp):
   """Strictly detected AP1 Model X (never a dashcam-only or unknown car)."""
   return cp is not None and str(cp.carFingerprint) == AP1_X and not getattr(cp, "dashcamOnly", True)
@@ -275,8 +281,11 @@ class VehicleSettings:
       # Also needs this build's panda to have the Drive-at-standstill rule.
       return self.visible(AUTO_HEIGHT) and self.read(AUTO_HEIGHT) and self.ride_height.PANDA_DRIVE_TX_SUPPORTED
     if key in (SIDE_CHECK, STOPPED_GATE):
-      # AP1 Model S and AP1 Model X, both with openpilot longitudinal. Never Pre-AP.
+      # AP1 Model S and AP1 Model X, both with openpilot longitudinal. Never Pre-AP. The side check is also shown on the
+      # AP2 / AP2.5 Model S and Model X with openpilot longitudinal (second panda), where radard runs it too.
       op_long = bool(getattr(cp, "openpilotLongitudinalControl", False))
+      if key == SIDE_CHECK and op_long and is_ap2_car(cp):
+        return True
       return op_long and (is_x(cp) or (supported(cp) and not is_preap(cp)))
     if key == REGEN and is_x(cp):
       return bool(cp.openpilotLongitudinalControl)   # AP1 Model X: with openpilot longitudinal, as on the Model S
