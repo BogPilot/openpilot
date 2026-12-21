@@ -44,11 +44,11 @@ class TestSource(unittest.TestCase):
 
 class FakeSM:
   def __init__(self):
-    self.seen = {"deviceState": False, "carState": False}
-    self.alive = {"deviceState": True, "carState": True}
-    self.valid = {"deviceState": True, "carState": True}
-    self.logMonoTime = {"deviceState": 0, "carState": 0}
-    self.data = {"deviceState": SimpleNamespace(started=False), "carState": SimpleNamespace(gearShifter="park")}
+    self.seen = {"deviceState": False, "bogpilotCarState": False}
+    self.alive = {"deviceState": True, "bogpilotCarState": True}
+    self.valid = {"deviceState": True, "bogpilotCarState": True}
+    self.logMonoTime = {"deviceState": 0, "bogpilotCarState": 0}
+    self.data = {"deviceState": SimpleNamespace(started=False), "bogpilotCarState": SimpleNamespace(isParked=True)}
 
   def update(self, _t):
     pass
@@ -56,12 +56,12 @@ class FakeSM:
   def __getitem__(self, k):
     return self.data[k]
 
-  def set(self, started, gear="park", age_s=0.0):
+  def set(self, started, parked=True, age_s=0.0):
     now_ns = time.monotonic() * 1e9
-    self.seen = {"deviceState": True, "carState": True}
+    self.seen = {"deviceState": True, "bogpilotCarState": True}
     self.data["deviceState"].started = started
-    self.data["carState"].gearShifter = gear
-    self.logMonoTime = {"deviceState": now_ns - age_s * 1e9, "carState": now_ns - age_s * 1e9}
+    self.data["bogpilotCarState"].isParked = parked
+    self.logMonoTime = {"deviceState": now_ns - age_s * 1e9, "bogpilotCarState": now_ns - age_s * 1e9}
 
 
 class TestDriveStateReader(unittest.TestCase):
@@ -69,33 +69,46 @@ class TestDriveStateReader(unittest.TestCase):
     if why := _native_missing():
       self.skipTest(why)
     from openpilot.system.updated import updated
-    from opendbc.car.structs import car
     self.updated = updated
-    self.park = car.CarState.GearShifter.park
-    self.drive_gear = car.CarState.GearShifter.drive
     self.sm = FakeSM()
     self.reader = updated.DriveStateReader()
     self.reader._sm = self.sm
 
+  def test_subscribes_to_bogpilot_car_state_not_car_state(self):
+    subscribed = []
+    fake = FakeSM()
+    fake.set(True, True)
+    def make_sm(services):
+      subscribed.extend(services)
+      return fake
+    reader = self.updated.DriveStateReader()
+    with mock.patch("openpilot.cereal.messaging.SubMaster", side_effect=make_sm):
+      self.assertEqual(reader.read(), (True, True))
+    self.assertIn("bogpilotCarState", subscribed)
+    self.assertNotIn("carState", subscribed)
+
   def test_offroad(self):
-    self.sm.set(False, self.drive_gear)
+    self.sm.set(False, False)
     self.assertEqual(self.reader.read(), (False, True))
 
   def test_onroad_park(self):
-    self.sm.set(True, self.park)
+    self.sm.set(True, True)
     self.assertEqual(self.reader.read(), (True, True))
 
   def test_onroad_driving(self):
-    self.sm.set(True, self.drive_gear)
+    self.sm.set(True, False)
     self.assertEqual(self.reader.read(), (True, False))
 
   def test_stale_or_dead_reads_as_driving(self):
-    self.sm.set(True, self.park, age_s=10.0)
+    self.sm.set(True, True, age_s=10.0)
     self.assertEqual(self.reader.read(), (True, False))
-    self.sm.set(True, self.park)
-    self.sm.alive["carState"] = False
+    self.sm.set(True, True)
+    self.sm.alive["bogpilotCarState"] = False
     self.assertEqual(self.reader.read(), (True, False))
-    self.sm.alive["carState"] = True
+    self.sm.alive["bogpilotCarState"] = True
+    self.sm.valid["bogpilotCarState"] = False
+    self.assertEqual(self.reader.read(), (True, False))
+    self.sm.valid["bogpilotCarState"] = True
     self.sm.alive["deviceState"] = False
     self.assertEqual(self.reader.read(), (True, False))
 

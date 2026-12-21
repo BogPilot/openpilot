@@ -48,14 +48,16 @@ class UserRequest:
 # ignored, and it never checks or downloads on its own schedule. Offroad the stock schedule is unchanged.
 ONROAD_POLL_S = 1.0          # onroad: how often the Park state is re-read while waiting
 ONROAD_IDLE_SLEEP_S = 60.0   # onroad in Park with nothing tapped: updated does nothing on its own, just waits for a tap
-DRIVE_STATE_MAX_AGE_S = 2.0  # carState / deviceState older than this: cannot tell, treat as driving
+DRIVE_STATE_MAX_AGE_S = 2.0  # bogpilotCarState / deviceState older than this: cannot tell, treat as driving
 LOW_NICE = 19                # always: lowest CPU priority, off the driving cores (as the BogPilot map downloader)
 LOW_CORES = (0, 1, 2)
 
 
 class DriveStateReader:
   """started / parked for updated. started comes from deviceState (not the IsOffroad param, which stays True for a few
-  seconds after the car turns on, while the manager starts the onroad processes). Any failure reads as driving."""
+  seconds after the car turns on, while the manager starts the onroad processes). Park comes from bogpilotCarState.isParked
+  (20 Hz from card on all cars) instead of carState so updated does not consume a carState msgq reader slot. Any failure
+  reads as driving."""
 
   def __init__(self):
     self._sm = None
@@ -64,9 +66,8 @@ class DriveStateReader:
     """Returns (started, parked)."""
     try:
       import openpilot.cereal.messaging as messaging
-      from opendbc.car.structs import car
       if self._sm is None:
-        self._sm = messaging.SubMaster(['deviceState', 'carState'])
+        self._sm = messaging.SubMaster(['deviceState', 'bogpilotCarState'])
       sm = self._sm
       sm.update(0)
       if not sm.seen['deviceState']:
@@ -76,13 +77,13 @@ class DriveStateReader:
         return True, False
       if not sm['deviceState'].started:
         return False, True
-      if not sm.seen['carState'] or not sm.alive['carState'] or not sm.valid['carState']:
+      if not sm.seen['bogpilotCarState'] or not sm.alive['bogpilotCarState'] or not sm.valid['bogpilotCarState']:
         return True, False
       now = time.monotonic()
-      for svc in ('deviceState', 'carState'):
+      for svc in ('deviceState', 'bogpilotCarState'):
         if now - sm.logMonoTime[svc] / 1e9 > DRIVE_STATE_MAX_AGE_S:
           return True, False
-      return True, sm['carState'].gearShifter == car.CarState.GearShifter.park
+      return True, bool(sm['bogpilotCarState'].isParked)
     except Exception:
       return True, False
 

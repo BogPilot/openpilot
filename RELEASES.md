@@ -1,5 +1,6 @@
 What's new
 =======================
+* Driving with Jetlink on: fixed repeated "Communication Issue Between Processes" disengages about a minute into a drive (the updater and Jetlink no longer open extra carState subscriptions that overflowed the 15-reader queue limit)
 * Automatic Lane Changes (still off by default): on a new install, or when these have never been set, Minimum Lane Change Speed now starts at 35 mph (was 20 mph) and Lane Change Delay at 1.5 seconds (was 1.0 second). Values you already set are kept
 * BogPilot > Vehicle Settings > Vehicle Info: new read-only Blind Spot Monitoring row that shows Yes, No or Unavailable for the car
 * Jetlink without internet: if the model list (index.json) cannot be loaded, a one-time banner shows while driving, and the Settings status text and an offroad notice say so. These only appear when Jetlink is on. Driving falls back to the model already loaded on the phone. Also fixed a reset of swapped state buffers

@@ -85,8 +85,28 @@ def settle_swap_catch_up() -> bool:
     return False
 
 
+_shared_sm = None
+_last_adapter = None
+
+
+def share_submaster(sm) -> None:
+  """Share modeld's SubMaster with Jetlink's adapter so in_control() reuses its carState / carControl subscriptions
+  instead of opening duplicate msgq readers. Never raises; costs nothing when Jetlink is off."""
+  global _shared_sm
+  _shared_sm = sm
+  try:
+    if _last_adapter is not None and hasattr(_last_adapter, 'set_submaster'):
+      _last_adapter.set_submaster(sm)
+  except Exception:
+    pass
+
+
 def adapter():
+  global _last_adapter
   made = _adapter_class()()
+  _last_adapter = made
+  if _shared_sm is not None and hasattr(made, 'set_submaster'):
+    made.set_submaster(_shared_sm)
   run = _download_run()
   if run is not None:
     # the comma-side download's Cancel / Resume and state (jetlink_download), only in the two runs that download: the provisioning run and,

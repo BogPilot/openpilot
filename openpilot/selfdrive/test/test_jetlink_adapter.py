@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 """Jetlink (vendored in jetlink/) over BogPilot: the adapter, the modeld seam, the fallback, and the link-off guarantees.
 
 Jetlink's own published checks (jetlink.openpilot.testing) hold the adapter module, the modeld hook lines and the no-jetlink
@@ -265,3 +266,81 @@ def test_the_catch_up_is_set_where_only_modeld_asks():
   face = src.index("def model_face(self):")
   assert src.index("settle_swap_catch_up()", face) < src.index("return super().model_face()", face)
   assert not any(line.strip().startswith(("import jetlink", "from jetlink")) for line in src.splitlines() if not line.startswith(" "))
+
+
+def test_share_submaster_reuses_modeld_carstate_and_carcontrol(monkeypatch):
+  """in_control() reuses modeld's SubMaster for carState and carControl so Jetlink never opens a duplicate carState
+  msgq reader slot, while still checking selfdriveState and holding swaps off on any dead, invalid, or engaged service."""
+  from jetlink.openpilot.testing import FakeSubMaster
+  from openpilot.cereal import messaging
+
+  opened = []
+  own_holder = {}
+  def make_sm(services):
+    opened.append(list(services))
+    sm = FakeSubMaster(services, selfdriveState=SimpleNamespace(enabled=False, active=False))
+    own_holder['sm'] = sm
+    return sm
+
+  monkeypatch.setattr(messaging, 'SubMaster', make_sm)
+  monkeypatch.setattr(jetlink_adapter, '_shared_sm', None)
+  monkeypatch.setattr(jetlink_adapter, '_last_adapter', None)
+
+  modeld_sm = FakeSubMaster(
+    ['deviceState', 'carState', 'carControl'],
+    carState=SimpleNamespace(vEgo=0.0),
+    carControl=SimpleNamespace(enabled=False, latActive=False, longActive=False),
+  )
+  shared_updates = []
+  modeld_sm.update = lambda t=None: shared_updates.append(t)
+  op = jetlink_adapter.adapter()
+  jetlink_adapter.share_submaster(modeld_sm)
+
+  assert op.in_control() is False
+  assert opened == [['selfdriveState']]
+  assert shared_updates == []   # caller (modeld) owns shared sm.update()
+
+  # engaged on shared carControl -> in_control() is True
+  modeld_sm.data['carControl'].latActive = True
+  assert op.in_control() is True
+  modeld_sm.data['carControl'].latActive = False
+  assert op.in_control() is False
+
+  # dead or invalid carState on shared sm -> in_control() is True
+  modeld_sm.alive['carState'] = False
+  assert op.in_control() is True
+  modeld_sm.alive['carState'] = True
+  modeld_sm.valid['carState'] = False
+  assert op.in_control() is True
+  modeld_sm.valid['carState'] = True
+  assert op.in_control() is False
+
+  # engaged on own selfdriveState -> in_control() is True
+  own_holder['sm'].data['selfdriveState'].active = True
+  assert op.in_control() is True
+  own_holder['sm'].data['selfdriveState'].active = False
+  assert op.in_control() is False
+
+
+def test_in_control_standalone_without_shared_submaster(monkeypatch):
+  """Without share_submaster(), Stock.in_control() still opens all IN_CONTROL_SERVICES as before."""
+  from jetlink.openpilot.testing import FakeSubMaster
+  from openpilot.cereal import messaging
+
+  opened = []
+  def make_sm(services):
+    opened.append(list(services))
+    return FakeSubMaster(
+      services,
+      carState=SimpleNamespace(vEgo=0.0),
+      carControl=SimpleNamespace(enabled=False, latActive=False, longActive=False),
+      selfdriveState=SimpleNamespace(enabled=False, active=False),
+    )
+
+  monkeypatch.setattr(messaging, 'SubMaster', make_sm)
+  monkeypatch.setattr(jetlink_adapter, '_shared_sm', None)
+  monkeypatch.setattr(jetlink_adapter, '_last_adapter', None)
+
+  op = jetlink_adapter.adapter()
+  assert op.in_control() is False
+  assert opened == [['carState', 'carControl', 'selfdriveState']]
