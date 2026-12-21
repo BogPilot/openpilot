@@ -9,6 +9,8 @@
     "CustomLogUploadStats",
     "SidebarVehicleSlot",
     "SidebarUpperSlot",
+    "SidebarChipAirSlot",
+    "SidebarMemoryAirSlot",
     "DeveloperHUD",
     "EnableICIntegration",
     "HevcStream",

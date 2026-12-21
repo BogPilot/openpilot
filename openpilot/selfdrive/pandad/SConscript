@@ -1,10 +1,17 @@
+import libusb
+
 Import('env', 'arch', 'common', 'messaging')
 
 if arch != "Darwin":
-  libs = [common, messaging, 'pthread']
-  panda = env.Library('panda', ['panda.cc', 'spi.cc'])
+  # the second (external) panda is on USB, through the vendored libusb
+  usb_env = env.Clone()
+  usb_env['CPPPATH'] += [libusb.INCLUDE_DIR]
+  usb_env['LIBPATH'] += [libusb.LIB_DIR]
 
-  env.Program('pandad', ['main.cc', 'pandad.cc', 'panda_safety.cc'], LIBS=[panda] + libs)
+  libs = [common, messaging, 'usb-1.0', 'pthread']
+  panda = usb_env.Library('panda', ['panda.cc', 'spi.cc', 'usb.cc'])
+
+  usb_env.Program('pandad', ['main.cc', 'pandad.cc', 'panda_safety.cc'], LIBS=[panda] + libs)
 
   if GetOption('extras'):
-    env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)
+    usb_env.Program('tests/test_pandad_canprotocol', ['tests/test_pandad_canprotocol.cc'], LIBS=[panda] + libs)

@@ -120,3 +120,14 @@ def test_other_cars_do_not_wait():
   can_recv, sent = _feed(1, 400, chassis=False)
   car_helpers.can_fingerprint(can_recv)
   assert sent["k"] <= 105
+
+
+def test_cached_start_check_agrees_for_pre_ap_without_pedal(monkeypatch):
+  # the cached-start check must pass the same gateway config frame get_car uses, or a no-pedal Pre-AP car never
+  # matches its cached platform and pays the full query on every later start in the same boot
+  monkeypatch.setattr(car_helpers, "LAST_CAR_CONFIG", None)
+  assert car_helpers.legacy_tesla_can_platform(fp(), []) is None          # no config frame seen: fails closed
+  monkeypatch.setattr(car_helpers, "LAST_CAR_CONFIG", payload(PREAP_CFG))
+  assert car_helpers.legacy_tesla_can_platform(fp(), []) == str(CAR.TESLA_PREAP_MODELS)
+  monkeypatch.setattr(car_helpers, "LAST_CAR_CONFIG", payload(AP1_CFG))
+  assert car_helpers.legacy_tesla_can_platform(fp(), []) is None          # a gateway config that is not Pre-AP

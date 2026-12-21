@@ -61,6 +61,7 @@ def values():
   import inspect
   out["CurveMaxLatAccel"] = inspect.signature(cb.tesla_csc_lateral_accel).parameters["cap"].default
   out["CurveMaxDecel"] = cb.A_MIN
+  out["CurveTargetSpeedIncrease"] = cb.CURVE_TARGET_SPEED_INCREASE
   out["CurveOnsetJerk"] = cb.ONSET_JERK
   out["CurveReleaseJerk"] = cb.RELEASE_JERK
   out["PreApPedalAccelMax"] = vc.ACCEL_MAX

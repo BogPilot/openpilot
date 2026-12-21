@@ -207,20 +207,20 @@ def cycle_temp(mode: str, fahrenheit: "bool | None" = None) -> dict:
 
 # --- onroad middle box: vehicle status or CPU (SidebarVehicleSlot) ---
 VEHICLE_SLOT_KEY = "SidebarVehicleSlot"
-VEHICLE_CYCLE = ("vehicle", "cpu", "gpu")
+VEHICLE_CYCLE = ("vehicle", "cpu", "gpu", "outdoor", "cabin")
 
 
 def vehicle_slot_choice(text) -> str:
   """'cpu' or 'gpu' only when exactly that is stored; anything else (nothing stored, junk, unreadable) is the vehicle status."""
   if isinstance(text, (bytes, bytearray)):
     text = text.decode("utf-8", "replace")
-  return text.strip() if isinstance(text, str) and text.strip() in ("cpu", "gpu") else "vehicle"
+  return text.strip() if isinstance(text, str) and text.strip() in ("cpu", "gpu", *AIR_TEMPS) else "vehicle"
 
 
 def vehicle_slot_shown(choice: str, panda_seen: bool) -> str:
   """What the onroad middle box shows: CPU or GPU only when chosen AND the panda is seen. A missing panda is a warning the
   driver must not lose, so "NO PANDA" always takes the box back."""
-  return choice if choice in ("cpu", "gpu") and panda_seen else "vehicle"
+  return choice if choice in ("cpu", "gpu", *AIR_TEMPS) and panda_seen else "vehicle"
 
 
 def cycle_vehicle_slot(choice: str) -> str:
@@ -246,12 +246,12 @@ def write_vehicle_slot(choice: str) -> bool:
 
 # --- upper box: temp modes or Power (SidebarUpperSlot); the same choice offroad and onroad ---
 UPPER_SLOT_KEY = "SidebarUpperSlot"
-UPPER_STORED = ("status", "celsius", "fahrenheit", "power")   # values an older save may hold; the unit now follows Metric Units
+UPPER_STORED = ("status", "celsius", "fahrenheit", "power", "outdoor", "cabin")   # values an older save may hold; the unit now follows Metric Units
 
 
 def upper_cycle(fahrenheit: bool) -> tuple:
-  """status -> the one unit chosen by Metric Units -> power -> status."""
-  return (*temp_cycle(fahrenheit), "power")
+  """status -> the one unit chosen by Metric Units -> power -> outdoor air -> cabin air -> status."""
+  return (*temp_cycle(fahrenheit), "power", *AIR_TEMPS)
 
 
 def power_reading(device_state, *, fresh: bool) -> Reading:
@@ -276,8 +276,10 @@ def upper_slot_choice(text):
 
 
 def upper_slot_shown(choice, numerical: bool, fahrenheit: bool) -> str:
-  """What the upper box shows. Power only when that exact value is stored; otherwise the temp params."""
-  return "power" if choice == "power" else temp_mode(numerical, fahrenheit)
+  """What the upper box shows. Power, outdoor air or cabin air only when that exact value is stored; otherwise the temp params."""
+  if choice == "power" or choice in AIR_TEMPS:
+    return choice
+  return temp_mode(numerical, fahrenheit)
 
 
 def cycle_upper_slot(choice: str, fahrenheit: "bool | None" = None) -> str:
@@ -401,3 +403,69 @@ class IpReader:
       except Exception:
         self._value = ""
     return self._value
+
+
+# --- cabin / outdoor air temperature (legacy Model S / X BODY_R1 0x283, outdoor falls back to GTW_ESP1 0x208) ---
+# Appended at the END of every cycle-able sidebar box: upper (status, unit, power), offroad middle (CPU, GPU),
+# onroad middle (vehicle, CPU, GPU) and lower (RAM, storage left, storage used). Existing steps keep their order.
+AIR_TEMPS = ("outdoor", "cabin")
+AIR_LABELS = {"outdoor": "OUTDOOR", "cabin": "CABIN"}
+CHIP_SLOT_KEY = "SidebarChipAirSlot"        # offroad middle box: "outdoor" / "cabin" while one is chosen, else not stored
+MEMORY_SLOT_KEY = "SidebarMemoryAirSlot"    # lower box: same
+
+
+def air_slot_choice(text) -> "str | None":
+  """'outdoor' or 'cabin' when exactly that is stored; otherwise None (the box keeps its CPU/GPU or RAM/storage choice)."""
+  if isinstance(text, (bytes, bytearray)):
+    text = text.decode("utf-8", "replace")
+  return text.strip() if isinstance(text, str) and text.strip() in AIR_TEMPS else None
+
+
+def read_air_slot(key: str) -> "str | None":
+  try:
+    from openpilot.common.bogpilot_toggles import toggle_path
+    path = toggle_path(key)
+    return air_slot_choice(path.read_text(encoding="utf-8")) if path.is_file() else None
+  except Exception:
+    return None
+
+
+def write_air_slot(key: str, choice: "str | None") -> bool:
+  """Store 'outdoor' / 'cabin' for the box, or clear it (choice None) when the box goes back to its older contents."""
+  try:
+    from openpilot.common.bogpilot_toggles import toggle_path
+    path = toggle_path(key)
+    if choice is None:
+      path.unlink(missing_ok=True)
+    elif choice in AIR_TEMPS:
+      from openpilot.common.bogpilot_toggles import BOGPILOT_DIR
+      BOGPILOT_DIR.mkdir(parents=True, exist_ok=True)
+      tmp = path.with_name(f".{key}.tmp")
+      tmp.write_text(choice)
+      tmp.replace(path)
+    else:
+      return False
+    return True
+  except Exception:
+    return False
+
+
+def next_in_cycle(cycle: tuple, current) -> str:
+  return _next(cycle, current)
+
+
+def air_temp_reading(car_state, which: str, *, fresh: bool, fahrenheit: bool) -> Reading:
+  """Cabin or outdoor air temperature with one decimal, '17.0°C' with Metric Units on and '62.6°F' with it off.
+  '--' when carState is stale or missing, the value is NaN (no frame, SNA / INIT, or not a legacy Tesla) or out of any
+  plausible range."""
+  if not fresh or car_state is None or which not in AIR_TEMPS:
+    return Reading()
+  try:
+    bp = car_state.bogpilot
+    celsius = _number(bp.outdoorAirTempC if which == "outdoor" else bp.cabinAirTempC, -40, 87)
+  except (AttributeError, ValueError, TypeError, OverflowError):
+    return Reading()
+  number = celsius * 9 / 5 + 32 if fahrenheit else celsius
+  if abs(number) < 0.05:
+    number = 0.0   # never show '-0.0'
+  return Reading(f"{number:.1f}°{'F' if fahrenheit else 'C'}", "good")

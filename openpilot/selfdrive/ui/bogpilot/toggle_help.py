@@ -299,6 +299,14 @@ _add("TeslaRadarUpsideDown", "Pre-AP: Flip Radar",
      note="Pre-AP only, shown while Bosch Radar is on. Takes effect the next time the car starts. "
           + _OFFROAD,
      default="Off")
+_add("EnableTinklaBuddy", "Pre-AP: Tinkla Buddy Instrument Cluster",
+     "For a Pre-AP Model S with an MCU1 screen and a Tinkla Buddy. When on, BogPilot sends the Autopilot display messages "
+     "(driving state, set speed, speed limit, lane path and lead cars) on the chassis bus, so the Tinkla Buddy can draw them "
+     "on the instrument cluster. The messages are display only: they never steer, accelerate or brake, and the panda only lets "
+     "them through while this setting is on.",
+     when="Only on a Pre-AP car that has a Tinkla Buddy installed.",
+     note="Pre-AP only. Off by default. Takes effect the next time the car starts.",
+     default="Off")
 _add("TeslaRadarOffset", "Pre-AP: Radar Offset",
      "Shifts every radar track sideways by this many meters to correct a radar that is not mounted in the middle of the car. "
      "Positive moves tracks to the left, negative to the right. 0.00 (the default) changes nothing.",
@@ -540,7 +548,7 @@ _add("CSCMapCurvature", "Map Curve Speed",
      "see them. The map's curve speed for the bend ahead joins the camera's curve speeds in one braking plan, using the same "
      "cornering limit Curve Speed Control has learned.",
      when="If the car enters tight or blind curves too fast and only brakes once it is already turning.",
-     note="Needs Use mapd v2 on (Navigation, then Maps) and maps downloaded for the area. Only ever lowers the speed, never below "
+     note="Needs maps downloaded for the area. Only ever lowers the speed, never below "
           "the normal braking limits; lead car braking and stops are not affected. On by default. "
           "Legacy Teslas only. " + _GB,
      default="On", default_param="CSCMapCurvature")
@@ -1152,13 +1160,6 @@ _add("menu.vehicle", "Vehicle Settings",
 
 
 # ---------------------------------------------------------------- Navigation > Maps (FrogPilot maps_settings.cc)
-_add("MapdV2", "Use mapd v2",
-     "Runs the newer map engine (mapd v2) for speed limits and curves from the downloaded maps. Speed limits keep working while "
-     "maps download, because downloads no longer pause the map engine. On by default; Off runs the older engine (mapd v1).",
-     when="Leave on for map curve speeds (Gas / Brake, then Map Curve Speed). Turn off only to compare with the older engine.",
-     note="The same downloaded maps work with both engines. Takes effect within a few seconds; nothing is downloaded again. "
-          "mapd is MIT licensed (Jacob Pfeifer); map data (c) OpenStreetMap contributors.",
-     default="On", default_param="MapdV2")
 _add("PreferredSchedule", "Automatically Update Maps",
      "How often the downloaded maps refresh from OpenStreetMap (OSM) with the latest speed limit information. Weekly updates run "
      "every Sunday and monthly updates run on the 1st. Manually never updates by itself.",

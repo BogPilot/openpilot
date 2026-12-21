@@ -38,7 +38,7 @@ from openpilot.system.ui.widgets.scroller_tici import Scroller
 PAGE_KEY = "maps"
 PAGE_TITLE = tr_noop("Maps")
 # Row ids for the Tuning Level check and the page registry (PreferredSchedule is a registered setting; the rest are actions / readouts).
-CONTROLS = ("PreferredSchedule", "MapsSelected", "LastMapsUpdate", "MapdV2")
+CONTROLS = ("PreferredSchedule", "MapsSelected", "LastMapsUpdate")
 # onroad_policy.ROW_CLASS keys of the rows that are stricter than the page
 ROW_DOWNLOAD, ROW_REMOVE, ROW_REPAIR = "maps:download", "maps:remove", "maps:repair"
 
@@ -61,9 +61,9 @@ LICENSE_LINE = tr_noop("Map data is available under the Open Database License (O
 
 # The download progress rows (shown only while a download runs) sit directly below the Automatically Update Maps row.
 MAIN_ROWS = ("schedule", "progress", "elapsed", "eta", "download", "last_updated", "countries", "states", "remove", "repair",
-             "engine", "storage", "credit")
+             "storage", "credit")
 HELP_KEYS = ("PreferredSchedule", "map_data.progress", "map_data.elapsed", "map_data.eta", "map_data.download",
-             "map_data.last_updated", "map_data.sources", "map_data.sources", "map_data.remove", "map_data.repair", "MapdV2",
+             "map_data.last_updated", "map_data.sources", "map_data.sources", "map_data.remove", "map_data.repair",
              "map_data.storage", "map_data.credit")
 KIND_TITLES = {"nations": tr_noop("Countries"), "states": tr_noop("U.S. States")}
 OPEN = tr_noop("OPEN")
@@ -186,14 +186,7 @@ class MapDataLayout(Widget):
                               callback=lambda: self._confirm(REPAIR_Q, "Repair", self.ctl.reset_downloader, "Cancel"),
                               enabled=lambda: v().reset_enabled and repair_ok())
     r["repair"].action_item.set_value(lambda: tr(v().reset_value))
-    # mapd v1 (default) or v2: same tiles; the bogpilot_mapd supervisor switches engines within a few seconds
-    store = self.ctl.store
-    def _engine_state():
-      try:
-        return bool(store.get_bool("MapdV2"))
-      except Exception:
-        return False
-    r["engine"] = toggle_item(lambda: tr("Use mapd v2"), None, _engine_state(), callback=lambda on: store.put_bool("MapdV2", bool(on)))
+    # mapd v2 is the only map engine: no engine toggle
     r["storage"] = text_item(lambda: tr("Storage Used"), lambda: v().storage)
     r["credit"] = text_item(ATTRIBUTION, "", description=lambda: tr(LICENSE_LINE))
 

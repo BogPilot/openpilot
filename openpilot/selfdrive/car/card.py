@@ -16,7 +16,7 @@ from openpilot.selfdrive.car.ui_events import DistanceButtonReader
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.car import DT_CTRL, structs
-from opendbc.car.tesla_ap1.phase3_stalk_controls import apply_experimental_toggle, twist_follow_on, experimental_supported, PendingExperimental
+from opendbc.car.tesla_ap1.phase3_stalk_controls import apply_experimental_toggle, twist_follow_on, experimental_supported, PendingExperimental, stalk_follow_car
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
@@ -25,6 +25,7 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper, PreapPullPolicy, PREAP_FULL_USE_SET_SPEED_LIMIT
 from openpilot.selfdrive.car.ap1_runtime import apply_ap1_volume_defaults
+from opendbc.car.tesla_ap1.air_temps import AirTempTracker
 from openpilot.selfdrive.car.bogpilot_card import CarGpsLive, bogpilot_car_gps_msg, bogpilot_car_state_msg, update_osm_limit
 
 REPLAY = "REPLAY" in os.environ
@@ -133,6 +134,14 @@ class Car:
     if self.CP.brand == "tesla_ap1" and self.CP.carFingerprint != "TESLA_PREAP_MODELS" and self.CI.CC is not None:
       self.ap1_model = messaging.SubMaster(["modelV2"])
       self.CI.CC.model_v2_provider = lambda: self.ap1_model["modelV2"] if self.ap1_model.all_checks() else None
+    self.preap_buddy = None
+    if (self.CP.carFingerprint == "TESLA_PREAP_MODELS" and self.CI.CC is not None
+        and getattr(self.CI.CC, "buddy", None) is not None):
+      # Pre-AP Tinkla Buddy display frames (opendbc tesla_ap1/preap/buddy_hud.py): modelV2 lanes / leads, radarState leads and
+      # selfdriveState.engageable. Subscribed only when the Buddy frames are on for this drive.
+      self.preap_buddy = messaging.SubMaster(["modelV2", "radarState", "selfdriveState"])
+      self.CI.CC.buddy_model_provider = lambda: self.preap_buddy["modelV2"] if self.preap_buddy.all_checks(["modelV2"]) else None
+      self.CI.CC.buddy_radar_provider = lambda: self.preap_buddy["radarState"] if self.preap_buddy.all_checks(["radarState"]) else None
 
     self.CP.alternativeExperience = 0
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
@@ -246,10 +255,10 @@ class Car:
       warm_engage_helpers(self.CI.CS.op_long_offset, self.CI.CS.op_long_tap_from_zero)
     self.ap1_stalk_traffic = None
     self.traffic_mode_hold = TrafficModeHold()
-    # AP1 Model S, Pre-AP, and AP1 Model X with openpilot longitudinal (same stalk signals as the S, unverified on a real X).
+    # AP1 and AP2 Model S, Pre-AP, and AP1 or AP2 Model X with openpilot longitudinal (same stalk signals as the S, unverified on
+    # a real X and on AP2).
     # card only turns the stalk twist into the Traffic Mode flag; selfdrived owns LongitudinalPersonality (no Params writes here).
-    if self.CP.brand == "tesla_ap1" and (self.CP.carFingerprint in ("TESLA_AP1_MODELS", "TESLA_PREAP_MODELS") or
-                                         (self.CP.carFingerprint == "TESLA_AP1_MODELX" and self.CP.openpilotLongitudinalControl)):
+    if self.CP.brand == "tesla_ap1" and (self.CP.carFingerprint == "TESLA_PREAP_MODELS" or stalk_follow_car(self.CP)):
       from openpilot.selfdrive.controls.lib.phase3_following import Ap1StalkTraffic, personality_adopted
       if personality_adopted():
         self.ap1_stalk_traffic = Ap1StalkTraffic()
@@ -264,6 +273,8 @@ class Car:
     # Once per drive: the longitudinal mode this car started in (openpilot / stock; on the AP1 Model X, X long on / off).
     from openpilot.selfdrive.car.bogpilot_long_mode import log_long_mode
     log_long_mode(self.CP)
+    # Sidebar cabin / outdoor air temperatures: BODY_R1 (0x283) and GTW_ESP1 (0x208) on bus 0, legacy Model S / X only.
+    self.air_temps = AirTempTracker() if self.CP.brand == "tesla_ap1" else None
 
   def state_update(self) -> tuple[car.CarState, structs.RadarDataT | None]:
     """carState update loop, driven by can"""
@@ -282,6 +293,11 @@ class Car:
     if self.ap1_model is not None:
       self.ap1_model.update(0)
 
+    if self.preap_buddy is not None:
+      self.preap_buddy.update(0)
+      if self.CI.CC is not None and self.preap_buddy.valid["selfdriveState"]:
+        self.CI.CC.buddy_engageable = bool(self.preap_buddy["selfdriveState"].engageable)
+
     # Read live device/control state before arming experimental-only gestures.
     self.sm.update(0)
     started = bool(self.sm.valid["deviceState"] and self.sm.alive["deviceState"] and self.sm["deviceState"].started)
@@ -294,6 +310,11 @@ class Car:
       self.preap_link_update(can_list)
     # Update carState from CAN. Physical buttons/cancel remain untouched.
     CS = self.CI.update(can_list)
+    # Sidebar cabin / outdoor air temperatures (legacy Model S / X, display only). Never raises.
+    air_temps = getattr(self, "air_temps", None)
+    if air_temps is not None:
+      air_temps.update(can_list)
+      air_temps.fill(CS)
 
     # Flip from the mode in use, not a param read that may still hold the old value while a write waits on the disk.
     mode = apply_experimental_toggle(self.params, self.CP, CS, started, current=self.experimental_mode)

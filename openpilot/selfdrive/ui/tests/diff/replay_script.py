@@ -392,9 +392,12 @@ def build_tizi_script(pm: PubMaster, main_layout, script: Script) -> None:
 
   def do_onboarding() -> None:
     """Click through the training guide and close."""
-    from openpilot.selfdrive.ui.layouts.onboarding import STEP_RECTS
+    from openpilot.selfdrive.ui.layouts.onboarding import STEP_RECTS, DM_RECORD_STEP
     step = 0
     for step_rect in STEP_RECTS:
+      if step == DM_RECORD_STEP:  # the driver monitoring data sharing page is skipped
+        step += 1
+        continue
       if step < len(STEP_RECTS) - 1:
         script.click(int(step_rect.x), int(step_rect.y), wait_after=FAST_CLICK)
       else:

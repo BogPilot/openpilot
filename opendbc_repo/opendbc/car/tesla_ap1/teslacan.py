@@ -88,7 +88,7 @@ class TeslaCAN:
     values["CRC_STW_ACTN_RQ"] = self.crc(data[:7])
     return self.packer.make_can_msg("STW_ACTN_RQ", bus, values)
 
-  def create_longitudinal_commands(self, acc_state, speed, min_accel, max_accel, cnt, chassis_only=False,
+  def create_longitudinal_commands(self, acc_state, speed, min_accel, max_accel, cnt, chassis_only=False, powertrain_only=False,
                                    jerk_min=CarControllerParams.JERK_LIMIT_MIN, jerk_max=CarControllerParams.JERK_LIMIT_MAX):
     # AP1 passes comfort-band jerk limits (long_smooth.Ap1JerkLimit). Others keep +/-8.
     messages = []
@@ -106,7 +106,8 @@ class TeslaCAN:
 
     # AP1 packs chassis DAS_control only (0x2b9). The default still packs
     # chassis and powertrain, which is the non-AP1 path. Checksum id stays 0x2b9.
-    targets = [(self.packer, CANBUS.chassis)]
+    # AP2 / AP2.5 (powertrain_only): the chassis copy is not sent, only the powertrain frame through the second panda.
+    targets = [] if powertrain_only else [(self.packer, CANBUS.chassis)]
     if not chassis_only:
       targets.append((self.pt_packer, CANBUS.powertrain))
     for packer, bus in targets:

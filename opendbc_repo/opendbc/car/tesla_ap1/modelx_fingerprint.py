@@ -5,14 +5,15 @@ Tinkla's capture or from a real Model X capture (modelx_observed_data.py).
 The EPS firmware of that real car is a third marker. Mixed or incomplete X
 evidence prefers no detection.
 
-AP2 Model X cannot be detected: Tinkla's AP2 Model X fingerprint dict is
-byte-identical to the AP1 Model X dict, so CAN data cannot tell them apart.
-AP2 Model S has bus-0 markers (ap2_fingerprint.py). A capture with them is not
-auto-detected as AP1 Model S. AP2 platforms are manual-select only.
+AP2 Model S has bus-0 markers (ap2_fingerprint.py), and 2-panda AP2 Model S/X
+carry powertrain bus 4/6 traffic (ap2_gate.py). Captures with either are not
+auto-detected as AP1 so startup detection falls through to detect_ap2_candidate
+(AP1 -> Pre-AP -> AP2).
 """
 
 from opendbc.car.structs import CarParams
 from opendbc.car.tesla_ap1.ap2_fingerprint import looks_like_ap2_s
+from opendbc.car.tesla_ap1.ap2_gate import ap2_powertrain_present
 from opendbc.car.tesla_ap1.modelx_fingerprint_data import TINKLA_AP1_MODELX
 from opendbc.car.tesla_ap1.modelx_observed_data import MODELX_EPS_FW, OBSERVED_AP1_MODELX_BUS0
 from opendbc.car.tesla_ap1.values import CANBUS, CAR, match_ap1_chassis
@@ -132,7 +133,7 @@ def detect_ap1_candidate(fp, car_fw=None):
   markers returns None. car_fw is the live CarParams.CarFw list and is optional.
   """
   try:
-    if looks_like_ap2_s(fp):
+    if looks_like_ap2_s(fp) or ap2_powertrain_present(fp):
       return None
     if match_ap1_modelx(fp, car_fw):
       return CAR.TESLA_AP1_MODELX

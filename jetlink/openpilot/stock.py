@@ -77,6 +77,8 @@ class Stock:
     self._params_after = 0.0
     self._sm = None
     self._sm_after = 0.0
+    self._shared_sm = None
+    self._own_services: tuple[str, ...] = ()
     self._in_control_error: str | None = None
 
   # -- the readers --------------------------------------------------------------
@@ -202,20 +204,44 @@ class Stock:
     return any(getattr(sm[service], field) for service, fields in _ENGAGED.items()
                if service in self.IN_CONTROL_SERVICES for field in fields)
 
+  def set_submaster(self, sm) -> None:
+    """Reuse an existing SubMaster (such as modeld's) for any IN_CONTROL_SERVICES it already subscribes to,
+    avoiding duplicate msgq reader slots on crowded queues like carState. The caller owns sm.update()."""
+    self._shared_sm = sm
+    self._sm = None
+    self._sm_after = 0.0
+    self._own_services = ()
+
   def in_control(self) -> bool:
     # on modeld's frame thread before every frame: a poll that never waits, and
     # a service late or invalid, or any failure, holds the swap off, never modeld
     try:
-      if self._sm is None:
-        # one try per RETRY_S, not one per frame
-        if time.monotonic() < self._sm_after:
-          return True
-        self._sm_after = time.monotonic() + RETRY_S
-        from openpilot.cereal import messaging
-        self._sm = messaging.SubMaster(list(self.IN_CONTROL_SERVICES))
       services = self.IN_CONTROL_SERVICES
-      self._sm.update(0)
-      result = not (self._sm.all_alive(services) and self._sm.all_valid(services)) or self.engaged(self._sm)
+      shared = self._shared_sm
+      shared_data = getattr(shared, 'data', None)
+      shared_services = tuple(s for s in services if shared_data is not None and s in shared_data)
+      own_services = tuple(s for s in services if s not in shared_services)
+      if own_services:
+        if self._sm is None or self._own_services != own_services:
+          # one try per RETRY_S, not one per frame
+          if time.monotonic() < self._sm_after:
+            return True
+          self._sm_after = time.monotonic() + RETRY_S
+          from openpilot.cereal import messaging
+          self._sm = messaging.SubMaster(list(own_services))
+          self._own_services = own_services
+        self._sm.update(0)
+        own_ok = self._sm.all_alive(own_services) and self._sm.all_valid(own_services)
+      else:
+        own_ok = True
+      shared_ok = (shared.all_alive(shared_services) and shared.all_valid(shared_services)) if shared_services else True
+      if not (shared_ok and own_ok):
+        result = True
+      elif not shared_services:
+        result = self.engaged(self._sm)
+      else:
+        merged = {s: (shared[s] if s in shared_services else self._sm[s]) for s in services}
+        result = self.engaged(merged)
     except Exception as e:
       # once per distinct error: this runs 20 times a second
       if self._in_control_error != (text := f"{type(e).__name__}: {e}"):

@@ -118,8 +118,15 @@ class TrainingGuideDMTutorial(NavWidget):
     self._dialog.show_event()
     self._progress.x = 0.0
 
+  def hide_event(self):
+    super().hide_event()
+    self._dialog.hide_event()  # cabin camera off once the check page leaves the stack
+
   def _update_state(self):
     super()._update_state()
+    # the check page is the last step: don't turn the cabin camera back on while it slides away or after it's popped
+    if self.is_dismissing or not gui_app.widget_in_stack(self):
+      return
     if device.awake and not ui_state.params.get_bool("IsDriverViewEnabled"):
       ui_state.params.put_bool("IsDriverViewEnabled", True)
 
@@ -212,33 +219,6 @@ class TrainingGuideDMTutorial(NavWidget):
     rl.end_scissor_mode()
 
 
-class TrainingGuideRecordFront(NavScroller):
-  def __init__(self, continue_callback: Callable[[], None]):
-    super().__init__()
-
-    def on_accept():
-      ui_state.params.put_bool("RecordFront", True)
-      continue_callback()
-
-    def on_decline():
-      ui_state.params.put_bool("RecordFront", False)
-      continue_callback()
-
-    self._accept_button = BigConfirmationCircleButton("allow data uploading", gui_app.texture("icons_mici/setup/driver_monitoring/dm_check.png", 64, 64),
-                                                      on_accept, exit_on_confirm=False)
-
-    self._decline_button = BigConfirmationCircleButton("no, don't upload", gui_app.texture("icons_mici/setup/cancel.png", 64, 64), on_decline,
-                                                       exit_on_confirm=False)
-
-    self._scroller.add_widgets([
-      GreyBigButton("cabin camera data", "do you want to share video data for training?",
-                    gui_app.texture("icons_mici/setup/green_dm.png", 64, 64)),
-      GreyBigButton("", "Sharing your data with comma helps improve openpilot for everyone."),
-      self._accept_button,
-      self._decline_button,
-    ])
-
-
 class TrainingGuideAttentionNotice(Scroller):
   def __init__(self, continue_callback: Callable[[], None]):
     super().__init__()
@@ -261,11 +241,17 @@ class TrainingGuide(NavWidget):
   def __init__(self, completed_callback: Callable[[], None]):
     super().__init__()
 
+    def finish():
+      # The page that asked to share driver monitoring data is gone (BogPilot sends no telemetry): the answer is No
+      # unless it was already set.
+      if ui_state.params.get("RecordFront") is None:
+        ui_state.params.put_bool("RecordFront", False, block=True)
+      completed_callback()
+
     self._steps = [
       TrainingGuideAttentionNotice(continue_callback=lambda: gui_app.push_widget(self._steps[1])),
       TrainingGuidePreDMTutorial(continue_callback=lambda: gui_app.push_widget(self._steps[2])),
-      TrainingGuideDMTutorial(continue_callback=lambda: gui_app.push_widget(self._steps[3])),
-      TrainingGuideRecordFront(continue_callback=completed_callback),
+      TrainingGuideDMTutorial(continue_callback=finish),
     ]
 
     self._child(self._steps[0])

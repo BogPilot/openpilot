@@ -155,7 +155,8 @@ def regen_car(fingerprint, profile=None) -> RegenCar:
   With a trims.Profile: the trim mass (Tesla curb weight + 136 kg, or the base mass with Auto), the rpm per m/s seeds of
   each motor, and on a dual-motor S the front + rear nominal regen (the measured dual peak x 30 / 42). A single-motor S
   keeps the 30 kW nominal."""
-  base = MODEL_X if str(fingerprint) == "TESLA_AP1_MODELX" else MODEL_S
+  # AP2 / AP2.5 Model X uses the AP1 Model X car; AP2 / AP2.5 Model S uses the AP1 Model S car.
+  base = MODEL_X if str(fingerprint) in ("TESLA_AP1_MODELX", "TESLA_AP2_MODELX") else MODEL_S
   if profile is None:
     return base
   p_nominal = base.p_nominal_kw
@@ -201,7 +202,7 @@ def regen_aware_enabled(fingerprint, stored: str | None = None) -> bool:
   """AP1 Model S and AP1 Model X: on unless the file (or `stored`) says 0/false/off. Every other car is off.
   The planner (ap1_planning.py) additionally needs openpilot longitudinal."""
   from opendbc.car.tesla_ap1.values import CAR
-  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX):
+  if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX):
     return False
   if stored is None:
     try:

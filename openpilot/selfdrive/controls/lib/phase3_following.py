@@ -513,7 +513,7 @@ def ap1_personality_sync_for(CP, params):
     return None
   fp = str(getattr(CP, "carFingerprint", ""))
   if not (fp in ("TESLA_AP1_MODELS", "TESLA_PREAP_MODELS") or
-          (fp == "TESLA_AP1_MODELX" and bool(getattr(CP, "openpilotLongitudinalControl", False)))):
+          (fp in ("TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX") and bool(getattr(CP, "openpilotLongitudinalControl", False)))):
     return None
   if not personality_adopted():
     return None

@@ -9,7 +9,7 @@ planner uses the camera lead (it always keeps a lead; nothing is dropped). It is
 replay.
 
 Scope: the AP1 Model S, and the AP1 Model X only while openpilot longitudinal is on (the same cars as the AP1 radar lead
-glitch filter). Pre-AP and every other car never run it. The human lane change adjacent-lead preference is unchanged.
+glitch filter). The AP2 / AP2.5 Model S and Model X follow their AP1 twin. Pre-AP and every other car never run it. The human lane change adjacent-lead preference is unchanged.
 
 File-backed under /data/params_bogpilot/AP1LeadSideCheck (the prebuilt params table has no key for it). Missing, empty
 or unknown => off. "1"/"true"/"on" => on. Read once when radard starts (the next car start).
@@ -55,9 +55,10 @@ def set_side_check(enabled: bool, path: Path | None = None) -> None:
 
 
 def side_check_platform(car_fingerprint, op_long: bool = False) -> bool:
-  """AP1 Model S, and the AP1 Model X with openpilot longitudinal. Never Pre-AP or any other car."""
+  """AP1 and AP2 / AP2.5 Model S, and the AP1 and AP2 / AP2.5 Model X with openpilot longitudinal. Never Pre-AP or any
+  other car."""
   fp = str(car_fingerprint)
-  return fp == "TESLA_AP1_MODELS" or (fp == "TESLA_AP1_MODELX" and bool(op_long))
+  return fp in ("TESLA_AP1_MODELS", "TESLA_AP2_MODELS") or (fp in ("TESLA_AP1_MODELX", "TESLA_AP2_MODELX") and bool(op_long))
 
 
 def side_check_active(car_fingerprint, op_long: bool = False, stored=None, path: Path | None = None) -> bool:

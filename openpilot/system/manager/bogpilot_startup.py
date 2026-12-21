@@ -189,6 +189,14 @@ def before_defaults(params, *, file_root: Path | None = None,
       apply_fresh(params)
     except Exception as exc:
       result.errors.append(f"fresh-defaults: {type(exc).__name__}")
+  # Lane Change Delay 1.5 s and Minimum Lane Change Speed 35 mph for keys still unset, before manager_init writes
+  # the compiled defaults. Saved values are never changed.
+  apply_lane = getattr(fresh, "apply_unset_lane_change_defaults", None)
+  if apply_lane is not None:
+    try:
+      apply_lane(params)
+    except Exception as exc:
+      result.errors.append(f"lane-change-defaults: {type(exc).__name__}")
   return result
 
 
@@ -201,6 +209,16 @@ def after_defaults(params, *, file_root: Path | None = None, startup: StartupRes
   """
   result = StartupResult()
   directory = Path(file_root or os.getenv("BOGPILOT_PARAMS_DIR", "/data/params_bogpilot"))
+  try:
+    # mapd v2 is the only map engine: a MapdV2 = 0 saved by an older build (the removed Use mapd v2 toggle) becomes 1.
+    raw = params.get("MapdV2")
+    if isinstance(raw, bytes):
+      raw = raw.decode(errors="replace")
+    if raw is not None and str(raw).strip().lower() in ("0", "false"):
+      params.put_bool("MapdV2", True)
+      result.events.append("mapd-v2:forced-on")
+  except Exception as exc:
+    result.errors.append(f"mapd-v2: {type(exc).__name__}")
   try:
     from openpilot.system.bogpilot.boot_logo import install_boot_logo, install_boot_bg_png
     result.events.append(f"boot-logo:{install_boot_logo()}")

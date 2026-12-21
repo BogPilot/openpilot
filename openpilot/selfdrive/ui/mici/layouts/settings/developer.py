@@ -12,6 +12,8 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui import jetlink_ui
 from openpilot.selfdrive.ui.bogpilot import onroad_policy
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
+from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.log_upload_page import LogUploadPageMici
+from openpilot.selfdrive.ui.mici.layouts.settings.bogpilot.widgets import LiveCard
 
 
 class JetlinkModeButton(BigButton):
@@ -110,7 +112,8 @@ class DeveloperLayoutMici(NavScroller):
     # Jetlink (comma 3X and comma 4): the same row, rule and onroad gate in both panels (selfdrive/ui/jetlink_ui.py)
     self._jetlink = jetlink_ui.ModeRow(ui_state.params, onroad_policy.editor("", "JetlinkLink"),
                                        engaged=lambda: onroad_policy.state().engaged(),
-                                       on_change=lambda old, new: onroad_policy.row_changed("JetlinkLink", "jetlink_developer"))
+                                       on_change=lambda old, new: onroad_policy.row_changed("JetlinkLink", "jetlink_developer", old=old, new=new),
+                                       defer_write=True)
     self._jetlink_mode = JetlinkModeButton(self._jetlink)
     # "takes effect after restart" card under it while the car is on (or why a tap was refused)
     self._jetlink_note = GreyBigButton("", "")
@@ -140,6 +143,12 @@ class DeveloperLayoutMici(NavScroller):
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked),
                                                                                gui_app.set_show_fps(checked)))
 
+    # BogPilot Log Upload: the 3X Developer rows as a page of cards (off by default, offroad only)
+    self._log_upload_page = LogUploadPageMici()
+    log_upload_on = self._log_upload_page.section.enable_item.action_item.get_state   # in memory, no file read
+    self._log_upload_btn = LiveCard(lambda: "BogPilot Log Upload", lambda: "on" if log_upload_on() else "off",
+                                    on_tap=lambda: gui_app.push_widget(self._log_upload_page))
+
     self._scroller.add_widgets([
       self._adb_toggle,
       self._ssh_toggle,
@@ -153,6 +162,7 @@ class DeveloperLayoutMici(NavScroller):
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
       self._debug_mode_toggle,
+      self._log_upload_btn,
     ])
 
     # Toggle lists
@@ -199,8 +209,13 @@ class DeveloperLayoutMici(NavScroller):
 
   def show_event(self):
     super().show_event()
-    onroad_policy.new_visit()   # the reboot prompt for a Jetlink change shows once per visit while the car is on
+    onroad_policy.new_visit()   # the reboot prompt and JetlinkLink write are deferred until leaving the panel
     self._update_toggles()
+
+  def hide_event(self):
+    super().hide_event()
+    self._jetlink.commit()
+    onroad_policy.flush_visit()
 
   def _update_toggles(self):
     ui_state.update_params()
@@ -229,8 +244,9 @@ class DeveloperLayoutMici(NavScroller):
     self._jetlink_warp.set_checked(jetlink_ui.warp_on(ui_state.params))   # unset counts as on (the key's default), as on the 3X
 
   def _on_jetlink_warp(self, on: bool):
+    old = jetlink_ui.warp_on(ui_state.params)
     ui_state.params.put_bool(jetlink_ui.WARP_KEY, bool(on))
-    onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer")
+    onroad_policy.row_changed("JetlinkEarlyWarp", "jetlink_developer", old=old, new=bool(on))
 
   def _on_joystick_debug_mode(self, state: bool):
     ui_state.params.put_bool("JoystickDebugMode", state, block=True)

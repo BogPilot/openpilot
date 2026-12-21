@@ -123,9 +123,11 @@ class TestComposerNeverFlushes(Base):
           self.assertIsNotNone(c.frame.lead_label_box)
 
   def test_redesign_off_is_stock_order_without_chevron(self):
+    # RedesignUI OFF: stock order plus the BogPilot lead box after the model; the stock chevron is still never painted.
     c = self._run(redesign=False, hide=False, engaged=True, alert_size=None,
                   longitudinal=True, wide=True, lead_kw={})
-    self.assertEqual(list(self.calls), ["model", "hud", "alert", "stock_dm"])
+    self.assertEqual(list(self.calls), ["model", "lead_lockon", "hud", "alert", "stock_dm"])
+    self.assertNotIn("stock_lead0", self.calls)
     self.assertFalse(self.model.defer_seen)
 
   def test_redesign_on_still_paints_lock_on_box(self):

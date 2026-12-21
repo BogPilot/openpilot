@@ -95,6 +95,56 @@ void PandaTest::test_can_recv(uint32_t rx_chunk_size) {
   }
 }
 
+// The second panda owns openpilot buses 4-7: it sends only those, renumbered 0-3, and what it receives is shifted back
+struct PandaBusTest : public Panda {
+  PandaBusTest(uint32_t offset) { bus_offset = offset; }
+  void test_bus_offset();
+};
+
+void PandaBusTest::test_bus_offset() {
+  MessageBuilder msg;
+  auto can_list = msg.initEvent().initSendcan(8);
+  for (uint8_t i = 0; i < 8; ++i) {
+    std::string dat(8, static_cast<char>(i));
+    can_list[i].setAddress(0x100 + i);
+    can_list[i].setSrc(i);
+    can_list[i].setDat(kj::ArrayPtr((uint8_t *)dat.data(), dat.size()));
+  }
+
+  std::vector<uint8_t> packed;
+  this->pack_can_buffer(can_list.asReader(), [&](uint8_t *chunk, size_t size) {
+    packed.insert(packed.end(), chunk, &chunk[size]);
+  });
+
+  // only this panda's four buses are packed, each one numbered 0-3 on the wire
+  int cnt = 0;
+  for (size_t pos = 0; pos < packed.size(); pos += sizeof(can_header) + 8) {
+    can_header header;
+    memcpy(&header, &packed[pos], sizeof(can_header));
+    CHECK(header.bus == cnt);
+    CHECK(header.addr == 0x100 + bus_offset + cnt);
+    ++cnt;
+  }
+  CHECK(cnt == 4);
+
+  // frames received from this panda come back on openpilot's numbering
+  std::vector<can_frame> frames;
+  uint32_t size = packed.size();
+  CHECK(this->unpack_can_buffer(packed.data(), size, frames));
+  CHECK(frames.size() == 4);
+  for (int i = 0; i < 4; ++i) {
+    CHECK(frames[i].src == bus_offset + i);
+    CHECK(frames[i].address == 0x100 + bus_offset + i);
+  }
+}
+
+void test_bus_offsets() {
+  for (uint32_t offset : {0U, 4U}) {
+    PandaBusTest t(offset);
+    t.test_bus_offset();
+  }
+}
+
 void test_can_protocol() {
   for (auto hw_type : {cereal::PandaState::PandaType::DOS, cereal::PandaState::PandaType::RED_PANDA}) {
     for (int can_list_size : {1, 3, 5, 10, 30, 60, 100, 200}) {
@@ -110,6 +160,11 @@ void test_can_protocol() {
   }
 }
 
+void test_all() {
+  test_can_protocol();
+  test_bus_offsets();
+}
+
 int main() {
-  return run_native_test(test_can_protocol);
+  return run_native_test(test_all);
 }

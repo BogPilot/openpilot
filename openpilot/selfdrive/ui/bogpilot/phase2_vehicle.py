@@ -21,6 +21,7 @@ X_LONG = "AP1XOpenpilotLong"
 SIDE_CHECK = "AP1LeadSideCheck"
 STOPPED_GATE = "AP1StoppedLeadGate"
 AP1_X = "TESLA_AP1_MODELX"
+AP2_CARS = ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 AUTO_HEIGHT = "AutoHeight"                 # was LowerOnPark; the saved LowerOnPark / LowerOnParkHeight values carry over
 AUTO_HEIGHT_PARK = "AutoHeightPark"
 AUTO_HEIGHT_DRIVE = "AutoHeightDrive"
@@ -46,6 +47,7 @@ RADAR_NOSECONE = "TeslaRadarBehindNosecone"
 IBOOSTER = "TeslaHasIBooster"
 AUTO_SPEED = "TeslaPreApAutoSpeed"
 FROM_STOP = "TeslaPreApFromStopSpeed"
+TINKLA_BUDDY = "EnableTinklaBuddy"   # Pre-AP only, default off: Tinkla Buddy instrument-cluster display frames (opendbc tesla_ap1/preap/buddy_hud.py)
 RADAR_IGNORE_HW_FAIL = "TeslaRadarIgnoreHwFail"
 RADAR_READ_VIN = "TeslaRadarReadVin"
 RADAR_FLIP = "TeslaRadarUpsideDown"
@@ -140,7 +142,8 @@ TITLES = {LONG: "Disable openpilot Longitudinal Control",
           AUTO_SPEED: "Pre AP Auto Speed",
           FROM_STOP: "Pre-AP: From-Stop Speed",
           RADAR_IGNORE_HW_FAIL: "Ignore Radar Hardware Fault (Pre-AP)",
-          RADAR_FLIP: "Pre-AP: Flip Radar"}
+          RADAR_FLIP: "Pre-AP: Flip Radar",
+          TINKLA_BUDDY: "Pre-AP: Tinkla Buddy Instrument Cluster"}
 # Pre-AP wording for the shared Disable row (AP1 keeps the stock text).
 PREAP_LONG_TITLE = "Disable Pedal Longitudinal"
 PREAP_LONG_DESCRIPTION = ("Turn on to disable Comma Pedal longitudinal (steering only). Leave it off so BogPilot can control your speed through a "
@@ -200,12 +203,21 @@ DESCRIPTIONS = {
                         "Takes effect immediately.",
   RADAR_FLIP: "Turn on if the radar is mounted upside down, so objects on your left show on the right. Flips every radar track left to "
               "right. Shown while Bosch Radar is on. Takes effect the next time the car starts.",
+  TINKLA_BUDDY: "For a Pre-AP Model S with an MCU1 screen and a Tinkla Buddy. When on, BogPilot sends the Autopilot display "
+                "messages (driving state, set speed, speed limit, lane path, lead cars) on the chassis bus so the Tinkla Buddy can "
+                "show them on the instrument cluster. Display only: it never steers, accelerates or brakes. Off by default. "
+                "Takes effect the next time the car starts.",
 }
 
 
 def supported(cp):
   return (cp is not None and str(cp.carFingerprint) in (AP1, PREAP)
           and not getattr(cp, "dashcamOnly", True))
+
+
+def is_ap2_car(cp):
+  """AP2 / AP2.5 Model S or Model X picked in Car Selection (never a dashcam-only or unknown car)."""
+  return cp is not None and str(cp.carFingerprint) in AP2_CARS and not getattr(cp, "dashcamOnly", True)
 
 
 def is_x(cp):
@@ -255,18 +267,19 @@ class VehicleSettings:
 
   def visible(self, key):
     cp = self.cp()
+    ap2 = is_ap2_car(cp)
     if key in (TRIM, TRIM_DETECTED):
-      return supported(cp) or is_x(cp)  # AP1 Model S, AP1 Model X and Pre-AP
+      return supported(cp) or is_x(cp) or ap2  # AP1 S/X, AP2 S/X and Pre-AP
     if key == X_LONG:
       # Never shown: on the AP1 Model X, Disable openpilot Longitudinal Control is the single longitudinal row, as on the Model S.
       return False
-    if key == LONG and is_x(cp):
-      # AP1 Model X: the same Disable row as the Model S, so drivers can pick stock TACC with openpilot steering.
+    if key == LONG and (is_x(cp) or ap2):
+      # AP1 Model X and AP2 S/X: the same Disable row as the Model S, so drivers can pick stock TACC with openpilot steering.
       return not getattr(cp, "alphaLongitudinalAvailable", False)
     if key == AUTO_HEIGHT:
-      # AP1 Model S and Model X with air suspension (0x398, written by car state), and only when this build's panda allows the
-      # 0x308 request. Pre-AP and unknown cars never see it.
-      ap1_car = is_x(cp) or (supported(cp) and not is_preap(cp))
+      # AP1 and AP2 / AP2.5 Model S and Model X with air suspension (0x398, written by car state), and only when this build's
+      # panda allows the 0x308 request. Pre-AP and unknown cars never see it.
+      ap1_car = is_x(cp) or ap2 or (supported(cp) and not is_preap(cp))
       return (ap1_car and self.ride_height.PANDA_TX_SUPPORTED
               and self.ride_height.air_suspension_detected(path=self.air_detected_path))
     if key == AUTO_HEIGHT_PARK:
@@ -275,13 +288,13 @@ class VehicleSettings:
       # Also needs this build's panda to have the Drive-at-standstill rule.
       return self.visible(AUTO_HEIGHT) and self.read(AUTO_HEIGHT) and self.ride_height.PANDA_DRIVE_TX_SUPPORTED
     if key in (SIDE_CHECK, STOPPED_GATE):
-      # AP1 Model S and AP1 Model X, both with openpilot longitudinal. Never Pre-AP.
+      # AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal. Never Pre-AP.
       op_long = bool(getattr(cp, "openpilotLongitudinalControl", False))
-      return op_long and (is_x(cp) or (supported(cp) and not is_preap(cp)))
-    if key == REGEN and is_x(cp):
-      return bool(cp.openpilotLongitudinalControl)   # AP1 Model X: with openpilot longitudinal, as on the Model S
-    if key == CLUSTER and is_x(cp):
-      return True                      # AP1 Model X: the same cluster frames as the Model S, long on or off
+      return op_long and (is_x(cp) or ap2 or (supported(cp) and not is_preap(cp)))
+    if key == REGEN and (is_x(cp) or ap2):
+      return bool(cp.openpilotLongitudinalControl)   # AP1 Model X and AP2 S/X: with openpilot longitudinal, as on the Model S
+    if key == CLUSTER and (is_x(cp) or ap2):
+      return True                      # AP1 Model X and AP2 S/X: the same cluster frames as the Model S, long on or off
     if not supported(cp):
       return False
     if key == LONG:
@@ -331,6 +344,8 @@ class VehicleSettings:
       return is_preap(cp) and preap_params.get_bool(RADAR)       # the screens read the Bosch radar: shown while it is on
     if key == HW_RESET:
       return is_preap(cp)
+    if key == TINKLA_BUDDY:
+      return is_preap(cp)              # Pre-AP MCU1 cars with a Tinkla Buddy; AP1 has its own cluster frames
     return False
 
   def enabled(self, key):
@@ -349,7 +364,7 @@ class VehicleSettings:
   # ---- Auto Height heights (opendbc tesla_ap1/ride_height.py), read at each shift into Park / from Park into Drive ----
   def _very_low(self):
     """Very Low is offered only on a detected (or selected) AP1 Model X, and only once the panda allows it."""
-    return self.ride_height.very_low_offered(is_x(self.cp()))
+    return self.ride_height.very_low_offered(is_x(self.cp()) or (is_ap2_car(self.cp()) and str(self.cp().carFingerprint) == 'TESLA_AP2_MODELX'))
 
   def park_description(self):
     return AUTO_HEIGHT_PARK_DESCRIPTION_X if self._very_low() else AUTO_HEIGHT_PARK_DESCRIPTION
@@ -358,7 +373,7 @@ class VehicleSettings:
     return AUTO_HEIGHT_DRIVE_DESCRIPTION_X if self._very_low() else AUTO_HEIGHT_DRIVE_DESCRIPTION
 
   def park_height(self):
-    return self.ride_height.shown_height(self.ride_height.height(path=self.park_height_path), is_x(self.cp()))
+    return self.ride_height.shown_height(self.ride_height.height(path=self.park_height_path), is_x(self.cp()) or (is_ap2_car(self.cp()) and str(self.cp().carFingerprint) == 'TESLA_AP2_MODELX'))
 
   def park_height_text(self):
     return self.ride_height.HEIGHT_LABELS[self.park_height()]
@@ -369,7 +384,7 @@ class VehicleSettings:
     when refused."""
     if not self.enabled(AUTO_HEIGHT_PARK):
       return None
-    return self._step_height(self.ride_height.park_choices(is_x(self.cp())), self.park_height(), self.ride_height.set_height,
+    return self._step_height(self.ride_height.park_choices(is_x(self.cp()) or (is_ap2_car(self.cp()) and str(self.cp().carFingerprint) == 'TESLA_AP2_MODELX')), self.park_height(), self.ride_height.set_height,
                              self.park_height_path, AUTO_HEIGHT_PARK)
 
   def drive_height(self):
@@ -391,7 +406,8 @@ class VehicleSettings:
       return None
     value = choices[(choices.index(current) + 1) % len(choices)] if current in choices else choices[0]
     setter(value, path=path)
-    self.on_change(key)
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    onroad_policy.notify_change(self.on_change, key, current, value)
     return value
 
   # ---- Trim (opendbc tesla_ap1/trims.py): one picker, filtered by what CAN detected; read once at car start ----
@@ -407,7 +423,7 @@ class VehicleSettings:
 
   def trim_fingerprint(self):
     cp = self.cp()
-    return str(cp.carFingerprint) if (supported(cp) or is_x(cp)) else ""
+    return str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
 
   def detection(self):
     return self._trims().read_detected(path=self.detected_path())
@@ -452,7 +468,8 @@ class VehicleSettings:
     if key == cur:
       return key
     self._trims().write_trim(key, path=self.trim_path())
-    self.on_change(TRIM)
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    onroad_policy.notify_change(self.on_change, TRIM, cur, key)
     return key
 
   # ---- Pre-AP Donor VIN typed by hand (opendbc tesla_ap1/preap/radar_donor.py) ----
@@ -469,16 +486,18 @@ class VehicleSettings:
       return "Turn on Bosch Radar first." if not self.visible(RADAR_DONOR_VIN) else "Turn the car off first."
     from opendbc.car.tesla_ap1.preap import params as preap_params
     from opendbc.car.tesla_ap1.preap.radar_donor import normalize_radar_donor_vin
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.donor_vin_stored()
     raw = "" if text is None else str(text)
     if not any(ch.isalnum() for ch in raw):
       preap_params.set_str(preap_params.PreApParamKeys.RADAR_DONOR_VIN, "")
-      self.on_change(RADAR_DONOR_VIN)
+      onroad_policy.notify_change(self.on_change, RADAR_DONOR_VIN, old, "")
       return None
     vin = normalize_radar_donor_vin(raw)
     if not vin:
       return RADAR_DONOR_VIN_BAD
     preap_params.set_str(preap_params.PreApParamKeys.RADAR_DONOR_VIN, vin)
-    self.on_change(RADAR_DONOR_VIN)
+    onroad_policy.notify_change(self.on_change, RADAR_DONOR_VIN, old, vin)
     return None
 
   def donor_vin_stored(self):
@@ -526,9 +545,11 @@ class VehicleSettings:
     if not self.enabled(RADAR_DONOR_TYPE):
       return None
     from opendbc.car.tesla_ap1.preap import params as preap_params
-    value = (self.donor_type() + 1) % 3
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.donor_type()
+    value = (old + 1) % 3
     preap_params.set_int(preap_params.PreApParamKeys.RADAR_DONOR_TYPE, value)
-    self.on_change(RADAR_DONOR_TYPE)
+    onroad_policy.notify_change(self.on_change, RADAR_DONOR_TYPE, old, value)
     return value
 
   # ---- Pre-AP Radar EPAS Type (NAP NAPRadarEpasType): 0..4 from the row, no wrap, read once at car start (edit gate: self.offroad) ----
@@ -545,9 +566,11 @@ class VehicleSettings:
     if not self.enabled(RADAR_EPAS_TYPE):
       return None
     from opendbc.car.tesla_ap1.preap import params as preap_params
-    value = preap_params.clamp_radar_epas_type(self.epas_type() + int(steps))
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.epas_type()
+    value = preap_params.clamp_radar_epas_type(old + int(steps))
     preap_params.set_int(preap_params.PreApParamKeys.RADAR_EPAS_TYPE, value)
-    self.on_change(RADAR_EPAS_TYPE)
+    onroad_policy.notify_change(self.on_change, RADAR_EPAS_TYPE, old, value)
     return value
 
   # ---- Pre-AP Radar Offset (Tinkla TinklaRadarOffset): -1.00 .. 1.00 m in 0.05 steps from the row, default 0, read at car start ----
@@ -566,11 +589,13 @@ class VehicleSettings:
     if not self.enabled(RADAR_OFFSET):
       return None
     from opendbc.car.tesla_ap1.preap import params as preap_params
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.radar_offset()
     limit = int(round(preap_params.RADAR_OFFSET_LIMIT_M * 100))
-    cents = max(-limit, min(limit, int(round(self.radar_offset() * 100)) + int(steps)))
+    cents = max(-limit, min(limit, int(round(old * 100)) + int(steps)))
     value = cents / 100
     preap_params.set_float(preap_params.PreApParamKeys.RADAR_OFFSET, value)
-    self.on_change(RADAR_OFFSET)
+    onroad_policy.notify_change(self.on_change, RADAR_OFFSET, old, value)
     return value
 
   def donor_vin_text(self):
@@ -687,6 +712,9 @@ class VehicleSettings:
     if key in (DOUBLE_PULL, RADAR, RADAR_NOSECONE, IBOOSTER, RADAR_IGNORE_HW_FAIL, RADAR_FLIP, AUTO_SPEED, FROM_STOP):
       from opendbc.car.tesla_ap1.preap import params as preap_params
       return preap_params.get_bool(key)
+    if key == TINKLA_BUDDY:
+      from opendbc.car.tesla_ap1.preap.buddy_hud import tinkla_buddy_enabled
+      return tinkla_buddy_enabled(PREAP, path=self.file_dir / TINKLA_BUDDY)   # default off
     if key == AUTO_HEIGHT:
       return self.ride_height.enabled(path=self.ah_path)           # default off; a saved LowerOnPark carries over
     if key == SIDE_CHECK:
@@ -712,25 +740,29 @@ class VehicleSettings:
       stored = ""
     if key == CLUSTER:
       cp = self.cp()
-      return self.toggles.enable_ic_integration(AP1 if supported(cp) else (AP1_X if is_x(cp) else ""), stored=stored)
+      fp = str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
+      return self.toggles.enable_ic_integration(fp, stored=stored)
     if key == REGEN:
       cp = self.cp()
-      return self.regen.regen_comfort_brake_enabled(AP1 if supported(cp) else (AP1_X if is_x(cp) else ""), stored=stored)
+      fp = str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
+      return self.regen.regen_comfort_brake_enabled(fp, stored=stored)
     raise KeyError(key)
 
   def write(self, key, state):
     if not self.enabled(key):
       return False
+    from openpilot.selfdrive.ui.bogpilot import onroad_policy
+    old = self.read(key)
     state = bool(state)
     if key in (DOUBLE_PULL, RADAR, RADAR_NOSECONE, IBOOSTER, RADAR_IGNORE_HW_FAIL, RADAR_FLIP, AUTO_SPEED, FROM_STOP):
       from opendbc.car.tesla_ap1.preap import params as preap_params
       preap_params.set_bool(key, state)
-      self.on_change(key)
+      onroad_policy.notify_change(self.on_change, key, old, state)
       return True
     if key == LONG:
       done = self._write_long(state)
       if done:
-        self.on_change(key)
+        onroad_policy.notify_change(self.on_change, key, old, state)
       return done
     elif key == AUTO_HEIGHT:
       self.ride_height.set_enabled(state, path=self.ah_path)
@@ -744,7 +776,10 @@ class VehicleSettings:
       self.side_check.set_side_check(state, path=self.side_check_path)
     elif key == STOPPED_GATE:
       self.stopped_gate.set_stopped_lead_gate(state, path=self.stopped_gate_path)
-    self.on_change(key)
+    elif key == TINKLA_BUDDY:
+      from opendbc.car.tesla_ap1.preap.buddy_hud import set_tinkla_buddy
+      set_tinkla_buddy(state, path=self.file_dir / TINKLA_BUDDY)
+    onroad_policy.notify_change(self.on_change, key, old, state)
     return True
 
 

@@ -22,7 +22,18 @@ RESET_CONFIRM = "Reset every Tesla Tuning value to its Tesla starting value?"
 MINUS = "-"
 PLUS = "+"
 GROUP_TITLES = (("accel_braking", "Acceleration and Braking"), ("stop_start", "Stopping and Starting"), ("curves_preap", "Curves and Pre-AP"))
-LEGACY_TESLAS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS")
+# Moved to Driving Controls > Gas / Brake, right below Map Curve Speed, as a driver preference shown at every Tuning
+# Level. Same file store, default (10 %), bounds (0..20 %) and 1 % step; only where it is offered changed.
+MOVED_TO_GAS_BRAKE = ("CurveTargetSpeedIncrease",)
+
+
+def menu_rows(rows=None):
+  """The Tesla Tuning rows this page offers (every table row except the ones moved to Gas / Brake)."""
+  from opendbc.car.tesla_ap1 import tesla_tuning
+  return tuple(r for r in (tesla_tuning.ROWS if rows is None else rows) if r.key not in MOVED_TO_GAS_BRAKE)
+
+
+LEGACY_TESLAS = ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX", "TESLA_PREAP_MODELS")
 
 
 def _tt():
@@ -31,8 +42,8 @@ def _tt():
 
 
 def controls():
-  """Control ids of the page (keys of every row), for the menu's Tuning Level and registration."""
-  return tuple(_tt().KEYS)
+  """Control ids of the page (keys of every row it offers), for the menu's Tuning Level and registration."""
+  return tuple(r.key for r in menu_rows())
 
 
 def read_value(key: str) -> float:
@@ -76,8 +87,8 @@ def nudge(key: str, direction: int) -> float:
 
 
 def reset_table() -> dict[str, float]:
-  """Every row of the section back to its Tesla starting value."""
-  return {r.key: r.shipped for r in _tt().ROWS}
+  """Every row of the section back to its Tesla starting value (not the row moved to Gas / Brake)."""
+  return {r.key: r.shipped for r in menu_rows()}
 
 
 def current_car() -> str:
@@ -114,7 +125,7 @@ def create_tesla_tuning_layout(car_fn=None, editable=None):
       items = []
       for group, title in GROUP_TITLES:
         header = text_item(lambda title=title: tr(title), "")
-        group_rows = [r for r in tt.ROWS if r.group == group]
+        group_rows = [r for r in menu_rows(tt.ROWS) if r.group == group]
         header.set_visible(lambda rows=group_rows: any(car() in r.cars for r in rows))
         items.append(header)
         for row in group_rows:

@@ -1,7 +1,7 @@
 """mapd v2 glue: engine switch, mapd settings, and the validated mapdOut reader shared by the planner consumers.
 
-Engine: param MapdV2 (BOOL, default "1"). Off = mapd v1.12.0 exactly as before (memory params, mapd downloads). On =
-mapd v2.4.0 (pinned in mapd_v2_manifest.json, installed next to v1 as osm/mapd_v2): msgq interface (mapdOut / mapdIn /
+Engine: mapd v2 is the only engine (the former Use mapd v2 toggle, param MapdV2, is gone and its saved value is
+ignored; startup writes MapdV2 = 1). mapd v2.4.0 (pinned in mapd_v2_manifest.json, installed next to v1 as osm/mapd_v2): msgq interface (mapdOut / mapdIn /
 mapdExtendedOut), downloads by cell_fetch.py in a separate low-priority process so speed limits stay live.
 
 BogPilot only READS mapd v2. mapd's own speed limit, map curve and vision curve controls stay OFF in the settings we
@@ -10,7 +10,8 @@ lateral acceleration mapd uses for mapCurveSpeed is pinned to MAP_CURVE_LAT_A fo
 rescale mapCurveSpeed to its own learned cornering limit (CSCMapCurvature).
 
 Reader safety (anything else reads as "no data"): the message must be fresh (<= FRESH_S), valid, from a loaded tile,
-with a finite speed limit inside MIN/MAX_LIMIT_MS; mapCurveSpeed must be finite and inside MIN/MAX_CURVE_MS.
+backed by a fresh usable GPS fix on the same gpsLocation / gpsLocationExternal services mapd v2 reads (gps_fix.position_usable,
+<= GPS_FRESH_S), with a finite speed limit inside MIN/MAX_LIMIT_MS; mapCurveSpeed must be finite and inside MIN/MAX_CURVE_MS.
 """
 from __future__ import annotations
 
@@ -34,19 +35,15 @@ MAP_CURVE_LAT_A = 2.0                           # m/s^2, written to every person
 # value (curve_speed_planner.MAPD_TIME_OFFSET).
 MAP_CURVE_TIME_OFFSET = 10.0
 FRESH_S = 0.5                                   # mapdOut is published at 20 Hz
+GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
+GPS_FRESH_S = 3.0                               # matches gps_feed.STALE_S and consumer.read_gps_position
 MIN_LIMIT_MS, MAX_LIMIT_MS = 1.0, 45.0          # same bounds as the v1 reader (map_data.py)
 MIN_CURVE_MS, MAX_CURVE_MS = 4.0, 45.0          # mapd reports 0 for "no curve ahead"; below 4 m/s is not a road curve speed
 
 
 def engine_v2(store=None) -> bool:
-  """MapdV2 toggle; any read problem -> False (v1, the existing behaviour)."""
-  try:
-    if store is None:
-      from openpilot.common.bogpilot_store import ParamStore
-      store = ParamStore()
-    return bool(store.get_bool(ENGINE_PARAM))
-  except Exception:
-    return False
+  """Always True: mapd v2 is the only map engine. A saved MapdV2 = 0 from an older build is ignored."""
+  return True
 
 
 def settings_json() -> str:
@@ -135,14 +132,27 @@ def parse(msg) -> MapdV2Data:
     return NO_V2
 
 
+def gps_fix_usable(msg) -> bool:
+  """True iff a GpsLocationData message carries a usable fix for mapd v2 (same rule as gps_feed / no-GPS icon)."""
+  try:
+    from openpilot.system.bogpilot.gps_fix import position_usable
+    return position_usable(msg.hasFix, msg.latitude, msg.longitude, msg.horizontalAccuracy, getattr(msg, "source", None))
+  except Exception:
+    return False
+
+
 class MapdOutReader:
-  """Private, non-polling SubMaster on mapdOut, created on first use. update() once per planner tick."""
+  """Private, non-polling SubMaster on mapdOut + GPS services, created on first use. update() once per planner tick.
+
+  Fail-closed on GPS: mapd v2 reads gpsLocation / gpsLocationExternal directly and can snap to nearby streets when the
+  receiver has no fix or multi-kilometer accuracy. Drop mapdOut whenever no usable GPS fix arrived within GPS_FRESH_S."""
 
   def __init__(self, sm_factory=None, mono=time.monotonic):
     self._factory = sm_factory
     self._sm = None
     self._failed = False
     self._mono = mono
+    self._gps_ok_t = None
     self._last_t = None
     self._last = NO_V2
     self.data = NO_V2
@@ -154,7 +164,7 @@ class MapdOutReader:
           self._sm = self._factory()
         else:
           from openpilot.cereal import messaging
-          self._sm = messaging.SubMaster(["mapdOut"])
+          self._sm = messaging.SubMaster(["mapdOut", *GPS_SERVICES])
       except Exception:
         self._failed = True
     return self._sm
@@ -167,12 +177,29 @@ class MapdOutReader:
       return self.data
     try:
       sm.update(0)
-      if sm.updated["mapdOut"]:
+      any_gps_good = False
+      any_gps_bad = False
+      for svc in GPS_SERVICES:
+        if sm.updated.get(svc):
+          if sm.valid.get(svc) and gps_fix_usable(sm[svc]):
+            any_gps_good = True
+          else:
+            any_gps_bad = True
+      if any_gps_good:
+        self._gps_ok_t = now
+      elif any_gps_bad:
+        self._gps_ok_t = None
+
+      gps_fresh = self._gps_ok_t is not None and 0.0 <= now - self._gps_ok_t <= GPS_FRESH_S
+      if not gps_fresh:
+        self._last, self._last_t = NO_V2, None
+      elif sm.updated["mapdOut"]:
         if sm.valid["mapdOut"]:
           self._last, self._last_t = parse(sm["mapdOut"]), now
         else:
           self._last, self._last_t = NO_V2, None
     except Exception:
+      self._gps_ok_t = None
       self._last, self._last_t = NO_V2, None
     self.data = self._last if (self._last_t is not None and 0.0 <= now - self._last_t <= FRESH_S) else NO_V2
     return self.data

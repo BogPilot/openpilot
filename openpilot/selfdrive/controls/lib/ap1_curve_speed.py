@@ -21,8 +21,10 @@ invalid modelV2 or carState, short or non-finite model arrays, or a non-finite s
 release jerk; a state reset drops it at once) and publish bogpilotPlan.cscActive = False so the UI blanks.
 
 Map Curve Speed (CSCMapCurvature, mapd v2 only): mapd v2's mapCurveSpeed, rescaled from mapd's 2.0 m/s^2 to the one
-lateral limit (never up) and floored at CRUISING_SPEED, is a point of the same envelope as the vision nodes, so a curve
-only the map knows about brakes the same way (no vision gate). Only with a fresh mapdOut (<= 0.5 s). Toggle off (or
+lateral limit (never up), then raised by Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..20 %,
+shipped 10 %; applied after the lateral limit so that limit cannot undo it) and floored at CRUISING_SPEED, is a point of
+the same envelope as the vision nodes, so a curve only the map knows about brakes the same way (no vision gate). mapd's
+own value (its trigger distance) is not raised. Only with a fresh mapdOut (<= 0.5 s). Toggle off (or
 mapd v1): nothing is read.
 
 CurveDetector and RoadCurvatureFilter remain for the HUD (cscControllingSpeed, roadCurvature) only; the braking never
@@ -41,7 +43,8 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
 from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, ONSET_JERK, RELEASE_JERK,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
-                                                                  pedal_curve_floor, vision_curve_points)
+                                                                  curve_target_speed_scale, pedal_curve_floor,
+                                                                  vision_curve_points)
 from openpilot.selfdrive.controls.lib.bogpilot_csc import (CRUISING_SPEED, MINIMUM_LATERAL_ACCELERATION, CurveSpeedController,
                                                            CurveDetector, RoadCurvatureFilter, TrackingLead)
 from openpilot.selfdrive.controls.lib.csc_platform import csc_gate, csc_supported, is_preap
@@ -55,7 +58,6 @@ AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
 MAP_TOGGLE = "CSCMapCurvature"
-MAP_ENGINE = "MapdV2"
 
 
 def _service_ok(sm, name) -> bool:
@@ -122,6 +124,7 @@ class Ap1CurveSpeed:
     self._rising = False            # the rise limit is still catching up after the curve left the envelope
     self._dt_s = dt
     self.map_cap = 0.0            # Map Curve Speed point speed used this tick (m/s), 0 = none
+    self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed (map points only), read at start
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
 
@@ -132,7 +135,7 @@ class Ap1CurveSpeed:
 
   def _map_on(self) -> bool:
     try:
-      return bool(self.store.toggle_bool(MAP_TOGGLE)) and bool(self.store.get_bool(MAP_ENGINE))
+      return bool(self.store.toggle_bool(MAP_TOGGLE))   # mapd v2 is the only map engine (no Use mapd v2 toggle)
     except Exception:
       return False
 
@@ -147,7 +150,7 @@ class Ap1CurveSpeed:
       return 0.0
 
   def _map_point(self, allowed: bool, lat: float) -> tuple[float, float]:
-    """(rescaled map curve speed, mapd's own value); (0, 0) = none. Any problem = none."""
+    """(rescaled and raised map curve speed, mapd's own value); (0, 0) = none. Any problem = none."""
     if not allowed or not self._map_on():
       if self.planner is not None:
         self.planner.map_point.reset()   # Map Curve Speed off: no point is kept through a gap
@@ -155,7 +158,7 @@ class Ap1CurveSpeed:
     try:
       from openpilot.system.bogpilot.osm.mapd_v2 import map_curve_cap
       raw = self._map_curve_speed()
-      cap = map_curve_cap(raw, lat)
+      cap = map_curve_cap(raw, lat) * self.map_scale   # raised after the lateral limit, never before it
     except Exception:
       return 0.0, 0.0
     if not (cap > 0.0 and math.isfinite(cap)):

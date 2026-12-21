@@ -23,7 +23,7 @@ def files(tmp_path, monkeypatch):
 
 def test_no_modeld_in_any_cycle_or_choice():
   assert "modeld" not in sm.CHIP_CYCLE and "modeld" not in sm.VEHICLE_CYCLE
-  assert sm.CHIP_CYCLE == ("cpu", "gpu") and sm.VEHICLE_CYCLE == ("vehicle", "cpu", "gpu")
+  assert sm.CHIP_CYCLE == ("cpu", "gpu") and sm.VEHICLE_CYCLE == ("vehicle", "cpu", "gpu", "outdoor", "cabin")
   assert "SidebarChipSlot" not in bt.FILE_CHOICES
   assert "modeld" not in bt.FILE_CHOICES["SidebarVehicleSlot"][1]
   for name in ("ModeldLoad", "modeld_load_level", "modeld_load_reading", "read_chip_file", "write_chip_file", "chip_file_value",

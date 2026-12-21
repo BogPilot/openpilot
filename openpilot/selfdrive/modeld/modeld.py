@@ -312,6 +312,7 @@ def main(demo=False):
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
                   "carControl", "controlsState", "lateralDelay"])
+  jetlink_adapter.share_submaster(sm)
 
   publish_state = PublishState()
   params = Params()
