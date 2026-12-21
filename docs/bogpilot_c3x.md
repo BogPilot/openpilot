@@ -41,7 +41,7 @@ installer.bogpilot.app/bogpilot-tesla
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
-- Tesla **Model S / X AP2 / AP2.5** (`TESLA_AP2_MODELS`, `TESLA_AP2_MODELX`): beta on `bogpilot-tesla-alpha` only, detected automatically at startup. Steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car (see `docs/bogpilot_ap2_port_plan.md`)
+- Tesla **Model S / X AP2 / AP2.5** (`TESLA_AP2_MODELS`, `TESLA_AP2_MODELX`): beta, detected automatically at startup. Steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car (see `docs/bogpilot_ap2_port_plan.md`)
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
   alternate panda firmware from this guide
 
@@ -71,7 +71,7 @@ select Model S or Model X by itself. Detection therefore works like this:
    frames (0x399 / 0x2B9 / 0x488 on bus 2), such as a Pre-AP car, runs as dashcam only with the alert
    "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto". A saved Pre-AP choice is unchanged.
 
-Model X AP2 / AP2.5 is a beta platform on `bogpilot-tesla-alpha` only (`TESLA_AP2_MODELX`). It is detected as AP2 only when the second panda's powertrain traffic is present. With only one panda, its bus-0 frames are the same as an AP1 Model X, so it is detected as an AP1 Model X, which uses the same steering. openpilot longitudinal on AP2 needs the powertrain bus and a second panda. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
+Model X AP2 / AP2.5 is a beta platform (`TESLA_AP2_MODELX`). It is detected as AP2 only when the second panda's powertrain traffic is present. With only one panda, its bus-0 frames are the same as an AP1 Model X, so it is detected as an AP1 Model X, which uses the same steering. openpilot longitudinal on AP2 needs the powertrain bus and a second panda. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
 
 If the device is on a bench **without** a car / harness, or CAN is incomplete,
 **"no car detected" / MOCK is expected** for this codepath. Vehicle Controls
