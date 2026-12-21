@@ -3,6 +3,7 @@
 
 #include "opendbc/safety/declarations.h"
 #include "opendbc/safety/modes/tesla_ap1.h"
+#include "opendbc/safety/modes/tesla_ap2_pt.h"
 #include "opendbc/safety/modes/tesla_preap.h"
 #include "opendbc/safety/modes/tesla_preap_radar.h"
 
@@ -333,9 +334,11 @@ static safety_config tesla_stock_init(uint16_t param) {
   return ret;
 }
 
-// Platform dispatch: AP1 (flag 8), Pre-AP (flag 32, never together with AP1), otherwise the stock Model 3 / Y code above, unchanged.
+// Platform dispatch: AP2 powertrain panda (flag 8 and 512), AP1 (flag 8), Pre-AP (flag 32, never together with AP1), otherwise the stock Model 3 / Y code above, unchanged.
 static void tesla_rx_hook(const CANPacket_t *msg) {
-  if (safety_setup.tesla_ap1) {
+  if (safety_setup.tesla_ap2_pt) {
+    tesla_ap2_pt_rx_hook(msg);
+  } else if (safety_setup.tesla_ap1) {
     tesla_ap1_rx_hook(msg);
   } else if (safety_setup.tesla_preap) {
     tesla_preap_rx_hook(msg);
@@ -357,7 +360,9 @@ static void tesla_rx_all_hook(const CANPacket_t *msg) {
 
 static bool tesla_tx_hook(const CANPacket_t *msg) {
   bool tx;
-  if (safety_setup.tesla_ap1) {
+  if (safety_setup.tesla_ap2_pt) {
+    tx = tesla_ap2_pt_tx_hook(msg);
+  } else if (safety_setup.tesla_ap1) {
     tx = tesla_ap1_tx_hook(msg);
   } else if (safety_setup.tesla_preap) {
     tx = tesla_preap_tx_hook(msg);
@@ -369,7 +374,9 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
 
 static bool tesla_fwd_hook(int bus_num, int addr) {
   bool block_msg;
-  if (safety_setup.tesla_ap1) {
+  if (safety_setup.tesla_ap2_pt) {
+    block_msg = tesla_ap2_pt_fwd_hook(bus_num, addr);
+  } else if (safety_setup.tesla_ap1) {
     block_msg = tesla_ap1_fwd_hook(bus_num, addr);
   } else if (safety_setup.tesla_preap) {
     block_msg = true;  // Pre-AP: no harness relay, nothing is forwarded (also disable_forwarding)
@@ -383,7 +390,10 @@ static safety_config tesla_init(uint16_t param) {
   safety_config ret;
   safety_setup.tesla_ap1 = GET_FLAG(param, TESLA_FLAG_AP1);
   safety_setup.tesla_preap = !safety_setup.tesla_ap1 && GET_FLAG(param, TESLA_FLAG_PREAP);
-  if (safety_setup.tesla_ap1) {
+  safety_setup.tesla_ap2_pt = safety_setup.tesla_ap1 && GET_FLAG(param, TESLA_FLAG_AP2_POWERTRAIN);
+  if (safety_setup.tesla_ap2_pt) {
+    ret = tesla_ap2_pt_init_config(param);
+  } else if (safety_setup.tesla_ap1) {
     ret = tesla_ap1_init_config(param);
   } else if (safety_setup.tesla_preap) {
     ret = tesla_preap_init_config(param);

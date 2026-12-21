@@ -16,15 +16,13 @@ LAG_INITIAL_OFFSET = 0.2
 STOCK_STOP_ACCEL = -2.0
 STOCK_STOPPING_RATE = 1.0
 
-# AP2 / AP2.5 are not platforms on BogPilot 1.0 yet, so they are named by their platform name strings.
-AP2_S, AP2_X = "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"
 CARS = (("AP1 Model S", CAR.TESLA_AP1_MODELS), ("AP1 Model X", CAR.TESLA_AP1_MODELX),
-        ("AP2 Model S", AP2_S), ("AP2 Model X", AP2_X), ("Pre-AP Model S", CAR.TESLA_PREAP_MODELS))
+        ("AP2 Model S", CAR.TESLA_AP2_MODELS), ("AP2 Model X", CAR.TESLA_AP2_MODELX), ("Pre-AP Model S", CAR.TESLA_PREAP_MODELS))
 STEER_DELAY = {CAR.TESLA_AP1_MODELS: AP1_S_STEER_ACTUATOR_DELAY, CAR.TESLA_AP1_MODELX: AP1_X_STEER_ACTUATOR_DELAY,
-               AP2_S: AP1_S_STEER_ACTUATOR_DELAY, AP2_X: AP1_X_STEER_ACTUATOR_DELAY,
+               CAR.TESLA_AP2_MODELS: AP1_S_STEER_ACTUATOR_DELAY, CAR.TESLA_AP2_MODELX: AP1_X_STEER_ACTUATOR_DELAY,
                CAR.TESLA_PREAP_MODELS: PREAP_STEER_ACTUATOR_DELAY}
 LONG_DELAY = {CAR.TESLA_AP1_MODELS: AP1_LONG_ACTUATOR_DELAY, CAR.TESLA_AP1_MODELX: AP1_LONG_ACTUATOR_DELAY,
-              AP2_S: AP1_LONG_ACTUATOR_DELAY, AP2_X: AP1_LONG_ACTUATOR_DELAY,
+              CAR.TESLA_AP2_MODELS: AP1_LONG_ACTUATOR_DELAY, CAR.TESLA_AP2_MODELX: AP1_LONG_ACTUATOR_DELAY,
               CAR.TESLA_PREAP_MODELS: PREAP_LONG_ACTUATOR_DELAY}
 PROFILE_NAMES = {"AccelerationProfile": ("Standard", "Eco", "Sport", "Sport+"), "DecelerationProfile": ("Standard", "Eco", "Eco+")}
 
@@ -44,7 +42,7 @@ def _registry_default(key):
 def _profile_value(key, car):
   """What the car really starts on: the legacy Tesla profile value when it sets one (the same for the AP1 and AP2 / AP2.5 Model S
   and Model X and the Pre-AP Model S), else the registry default."""
-  if key == "DecelerationProfile" or car in (CAR.TESLA_AP1_MODELS, AP2_S):
+  if key == "DecelerationProfile" or car in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP2_MODELS):
     from openpilot.common.bogpilot_ap1_profile import AP1_PARAM_PROFILE
     if key in AP1_PARAM_PROFILE:
       return int(float(AP1_PARAM_PROFILE[key]))

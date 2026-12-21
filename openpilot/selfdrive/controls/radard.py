@@ -40,7 +40,8 @@ V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
 
-# AP1 Model S and Pre-AP Model S, and the AP1 Model X with openpilot longitudinal (docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md):
+# AP1 Model S and Pre-AP Model S, and the AP1 Model X with openpilot longitudinal (docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md).
+# The AP2 / AP2.5 Model S and Model X follow their AP1 twins (same Bosch radar path):
 # a camera-only lead (no radar track matched) farther than
 # VISION_ONLY_FAR_M needs a model prob of VISION_ONLY_FAR_PROB, unless ego is closing on it at VISION_ONLY_CLOSING_MS or more.
 VISION_ONLY_FAR_M = 50.
@@ -57,15 +58,21 @@ def vision_only_lead_blocked(v_ego: float, lead_msg: capnp._DynamicStructReader,
   return (v_ego - lead_msg.v[0]) < VISION_ONLY_CLOSING_MS
 
 
+# Cars whose lead filters run with or without openpilot longitudinal (S) and only with it (X). AP2 / AP2.5 follow their AP1 twin.
+_LEAD_FILTER_S = ("TESLA_AP1_MODELS", "TESLA_AP2_MODELS")
+_LEAD_FILTER_X = ("TESLA_AP1_MODELX", "TESLA_AP2_MODELX")
+
+
 def vision_only_gate_platform(car_fingerprint, op_long: bool = False) -> bool:
   """The camera-only lead gate runs on the AP1 Model S and the Pre-AP Model S, and on the AP1 Model X only while
-  openpilot longitudinal is on (Disable openpilot Longitudinal Control off). With stock cruise the X keeps the stock lead selection."""
+  openpilot longitudinal is on (Disable openpilot Longitudinal Control off). With stock cruise the X keeps the stock lead selection.
+  The AP2 / AP2.5 Model S follows the AP1 Model S and the AP2 / AP2.5 Model X follows the AP1 Model X."""
   fp = str(car_fingerprint)
-  return fp == "TESLA_AP1_MODELS" or is_preap(car_fingerprint) or (fp == "TESLA_AP1_MODELX" and bool(op_long))
+  return fp in _LEAD_FILTER_S or is_preap(car_fingerprint) or (fp in _LEAD_FILTER_X and bool(op_long))
 
 
-# BogPilot radar lead lock (AP1 Model S, the AP1 Model X with openpilot longitudinal, and the Pre-AP Model S with the Bosch radar
-# retrofit and openpilot longitudinal).
+# BogPilot radar lead lock (AP1 Model S, the AP1 Model X with openpilot longitudinal, the AP2 / AP2.5 Model S and Model X with
+# openpilot longitudinal, and the Pre-AP Model S with the Bosch radar retrofit and openpilot longitudinal).
 # Stock match_vision_to_track drops a radar match when the camera's speed and the radar's speed differ by 10 m/s or more
 # and the radar track is slower than 3 m/s (6.7 mph). That is meant for stationary clutter. But when the car ahead we are
 # already locked on slows to a stop, the camera often still reads it as moving at 30+ mph, so stock throws away the radar's
@@ -97,14 +104,15 @@ def lead_lock_track(lead: capnp._DynamicStructReader, tracks: dict, lock_id: int
 
 def ap1_lead_filter_platform(car_fingerprint, op_long: bool = False) -> bool:
   """The AP1 radar lead one-frame glitch filter (lead_filter.py) runs on the AP1 Model S, and on the AP1 Model X only
-  while openpilot longitudinal is on. Every other car (and the X with stock cruise) keeps the stock leads."""
+  while openpilot longitudinal is on. The AP2 / AP2.5 Model S and Model X follow their AP1 twin (same Bosch radar).
+  Every other car (and the X with stock cruise) keeps the stock leads."""
   fp = str(car_fingerprint)
-  return fp == "TESLA_AP1_MODELS" or (fp == "TESLA_AP1_MODELX" and bool(op_long))
+  return fp in _LEAD_FILTER_S or (fp in _LEAD_FILTER_X and bool(op_long))
 
 
 def radar_lead_lock_enabled(fingerprint, op_long: bool, path: str = LEAD_LOCK_PATH, preap_radar: bool = False) -> bool:
-  """AP1 Model S, and the AP1 Model X with openpilot longitudinal; the Pre-AP Model S only with openpilot longitudinal and the
-  Bosch radar retrofit on (preap_radar). On unless the file holds "0". Read once at start."""
+  """AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal; the Pre-AP Model S only with openpilot longitudinal
+  and the Bosch radar retrofit on (preap_radar). On unless the file holds "0". Read once at start."""
   if not (ap1_lead_filter_platform(fingerprint, op_long) or fusion_rules_platform(fingerprint, op_long, preap_radar)) or not op_long:
     return False
   try:

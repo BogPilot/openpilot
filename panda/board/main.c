@@ -16,7 +16,11 @@
 
 #include "board/drivers/can_common.h"
 
-#include "board/drivers/fdcan.h"
+#ifdef STM32H7
+  #include "board/drivers/fdcan.h"
+#else
+  #include "board/drivers/bxcan.h"
+#endif
 
 #include "board/sys/power_saving.h"
 
@@ -354,8 +358,13 @@ int main(void) {
   }
   fault_cookie = 0U;
   // cleared so the next boot shows only its own reset
+#ifdef STM32H7
   print("RSR 0x"); puth(RCC->RSR); print("\n");
   RCC->RSR |= RCC_RSR_RMVF;
+#else
+  print("CSR 0x"); puth(RCC->CSR); print("\n");
+  RCC->CSR |= RCC_CSR_RMVF;
+#endif
 
   print("**** INTERRUPTS ON ****\n");
   enable_interrupts();

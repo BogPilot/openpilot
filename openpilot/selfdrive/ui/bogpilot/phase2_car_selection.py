@@ -1,15 +1,18 @@
 """BogPilot > Vehicle Settings > Car Selection.
 
 Manual selection writes CarModel / ForceFingerprint so a bench or bring-up can
-pick Tesla AP1 Model S or Tesla AP1 Model X when automatic detection returned
+pick a Tesla AP1 or AP2 Model S or Model X when automatic detection returned
 None (unmatched CAN / no signature). Auto (default) clears the override.
 
 SAFETY: the saved model is applied ONLY when detection returned None. A
-positively detected different car always wins — ForceFingerprint must never
-replace a recognised identity. Do not invent FW_VERSIONS rows.
+positively detected car ALWAYS wins — ForceFingerprint never replaces a
+recognised identity. AP2 Model S (via bus-0 markers or second panda) and
+2-panda AP2 Model X auto-detect after AP1 and Pre-AP; Car Selection is strictly
+the fallback when nothing is detected.
+Do not invent FW_VERSIONS rows.
 
-Model X is lateral only (stock cruise) and unverified on a car. A saved Model X
-is used only when automatic detection returns no car.
+AP1 Model X is lateral only (stock cruise) and unverified on a car. A saved
+AP1 Model X is used only when automatic detection returns no car.
 """
 from __future__ import annotations
 
@@ -18,6 +21,8 @@ MAKE_KEY, MODEL_KEY, MODEL_NAME_KEY, FORCE_KEY = "CarMake", "CarModel", "CarMode
 AUTO = "auto"
 AP1_S = "ap1_s"
 AP1_X = "ap1_x"
+AP2_S = "ap2_s"
+AP2_X = "ap2_x"
 PREAP_S = "preap_s"
 
 AP1_S_PLATFORM = "TESLA_AP1_MODELS"
@@ -28,24 +33,39 @@ AP1_X_PLATFORM = "TESLA_AP1_MODELX"
 AP1_X_MAKE = "Tesla"
 AP1_X_DOC = "Tesla Model X (Autopilot 1) 2016"
 
+AP2_S_PLATFORM = "TESLA_AP2_MODELS"
+AP2_S_MAKE = "Tesla"
+AP2_S_DOC = "Tesla Model S (Autopilot 2 / 2.5) 2016-19"
+
+AP2_X_PLATFORM = "TESLA_AP2_MODELX"
+AP2_X_MAKE = "Tesla"
+AP2_X_DOC = "Tesla Model X (Autopilot 2 / 2.5) 2016-19"
+
 PREAP_S_PLATFORM = "TESLA_PREAP_MODELS"
 PREAP_S_MAKE = "Tesla"
 PREAP_S_DOC = "Tesla Model S (Pre-Autopilot) 2012-14"
 
 # UI labels: Auto first (default), then Model S, then Model X.
-CHOICE_ORDER = (AUTO, AP1_S, AP1_X, PREAP_S)
+CHOICE_ORDER = (AUTO, AP1_S, AP1_X, AP2_S, AP2_X, PREAP_S)
 CHOICE_LABELS = {
   AUTO: "Auto",
   AP1_S: "Tesla AP1 Model S",
   AP1_X: "Tesla AP1 Model X",
+  AP2_S: "Tesla AP2 Model S",
+  AP2_X: "Tesla AP2 Model X",
   PREAP_S: "Tesla Pre-AP Model S",
 }
 CHOICE_DESCRIPTIONS = {
   AUTO: "Automatic detection (chassis + Mobileye when present). Default. Clears any saved CarModel / ForceFingerprint. Takes effect the next time the car starts.",
   AP1_S: "Use Tesla AP1 Model S (TESLA_AP1_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected different car always wins. With no Autopilot camera on the bus (a Pre-AP car) it runs as dashcam only. Takes effect the next time the car starts.",
   AP1_X: "Use Tesla AP1 Model X (TESLA_AP1_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected different car always wins. Same defaults as the AP1 Model S: openpilot longitudinal control unless Disable openpilot Longitudinal Control is on; then it is lateral only, with stock cruise. With no Autopilot camera on the bus (a Pre-AP car) it runs as dashcam only. Takes effect the next time the car starts.",
+  AP2_S: "Use Tesla AP2 and AP2.5 Model S (TESLA_AP2_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Steering always; openpilot longitudinal only with a second panda on the powertrain bus. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
+  AP2_X: "Use Tesla AP2 and AP2.5 Model X (TESLA_AP2_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Auto-detected with a second panda on the powertrain bus; with one panda, bus-0 frames identical to AP1 Model X detect as AP1 Model X. Steering always; openpilot longitudinal only with a second panda. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
   PREAP_S: "Use Tesla Pre-Autopilot Model S (TESLA_PREAP_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. Steering needs the Pre-AP panda safety mode in the installed panda firmware; longitudinal needs a calibrated Comma Pedal. Takes effect the next time the car starts.",
 }
+
+
+AP2_TWINS = {AP2_S_PLATFORM: AP1_S_PLATFORM, AP2_X_PLATFORM: AP1_X_PLATFORM}
 
 
 def _text(value) -> str:
@@ -77,7 +97,7 @@ def selected_fingerprint(params, detected: str | None, platforms=None) -> tuple[
     return detected, False
   if detected is None:
     return saved, True
-  # detected is a real identity (same or different): detection wins
+  # detected is a real identity (same or different): positive detection always wins
   return detected, False
 
 
@@ -90,6 +110,10 @@ def current_choice(params) -> str:
     return AP1_S
   if saved == AP1_X_PLATFORM:
     return AP1_X
+  if saved == AP2_S_PLATFORM:
+    return AP2_S
+  if saved == AP2_X_PLATFORM:
+    return AP2_X
   if saved == PREAP_S_PLATFORM:
     return PREAP_S
   # Unknown / other saved model: surface as Auto for this AP1 picker, but
@@ -99,7 +123,8 @@ def current_choice(params) -> str:
 
 def choice_label(params) -> str:
   choice = current_choice(params)
-  platforms = {AP1_S: AP1_S_PLATFORM, AP1_X: AP1_X_PLATFORM, PREAP_S: PREAP_S_PLATFORM}
+  platforms = {AP1_S: AP1_S_PLATFORM, AP1_X: AP1_X_PLATFORM, AP2_S: AP2_S_PLATFORM, AP2_X: AP2_X_PLATFORM,
+               PREAP_S: PREAP_S_PLATFORM}
   platform = platforms.get(choice)
   if platform is not None and _text(params.get(MODEL_KEY)) == platform:
     force = bool(params.get_bool(FORCE_KEY))
@@ -109,7 +134,7 @@ def choice_label(params) -> str:
 
 
 def available_choices():
-  """Writable choices: Auto, AP1 Model S, AP1 Model X and Pre-AP Model S."""
+  """Writable choices: Auto, AP1 and AP2 Model S and X, and Pre-AP Model S."""
   return CHOICE_ORDER
 
 
@@ -141,6 +166,22 @@ def apply_choice(params, choice: str, *, offroad: bool) -> bool:
     params.put(MODEL_NAME_KEY, AP1_X_DOC, block=True)
     params.put_bool(FORCE_KEY, True, block=True)
     return True
+  if choice == AP2_S:
+    if not valid_platform(AP2_S_PLATFORM):
+      return False
+    params.put(MAKE_KEY, AP2_S_MAKE, block=True)
+    params.put(MODEL_KEY, AP2_S_PLATFORM, block=True)
+    params.put(MODEL_NAME_KEY, AP2_S_DOC, block=True)
+    params.put_bool(FORCE_KEY, True, block=True)
+    return True
+  if choice == AP2_X:
+    if not valid_platform(AP2_X_PLATFORM):
+      return False
+    params.put(MAKE_KEY, AP2_X_MAKE, block=True)
+    params.put(MODEL_KEY, AP2_X_PLATFORM, block=True)
+    params.put(MODEL_NAME_KEY, AP2_X_DOC, block=True)
+    params.put_bool(FORCE_KEY, True, block=True)
+    return True
   if choice == PREAP_S:
     if not valid_platform(PREAP_S_PLATFORM):
       return False
@@ -170,7 +211,7 @@ def clear_selection(params) -> None:
 
 
 def create_car_selection_layout(params=None):
-  """Lazy UI factory: Auto, Tesla AP1 Model S, and Tesla AP1 Model X."""
+  """Lazy UI factory: Auto, Tesla AP1 and AP2 Model S and Model X, and Pre-AP Model S."""
   from openpilot.common.params import Params
   from openpilot.selfdrive.ui.bogpilot import onroad_policy
   from openpilot.system.ui.lib.application import gui_app
@@ -191,7 +232,7 @@ def create_car_selection_layout(params=None):
       self._select = button_item(
         lambda: tr("Car Selection"),
         lambda: tr("SELECT"),
-        lambda: tr("Choose Auto (default), Tesla AP1 Model S, or Tesla AP1 Model X when detection fails. Takes effect the next time the car starts."),
+        lambda: tr("Choose Auto (default), or a Tesla AP1 or AP2 Model S or Model X when detection fails. Takes effect the next time the car starts."),
         callback=self._open_picker,
         enabled=editable,
       )

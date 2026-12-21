@@ -8,10 +8,13 @@ from opendbc.car.tesla_ap1.values import CANBUS, CAR, TeslaPlatform
 # Names map here. Fingerprint dicts do not: a chassis signature still returns
 # ap1_s from classify_ap1_chassis. Model X recognition is detect_ap1_candidate
 # in car_helpers, not classify_tesla_platform.
+# AP2 names map to ap2; a fingerprint dict never does (AP2 is selected by CarModel, not detected).
 # CAR.TESLA_MODELS_RAVEN is intentionally absent. Raven is not ap2.
 _PRODUCTION = {
   CAR.TESLA_AP1_MODELS: TeslaPlatform.ap1_s,
   CAR.TESLA_AP1_MODELX: TeslaPlatform.ap1_x,
+  CAR.TESLA_AP2_MODELS: TeslaPlatform.ap2,
+  CAR.TESLA_AP2_MODELX: TeslaPlatform.ap2,
 }
 
 _FIXTURE_ONLY = (TeslaPlatform.preap, TeslaPlatform.ap1_x)

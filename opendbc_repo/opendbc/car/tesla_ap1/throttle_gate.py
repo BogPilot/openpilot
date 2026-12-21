@@ -38,7 +38,7 @@ AP1_X_FINGERPRINT = "TESLA_AP1_MODELX"
 
 def ap1_throttle_gate_for(fingerprint, op_long: bool = False):
   fp = str(fingerprint)
-  if fp == AP1_FINGERPRINT or (fp == AP1_X_FINGERPRINT and bool(op_long)):
+  if fp == AP1_FINGERPRINT or (fp in (AP1_X_FINGERPRINT, "TESLA_AP2_MODELS", "TESLA_AP2_MODELX") and bool(op_long)):
     return Ap1ThrottleCap()
   return None
 

@@ -17,7 +17,7 @@ from openpilot.selfdrive.car.ui_events import DistanceButtonReader
 from openpilot.common.swaglog import cloudlog, ForwardingHandler
 
 from opendbc.car import DT_CTRL, structs
-from opendbc.car.tesla_ap1.phase3_stalk_controls import apply_experimental_toggle, twist_follow_on, experimental_supported, PendingExperimental
+from opendbc.car.tesla_ap1.phase3_stalk_controls import apply_experimental_toggle, twist_follow_on, experimental_supported, PendingExperimental, stalk_follow_car
 from opendbc.car.can_definitions import CanData, CanRecvCallable, CanSendCallable
 from opendbc.car.carlog import carlog
 from opendbc.car.fw_versions import ObdCallback
@@ -255,10 +255,10 @@ class Car:
       warm_engage_helpers(self.CI.CS.op_long_offset, self.CI.CS.op_long_tap_from_zero)
     self.ap1_stalk_traffic = None
     self.traffic_mode_hold = TrafficModeHold()
-    # AP1 Model S, Pre-AP, and AP1 Model X with openpilot longitudinal (same stalk signals as the S, unverified on a real X).
+    # AP1 and AP2 Model S, Pre-AP, and AP1 or AP2 Model X with openpilot longitudinal (same stalk signals as the S, unverified on
+    # a real X and on AP2).
     # card only turns the stalk twist into the Traffic Mode flag; selfdrived owns LongitudinalPersonality (no Params writes here).
-    if self.CP.brand == "tesla_ap1" and (self.CP.carFingerprint in ("TESLA_AP1_MODELS", "TESLA_PREAP_MODELS") or
-                                         (self.CP.carFingerprint == "TESLA_AP1_MODELX" and self.CP.openpilotLongitudinalControl)):
+    if self.CP.brand == "tesla_ap1" and (self.CP.carFingerprint == "TESLA_PREAP_MODELS" or stalk_follow_car(self.CP)):
       from openpilot.selfdrive.controls.lib.phase3_following import Ap1StalkTraffic, personality_adopted
       if personality_adopted():
         self.ap1_stalk_traffic = Ap1StalkTraffic()

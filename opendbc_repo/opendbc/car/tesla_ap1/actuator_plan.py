@@ -255,7 +255,7 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
                         epas_error=None, eac_fault=False, hands_on_level=0,
                         eac_status=None, soft_start=False, driver_yield=False, gas_pressed=False,
                         steer_tick=None, standby=False, steer_session=None, lat_session=None, epas_yield=False,
-                        tmp_fault_probe=False, v_ego_raw=None, angle_session_start=False):
+                        tmp_fault_probe=False, v_ego_raw=None, angle_session_start=False, powertrain_das=False):
   """Same steering branches CarController.update had before this function existed.
 
   Disengaged lateral: no steering frame. Sending type-NONE 0x488 while
@@ -280,6 +280,10 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
   steer_tick (AP1, steer_counter.Ap1SteerCounterSync) replaces the frame % 2
   cadence and (frame // 2) % 16 counter so 0x488 follows the stock DAS phase
   and counter. None keeps the old cadence and counter.
+
+  powertrain_das (AP2 and AP2.5 with the second panda) plans DAS_control on the
+  powertrain bus ONLY (the stock chassis copy is all zeros on AP2, so none is sent).
+  Steering and every other branch is unchanged by it.
   """
 
   lkas_enabled = lat_active and not hands_on_fault
@@ -350,7 +354,10 @@ def build_actuator_plan(frame, lat_active, hands_on_fault, openpilot_longitudina
     while len(das_counters) > 0:
       longitudinal.append(LongCommand(acc_state, target_speed, min_accel, max_accel, das_counters.popleft()))
     if longitudinal:
-      if chassis_das_only:
+      if powertrain_das:
+        # AP2 / AP2.5: the stock chassis copy is all zeros, so only the powertrain frame is sent
+        longitudinal_addrs = (DAS_CONTROL_POWERTRAIN,)
+      elif chassis_das_only:
         longitudinal_addrs = (DAS_CONTROL_CHASSIS,)
       else:
         longitudinal_addrs = (DAS_CONTROL_CHASSIS, DAS_CONTROL_POWERTRAIN)

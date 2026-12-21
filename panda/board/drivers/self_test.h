@@ -1,6 +1,20 @@
 #ifndef BOARD_DRIVERS_SELF_TEST_H
 #define BOARD_DRIVERS_SELF_TEST_H
 
+#ifdef STM32F4
+// BogPilot: the black panda (STM32F4) has none of the H7 self-test hardware (ECC monitors, boot RAM test,
+// self_test.s). The self-test entry points do nothing there; the F4 keeps its own register and interrupt checks.
+#ifdef ALLOW_DEBUG
+void self_test_inject(uint8_t test) {
+  (void)test;
+}
+#endif
+void self_test_init(void) {
+}
+void self_test_tick(void) {
+}
+#else
+
 #include "board/crc.h"
 
 // UM2331 CPU_SM_0, RAM_SM_0/7/8, FLASH_SM_0/7/9
@@ -379,5 +393,7 @@ void self_test_tick(void) {
     fault_occurred_value(FAULT_DMA, dma_err);
   }
 }
+
+#endif  // STM32F4
 
 #endif  // BOARD_DRIVERS_SELF_TEST_H

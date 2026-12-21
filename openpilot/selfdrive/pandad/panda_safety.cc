@@ -23,7 +23,9 @@ void PandaSafety::updateMultiplexingMode() {
   // Initialize to ELM327 without OBD multiplexing for initial fingerprinting
   if (!initialized_) {
     prev_obd_multiplexing_ = false;
-    panda_->set_safety_model(cereal::CarParams::SafetyModel::ELM327, 1U);
+    for (Panda *panda : pandas_) {
+      panda->set_safety_model(cereal::CarParams::SafetyModel::ELM327, 1U);
+    }
     initialized_ = true;
   }
 
@@ -31,7 +33,9 @@ void PandaSafety::updateMultiplexingMode() {
   bool obd_multiplexing_requested = params_.getBool("ObdMultiplexingEnabled");
   if (obd_multiplexing_requested != prev_obd_multiplexing_) {
     const uint16_t safety_param = obd_multiplexing_requested ? 0U : 1U;
-    panda_->set_safety_model(cereal::CarParams::SafetyModel::ELM327, safety_param);
+    for (Panda *panda : pandas_) {
+      panda->set_safety_model(cereal::CarParams::SafetyModel::ELM327, safety_param);
+    }
     prev_obd_multiplexing_ = obd_multiplexing_requested;
     params_.putBool("ObdMultiplexingChanged", true);
   }
@@ -61,10 +65,23 @@ void PandaSafety::setSafetyMode(const std::string &params_string) {
   auto safety_configs = car_params.getSafetyConfigs();
   uint16_t alternative_experience = car_params.getAlternativeExperience();
 
-  cereal::CarParams::SafetyModel safety_model = safety_configs[0].getSafetyModel();
-  uint16_t safety_param = safety_configs[0].getSafetyParam();
+  if (safety_configs.size() > pandas_.size()) {
+    LOGW("CarParams has %u safety configs but %lu panda(s) are in use, the extra configs are not applied",
+         safety_configs.size(), pandas_.size());
+  }
 
-  LOGW("setting safety model: %d, param: %d, alternative experience: %d", (int)safety_model, safety_param, alternative_experience);
-  panda_->set_alternative_experience(alternative_experience);
-  panda_->set_safety_model(safety_model, safety_param);
+  // Internal panda first. A panda with no config of its own is never left in a live mode.
+  for (size_t i = 0; i < pandas_.size(); i++) {
+    if (i < safety_configs.size()) {
+      cereal::CarParams::SafetyModel safety_model = safety_configs[i].getSafetyModel();
+      uint16_t safety_param = safety_configs[i].getSafetyParam();
+
+      LOGW("setting safety model for panda %lu: %d, param: %d, alternative experience: %d", i, (int)safety_model, safety_param, alternative_experience);
+      pandas_[i]->set_alternative_experience(alternative_experience);
+      pandas_[i]->set_safety_model(safety_model, safety_param);
+    } else {
+      LOGW("panda %lu has no safety config, setting NO_OUTPUT", i);
+      pandas_[i]->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+    }
+  }
 }

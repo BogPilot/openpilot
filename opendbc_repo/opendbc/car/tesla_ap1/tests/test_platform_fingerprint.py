@@ -23,9 +23,15 @@ def test_empty_and_garbage_are_unmatched():
     assert long_control_allowed(classify_tesla_platform(fingerprint)) is False
 
 
-# 0.9.7 AP2 / Raven platforms are not in this port (upstream 0.11 tesla is Model 3/Y).
-# Their names, and the upstream Tesla names, must never classify as an early platform.
-_NOT_AP1 = ("TESLA_AP2_MODELS", "TESLA_MODELS_RAVEN", "TESLA_MODEL_3", "TESLA_MODEL_Y")
+# Raven is not in this port (upstream 0.11 tesla is Model 3/Y). Its name, and the
+# upstream Tesla names, must never classify as an early platform.
+_NOT_AP1 = ("TESLA_MODELS_RAVEN", "TESLA_MODEL_3", "TESLA_MODEL_Y")
+
+
+def test_ap2_names_map_to_ap2():
+  assert classify_tesla_platform("TESLA_AP2_MODELS") == TeslaPlatform.ap2
+  assert classify_tesla_platform(CAR.TESLA_AP2_MODELX) == TeslaPlatform.ap2
+  assert long_control_allowed(TeslaPlatform.ap2) is False
 
 
 def test_other_tesla_names_are_unmatched():

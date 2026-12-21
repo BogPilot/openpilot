@@ -63,6 +63,31 @@ def test_marker_needs_matching_length_and_bus_zero():
   assert detect_ap1_candidate(other_bus) == S
 
 
+# AP2 Model S marker addresses seen on host bus 2 (the Autopilot computer's own frames) in a real AP2 Model S drive log,
+# with the lengths seen there. Addresses and lengths only.
+AP2_S_BUS2_LOG_MARKERS = {
+  0x259: 8, 0x260: 1, 0x36C: 8, 0x38A: 8, 0x3CB: 8, 0x3F2: 6, 0x3F9: 8, 0x3FA: 8, 0x3FC: 8, 0x419: 8,
+  0x425: 8, 0x429: 8, 0x439: 8, 0x449: 8, 0x459: 8, 0x469: 8, 0x479: 8, 0x499: 8, 0x549: 8,
+}
+
+
+def test_markers_on_the_autopilot_side_bus_count():
+  fp = {0: dict(CHASSIS), 2: {**MOBILEYE, **AP2_S_BUS2_LOG_MARKERS}}
+  assert len(ap2_s_evidence(fp)) == len(AP2_S_BUS2_LOG_MARKERS)
+  assert looks_like_ap2_s(fp)
+  assert detect_ap1_candidate(fp) is None
+
+
+def test_markers_split_across_bus_0_and_bus_2_add_up():
+  markers = list(AP2_S_ONLY.items())
+  half = AP2_S_MIN_MARKERS - 1
+  fp = {0: {**CHASSIS, **dict(markers[:half])}, 2: {**MOBILEYE, **dict(markers[half:half * 2])}}
+  assert looks_like_ap2_s(fp)
+  assert detect_ap1_candidate(fp) is None
+  one_each = {0: {**CHASSIS, **dict(markers[:1])}, 2: {**MOBILEYE, **dict(markers[1:2])}}
+  assert not looks_like_ap2_s(one_each)
+
+
 def test_garbage_inputs():
   for bad in (None, [], "foo", 1, {0: "nope"}, {0: {True: 8}}, {"0": dict(AP2_S_ONLY)}):
     assert ap2_s_evidence(bad) == frozenset()

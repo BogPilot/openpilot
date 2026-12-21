@@ -54,7 +54,7 @@ from pathlib import Path
 AP1_CAR_MODEL = "TESLA_AP1_MODELS"
 AP1_X_CAR_MODEL = "TESLA_AP1_MODELX"
 # Cars that get the AP1 profile: the AP1 Model S and the AP1 Model X, with the same values.
-AP1_PROFILE_CAR_MODELS = frozenset({AP1_CAR_MODEL, AP1_X_CAR_MODEL})
+AP1_PROFILE_CAR_MODELS = frozenset({AP1_CAR_MODEL, AP1_X_CAR_MODEL, "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"})
 
 BOGPILOT_DIR = Path(os.getenv("BOGPILOT_PARAMS_DIR", "/data/params_bogpilot"))
 MARKER_NAME = "AP1DefaultsApplied"
@@ -565,7 +565,7 @@ def apply_legacy_slc_defaults_once(params=None, bogpilot_dir: Path | None = None
 #   The same Deceleration Profile Eco+ goes to every legacy Tesla, Pre-AP included (the forced one-time write further down
 #   moves a device that already stored another choice).
 # The marker records what was written and what was kept, for audit and for a manual undo.
-LEGACY_TESLA_PLATFORMS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_PREAP_MODELS"})
+LEGACY_TESLA_PLATFORMS = frozenset({"TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX", "TESLA_PREAP_MODELS"})
 LEGACY_TESLA_LONG_MARKER_NAME = "LegacyTeslaLongDefaultsApplied1"
 _ACK_PROFILES, _ACK_PERSONALITIES, _ACK_HUMAN_FOLLOWING = (
   "Phase3LongAccelProfilesEnabled", "Phase3PersonalitiesEnabled", "Phase3HumanFollowingEnabled")

@@ -1,9 +1,7 @@
 """AP2 / AP2.5 Model S and Model X parity with AP1: radar lead-fusion rules (radar priority, stopped lead gate), the Speed Limit
 Controller page and standstill tap-speed rows, the Model X steering actuator delay, Human-Like Lane Changes default, the
 hardwared stale-thermal policy, the AP1 alert-volume defaults, the tuning help starting values, and the xLong log field.
-A one-panda AP2 car (no openpilot longitudinal) stays gated wherever openpilot longitudinal is required.
-
-BogPilot 1.0: AP2 / AP2.5 are not platforms in this tree yet, so the AP2 cars are named by their platform name strings."""
+A one-panda AP2 car (no openpilot longitudinal) stays gated wherever openpilot longitudinal is required."""
 from types import SimpleNamespace as NS
 
 import pytest
@@ -57,11 +55,7 @@ def test_ap2_model_x_steer_delay_matches_ap1_model_x():
   from opendbc.car.tesla_ap1.interface import CarInterface as CI
   from opendbc.car.tesla_ap1.values import CAR
 
-  # AP2 / AP2.5 are not platforms on BogPilot 1.0 yet: check the interface source names the AP2 / AP2.5 Model X for 0.15 s.
-  import inspect
-  src = inspect.getsource(CI._get_params)
-  assert 'str(CAR.TESLA_AP1_MODELX), "TESLA_AP2_MODELX"' in src
-  want = {"TESLA_AP1_MODELS": 0.25, "TESLA_AP1_MODELX": 0.15, "TESLA_PREAP_MODELS": 0.1}
+  want = {"TESLA_AP1_MODELS": 0.25, "TESLA_AP1_MODELX": 0.15, S2: 0.25, X2: 0.15, "TESLA_PREAP_MODELS": 0.1}
   for name, delay in want.items():
     assert CI.get_non_essential_params(getattr(CAR, name)).steerActuatorDelay == pytest.approx(delay), name
 
@@ -137,12 +131,11 @@ def test_start_values_for_ap2_match_the_car():
   from opendbc.car.tesla_ap1.values import CAR
   from openpilot.selfdrive.ui.bogpilot import tesla_start_values as tsv
 
-  for fp, name, steer, ap1 in ((S2, "AP2 Model S", 0.25, "TESLA_AP1_MODELS"), (X2, "AP2 Model X", 0.15, "TESLA_AP1_MODELX")):
-    # AP2 / AP2.5 are not platforms on BogPilot 1.0 yet: the longitudinal delay is the AP1 one.
-    car = CI.get_non_essential_params(ap1)
+  for fp, name, steer in ((S2, "AP2 Model S", 0.25), (X2, "AP2 Model X", 0.15)):
+    car = CI.get_non_essential_params(fp)
     assert tsv.start_text("SteerDelay", fp) == f"Starting value on this car ({name}): {round(steer + 0.2, 2):.2f} s."
     assert f"{car.longitudinalActuatorDelay:.2f} s" in tsv.start_text("LongitudinalActuatorDelay", fp)
-    assert "15.0" in tsv.start_text("SteerRatio", fp)
+    assert f"{getattr(CAR, fp).config.specs.steerRatio:.1f}" in tsv.start_text("SteerRatio", fp)
     assert tsv.start_text("SteerRatio", fp) == f"Starting value on this car ({name}): 15.0."
     assert "Sport" in tsv.start_text("AccelerationProfile", fp)
     assert "Eco+" in tsv.start_text("DecelerationProfile", fp)

@@ -21,6 +21,7 @@ X_LONG = "AP1XOpenpilotLong"
 SIDE_CHECK = "AP1LeadSideCheck"
 STOPPED_GATE = "AP1StoppedLeadGate"
 AP1_X = "TESLA_AP1_MODELX"
+AP2_CARS = ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX")
 AUTO_HEIGHT = "AutoHeight"                 # was LowerOnPark; the saved LowerOnPark / LowerOnParkHeight values carry over
 AUTO_HEIGHT_PARK = "AutoHeightPark"
 AUTO_HEIGHT_DRIVE = "AutoHeightDrive"
@@ -214,6 +215,11 @@ def supported(cp):
           and not getattr(cp, "dashcamOnly", True))
 
 
+def is_ap2_car(cp):
+  """AP2 / AP2.5 Model S or Model X picked in Car Selection (never a dashcam-only or unknown car)."""
+  return cp is not None and str(cp.carFingerprint) in AP2_CARS and not getattr(cp, "dashcamOnly", True)
+
+
 def is_x(cp):
   """Strictly detected AP1 Model X (never a dashcam-only or unknown car)."""
   return cp is not None and str(cp.carFingerprint) == AP1_X and not getattr(cp, "dashcamOnly", True)
@@ -261,18 +267,19 @@ class VehicleSettings:
 
   def visible(self, key):
     cp = self.cp()
+    ap2 = is_ap2_car(cp)
     if key in (TRIM, TRIM_DETECTED):
-      return supported(cp) or is_x(cp)  # AP1 Model S, AP1 Model X and Pre-AP
+      return supported(cp) or is_x(cp) or ap2  # AP1 S/X, AP2 S/X and Pre-AP
     if key == X_LONG:
       # Never shown: on the AP1 Model X, Disable openpilot Longitudinal Control is the single longitudinal row, as on the Model S.
       return False
-    if key == LONG and is_x(cp):
-      # AP1 Model X: the same Disable row as the Model S, so drivers can pick stock TACC with openpilot steering.
+    if key == LONG and (is_x(cp) or ap2):
+      # AP1 Model X and AP2 S/X: the same Disable row as the Model S, so drivers can pick stock TACC with openpilot steering.
       return not getattr(cp, "alphaLongitudinalAvailable", False)
     if key == AUTO_HEIGHT:
-      # AP1 Model S and Model X with air suspension (0x398, written by car state), and only when this build's panda allows the
-      # 0x308 request. Pre-AP and unknown cars never see it.
-      ap1_car = is_x(cp) or (supported(cp) and not is_preap(cp))
+      # AP1 and AP2 / AP2.5 Model S and Model X with air suspension (0x398, written by car state), and only when this build's
+      # panda allows the 0x308 request. Pre-AP and unknown cars never see it.
+      ap1_car = is_x(cp) or ap2 or (supported(cp) and not is_preap(cp))
       return (ap1_car and self.ride_height.PANDA_TX_SUPPORTED
               and self.ride_height.air_suspension_detected(path=self.air_detected_path))
     if key == AUTO_HEIGHT_PARK:
@@ -281,13 +288,13 @@ class VehicleSettings:
       # Also needs this build's panda to have the Drive-at-standstill rule.
       return self.visible(AUTO_HEIGHT) and self.read(AUTO_HEIGHT) and self.ride_height.PANDA_DRIVE_TX_SUPPORTED
     if key in (SIDE_CHECK, STOPPED_GATE):
-      # AP1 Model S and AP1 Model X, both with openpilot longitudinal. Never Pre-AP.
+      # AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal. Never Pre-AP.
       op_long = bool(getattr(cp, "openpilotLongitudinalControl", False))
-      return op_long and (is_x(cp) or (supported(cp) and not is_preap(cp)))
-    if key == REGEN and is_x(cp):
-      return bool(cp.openpilotLongitudinalControl)   # AP1 Model X: with openpilot longitudinal, as on the Model S
-    if key == CLUSTER and is_x(cp):
-      return True                      # AP1 Model X: the same cluster frames as the Model S, long on or off
+      return op_long and (is_x(cp) or ap2 or (supported(cp) and not is_preap(cp)))
+    if key == REGEN and (is_x(cp) or ap2):
+      return bool(cp.openpilotLongitudinalControl)   # AP1 Model X and AP2 S/X: with openpilot longitudinal, as on the Model S
+    if key == CLUSTER and (is_x(cp) or ap2):
+      return True                      # AP1 Model X and AP2 S/X: the same cluster frames as the Model S, long on or off
     if not supported(cp):
       return False
     if key == LONG:
@@ -357,7 +364,7 @@ class VehicleSettings:
   # ---- Auto Height heights (opendbc tesla_ap1/ride_height.py), read at each shift into Park / from Park into Drive ----
   def _very_low(self):
     """Very Low is offered only on a detected (or selected) AP1 Model X, and only once the panda allows it."""
-    return self.ride_height.very_low_offered(is_x(self.cp()))
+    return self.ride_height.very_low_offered(is_x(self.cp()) or (is_ap2_car(self.cp()) and str(self.cp().carFingerprint) == 'TESLA_AP2_MODELX'))
 
   def park_description(self):
     return AUTO_HEIGHT_PARK_DESCRIPTION_X if self._very_low() else AUTO_HEIGHT_PARK_DESCRIPTION
@@ -366,7 +373,7 @@ class VehicleSettings:
     return AUTO_HEIGHT_DRIVE_DESCRIPTION_X if self._very_low() else AUTO_HEIGHT_DRIVE_DESCRIPTION
 
   def park_height(self):
-    return self.ride_height.shown_height(self.ride_height.height(path=self.park_height_path), is_x(self.cp()))
+    return self.ride_height.shown_height(self.ride_height.height(path=self.park_height_path), is_x(self.cp()) or (is_ap2_car(self.cp()) and str(self.cp().carFingerprint) == 'TESLA_AP2_MODELX'))
 
   def park_height_text(self):
     return self.ride_height.HEIGHT_LABELS[self.park_height()]
@@ -377,7 +384,7 @@ class VehicleSettings:
     when refused."""
     if not self.enabled(AUTO_HEIGHT_PARK):
       return None
-    return self._step_height(self.ride_height.park_choices(is_x(self.cp())), self.park_height(), self.ride_height.set_height,
+    return self._step_height(self.ride_height.park_choices(is_x(self.cp()) or (is_ap2_car(self.cp()) and str(self.cp().carFingerprint) == 'TESLA_AP2_MODELX')), self.park_height(), self.ride_height.set_height,
                              self.park_height_path, AUTO_HEIGHT_PARK)
 
   def drive_height(self):
@@ -416,7 +423,7 @@ class VehicleSettings:
 
   def trim_fingerprint(self):
     cp = self.cp()
-    return str(cp.carFingerprint) if (supported(cp) or is_x(cp)) else ""
+    return str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
 
   def detection(self):
     return self._trims().read_detected(path=self.detected_path())
@@ -733,10 +740,12 @@ class VehicleSettings:
       stored = ""
     if key == CLUSTER:
       cp = self.cp()
-      return self.toggles.enable_ic_integration(AP1 if supported(cp) else (AP1_X if is_x(cp) else ""), stored=stored)
+      fp = str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
+      return self.toggles.enable_ic_integration(fp, stored=stored)
     if key == REGEN:
       cp = self.cp()
-      return self.regen.regen_comfort_brake_enabled(AP1 if supported(cp) else (AP1_X if is_x(cp) else ""), stored=stored)
+      fp = str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
+      return self.regen.regen_comfort_brake_enabled(fp, stored=stored)
     raise KeyError(key)
 
   def write(self, key, state):

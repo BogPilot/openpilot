@@ -97,8 +97,16 @@ def test_platform_selection_is_ap1_model_s_and_preap_model_s_and_model_x_with_op
   assert not vision_only_gate_platform("TESLA_AP1_MODELX")               # stock cruise: stock lead selection
   assert not vision_only_gate_platform("TESLA_AP1_MODELX", False)
   assert vision_only_gate_platform("TESLA_AP1_MODELX", True)             # X openpilot long
-  for other in ("TESLA_AP2_MODELS", "TESLA_MODEL_3", "TOYOTA_COROLLA", "MOCK", "", None):
+  for other in ("TESLA_MODEL_3", "TOYOTA_COROLLA", "MOCK", "", None):
     assert not vision_only_gate_platform(other) and not vision_only_gate_platform(other, True)
+
+
+def test_platform_selection_ap2_follows_ap1_twin():
+  for op_long in (False, True):
+    assert vision_only_gate_platform("TESLA_AP2_MODELS", op_long)      # AP2 Model S = AP1 Model S
+  assert not vision_only_gate_platform("TESLA_AP2_MODELX")              # AP2 Model X = AP1 Model X: only with openpilot long
+  assert not vision_only_gate_platform("TESLA_AP2_MODELX", False)
+  assert vision_only_gate_platform("TESLA_AP2_MODELX", True)
 
 
 def preap_gated(**kw):

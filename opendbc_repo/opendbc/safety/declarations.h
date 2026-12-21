@@ -375,6 +375,9 @@ typedef struct {
   bool tesla_ap1_angle_active;
   uint32_t tesla_ap1_angle_active_ts;
   bool tesla_ap1_gas_onset_open;
+  bool tesla_ap2_pt_stock_aeb;
+  uint32_t tesla_ap2_pt_last_long_tx_ts;
+  bool tesla_ap2_pt_long_tx_seen;
   uint32_t tesla_ap1_gas_onset_ts;
   uint32_t tesla_ap1_cluster_tx_ts[TESLA_AP1_CLUSTER_LEN];
   bool tesla_ap1_cluster_tx_seen[TESLA_AP1_CLUSTER_LEN];
@@ -457,6 +460,8 @@ typedef struct {
   bool tesla_ap1_ride_height;
   bool tesla_ap1_ride_height_drive;
   bool tesla_ap1_ride_height_very_low;
+  bool tesla_ap2_pt;
+  bool tesla_ap2_pt_longitudinal;
   bool tesla_preap;
   bool tesla_preap_pedal;
   bool tesla_preap_radar_emulation;
