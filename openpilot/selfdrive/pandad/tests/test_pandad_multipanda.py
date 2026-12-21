@@ -116,6 +116,7 @@ def test_flash_only_touches_the_internal_panda(fake, monkeypatch):
     def recover(self): pass
 
   monkeypatch.setattr(pandad, "PandaDFU", FakeDFU)
+  monkeypatch.setattr(pandad, "require_c3_flasher", lambda: None)
   pandad.flash_panda()
   assert fake.flashed == [INTERNAL]
   assert EXTERNAL not in fake.opened

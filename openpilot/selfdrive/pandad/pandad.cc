@@ -62,6 +62,10 @@ Panda *connect(std::string serial, uint32_t bus_offset = 0) {
   }
 
   // A black panda is never the main panda: the internal comma 3 panda owns buses 0-3, ignition, fan and IR
+  if (bus_offset == 0 && panda->hw_type == cereal::PandaState::PandaType::BLACK_PANDA) {
+    LOGE("panda %s is a black panda, which is only used as the second panda, not using it", serial.c_str());
+    return nullptr;
+  }
   if (bus_offset == 0 && !panda->is_internal()) {
     LOGE("panda %s is not the internal panda, not using it as main panda", serial.c_str());
     return nullptr;

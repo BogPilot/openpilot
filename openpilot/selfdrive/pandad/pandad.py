@@ -227,7 +227,7 @@ def panda_state(wait_s: float = 1.0, alert_after_s: float | None = None, on_slow
       record_panda_firmware("Not found")
       return MISSING
     with Panda(serial, cli=False) as p:
-      last_hw_type = p.hw_type
+      last_hw_type = getattr(p, "hw_type", None)
       record_panda_firmware(panda_firmware_text(p.get_version(), bootstub=bool(p.bootstub), up_to_date=bool(p.bootstub) or p.up_to_date()))
       if p.bootstub:
         cloudlog.warning(f"panda stuck in bootstub, version {p.get_version()}")
