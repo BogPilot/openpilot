@@ -75,7 +75,9 @@ def test_f4_flash_writes_only_app_sectors_in_small_steps():
   erased = [v for r, v in h.writes if r == 0xb2]
   assert erased == [1, 2, 3, 4]          # 16+16+16+64 KB covers 80,000 bytes; sector 0 (bootstub) never erased
   assert 0 not in erased
-  assert set(h.bulk) == {0x10} and sum(h.bulk) == len(code)
+  # openpilot 1.0 fills the rest of the erased app sectors (FLASH_SM_6), so the write covers those sectors
+  erased_size = sum(F4Config.sector_sizes[1:5])
+  assert set(h.bulk) == {0x10} and sum(h.bulk) == erased_size and erased_size >= len(code)
 
 
 def test_h7_flash_is_unchanged():

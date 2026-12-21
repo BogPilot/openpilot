@@ -121,7 +121,7 @@ static safety_config tesla_ap2_pt_init_config(uint16_t param) {
     {0x2bf, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_control
   };
 
-  static RxCheck tesla_ap2_pt_rx_checks[] = {
+  static const RxCheck tesla_ap2_pt_rx_checks[] = {
     {.msg = {{0x2bf, 2, 8, 25U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // DAS_control
     {.msg = {{0x106, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, // DI_torque1
     {.msg = {{0x116, 0, 6, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}}, // DI_torque2
