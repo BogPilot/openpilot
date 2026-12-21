@@ -24,6 +24,8 @@ import numpy as np
 
 MPH_TO_MS = 0.44704
 STOCK_MIN_SPEED = 20 * MPH_TO_MS
+# Fresh-install / unset default (MinimumLaneChangeSpeed registry default). The floor stays STOCK_MIN_SPEED.
+DEFAULT_MIN_SPEED = 35 * MPH_TO_MS
 
 # Adoption markers — report these to INT/sysUtilities for reset clearing.
 LANE_CHANGE_ACK = "Phase3LaneChangeEnabled"
@@ -161,8 +163,8 @@ def read_settings(store, CP=None) -> LaneChangeSettings:
 
   if lane_change_adopted(store):
     enabled = boolean("LaneChanges", True, True)
-    minimum = number("MinimumLaneChangeSpeed", STOCK_MIN_SPEED / speed_unit, 0, 150 if metric else 99, STOCK_MIN_SPEED / speed_unit) * speed_unit
-    delay = number("LaneChangeTime", 1.0, 0, 5, 0)
+    minimum = number("MinimumLaneChangeSpeed", DEFAULT_MIN_SPEED / speed_unit, 0, 150 if metric else 99, STOCK_MIN_SPEED / speed_unit) * speed_unit
+    delay = number("LaneChangeTime", 1.5, 0, 5, 0)
     width = number("LaneDetectionWidth", 0.0, 0, 5 if metric else 15, 0) * width_unit
     nudgeless = enabled and not invalid_number and boolean("NudgelessLaneChange", False)
     one_per_signal = enabled and boolean("OneLaneChange", True)

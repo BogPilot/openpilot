@@ -189,6 +189,14 @@ def before_defaults(params, *, file_root: Path | None = None,
       apply_fresh(params)
     except Exception as exc:
       result.errors.append(f"fresh-defaults: {type(exc).__name__}")
+  # Lane Change Delay 1.5 s and Minimum Lane Change Speed 35 mph for keys still unset, before manager_init writes
+  # the compiled defaults. Saved values are never changed.
+  apply_lane = getattr(fresh, "apply_unset_lane_change_defaults", None)
+  if apply_lane is not None:
+    try:
+      apply_lane(params)
+    except Exception as exc:
+      result.errors.append(f"lane-change-defaults: {type(exc).__name__}")
   return result
 
 
