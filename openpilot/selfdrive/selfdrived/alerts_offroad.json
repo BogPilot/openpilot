@@ -17,6 +17,10 @@
     "text": "Connecting to panda...",
     "severity": 0
   },
+  "Offroad_SecondPandaFirmware": {
+    "text": "Second panda not used: %1. Speed control stays with the car's own cruise control.",
+    "severity": 0
+  },
   "Offroad_ConnectivityNeeded": {
     "text": "Connect to internet to check for updates. openpilot won't automatically start until it connects to internet to check for updates.",
     "severity": 1
