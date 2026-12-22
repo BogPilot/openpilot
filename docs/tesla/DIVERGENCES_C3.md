@@ -57,6 +57,26 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/selfdrive/controls/lib/comfort_regen.py`: "Comment wording".
 - `openpilot/selfdrive/controls/lib/csc_platform.py`: "Comment wording".
 - `openpilot/selfdrive/controls/radard.py`: "Comment wording".
+- `docs/c3x_settings_backup.md`: "Comment wording".
+- `docs/c3x_startup_smoke.md`: "Comment wording".
+- `docs/port_c3x_s4_raylib.md`: "Comment wording".
+- `docs/port_c3x_s8_cluster.md`: "Comment wording".
+- `docs/rc_startup_gate.md`: "Comment wording".
+- `opendbc_repo/opendbc/safety/tests/test_tesla_ap1_epas_rate_req.py`: "Comment wording".
+- `openpilot/common/bogpilot_models/source.py`: "Comment wording".
+- `openpilot/selfdrive/selfdrived/tests/test_ap1_stalk_experimental_pending.py`: "Comment wording".
+- `openpilot/system/bogpilot/osm/resume.py`: "Comment wording".
+- `openpilot/system/bogpilot/osm/tests/test_resume.py`: "Comment wording".
+- `openpilot/system/bogpilot/tests/test_drive_tracking_final_save.py`: "Comment wording".
+- `openpilot/system/bogpilot/tests/test_preap_hwfail_key_stays_file_backed.py`: "Comment wording".
+- `openpilot/system/bogpilot/tests/test_toggle_reset.py`: "Comment wording".
+- `openpilot/tools/bogpilot/rc_controls_gate.py`: "Comment wording".
+- `openpilot/tools/bogpilot/rc_startup_gate.py`: "Comment wording".
+- `openpilot/tools/bogpilot/startup_smoke.py`: "Comment wording".
+- `panda/BUILD_IDENTITY.md`: "Comment wording".
+- `tools/bogpilot/RC_FIRMWARE_GATE.md`: "Comment wording".
+- `tools/bogpilot/rc_recorder_gate.py`: "Comment wording".
+- `tools/bogpilot/settings_row_dump.py`: "Comment wording".
 - `tools/bogpilot/BOGPILOT_MODEL_SELECTOR.md` — model selector doc title simplified (no process wording).
 - `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_nopedal_detection.py`: "Pre-AP no-pedal auto-detect on by default".
 - `tools/bogpilot/c3_divergence_report.py`: "Branch scaffolding".
@@ -1174,6 +1194,13 @@ The other files listed above (`ipc_pyx.so`, `visionipc_pyx.so`, `bridge`, the ac
   selector runtime, written for openpilot 0.11.2." Only the docstring changed; the code is unchanged.
 - `launch_env.sh`: the NVMe comment says the mount follows the stock fstab line. Only the comment changed.
 - Model X and log upload wording: comments in `opendbc_repo/opendbc/car/tesla_ap1/carcontroller.py`, `opendbc_repo/opendbc/car/tesla_ap1/interface.py`, `opendbc_repo/opendbc/car/tesla_ap1/regen_aware.py`, `openpilot/selfdrive/controls/lib/comfort_regen.py`, `openpilot/selfdrive/controls/lib/csc_platform.py`, `openpilot/selfdrive/controls/radard.py` and text in `docs/bogpilot_c3x.md` and `docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md` now say the AP1 Model X has openpilot longitudinal on unless Disable openpilot Longitudinal Control is on, that there are few Model X logs so far and the Model X values stay provisional, and that the AP1 Model S is the most tested car. Only comments and docs text changed; the code is unchanged.
+
+- Development environment wording: docs, comments, docstrings, skip reasons and tool messages in
+  `docs/c3x_settings_backup.md`, `docs/c3x_startup_smoke.md`, `docs/port_c3x_s4_raylib.md`, `docs/port_c3x_s8_cluster.md`, `docs/rc_startup_gate.md`, `opendbc_repo/opendbc/safety/tests/test_tesla_ap1_epas_rate_req.py`, `openpilot/common/bogpilot_models/source.py`, `openpilot/selfdrive/selfdrived/tests/test_ap1_stalk_experimental_pending.py`, `openpilot/system/bogpilot/osm/resume.py`, `openpilot/system/bogpilot/osm/tests/test_resume.py`, `openpilot/system/bogpilot/tests/test_drive_tracking_final_save.py`, `openpilot/system/bogpilot/tests/test_preap_hwfail_key_stays_file_backed.py`, `openpilot/system/bogpilot/tests/test_toggle_reset.py`, `openpilot/tools/bogpilot/rc_controls_gate.py`, `openpilot/tools/bogpilot/rc_startup_gate.py`, `openpilot/tools/bogpilot/startup_smoke.py`, `panda/BUILD_IDENTITY.md`, `tools/bogpilot/RC_FIRMWARE_GATE.md`, `tools/bogpilot/rc_recorder_gate.py`, `tools/bogpilot/settings_row_dump.py`
+  and in other docs, comments and tests now describe only what the code does, without references to development
+  machines, storage locations, build environments or internal patch names. The Device Controls fallback text shown when
+  `runtime_hooks` is off reads "This preference is not shown as working until the runtime hooks are in place." Only
+  comments, docstrings, docs text and message strings changed; behavior, defaults and safety limits are unchanged.
 
 ## BogPilot Log Upload on the comma 3
 - Platforms: comma 3.
