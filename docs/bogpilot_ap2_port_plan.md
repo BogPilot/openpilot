@@ -27,7 +27,7 @@ Stock openpilot v0.11.2 has no AP2 or AP2.5 Model S/X platform. Its Tesla suppor
 3. **Steering and speed ship together; speed is gated.** openpilot longitudinal turns on only when the fingerprint shows the second panda's powertrain traffic (ap2_gate.py: 0x106 0x116 0x1f8 0x256 on bus 4 and 0x2bf on bus 6), which gives a second safety config, and Disable openpilot Longitudinal Control is off. Otherwise the car is steering only on its own cruise control.
 4. **Steer delay 0.25 s and the AP1 panda rate table**, as the AP1 Model S. Vehicle values are Tinkla's (steer ratio 15.0, wheelbase 2.959 m S and 2.964 m X); paramsd learns each car's own steer ratio.
 5. **Powertrain-panda safety:** SAFETY_TESLA param bit 512 (FLAG_TESLA_AP2_POWERTRAIN) together with AP1 (8) selects modes/tesla_ap2_pt.h: DAS_control 0x2bf on its bus 0 only, AP1 accel limits, AEB rule and no-reverse rule (both accel limits negative is blocked), gas, brake and cruise read from 0x106 0x116 0x1f8 0x256, every other frame blocked. Bits 128 and 256 are the Pre-AP radar bits and never select this mode. The AP1 chassis behaviour is unchanged. The second panda gets safety param 9 | 512 = 521 (chassis-only flags such as standstill and Auto Height stay on the chassis panda config only). Tests in safety/tests/test_tesla_ap2_pt.py.
-6. **Multi-panda pandad:** pandad drives the internal panda on SPI and at most one external panda on USB. The external panda owns host buses 4-7 (its buses 0-3), gets safety_configs[1], and is set to no output without a config. Only the internal panda is ever checked or flashed. With one panda nothing changes.
+6. **Multi-panda pandad:** pandad drives the internal panda on SPI and at most one external panda on USB. The external panda owns host buses 4-7 (its buses 0-3), gets safety_configs[1], and is set to no output without a config. The internal panda is checked and flashed as usual. A second panda on USB (a black panda or an external comma panda) is flashed automatically only when it already has a development bootloader and the ignition is known to be off, and only its app area is written. Its bootloader is never replaced and DFU is never used. With one panda nothing changes.
 
 **Radar:** AP2 and AP2.5 use the AP1 Bosch radar path unchanged: the same radar DBC on bus 1, the same track messages (0x310-0x36E) and TeslaRadarSguInfo checks, and the same handling of a missing or faulted radar. This comes from Tinkla's code only (it treats the AP2 Model S radar like AP1). It is not verified on an AP2 or AP2.5 car log, and whether AP2.5 sends the same radar messages is unconfirmed. The AP1 lead filters (radar lead glitch filter, radar lead lock, lead side check and camera-only far lead gate) also run on AP2 and AP2.5, following the AP1 twin.
 
@@ -48,8 +48,8 @@ Still unverified on a real car:
 
 - An AP2 or AP2.5 Model S or Model X (2016.5-2019).
 - Steering: the harness at the Autopilot computer, as for AP1, so the panda sits between the Autopilot computer and the chassis bus (0x488).
-- Speed: a second harness on the powertrain bus and a second panda on USB, seen as host buses 4-6 (0x2bf). Without it the car is steering only on its own cruise.
-- The second panda needs firmware with the AP2 powertrain mode. The prebuilt debug-signed firmware in this tree has it; there is no release-signed build and the second panda is never flashed by pandad.
+- Speed: a second harness on the powertrain bus and a second panda on USB, seen as host buses 4-6 (0x2bf). Without it the car is steering only on its own cruise. Both AP2 harness types work: Tinkla's AP2 harness and dual-CAN HW2 harness boxes.
+- The second panda needs firmware with the AP2 powertrain mode. The prebuilt debug-signed firmware in this tree has it. pandad writes this build's panda firmware to the second panda's app area automatically, only while the car is off and only when the second panda already has a development bootloader. Its bootloader is never replaced and DFU is never used. If the second panda cannot be used, an alert says so and the car keeps its own cruise control.
 - A short drive log (steering only is enough) to confirm the radar tracks and the cluster frames.
 
 ## Still unknown (nothing here is car-verified)
@@ -59,7 +59,7 @@ Still unverified on a real car:
 - Whether the AP2 radar, and above all the AP2.5 radar, sends the AP1 radar messages on bus 1 as Tinkla's code assumes.
 - AP2 steer-fault thresholds, and whether the drive unit accepts our own-counter 0x2bf frames and what accState it needs while engaged (needs an engaged drive).
 - Whether the AP2 computer sends the exact cluster frames (0x399 / 0x389 / 0x239) and GTW map/GPS/ambient frames the AP1 dash takeover, blind spot, IC lanes, speed limit, and outside-temp features read (all are registered with frequency 0 so missing frames never trip canValid).
-- The pandad USB transport has been compiled and its bus mapping unit-tested, but never run against a second panda.
+- Earlier status: the pandad USB transport had been compiled and its bus mapping unit-tested, but not yet run against a second panda. Since then, second-panda support (detection, the powertrain safety mode and the gated app-area update above) is in the tree, still without confirmation from a real AP2 or AP2.5 car.
 
 ## After AP2
 

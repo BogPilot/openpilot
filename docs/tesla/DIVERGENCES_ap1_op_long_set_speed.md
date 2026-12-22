@@ -130,7 +130,13 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
 - Credits: Tinkla/BogGyver (vEgo latch).
 
 ### AP1 and Pre-AP: stalk set-speed tips (moving: first tap is travel speed ±1 / next or previous 5; stopped: deep 5 mph, shallow ±1)
-- Driver rule (2026-12): while moving, the first engaged tap, up or down, leaves SLC and sets the current travel speed in
+- Update: while moving, the first engaged UP tap now leaves SLC and steps up from the active cruise target
+  speed (the set / SLC target): light +1, deep +5 display units (km/h in metric). The new set is never below what the
+  travel-speed rule gave (travel +1 / the next 5 above travel). For example, following a 32 mph lead with a 40 mph SLC
+  target, a light up tap gives 41 and a deep up tap gives 45. A zero set keeps the travel-speed rule. Stalk DOWN is
+  unchanged and still latches the travel speed -1 (light) or the previous multiple of 5 below it (deep). Later taps keep
+  the standard steps. Tests: `test_stalk_up_exits_slc_from_target_speed.py`.
+- Earlier driver rule (2026-12, UP changed later as above): while moving, the first engaged tap, up or down, leaves SLC and sets the current travel speed in
   a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the engage latch) moved in the tap's direction:
   light +1 / -1; deep to the next multiple of 5 above (up) or the previous multiple of 5 below (down), as stock openpilot
   and Tesla TACC (50 to 54 up -> 55, 50 down -> 45, 52 down -> 50; km/h multiples of 5 in metric) (`slc_raise.first_tap_set_ms`), whatever controls the set (SLC, CSC, a lead, Experimental,

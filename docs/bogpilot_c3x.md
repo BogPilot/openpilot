@@ -6,14 +6,18 @@ been tested. You are responsible for local laws and for staying attentive behind
 
 This page is the install and onboarding guide for the **openpilot 0.11.2 /
 AGNOS 19.9** BogPilot comma 3X line. `bogpilot-tesla` is the repository's default
-branch, and the release is tagged `bogpilot-tesla-c3x-0.11.2`.
+branch and the supported release.
 
 ## Install the correct branch
 
-| What you want | Branch | Approx tip (Nov 2026) | AGNOS | openpilot base |
-|---|---|---|---|---|
-| **BogPilot comma 3X (this guide)** | **`bogpilot-tesla`** | see branch head | **19.9** | **0.11.2** |
-| BogPilot for comma 3 (Model S AP1) | `bogpilot-tesla-0.9.7` | see branch head | 10.1 | FrogPilot 0.9.7 |
+| What you want | Branch | Device | AGNOS | openpilot base | Install URL |
+|---|---|---|---|---|---|
+| **BogPilot release (supported)** | **`bogpilot-tesla`** | comma 3X, comma 4 | **19.9** | **0.11.2** | `installer.bogpilot.app/bogpilot-tesla` |
+| Testing branch, new fixes land here first | `bogpilot-tesla-alpha` | comma 3X, comma 4 | 19.9 | 0.11.2 | `installer.bogpilot.app/bogpilot-tesla-alpha` |
+| comma connect features | `bogpilot-tesla-connect` | comma 3X, comma 4 | 19.9 | 0.11.2 | `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` |
+| BogPilot 1.0 testing (very early alpha, almost no road time) | `bogpilot-1.0-testing` | comma 3X, comma 4 | 20.8 | 1.0 | `installer.bogpilot.app/bp1.0-test` |
+| BogPilot for comma 3 (beta, with AP2 / AP2.5 and Tinkla Buddy) | `bogpilot-tesla-c3` | comma 3 | 18.4 userspace | 0.11.2 | `installer.bogpilot.app/bogpilot-tesla-c3` |
+| BogPilot for comma 3 (legacy 0.9.7, Model S AP1) | `bogpilot-tesla-0.9.7` | comma 3 | 10.1 | FrogPilot 0.9.7 | `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` |
 
 - Public tree: https://github.com/BogPilot/openpilot/tree/bogpilot-tesla
 - Custom-software installer URL (comma setup / Software panel):
@@ -39,9 +43,9 @@ installer.bogpilot.app/bogpilot-tesla
 - OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`). A comma 3X or Konik A1M on AGNOS 20.8 is
   downgraded to AGNOS 19.9 automatically during installation, so AGNOS 19.9 does not need to be installed first
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
-- Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
+- Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): auto-detected from its Model X markers (strict marker auto-detect); Car Selection is only a fallback when no car is detected. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
-- Tesla **Model S / X AP2 / AP2.5** (`TESLA_AP2_MODELS`, `TESLA_AP2_MODELX`): beta on `bogpilot-tesla-alpha` only, detected automatically at startup. Steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car (see `docs/bogpilot_ap2_port_plan.md`)
+- Tesla **Model S / X AP2 / AP2.5** (`TESLA_AP2_MODELS`, `TESLA_AP2_MODELX`): beta, detected automatically at startup. Steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car (see `docs/bogpilot_ap2_port_plan.md`)
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
   alternate panda firmware from this guide
 
@@ -62,7 +66,7 @@ select Model S or Model X by itself. Detection therefore works like this:
    path). Use only when you intentionally bypass CAN selection (bench harness
    debugging, etc.)
 3. **Car Selection (saved CarModel / ForceFingerprint)** — Vehicle Settings has a
-   Car Selection page that saves `CarMake` / `CarModel` / `ForceFingerprint` for Auto, Tesla AP1 Model S, or Tesla AP1 Model X. `get_car`
+   Car Selection page that saves `CarMake` / `CarModel` / `ForceFingerprint` for Auto, Tesla AP1 Model S, Tesla AP1 Model X, Tesla AP2 / AP2.5 Model S, Tesla AP2 / AP2.5 Model X, or Tesla Pre-AP Model S. `get_car`
    uses the saved model **only as a fallback when no car was positively detected**
    (CAN signature or env `FINGERPRINT` win). A saved choice can never override a
    detected different car. With no car attached and no saved choice, the result is
@@ -71,11 +75,11 @@ select Model S or Model X by itself. Detection therefore works like this:
    frames (0x399 / 0x2B9 / 0x488 on bus 2), such as a Pre-AP car, runs as dashcam only with the alert
    "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto". A saved Pre-AP choice is unchanged.
 
-Model X AP2 / AP2.5 is a beta platform on `bogpilot-tesla-alpha` only (`TESLA_AP2_MODELX`). It is detected as AP2 only when the second panda's powertrain traffic is present. With only one panda, its bus-0 frames are the same as an AP1 Model X, so it is detected as an AP1 Model X, which uses the same steering. openpilot longitudinal on AP2 needs the powertrain bus and a second panda. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
+Model X AP2 / AP2.5 is a beta platform (`TESLA_AP2_MODELX`). It is detected as AP2 only when the second panda's powertrain traffic is present. With only one panda, its bus-0 frames are the same as an AP1 Model X, so it is detected as an AP1 Model X, which uses the same steering. openpilot longitudinal on AP2 needs the powertrain bus and a second panda. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
 
 If the device is on a bench **without** a car / harness, or CAN is incomplete,
 **"no car detected" / MOCK is expected** for this codepath. Vehicle Controls
-rows stay hidden until the fingerprint is `TESLA_AP1_MODELS`, `TESLA_AP1_MODELX` or `TESLA_PREAP_MODELS`.
+rows stay hidden until the fingerprint is `TESLA_AP1_MODELS`, `TESLA_AP1_MODELX`, `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` or `TESLA_PREAP_MODELS`.
 
 ## Menu map
 
@@ -149,10 +153,10 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 
 ## After install checklist
 
-1. Confirm Software / branch shows **`bogpilot-tesla`**
+1. Confirm Software / branch shows **`bogpilot-tesla-alpha`** (or `bogpilot-tesla` for the release)
 2. Confirm device is on **AGNOS 19.9**
 3. Connect harness + car (or set developer `FINGERPRINT` only if you know why)
-4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X or Pre-AP Model S fingerprint
+4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S or Model X, or Pre-AP Model S fingerprint
 5. Expect the BogPilot menu as above (Alerts and Sounds, Driving Controls, Navigation, System Settings, Appearance, Vehicle Settings); Lane Changes is under Driving Controls > Steering
 
 ## Related docs in this tree
