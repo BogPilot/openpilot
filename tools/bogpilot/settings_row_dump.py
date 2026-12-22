@@ -337,7 +337,7 @@ def refuse_reason(one: bool, env=None) -> str | None:
   """Why this run must not go ahead, or None. Checked in main() before any store or Params write."""
   env = os.environ if env is None else env
   if _on_device():
-    return "this is a device (/AGNOS present); the row dump runs only on a PC or the build VM"
+    return "this is a device (/AGNOS present); the row dump runs only on a PC or in the build environment"
   if one:
     params_dir = env.get("BOGPILOT_PARAMS_DIR")
     if params_dir:

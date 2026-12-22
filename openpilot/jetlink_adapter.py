@@ -39,7 +39,7 @@ def _adapter_class():
     - the comma-side download (the fallback when the computer is offline) is Jetlink's own, with Cancel / Resume and its
       state shown (jetlink_download), in the provisioning run and in Jetlink's fetch run alike. Jetlink's own fetch record (KEYS.fetch, JetlinkFetch) is not kept: JetlinkDownload already shows the
       download, and the prebuilt params library has no JetlinkFetch key. Without the key Jetlink writes no record.
-    - the early warp (camera_clients): on by default on this test branch, off with the JetlinkEarlyWarp Developer toggle.
+    - the early warp (camera_clients): on by default, off with the JetlinkEarlyWarp Developer toggle.
       Jetlink asks for the cameras only on a join, which needs the link on, and runs the warp only while the big model
       drives, so it costs nothing with the link off.
     - the settling after a swap (model_face, modeld only): SWAP_CATCH_UP_FRAMES instead of Jetlink's 3, so a phone that
