@@ -62,10 +62,13 @@ Anything else is "Not usable: <reason>" on the page and can never be selected.
 - Page row: an inline `[-] model [+]` row (Alert Volume style) steps through the usable models, Default first, and
   asks before saving. It is shown once a second model is installed. Hosted models not installed yet get a DOWNLOAD row.
 - Page: Settings > BogPilot > Driving Controls > Driving Model. Default is always first. With only Default installed the
-  page says so and shows nothing else (no buttons). Selection is refused unless the car is offroad (`ui_state.is_offroad`
-  must be exactly True). The page and `selection.select` both block onroad param writes. The choice is stored (Params if
+  page says so and shows nothing else (no buttons). An installed model can be selected while the car is off or while
+  driving: the page passes `onroad_policy.editor("driving_model")` (reboot-prompt class) instead of
+  `ui_state.is_offroad`, and that check allows the change while the car is on. The page and `selection.select` refuse
+  the write only when that check fails. The choice is stored (Params if
   the key is compiled, else the BogPilot file store) as `BogPilotDrivingModel` = JSON with the id and the sha256 of the
   manifest and the model, so later file swaps are caught. A switch applies at the next drive start, never mid-drive.
+  Downloading a model is separate and runs only while the car is off or in Park (see "What ships" above).
 - modeld starts through `openpilot/common/bogpilot_models/launcher.py`. It resolves the choice ONCE per modeld start
   (modeld only runs onroad), so nothing can change mid-drive. Default selected, or any error inside the selector, means
   the untouched stock `modeld.main()` runs: no patching, no hashing, no writes.

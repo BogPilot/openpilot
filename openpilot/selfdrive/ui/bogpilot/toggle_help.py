@@ -794,7 +794,7 @@ _add("JetlinkEarlyWarp", "Jetlink early warp",
      "link. Only while Jetlink is on and the big model drives.",
      when="Any time, also with the car on: a change is used the next time the car starts.",
      note="Costs some CPU and GPU time on the device while the big model drives. Nothing while Jetlink is off.",
-     default="On (test branch)")
+     default="On")
 
 # ---------------------------------------------------------------- Driving Model
 

@@ -24,7 +24,7 @@ import time
 WIDTH, HEIGHT = 2160, 1080
 FONT_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../selfdrive/assets/fonts"))
 
-FLASH = ("The way back is flash.comma.ai: on a computer with Chrome, open flash.comma.ai and follow its steps to "
+FLASH = ("The way back is flash.comma.ai: on a computer with your web browser, open flash.comma.ai and follow its steps to "
          "restore stock software. This erases the device.")
 FOOTER = "Take a photo of this screen for your beta test report."
 
@@ -40,7 +40,7 @@ TEXT = {
     "The update is tried again by itself every few minutes until it succeeds. Keep the device powered and "
     "connected to the internet.",
     "A power-cycle also runs the update again: unplug the device, wait 10 seconds and plug it back in.",
-    "To go back to stock instead, use flash.comma.ai: on a computer with Chrome, open flash.comma.ai and follow "
+    "To go back to stock instead, use flash.comma.ai: on a computer with your web browser, open flash.comma.ai and follow "
     "its steps. This erases the device.",
   ]),
 }

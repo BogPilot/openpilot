@@ -37,7 +37,7 @@ WARP_KEY = "JetlinkEarlyWarp"
 WARP_TITLE = "Jetlink early warp"
 WARP_HELP = ("Starts preparing each camera frame for the big model before the frame is complete, which shortens the delay on the "
              "link. Only while Jetlink is on and the big model drives; it costs a little CPU and GPU time on the device. On by "
-             "default on this test branch. A change applies the next time the car starts, also when it is made while the car is on.")
+             "default. A change applies the next time the car starts, also when it is made while the car is on.")
 
 _status = (-1e9, None, None)
 _DATE = re.compile(r"\s*\([A-Z][a-z]+ \d{1,2}, \d{4}\)\s*$")

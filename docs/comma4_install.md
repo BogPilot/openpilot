@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are
-> untested on the comma 4. The comma 3X remains the supported device for every car.
+> and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4. The comma 3X remains the supported device for every car.
 
 ## AGNOS 19.9 on a fresh comma 4
 

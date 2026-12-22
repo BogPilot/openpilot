@@ -11,7 +11,7 @@ and its testing branches) are for the comma 3X and the comma 4.
 
 ## Install the correct branch
 
-| What you want | Branch | Approx tip (Nov 2026) | AGNOS | openpilot base |
+| What you want | Branch | Approx tip | AGNOS | openpilot base |
 |---|---|---|---|---|
 | BogPilot comma 3X | `bogpilot-tesla` | see branch head | 19.9 | 0.11.2 |
 | **BogPilot for comma 3 (this guide; Pre-AP, AP1, AP2 / AP2.5)** | **`bogpilot-tesla-c3`** | see branch head | **18.4 (userspace)** | **0.11.2** |
@@ -32,8 +32,6 @@ installer.bogpilot.app/bogpilot-tesla-c3
   hardware. With a comma 3, use `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`, AGNOS 18.4 userspace).
 - The older 0.9.7 / AGNOS 10.1 line on `bogpilot-tesla-0.9.7` has **no shared history** with this tree. Installing it
   on a comma 3X that is already on AGNOS 19.9 will not give you this feature set and reflashes the OS down to 10.1.
-- A 0.11.0 / AGNOS 17.2 LTS version will be backported from 0.11.2 once the full legacy Tesla integration is complete
-  in v0.11.2.
 
 ## Hardware assumptions
 
@@ -42,7 +40,7 @@ installer.bogpilot.app/bogpilot-tesla-c3
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): auto-detected from its Model X markers (strict marker auto-detect); Car Selection is only a fallback when no car is detected. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
-- Tesla **Model S / X AP2 / AP2.5**: beta and auto-detected on the comma 3X branches and on the comma 3 branch `bogpilot-tesla-c3` (steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus; with only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering; see `docs/tesla/DIVERGENCES_C3.md`)
+- Tesla **Model S / X AP2 / AP2.5**: beta and auto-detected on the comma 3X branches and on the comma 3 branch `bogpilot-tesla-c3` (steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus; with only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Confirmed on a real AP2 car on the comma 3X with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Not yet road-tested on the comma 3; see `docs/tesla/DIVERGENCES_C3.md`)
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
   alternate panda firmware from this guide
 
