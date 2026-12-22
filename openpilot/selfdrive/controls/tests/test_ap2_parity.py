@@ -1,7 +1,7 @@
 """AP2 / AP2.5 Model S and Model X parity with AP1: radar lead-fusion rules (radar priority, stopped lead gate), the Speed Limit
 Controller page and standstill tap-speed rows, the Model X steering actuator delay, Human-Like Lane Changes default, the
 hardwared stale-thermal policy, the AP1 alert-volume defaults, the tuning help starting values, and the xLong log field.
-A one-panda AP2 car (no openpilot longitudinal) stays gated wherever openpilot longitudinal is required."""
+An AP2 car whose second panda is missing at startup (no openpilot longitudinal) stays gated wherever openpilot longitudinal is required."""
 from types import SimpleNamespace as NS
 
 import pytest

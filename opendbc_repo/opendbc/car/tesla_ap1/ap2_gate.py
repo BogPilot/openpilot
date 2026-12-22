@@ -3,8 +3,8 @@
 openpilot longitudinal on AP2 sends DAS_control (0x2bf) on the powertrain bus
 through a second panda. pandad forwards that panda's frames as buses 4 to 6, so
 frames on those buses are the only proof, from the host side, that the second
-panda is present and wired. Without it AP2 stays lateral-only and the car keeps
-its stock cruise control.
+panda is present and wired. AP2 / AP2.5 needs the second panda on the powertrain
+bus; if it is missing at startup, openpilot longitudinal is not available.
 
 Evidence required, all at the lengths in tesla_powertrain.dbc:
   bus 4 (powertrain): DI_torque1 0x106, DI_torque2 0x116, BrakeMessage 0x1f8, DI_state 0x256

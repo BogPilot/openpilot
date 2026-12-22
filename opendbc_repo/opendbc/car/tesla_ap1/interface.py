@@ -73,7 +73,7 @@ class CarInterface(CarInterfaceBase):
     # only matters with openpilot long on.
     # AP2 and AP2.5: openpilot longitudinal also needs the second panda on the powertrain bus. flags_for_candidate returns the
     # second config only when the fingerprint shows that panda's traffic (ap2_gate.py), so long follows len(safety_params).
-    # Without it the car is lateral-only on the stock cruise control. No standstill engage and no Auto Height on AP2.
+    # AP2 / AP2.5 needs the second panda; if it is missing at startup, openpilot longitudinal is not used. No standstill engage and no Auto Height on AP2.
     if is_ap2(candidate):
       ap2_car = not ret.dashcamOnly and ride_height.PANDA_TX_SUPPORTED
       long_wanted = not ret.dashcamOnly and not disable_openpilot_long()

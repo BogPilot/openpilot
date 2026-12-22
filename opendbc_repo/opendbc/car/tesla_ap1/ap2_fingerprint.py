@@ -13,8 +13,8 @@ other marker address appeared on any bus of any AP1 Model S log checked.
 
 AP2 Model X bus-0 CAN frames in Tinkla's dictionary are byte-identical to AP1
 Model X. With a second panda on the powertrain bus (ap2_powertrain_present:
-buses 4 and 6), AP2 Model X and AP2 Model S are distinguished from single-panda
-AP1 cars and positively auto-detected. With one panda only:
+buses 4 and 6), AP2 Model X and AP2 Model S are distinguished from AP1
+cars and positively auto-detected. If the second panda is missing at startup:
   - AP2 Model S auto-detects via AP2_S_ONLY bus-0 markers (and match_ap1_chassis).
   - AP2 Model X shares identical bus-0 frames with AP1 Model X, so AP1 detection
     matches TESLA_AP1_MODELX (identical steering, stalks, radar, dash and regen;
@@ -64,7 +64,7 @@ def detect_ap2_candidate(fp, car_fw=None):
       * clean Model X evidence -> TESLA_AP2_MODELX
       * AP2 Model S markers, or no Model X evidence -> TESLA_AP2_MODELS
       * ambiguous Model X evidence -> None
-  - Without the second panda (single panda, steering only):
+  - If the second panda is missing at startup (AP2 / AP2.5 needs the second panda):
       * AP2 Model S bus-0 markers (and no Model X evidence) -> TESLA_AP2_MODELS
       * otherwise -> None (AP1 Model X / S already ran first).
   """

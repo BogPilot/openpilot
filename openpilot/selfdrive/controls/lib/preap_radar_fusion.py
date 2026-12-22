@@ -4,7 +4,8 @@ The rules (radar lead lock, stopped lead gate, steady-track radar priority and i
 close radar-only lead, the close stopped ghost guard and the far lead hold) run on:
   - the AP1 Model S, and the AP1 Model X with openpilot longitudinal (as before),
   - the AP2 / AP2.5 Model S and Model X, the same way, while openpilot longitudinal is on (the second panda on the
-    powertrain bus; a one-panda AP2 car is lateral-only on stock cruise and never runs them), and
+    powertrain bus; AP2 / AP2.5 needs the second panda, and if it is missing at startup there is no openpilot
+    longitudinal and they never run), and
   - the Pre-AP Model S, only while ALL of these hold: the Bosch radar retrofit is on (CarParams.radarUnavailable is False),
     openpilot longitudinal is on (the Comma Pedal is present; CarParams.openpilotLongitudinalControl), and the platform is the
     Pre-AP Model S.

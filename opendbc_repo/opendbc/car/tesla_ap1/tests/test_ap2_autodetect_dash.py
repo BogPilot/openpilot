@@ -73,9 +73,9 @@ def startup(fp):
 
 @pytest.mark.parametrize("make,want", [
   (ap1_s, S1), (ap1_x, X1), (preap, P1),
-  (ap2_s, S2),                                   # 1 panda: AP2-S bus-0 markers
+  (ap2_s, S2),                                   # second panda missing at startup: AP2-S bus-0 markers
   (lambda: with_pt(ap2_s()), S2),                 # 2 pandas
-  (ap2_x, X1),                                   # 1 panda AP2 X: bus-0 identical to AP1 X -> AP1 X (documented nuance)
+  (ap2_x, X1),                                   # second panda missing at startup, AP2 X: bus-0 identical to AP1 X -> AP1 X (documented nuance)
   (lambda: with_pt(ap2_x()), X2),                 # 2 pandas: powertrain traffic tells AP2 X apart
   # zero regressions: a second panda on an AP1 car moves it to its AP2 twin, never to another car
   (lambda: with_pt(ap1_s()), S2), (lambda: with_pt(ap1_x()), X2),
@@ -257,7 +257,7 @@ def test_standstill_and_height_bits_only_on_chassis_config():
     assert pt == 521                       # powertrain panda never carries standstill / Auto Height bits
     if cand == X2:
       assert chassis & 4096
-  # one panda: no longitudinal, no second config
+  # second panda missing at startup: no longitudinal, no second config
   assert len(flags_for_candidate(S2, ap2_s(), standstill=True)) == 1
 
 
