@@ -63,7 +63,7 @@ only the branch name changed to `bogpilot-tesla-c3`; the repository URL is uncha
 branch's installer sources, so the host gives no device refusal of its own. Other devices are refused by the branch's
 start-up gate after the clone.
 
-1. A new path `/bogpilot-tesla-c3` only. The existing paths stay as they are.
+1. A new path `/bogpilot-tesla-c3`, and the alias `/c3`, which serves the same installer files. The existing paths stay as they are.
 2. Choose the file by the `User-Agent` header (setup sends `AGNOSSetup-<version>`), the same way as the existing paths:
    - `AGNOSSetup-` with a version below 14 (including 12.8 and 13): serve the `weston` file;
    - `AGNOSSetup-` with version 14 or newer (including 18.4): serve the `drm` file;

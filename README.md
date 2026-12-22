@@ -58,7 +58,7 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 / 2.5 (2016 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Beta and auto-detected on this comma 3 branch and the comma 3X branches (works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box). An AP2 car is never treated as AP1 |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Beta and auto-detected on this comma 3 branch and the comma 3X branches (works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box). With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -83,11 +83,11 @@ depend on these numbers.
 - **Retrofitted AP1 stalk (Pre-AP):** detected automatically after you hold two different follow distances for about
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
-- **Second panda (Autopilot 2 / 2.5, comma 3 branch):** an external black panda or an external H7 panda on USB, used
+- **Second panda (Autopilot 2 / 2.5):** an external black panda or an external H7 panda on USB, used
   for the powertrain bus (buses 4 to 7). The comma 3's internal panda stays the main panda. The second panda's app
   firmware is updated automatically only if it already has a development bootloader and the ignition is off; the
   bootloader is never written and DFU is never used. An offroad alert says when a second panda is not used.
-- **Tinkla Buddy (Pre-AP, comma 3 branch):** Pre-AP: Tinkla Buddy Instrument Cluster in BogPilot > Vehicle Settings
+- **Tinkla Buddy (Pre-AP):** Pre-AP: Tinkla Buddy Instrument Cluster in BogPilot > Vehicle Settings
   (shown only on Pre-AP, off by default). When on, BogPilot sends the Autopilot display messages on the chassis bus so
   a Tinkla Buddy can show them on the instrument cluster of a Pre-AP Model S with an MCU1 screen. Display only.
 
@@ -170,7 +170,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
+Requirements: on this comma 3 branch, a comma 3 and a harness for your car (see [docs/tici/BETA_TESTING.md](docs/tici/BETA_TESTING.md)). The comma 3X branches need a comma 3X or a comma 4 on AGNOS 19.9. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 1. On the setup screen, choose custom software and enter:
    `installer.bogpilot.app/bogpilot-tesla`

@@ -6,7 +6,7 @@ been tested. You are responsible for local laws and for staying attentive behind
 
 This page is the install and onboarding guide for the **openpilot 0.11.2 /
 AGNOS 19.9** BogPilot comma 3X line. `bogpilot-tesla` is the repository's default
-branch, and the release is tagged `bogpilot-tesla-c3x-0.11.2`.
+branch and the supported release.
 
 ## Install the correct branch
 
@@ -38,9 +38,9 @@ installer.bogpilot.app/bogpilot-tesla
 - Device: **comma 3X**
 - OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`)
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
-- Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
+- Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): auto-detected from its Model X markers (strict marker auto-detect); Car Selection is only a fallback when no car is detected. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
-- Tesla **Model S / X AP2 / AP2.5**: beta and auto-detected on the comma 3X branches and on the comma 3 branch `bogpilot-tesla-c3` (never treated as AP1; openpilot longitudinal needs a second panda on the powertrain bus; see `docs/tesla/DIVERGENCES_C3.md`)
+- Tesla **Model S / X AP2 / AP2.5**: beta and auto-detected on the comma 3X branches and on the comma 3 branch `bogpilot-tesla-c3` (steering works with a single panda; openpilot longitudinal needs a second panda on the powertrain bus; with only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering; see `docs/tesla/DIVERGENCES_C3.md`)
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
   alternate panda firmware from this guide
 
@@ -61,7 +61,7 @@ select Model S or Model X by itself. Detection therefore works like this:
    path). Use only when you intentionally bypass CAN selection (bench harness
    debugging, etc.)
 3. **Car Selection (saved CarModel / ForceFingerprint)** — Vehicle Settings has a
-   Car Selection page that saves `CarMake` / `CarModel` / `ForceFingerprint` for Auto, Tesla AP1 Model S, or Tesla AP1 Model X. `get_car`
+   Car Selection page that saves `CarMake` / `CarModel` / `ForceFingerprint` for Auto, Tesla AP1 Model S, Tesla AP1 Model X, Tesla AP2 Model S, Tesla AP2 Model X, or Tesla Pre-AP Model S. `get_car`
    uses the saved model **only as a fallback when no car was positively detected**
    (CAN signature or env `FINGERPRINT` win). A saved choice can never override a
    detected different car. With no car attached and no saved choice, the result is
@@ -70,11 +70,11 @@ select Model S or Model X by itself. Detection therefore works like this:
    frames (0x399 / 0x2B9 / 0x488 on bus 2), such as a Pre-AP car, runs as dashcam only with the alert
    "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto". A saved Pre-AP choice is unchanged.
 
-Autopilot 2 and 2.5 Model S and Model X are beta and auto-detected on both the comma 3X branches and the comma 3 branch (openpilot longitudinal needs the powertrain bus and a second panda). Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so it cannot be told apart on CAN. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
+Autopilot 2 and 2.5 Model S and Model X are beta and auto-detected on both the comma 3X branches and the comma 3 branch (openpilot longitudinal needs the powertrain bus and a second panda). Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so with only one panda an AP2 Model X cannot be told apart on CAN and is detected as an AP1 Model X, which uses the same steering; with a second panda on the powertrain bus it is distinguished and detected as `TESLA_AP2_MODELX`. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
 
 If the device is on a bench **without** a car / harness, or CAN is incomplete,
 **"no car detected" / MOCK is expected** for this codepath. Vehicle Controls
-rows stay hidden until the fingerprint is `TESLA_AP1_MODELS`, `TESLA_AP1_MODELX` or `TESLA_PREAP_MODELS`.
+rows stay hidden until the fingerprint is `TESLA_AP1_MODELS`, `TESLA_AP1_MODELX`, `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` or `TESLA_PREAP_MODELS`.
 
 ## Menu map
 
@@ -99,19 +99,19 @@ UI -> store -> consumer test.
 - **Driving Controls**
   - Driving Model: the stock **Default (stock)** model is the only one shipped. A model you install yourself is checked
     (hashes and 0.11.2 compatibility) before it can be selected; see `tools/bogpilot/BOGPILOT_MODEL_SELECTOR.md`
-  - Gas / Brake (needs openpilot longitudinal; edits only offroad): Advanced Longitudinal Tuning (actuator delay, max acceleration, Stop Acceleration and Stopping Rate; Stop Acceleration is limited to -0.5 m/s^2 or lower and Stopping Rate to 0.1 m/s^3 or higher in the UI and again in LongControl, so a stale saved value is clamped; defaults equal stock stopping, and a saved 0.9.7 value stays dormant until you change that row), Conditional Experimental Mode, Longitudinal Tuning (acceleration/deceleration profile, Human-Like Acceleration), Quality of Life (force stop at detected stops, increased stopped distance). Not everything starts stock-equivalent: on the legacy Teslas (AP1 Model S / X, Pre-AP Model S) the Longitudinal Tuning group (acceleration/deceleration profile, Human-Like Acceleration) is live from the first drive with its shown defaults (Sport, Human-Like Acceleration on) until you turn Longitudinal Tuning off, and Driving Personalities, Human-Like Following and the lead detection threshold use their saved or default values from the first drive. Advanced Longitudinal Tuning, Conditional Experimental Mode and Quality of Life stay stock-equivalent until you explicitly turn that group on offroad; their saved legacy values do not activate on their own. Turning a group on applies the values shown in its rows (for example Sport acceleration), so review them first
+  - Gas / Brake (needs openpilot longitudinal; edits only offroad): Advanced Longitudinal Tuning (actuator delay, max acceleration, Stop Acceleration and Stopping Rate; Stop Acceleration is limited to -0.5 m/s^2 or lower and Stopping Rate to 0.1 m/s^3 or higher in the UI and again in LongControl, so a stale saved value is clamped; defaults equal stock stopping, and a saved 0.9.7 value stays dormant until you change that row), Longitudinal Tuning (acceleration/deceleration profile, Human-Like Acceleration), Quality of Life (force stop at detected stops, increased stopped distance). Not everything starts stock-equivalent: on the legacy Teslas (AP1 Model S / X, Pre-AP Model S) the Longitudinal Tuning group (acceleration/deceleration profile, Human-Like Acceleration) is live from the first drive with its shown defaults (Sport, Human-Like Acceleration on) until you turn Longitudinal Tuning off, and Driving Personalities, Human-Like Following and the lead detection threshold use their saved or default values from the first drive. Advanced Longitudinal Tuning and Quality of Life stay stock-equivalent until you explicitly turn that group on offroad; their saved legacy values do not activate on their own. Turning a group on applies the values shown in its rows (for example Sport acceleration), so review them first
   - Settings reset (Utilities) restores the fresh-install table and clears all 13 Phase3 adoption markers, so gas/lane-change consumers return to stock until re-adopted.
   - Steering Tuning: Advanced Lateral Tuning parent, Actuator Delay, Steer Ratio, Pause Steering Below, Turn Signal Only (all default OFF/unset = stock steering; friction / lateral-accel rows appear only on torque-controlled cars). Lane Changes (Driving Controls > Lane Changes: Lane Changes, Automatic Lane Changes, delay, minimum speed, minimum lane width, one change per signal) is registered; Automatic (nudgeless) and One-per-signal stay dormant until you change a row offroad (saved legacy values never activate on their own). Blind-spot SNA, stale (>1.5 s without a good 0x399 frame) or invalid data counts as OCCUPIED and blocks lane changes. Human-Like Lane Changes has a row on Driving Controls > Gas / Brake > Longitudinal Tuning, right after Human-Like Following. It shows only when the car has openpilot longitudinal control and radar is not marked unavailable, Disable openpilot Longitudinal is off, Longitudinal Tuning is on, and the tuning level is Advanced or Developer (an unconfirmed tuning level counts as Developer). In this port that means an AP1 Model S or AP1 Model X with openpilot longitudinal, or a Pre-AP Model S with the pedal and the optional Bosch radar retrofit turned on (Vehicle Settings > Pre-AP: Bosch Radar, `TeslaRadarEnabled`, default Off). Without that toggle Pre-AP is marked radar-unavailable and does not show the row. It can be changed only offroad. It is on by default on the AP1 Model S and AP1 Model X, as in 0.9.7, and on a Pre-AP Model S that started with the Bosch radar on (decided at car start; a saved Off is kept); turning it off keeps the normal lead choice during lane changes. Turn Desires has no menu row in this build and stays dormant. Speed Limit Controller settings are under Driving Controls > Gas / Brake on an AP1 Model S or AP1 Model X with openpilot longitudinal control and on a Pre-AP Model S with the pedal. On those cars it is on by default (Speed Limit Controller switch, default On) and the switch turns it off. The set speed follows the dashboard speed limit plus the offset for that speed band, with Fallback Speed, Override Speed and limit confirmation; the AP1 Model S and Model X also have source priority and a map-data look-ahead toward a lower upcoming limit, and Pre-AP adds Match Speed Limit on Engage. The look-ahead needs offline map data that is not included in this build, and this build has no page to download it, so it does nothing on a normal install.
 - **Vehicle Settings**
   - Car Selection (fallback only, see above)
-  - Vehicle Controls (only on a detected AP1 Model S, AP1 Model X or Pre-AP Model S):
+  - Vehicle Controls (only on a detected AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S or Model X, or Pre-AP Model S):
     - AP1 Model S and AP1 Model X (the same rows and defaults): Disable openpilot Longitudinal Control (off by default, so openpilot longitudinal is on); Dash Cluster Integration; Earlier, Gentler Regen Stops and Ignore Radar Cars to the Side (with openpilot longitudinal); Auto Height (with air suspension; the Model X adds Very Low)
     - Pre-AP Model S: Disable Pedal Longitudinal; Bosch Radar (retrofit, default Off), and while Bosch Radar is on: Radar Donor Type (default Model S pre-facelift) and Read Radar VIN (Radar Behind Nosecone is hidden; its saved value is kept but has no effect); Software and Panda Firmware (read-only); with pedal longitudinal, Comma Pedal status and Calibrate Pedal. Double Pull to Engage Pedal Longitudinal is hidden; its saved value is kept but has no effect. A single pull engages steering only, and a double pull adds speed control
   - Wheel Controls > Stalk Controls: twist follow, experimental pull/push with a hold time of 1.10-5.00 s, **default 1.23 s**
   - Vehicle Info: read-only last-detected / UNVERIFIED CarParams text
 - **System Settings**
   - Data: delete driving data / error logs (confirm), screen recordings, storage use, toggle backups, BogPilot Stats view/reset (reset takes a durable backup first; Stats export is hidden)
-  - Device Controls: shutdown timer, low-voltage cutoff, screen brightness/timeout/standby, the Screen Recorder Button. Fresh-install defaults equal stock openpilot power behaviour (30 hour shutdown, 30 s offroad / 10 s onroad screen timeout, stock voltage cutoff); the compiled 0.9.7 defaults (6 hour, 30 s) are moved to stock once at manager startup, saved choices are preserved, and the adjustable ranges are unchanged
+  - Device Controls: shutdown timer, low-voltage cutoff, screen brightness/timeout/standby, the Screen Recorder Button. Fresh-install defaults: 6 hour shutdown timer (stock openpilot shuts down after 30 hours), 30 s offroad / 10 s onroad screen timeout, and 11.8 V low-voltage cutoff; the adjustable ranges are unchanged
   - Utilities: debug mode, Reset BogPilot Settings to Defaults (restores shipping defaults after a backup), Reset Toggles to Stock, clear caches, local debug report
 
 ### Appearance (BogPilot > Appearance)
@@ -151,7 +151,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 1. Confirm Software / branch shows **`bogpilot-tesla`**
 2. Confirm device is on **AGNOS 19.9**
 3. Connect harness + car (or set developer `FINGERPRINT` only if you know why)
-4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X or Pre-AP Model S fingerprint
+4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S or Model X, or Pre-AP Model S fingerprint
 5. Expect the BogPilot menu as above (Alerts and Sounds, Driving Controls, Navigation, System Settings, Appearance, Vehicle Settings); Lane Changes is under Driving Controls > Steering
 
 ## Related docs in this tree
