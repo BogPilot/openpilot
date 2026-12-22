@@ -48,7 +48,7 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Beta and auto-detected on this comma 3 branch and the comma 3X branches (works with Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box). Confirmed on a real AP2 car on the comma 3X with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Not yet road-tested on the comma 3. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Beta and auto-detected on this comma 3 branch and the comma 3X branches. AP2 / AP2.5 needs the second panda on the powertrain bus, using Tinkla's AP2 harness or xnor's HW2 Dual CAN Harness Box. If the second panda is missing at startup, an AP2 Model X can be detected as an AP1 Model X, which uses the same steering. If the second panda disconnects while driving, openpilot disengages. Confirmed on a real AP2 car on the comma 3X with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Not yet road-tested on the comma 3. |
 
 **Devices.** The comma 3X and the comma 4 support every car in the table.
 
@@ -92,7 +92,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   screen, BogPilot sends the Autopilot display messages on the chassis bus so a Tinkla Buddy can show them. Display only.
 - **Autopilot 2 / 2.5 Model S and Model X (beta):** auto-detected (AP1 by CAN, then Pre-AP by CAN, then AP2, with Car
   Selection as a fallback only) and driven with AP1 steering, stalk controls, radar and lead filters, instrument cluster
-  takeover and regen / decel tuning. Works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box.
+  takeover and regen / decel tuning. Works with Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box.
 - **Second panda on the comma 3 (AP2 / AP2.5 openpilot longitudinal and Experimental Mode):** an external black panda or
   external H7 panda on USB can join as the second panda for the powertrain bus. Its app firmware updates automatically
   only if it already has a development bootloader and the ignition is off.
@@ -169,8 +169,9 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - AP1 Model S and Model X openpilot longitudinal uses a 0.35 s actuator delay; Pre-AP stays at 0.4 s.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
   resets, downloads and pedal calibration still need Park or the car off.
-- A tap up or down on the cruise stalk always sets your current speed, light or deep, on AP1 Model S and Model X with
-  openpilot Longitudinal and on Pre-AP with the pedal. The tapped speed holds through speed limit changes until a stalk
+- On AP1 Model S and Model X with openpilot Longitudinal and on Pre-AP with the pedal, while moving, the first tap up
+  on the cruise stalk leaves Speed Limit Control and steps up from your cruise target speed (+1 light, +5 deep), and the
+  first tap down sets your current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds through speed limit changes until a stalk
   pull hands the speed back to the Speed Limit Controller. While stopped, the first detent changes the set speed by 1
   and the deep detent steps to the next 5.
   On the Model X these taps use the Model S stalk signals, which are not yet confirmed on a real Model X drive log, so Model X taps are provisional.

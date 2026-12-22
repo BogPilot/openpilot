@@ -59,7 +59,8 @@ class CAR(Platforms):
     CarSpecs(wheelbase=2.965, steerRatio=16.8),
   )
   # AP2 and AP2.5 Model S and X (2016.5-2019). Same chassis steering, same specs as AP1. Tinkla's AP2 S and X use
-  # the AP1 values. No AP2 car or capture has been measured here.
+  # the AP1 values. An AP2 tester has confirmed openpilot longitudinal and Experimental Mode on a real AP2 car;
+  # AP2 / AP2.5 is still in beta across trims.
   TESLA_AP2_MODELS = TeslaAp1PlatformConfig(
     [CarDocs("Tesla Model S (Autopilot 2 / 2.5) 2016-19", "Autopilot", support_type=SupportType.COMMUNITY, support_link="#community")],
     CarSpecs(wheelbase=2.959, steerRatio=15.0),

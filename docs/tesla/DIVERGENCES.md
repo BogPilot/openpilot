@@ -876,7 +876,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Credits: BogPilot 0.9.7 / `e493b5cb7` (options and codes), upstream openpilot 0.11.2 (Auto switching and its default), BogPilot (the wiring: Standard / Wide hold one stream, Driver aside).
 
 ## Longitudinal: legacy Tesla cruise accel uses the 0.9.7 acceleration profiles by default
-- Platforms: AP1 Model S, AP1 Model X and Pre-AP Model S (`openpilot/common/bogpilot_ap1_profile.py:552` `LEGACY_TESLA_PLATFORMS`). Every other car keeps the stock cruise limit unless the driver adopts the profiles in the Gas / Brake page.
+- Platforms: AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S and Model X, and Pre-AP Model S (`openpilot/common/bogpilot_ap1_profile.py` `LEGACY_TESLA_PLATFORMS`). Every other car keeps the stock cruise limit unless the driver adopts the profiles in the Gas / Brake page.
 - Reference behavior: stock openpilot 0.11.2 caps cruise acceleration at [1.6, 1.2, .8, .6] m/s^2 over 0 / 10 / 25 / 40 m/s (`selfdrive/controls/lib/longitudinal_planner.py:32-33` `A_CRUISE_MAX_VALS` / `A_CRUISE_MAX_BP`). BogPilot 0.9.7 applies its acceleration profiles instead (`04d560f3e` `bogpilot_acceleration`).
 - Our behavior: on the legacy Tesla platforms the Acceleration / Deceleration / Human-Like group is live without a UI re-select (`selfdrive/controls/lib/phase3_long_accel.py:63-68` `profiles_default_on`, used by `profiles_adopted` at `:71-72`), while Longitudinal Tuning stays on (registry default `1`, `common/bogpilot_params.py:229`). The cruise maximum then comes from `Profiles.limits` (`phase3_long_accel.py:102-109`):
   - Standard (0): [2, 1.6, .8, .6] over 0 / 10 / 25 / 40 m/s (`:109`).

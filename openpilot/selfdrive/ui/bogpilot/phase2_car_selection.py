@@ -11,7 +11,8 @@ recognised identity. AP2 Model S (via bus-0 markers or second panda) and
 the fallback when nothing is detected.
 Do not invent FW_VERSIONS rows.
 
-AP1 Model X is lateral only (stock cruise) and unverified on a car. A saved
+AP1 Model X uses the same defaults as the AP1 Model S: openpilot longitudinal
+unless Disable openpilot Longitudinal Control is on. A saved
 AP1 Model X is used only when automatic detection returns no car.
 """
 from __future__ import annotations
@@ -59,8 +60,8 @@ CHOICE_DESCRIPTIONS = {
   AUTO: "Automatic detection (chassis + Mobileye when present). Default. Clears any saved CarModel / ForceFingerprint. Takes effect the next time the car starts.",
   AP1_S: "Use Tesla AP1 Model S (TESLA_AP1_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected different car always wins. With no Autopilot camera on the bus (a Pre-AP car) it runs as dashcam only. Takes effect the next time the car starts.",
   AP1_X: "Use Tesla AP1 Model X (TESLA_AP1_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected different car always wins. Same defaults as the AP1 Model S: openpilot longitudinal control unless Disable openpilot Longitudinal Control is on; then it is lateral only, with stock cruise. With no Autopilot camera on the bus (a Pre-AP car) it runs as dashcam only. Takes effect the next time the car starts.",
-  AP2_S: "Use Tesla AP2 and AP2.5 Model S (TESLA_AP2_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Steering always; openpilot longitudinal only with a second panda on the powertrain bus. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
-  AP2_X: "Use Tesla AP2 and AP2.5 Model X (TESLA_AP2_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Auto-detected with a second panda on the powertrain bus; with one panda, bus-0 frames identical to AP1 Model X detect as AP1 Model X. Steering always; openpilot longitudinal only with a second panda. With no Autopilot computer frames on the bus it runs as dashcam only. Unverified on a car. Takes effect the next time the car starts.",
+  AP2_S: "Use Tesla AP2 and AP2.5 Model S (TESLA_AP2_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Steering always; openpilot longitudinal only with a second panda on the powertrain bus. With no Autopilot computer frames on the bus it runs as dashcam only. Confirmed on a real AP2 car with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Takes effect the next time the car starts.",
+  AP2_X: "Use Tesla AP2 and AP2.5 Model X (TESLA_AP2_MODELX) via CarModel + ForceFingerprint only when automatic detection returns no car. A positively detected car always wins. Auto-detected with a second panda on the powertrain bus; if the second panda is missing at startup, bus-0 frames identical to AP1 Model X can detect as AP1 Model X. Steering always; openpilot longitudinal only with a second panda. With no Autopilot computer frames on the bus it runs as dashcam only. Confirmed on a real AP2 car with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Takes effect the next time the car starts.",
   PREAP_S: "Use Tesla Pre-Autopilot Model S (TESLA_PREAP_MODELS) via CarModel + ForceFingerprint only when automatic detection returns no car. Steering needs the Pre-AP panda safety mode in the installed panda firmware; longitudinal needs a calibrated Comma Pedal. Takes effect the next time the car starts.",
 }
 

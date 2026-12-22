@@ -52,6 +52,8 @@ across directories). Each line names the entry that explains the change.
 - `docs/tesla/DIVERGENCES.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
 - `docs/tesla/DIVERGENCES_ap1_lead_side_check.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
 - `docs/tesla/DIVERGENCES_ap1_stopped_lead.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
+- `docs/tesla/DIVERGENCES_ap1_op_long_set_speed.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
+- `openpilot/system/bogpilot/osm/README.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
 - `opendbc_repo/opendbc/car/tesla_ap1/carcontroller.py`: "Comment wording".
 - `opendbc_repo/opendbc/car/tesla_ap1/interface.py`: "Comment wording".
 - `opendbc_repo/opendbc/car/tesla_ap1/regen_aware.py`: "Comment wording".
