@@ -7,14 +7,20 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
+BogPilot 1.0 testing, based on openpilot 1.0 (AGNOS 20.8), for Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S and Autopilot 2 / 2.5 Model S and Model X (beta), on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
 
 </div>
 
-BogPilot is an independent community fork of openpilot 0.11.2 for legacy Tesla Model S and Model X, combining openpilot
+BogPilot is an independent community fork of openpilot for legacy Tesla Model S and Model X, combining openpilot
 with elements from FrogPilot, Tinkla, NotAutopilot (NAP), and Jetlink. It is alpha-quality research software—not a
 product, with no warranty, and not affiliated with comma or Tesla. You are always responsible for driving: keep your
 hands on the wheel and your eyes on the road, and be ready to take over at any time.
+
+> [!CAUTION]
+> **BogPilot 1.0 testing is in very early alpha testing and has had almost no road time.**
+> We highly recommend running the openpilot 0.11.2 branches instead:
+> - Main 0.11.2 branch `bogpilot-tesla`: `installer.bogpilot.app/bogpilot-tesla`
+> - If you want the comma connect features, the comma connect branch `bogpilot-tesla-connect`: `installer.bogpilot.app/connect`
 
 > [!NOTE]
 > **This branch is BogPilot 1.0 testing: `bogpilot-1.0-testing`.** It was called `bogpilot-1.0-testap1`; the name changed
@@ -22,18 +28,17 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 > branch, not the supported release. The supported release stays `bogpilot-tesla` (openpilot 0.11.2, AGNOS 19.9).
 
 > [!IMPORTANT]
-> **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
-> It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
-> Install URL: `installer.bogpilot.app/bogpilot-tesla`
+> **`bogpilot-1.0-testing` is BogPilot 1.0 testing, based on openpilot 1.0, and runs on AGNOS 20.8.**
+> The supported release stays `bogpilot-tesla` (openpilot 0.11.2, AGNOS 19.9): `installer.bogpilot.app/bogpilot-tesla`
+> Install URL for this branch: `installer.bogpilot.app/bp1.0-test`
 >
 > **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
 > Pre-Autopilot Model S are untested on the comma 4.
 >
-> Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
+> Installing on a comma 4: [docs/comma4_install.md](docs/comma4_install.md)
 >
-> **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
-> For a comma 3 and an AP1 Model S, use the `bogpilot-tesla-0.9.7` branch (AGNOS 10.1):
-> `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
+> **comma 3:** do not install this branch on a comma 3. The comma 3 branch is `bogpilot-tesla-c3`:
+> `installer.bogpilot.app/bogpilot-tesla-c3`
 
 > [!WARNING]
 > **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
@@ -56,15 +61,16 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 | none | no | no | **Not supported yet.** An AP2 car is never treated as AP1. AP2 support is planned once we have AP2 drive logs—if you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car. Works with both AP2 harness types. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
 Mobileye on the camera bus. A Pre-AP Model S without a pedal is detected from the same chassis signature, no Autopilot
-frames, and the gateway car configuration. Any Pre-AP car can also be picked in Car Selection. Car Selection
-and ForceFingerprint can always override detection.
+frames, and the gateway car configuration. BogPilot looks for the car at startup in this order: AP1, then Pre-AP, then AP2 / AP2.5. An AP2 / AP2.5 car is
+detected from its own CAN frames, or, for an AP2 Model X, from the second panda's powertrain traffic. A car it detects
+always wins. Car Selection is used only when no car is detected.
 
 **Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S and 16.8 on the AP1
 Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
@@ -90,6 +96,11 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 ### BogPilot 1.0 testing (branch bogpilot-1.0-testing)
 - **Branch name.** This branch is now `bogpilot-1.0-testing`. It was `bogpilot-1.0-testap1`; the name changed because the
   build is for Pre-AP as well as AP1. The code is the same.
+- **Autopilot 2 / 2.5 Model S and Model X (beta).** AP2 and AP2.5 cars are now supported like AP1. BogPilot detects
+  AP1, Pre-AP and AP2 from their CAN messages at startup, and both AP2 harness types work. Steering works with a single
+  panda. With a second panda on the powertrain bus, openpilot longitudinal works, including Experimental Mode. If the
+  second panda cannot be used, an alert says so and the car keeps its own cruise control; steering is unchanged.
+  Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car.
 - **Tinkla Buddy instrument cluster (Pre-AP Model S with an MCU1 screen and a Tinkla Buddy, optional, off by
   default).** Turn on **Pre-AP: Tinkla Buddy Instrument Cluster** in BogPilot > Vehicle Settings (shown only on Pre-AP).
   BogPilot then sends the Autopilot display messages (driving state, set speed, speed limit, lane path and lead cars) on
@@ -136,10 +147,13 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - **First engage no longer dropped (AP1 Model S and Model X).** A stalk pull at the start of a drive is no longer
   cancelled by a brief blip; a real refusal still cancels a fraction of a second later.
 - **Cruise stalk taps (AP1 Model S and Model X with openpilot longitudinal, Pre-AP with the Comma Pedal).** The first
-  tap up or down, light or deep, sets your current speed and leaves the Speed Limit Controller. Later taps step
-  normally: a light tap changes the set by 1 (hold it to keep stepping), a deep tap goes to the next or previous 5,
-  and up taps keep stepping from a set you already raised. If Curve Speed Control or a lead car has slowed you below
-  the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
+  tap while moving, light or deep, leaves the Speed Limit Controller. While moving, the first tap up steps up from
+  your cruise target speed (the set speed you had): 1 more with a light tap, or 5 more with a deep tap, and never
+  lower than your current speed plus the same step. The first tap down sets your current speed: 1 less with a light
+  tap, or the previous multiple of 5 with a deep tap. Later taps step normally: a light tap changes the set by 1 (hold
+  it to keep stepping), a deep tap goes to the next or previous 5, and up taps keep stepping from a set you already
+  raised. If Curve Speed Control or a lead car has slowed you below the set, a later down tap sets your current speed
+  instead. The tapped set holds through lower limits and school zones until you
   pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
   openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
   On the Model X these taps use the Model S stalk signals, which are not yet confirmed on a real Model X drive log, so Model X taps are provisional.
@@ -232,10 +246,12 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
   resets, downloads and pedal calibration still need Park or the car off. A setting saved in the background while
   another save is waiting is always written, never dropped.
-- **Software updates** run only with the car off. While the car is on, the update button on the comma 3X and the
-  comma 4 is greyed out and reads "available when offroad".
-- On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, the first tap up or down on the
-  cruise stalk sets your current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
+- **Software updates:** update checks and downloads work with the car off, and while the car is on in Park. While
+  driving, the comma 3X says "Updates are only downloaded while the car is off or in park." and the comma 4 reads
+  "available in Park". Installing an update still needs the car off.
+- On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, while moving, the first tap up
+  on the cruise stalk steps up from your cruise target speed (+1 light, +5 deep), and the first tap down sets your
+  current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
   through speed limit changes until a stalk pull hands the speed back to the Speed Limit Controller. A tapped speed is
   a ceiling: openpilot does not go above it, only your accelerator can.
 - **Stalk follow distance ring** (AP1 Model S, and Model X with openpilot longitudinal): turning it while engaged no
@@ -254,15 +270,13 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
+Requirements: a comma 3X or a comma 4, and a harness for your car. This branch runs on AGNOS 20.8. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 1. On the setup screen, choose custom software and enter:
-   `installer.bogpilot.app/bogpilot-tesla`
+   `installer.bogpilot.app/bp1.0-test`
 
-   Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
-
-   comma Connect branch: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers). The `bogpilot-tesla` branch has no comma Connect, does not register with comma servers and does not upload driving data to comma by default (see Privacy).
-2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
+   Recommended instead: the main 0.11.2 branch `installer.bogpilot.app/bogpilot-tesla`, or the comma connect branch `installer.bogpilot.app/connect` if you want the comma connect features.
+2. After install, check that Settings > Software shows branch `bogpilot-1.0-testing`.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install
@@ -340,7 +354,7 @@ ferrite cores on it is a good choice.
 side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes
 major errors.
 
-Both devices need AGNOS 19.9. The cars are the ones in [Supported cars](#supported-cars) above;
+Both devices need AGNOS 20.8 on this branch. The cars are the ones in [Supported cars](#supported-cars) above;
 on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
 
 ### Turning Jetlink on
