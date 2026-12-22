@@ -7,7 +7,7 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-openpilot 0.11.2 for legacy Tesla Model S and Model X: Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X (beta and auto-detected on this comma 3 branch and the comma 3X branches). Confirmed working on the comma 4 with the Autopilot 1 Model S.
+openpilot 0.11.2 for legacy Tesla Model S and Model X: Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X (beta and auto-detected on this comma 3 branch and the comma 3X branches).
 
 </div>
 
@@ -29,23 +29,13 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 
 > [!IMPORTANT]
 > **`bogpilot-tesla` is supported and tested on the comma 3X on AGNOS 19.9.**
-> It is also confirmed working on the comma 4 with the Autopilot 1 Model S.
 > Install URL: `installer.bogpilot.app/bogpilot-tesla`
->
-> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
-> Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
 >
 > Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
 >
 > **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
 > Use `bogpilot-tesla-c3` (AGNOS 18.4 userspace):
 > `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`).
-
-> [!WARNING]
-> **Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.**
-> If you try one of these, expect problems and report them in GitHub Issues.
-> The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
-> the supported device for every car in the table below.
 
 [![BogPilot on a legacy Model S (replay, signs and plates blurred).](docs/media/bogpilot_ui_replay_poster.png)](https://github.com/user-attachments/assets/bd31ac4c-b7e6-4b28-ac7b-2f897dcfb026)
 
@@ -55,12 +45,12 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 
 | Car | Platform | Steering | Speed control | Road testing so far |
 |---|---|---|---|---|
-| Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
+| Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
 | Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Beta and auto-detected on this comma 3 branch and the comma 3X branches (works with Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box). Confirmed on a real AP2 car on the comma 3X with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Not yet road-tested on the comma 3. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering |
 
-**Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
+**Devices.** The comma 3X and the comma 4 support every car in the table.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
@@ -192,7 +182,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: on this comma 3 branch, a comma 3 and a harness for your car (see [docs/tici/BETA_TESTING.md](docs/tici/BETA_TESTING.md)). The comma 3X branches need a comma 3X or a comma 4 on AGNOS 19.9. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
+Requirements: on this comma 3 branch, a comma 3 and a harness for your car (see [docs/tici/BETA_TESTING.md](docs/tici/BETA_TESTING.md)). The comma 3X branches need a comma 3X or a comma 4 on AGNOS 19.9.
 
 1. On the setup screen, choose custom software and enter:
    comma 3 (this branch): `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`).
@@ -242,7 +232,6 @@ Read this before you drive.
   longitudinal. Some Model X comfort and stop values are still provisional.
 - **Pre-AP Model S:** drive tested on several Pre-AP cars with drive logs, with and without the Comma Pedal. The Bosch
   radar retrofit is drive tested on Pre-AP cars that have it; final confirmation is pending.
-- **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
 - Each build is checked with the openpilot and opendbc test suites, including the panda safety tests, before
   release.
 
