@@ -46,6 +46,7 @@ across directories). Each line names the entry that explains the change.
 - `opendbc_repo/opendbc/car/car_helpers.py`: "Legacy Tesla CarParams cache check: no-pedal Pre-AP".
 - `openpilot/common/bogpilot_models/__init__.py`: "Comment wording".
 - `docs/bogpilot_c3x.md`: "Comment wording".
+- `docs/comma4_install.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
 - `docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md`: "Comment wording".
 - `docs/jetlink.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
 - `docs/tesla/DIVERGENCES.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
