@@ -1,6 +1,6 @@
 # AP2 / AP2.5 Model S and X: port plan and status
 
-Status: auto-detection, AP1 dash takeover/features, regen/decel parity, and dual-panda longitudinal plumbing are all wired in the tree with synthetic and unit tests. **No AP2 or AP2.5 car and no AP2 capture has been used.** Everything below is checked with synthetic and unit tests only, and nothing has been verified on a real AP2 or AP2.5 car yet.
+Status: auto-detection, AP1 dash takeover/features, regen/decel parity, and dual-panda longitudinal plumbing are all wired in the tree with synthetic and unit tests. Real-car confirmation has begun: an AP2 tester confirmed openpilot longitudinal control and Experimental Mode working on a real AP2 car. Items listed under "Still unknown" below remain to be verified across more AP2 and AP2.5 cars.
 
 Stock openpilot v0.11.2 has no AP2 or AP2.5 Model S/X platform. Its Tesla support is the Model 3/Y port, and nothing from it is reused for AP2. The reference for the 2016-2019 S/X wiring is Tinkla's Tesla Unity C3 branch, read as data and design only.
 
@@ -59,7 +59,7 @@ Still unverified on a real car:
 - Whether the AP2 radar, and above all the AP2.5 radar, sends the AP1 radar messages on bus 1 as Tinkla's code assumes.
 - AP2 steer-fault thresholds, and whether the drive unit accepts our own-counter 0x2bf frames and what accState it needs while engaged (needs an engaged drive).
 - Whether the AP2 computer sends the exact cluster frames (0x399 / 0x389 / 0x239) and GTW map/GPS/ambient frames the AP1 dash takeover, blind spot, IC lanes, speed limit, and outside-temp features read (all are registered with frequency 0 so missing frames never trip canValid).
-- Earlier status: the pandad USB transport had been compiled and its bus mapping unit-tested, but not yet run against a second panda. Since then, second-panda support (detection, the powertrain safety mode and the gated app-area update above) is in the tree, still without confirmation from a real AP2 or AP2.5 car.
+- Earlier status: the pandad USB transport had been compiled and its bus mapping unit-tested, but not yet run against a second panda. Since then, second-panda support (detection, the powertrain safety mode and the gated app-area update above) is in the tree, with initial real-car confirmation of openpilot longitudinal and Experimental Mode on an AP2 car (broader AP2/AP2.5 coverage still in progress).
 
 ## After AP2
 
