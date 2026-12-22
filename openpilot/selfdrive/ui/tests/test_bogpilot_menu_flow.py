@@ -236,7 +236,7 @@ class TestSteeringChildrenFollowTheirParent(MenuCase):
 
 @HEADLESS
 class TestSettingsSidebarFlow(NativeCase):
-  """The real SettingsLayout with the real BogPilot panel; only the Wi-Fi manager is replaced (no dbus on the build VM)."""
+  """The real SettingsLayout with the real BogPilot panel; only the Wi-Fi manager is replaced (no dbus in the build environment)."""
 
   def setUp(self):
     super().setUp()

@@ -58,7 +58,7 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
   Cancel / Resume (`JetlinkDownloadPaused`: stops the download and holds it, the partial download stays, and a held fetch run waits
   for Resume by itself) and the state in `JetlinkDownload`, which shows in the status text, the Big model line and the page.
   `openpilot/jetlink_download.py` wraps Jetlink's download for that.
-- Early warp (`camera_clients`, about 20 lines in the adapter): on by default on this test branch, off with Developer > Jetlink
+- Early warp (`camera_clients`, about 20 lines in the adapter): on by default, off with Developer > Jetlink
   early warp (`JetlinkEarlyWarp`). Jetlink asks for the cameras only when it joins (link on) and warps ahead only while the big
   model drives, so with the link off it costs nothing. While the big model drives it costs a thread in modeld that waits on the
   camera buffer, two extra camera clients, cache invalidation of the camera memory and a short GPU table relearn (about

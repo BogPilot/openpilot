@@ -62,5 +62,5 @@ nonUTF8/empty bytes, missing/corrupt/version-unknown data, future/transient/priv
 exclusions, duplicate revisions, pre-reset original retention, permissions,
 locking, fsync and both snapshot/latest rename interruption. No real /data or
 /cache is touched. Native AGNOS Params adapter and assembled manager/reset
-lifecycle must still be validated on the serialized build VM. No native output
+lifecycle must still be validated in the serialized build environment. No native output
 needs rebuilding for this Python-only component.
