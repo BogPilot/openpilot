@@ -13,7 +13,7 @@ branch, and the release is tagged `bogpilot-tesla-c3x-0.11.2`.
 | What you want | Branch | Approx tip (Nov 2026) | AGNOS | openpilot base |
 |---|---|---|---|---|
 | **BogPilot comma 3X (this guide)** | **`bogpilot-tesla`** | see branch head | **19.9** | **0.11.2** |
-| BogPilot for comma 3 (Model S AP1) | `bogpilot-tesla-0.9.7` | see branch head | 10.1 | FrogPilot 0.9.7 |
+| BogPilot for comma 3 (Pre-AP, AP1, AP2 / AP2.5) | `bogpilot-tesla-c3` | see branch head | 18.4 (userspace) | 0.11.2 |
 
 - Public tree: https://github.com/BogPilot/openpilot/tree/bogpilot-tesla
 - Custom-software installer URL (comma setup / Software panel):
@@ -27,7 +27,7 @@ installer.bogpilot.app/bogpilot-tesla
 ### Wrong-branch warning
 
 - **On a comma 3, do not install `bogpilot-tesla`.** comma does not officially support AGNOS 19.9 on comma 3
-  hardware. With a comma 3 and a Model S AP1, use `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` (AGNOS 10.1).
+  hardware. With a comma 3, use `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`, AGNOS 18.4 userspace).
 - The older 0.9.7 / AGNOS 10.1 line on `bogpilot-tesla-0.9.7` has **no shared history** with this tree. Installing it
   on a comma 3X that is already on AGNOS 19.9 will not give you this feature set and reflashes the OS down to 10.1.
 - A 0.11.0 / AGNOS 17.2 LTS version will be backported from 0.11.2 once the full legacy Tesla integration is complete
@@ -40,7 +40,7 @@ installer.bogpilot.app/bogpilot-tesla
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): manual selection, and strict marker auto-detect. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
-- Tesla **Model S / X AP2 / AP2.5**: not supported on the comma 3X branches this guide describes. The comma 3 branch `bogpilot-tesla-c3` supports AP2 and AP2.5 Model S and X (see `docs/tesla/DIVERGENCES_C3.md`)
+- Tesla **Model S / X AP2 / AP2.5**: beta and auto-detected on the comma 3X branches and on the comma 3 branch `bogpilot-tesla-c3` (never treated as AP1; openpilot longitudinal needs a second panda on the powertrain bus; see `docs/tesla/DIVERGENCES_C3.md`)
 - Signed TRES/H7 panda firmware in the tip is left byte-identical; do not flash
   alternate panda firmware from this guide
 
@@ -70,7 +70,7 @@ select Model S or Model X by itself. Detection therefore works like this:
    frames (0x399 / 0x2B9 / 0x488 on bus 2), such as a Pre-AP car, runs as dashcam only with the alert
    "AP1 selected but no Autopilot camera found / Choose Pre-AP or Auto". A saved Pre-AP choice is unchanged.
 
-On the comma 3X branches this guide describes, Model X AP2 is not a platform: AP2 needs the powertrain bus and a second panda. The comma 3 branch supports AP2 and AP2.5 Model S and X with a second panda. Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so it cannot be told apart on CAN. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
+Autopilot 2 and 2.5 Model S and Model X are beta and auto-detected on both the comma 3X branches and the comma 3 branch (openpilot longitudinal needs the powertrain bus and a second panda). Tinkla's AP2 Model X fingerprint dict is an identical copy of the AP1 Model X dict, so it cannot be told apart on CAN. Pre-AP Model S is supported and drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit (see the README's testing status).
 
 If the device is on a bench **without** a car / harness, or CAN is incomplete,
 **"no car detected" / MOCK is expected** for this codepath. Vehicle Controls

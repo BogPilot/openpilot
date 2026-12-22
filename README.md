@@ -7,7 +7,7 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-openpilot 0.11.2 for legacy Tesla Model S and Model X. On the comma 3X branches: Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, and confirmed working on the comma 4 with the Autopilot 1 Model S. On this comma 3 branch: those cars plus Autopilot 2 / 2.5 Model S and Model X.
+openpilot 0.11.2 for legacy Tesla Model S and Model X: Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X (beta and auto-detected on this comma 3 branch and the comma 3X branches). Confirmed working on the comma 4 with the Autopilot 1 Model S.
 
 </div>
 
@@ -19,8 +19,8 @@ openpilot 0.11.2 for legacy Tesla Model S and Model X. On the comma 3X branches:
 >
 > **On this branch:** install on a comma 3 with `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`);
 > see [docs/tici/INSTALLER.md](docs/tici/INSTALLER.md) and [docs/tici/BETA_TESTING.md](docs/tici/BETA_TESTING.md).
-> This branch supports the Pre-Autopilot Model S, the Autopilot 1 Model S and Model X, and the Autopilot 2 / 2.5
-> Model S and Model X (Autopilot 2 / 2.5 openpilot longitudinal needs a second panda on the powertrain bus), and adds
+> This branch supports the Pre-Autopilot Model S and the Autopilot 1 Model S and Model X, includes beta
+> Autopilot 2 / 2.5 Model S and Model X support (openpilot longitudinal needs a second panda on the powertrain bus), and adds
 > the optional Pre-Autopilot Tinkla Buddy instrument cluster display. The comma 3X and comma 4 notes below describe
 > the comma 3X branches.
 
@@ -38,8 +38,8 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 > Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
 >
 > **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
-> For a comma 3 and an AP1 Model S, use the `bogpilot-tesla-0.9.7` branch (AGNOS 10.1):
-> `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
+> Use `bogpilot-tesla-c3` (AGNOS 18.4 userspace):
+> `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`).
 
 > [!WARNING]
 > **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
@@ -58,8 +58,7 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 | none | no | no | **Not supported** on the comma 3X and comma 4 branches. An AP2 car is never treated as AP1 |
-| Model S and Model X, Autopilot 2 / 2.5 (2016 to 2019), comma 3 branch only | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Supported on this comma 3 branch. Works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box |
+| Model S and Model X, Autopilot 2 / 2.5 (2016 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Beta and auto-detected on this comma 3 branch and the comma 3X branches (works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box). An AP2 car is never treated as AP1 |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -176,8 +175,9 @@ Requirements: a comma 3X or a comma 4 on AGNOS 19.9 and a harness for your car. 
 1. On the setup screen, choose custom software and enter:
    `installer.bogpilot.app/bogpilot-tesla`
 
-   Testing branches: `installer.bogpilot.app/bogpilot-tesla-fix` (alpha, new fixes land here first) and
-   `installer.bogpilot.app/bogpilot-tesla-preap-alpha` (Pre-AP alpha).
+   Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
+
+   comma 3 branch: `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`).
 
    comma Connect branch: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers).
 2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
