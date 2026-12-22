@@ -370,7 +370,7 @@ class LeadLockOnLayer:
                      enabled=bool(frame.redesign or getattr(frame, "stock_lead", False)),
                      engaged=bool(getattr(frame, "engaged", False)),
                      longitudinal=bool(frame.longitudinal),
-                     # missing value: shown (fail visible, rc8 D4)
+                     # missing value: shown (fail visible)
                      hide_marker=bool(getattr(frame, "hide_lead_marker", False)),
                      adjacent=bool(getattr(frame, "adjacent_leads", False)), metric=bool(getattr(frame, "is_metric", False)))
 

@@ -66,7 +66,7 @@ class TestPlanner(unittest.TestCase):
 
 
 class TestNoLimitFallback(unittest.TestCase):
-  """Auto Speed ON + no posted limit -> Experimental Mode's planned speed; the toggle and the rc7 policy are untouched."""
+  """Auto Speed ON + no posted limit -> Experimental Mode's planned speed; the toggle and the previous-release policy are untouched."""
 
   def test_on_no_limit_is_experimental_for_every_fallback_choice(self):
     for fb in ("0", "1", "2"):
@@ -79,7 +79,7 @@ class TestNoLimitFallback(unittest.TestCase):
     ctl, sm = make(toggles(SLCFallback="0"), cp=CP_PREAP, auto_speed=True), Sm()
     run(ctl, sm, 25.0, 25.0, limit=35 * MPH, cruise=True, n=5)
     self.assertIs(ctl.resolve_experimental(False), False)
-    self.assertIs(ctl.resolve_experimental(True), True)    # rc7 "or": a manual Experimental on is never cancelled
+    self.assertIs(ctl.resolve_experimental(True), True)    # previous-release "or": a manual Experimental on is never cancelled
 
   def test_fallback_never_writes_the_experimental_param(self):
     t = toggles(SLCFallback="0")

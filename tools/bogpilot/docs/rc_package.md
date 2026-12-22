@@ -8,7 +8,7 @@ not skipped/pass. All output paths must be outside the source tree and outside
 
 ## Verified commands and test scope
 
-From this checkout, tested on Mac Python 3.12 (synthetic sandbox git trees and
+From this checkout, tested on desktop Python 3.12 (synthetic sandbox git trees and
 ELF headers, not native binaries):
 
 ```

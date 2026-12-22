@@ -177,7 +177,7 @@ def preap_auto_fallback_toggles(t):
   """Pre AP Auto Speed ON: with no posted limit the planner uses Experimental Mode's planned speed, whatever the
   shared Fallback Speed choice says (Set Speed / Previous Limit are AP1 choices). A copy, so the shared snapshot, the UI and
   AP1 never see it. This is the planner flag only: the ExperimentalMode param is never written (resolve_experimental), the
-  rc7 "or" policy still keeps a manual Experimental on, and carState.vCruise (the captured set, stalk tips) stays the cap
+  previous-release "or" policy still keeps a manual Experimental on, and carState.vCruise (the captured set, stalk tips) stays the cap
   because the planner keeps the cruise candidate in the min() next to e2e."""
   try:
     t2 = copy.copy(t)
