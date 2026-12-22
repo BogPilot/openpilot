@@ -9,7 +9,7 @@ Branch `bogpilot-tesla` is the pinned FrogPilot SHA plus the Phase 1 docs, rebra
 Command (this box has no compiled `params_pyx.so`, so root `conftest.py` cannot load; `--noconftest` reaches the assertion the device suite will hit once the image is built):
 
 ```
-PYTHONPATH=/workspace/BogPilot pytest --noconftest selfdrive/car/tesla/tests/test_early_platform_smoke.py
+PYTHONPATH=. pytest --noconftest selfdrive/car/tesla/tests/test_early_platform_smoke.py
 ```
 
 Result: exit 1. `TeslaPlatform` is missing from `openpilot.selfdrive.car.tesla.values`.

@@ -8,7 +8,7 @@ Target car for the notes below: Tesla Model S AP1 (`ap1_s`). This document does 
 
 ## Diff range actually used
 
-Computed in `/workspace/inventory/frog_ap1` (shallow clone, but the objects below were already present; no fetch).
+Computed in `inventory/frog_ap1` (shallow clone, but the objects below were already present; no fetch).
 
 | Role | SHA | Subject |
 | --- | --- | --- |

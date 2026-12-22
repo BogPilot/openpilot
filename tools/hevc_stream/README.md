@@ -32,7 +32,7 @@ Decode uses ffmpeg `-hwaccel videotoolbox` (VideoToolbox HEVC *decoder*;
 
 ## Feeding Buddy's feeder
 `--jsonl out.jsonl` writes one line per decoded frame in the same schema as
-`/workspace/out/yolo/export_seg56_wide.py`:
+the Buddy feeder export script:
 `frame, frame_id, t, t_mono_ns, camera:"wide", img_w:1928, img_h:1208, v_ego, standstill, steering_angle_deg, objects[]`
 (+ `rpy_calib` from liveCalibration). `--yolo yolo11m.pt` fills `objects` with
 yolo11m+ByteTrack boxes on the full 1928×1208 frame (imgsz 1280), so pixels match

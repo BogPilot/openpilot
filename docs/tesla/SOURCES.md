@@ -22,7 +22,7 @@ When sources conflict, use this order:
 | Date | 2026-07-04 15:00 ET (commit `2026-07-04T12:00:00-07:00`) |
 | Subject | `Compile FrogPilot` |
 | Author | James |
-| Clone | `/workspace/inventory/FrogPilot` (`--depth 1`, then `--unshallow` on this branch) |
+| Clone | `inventory/FrogPilot` (`--depth 1`, then `--unshallow` on this branch) |
 | Install channel string in tree | still `frogpilot.download` in older README lineage; rebrand is Phase 1, not done here |
 
 `refs/heads/FrogPilot-Development` does not exist. Other heads seen while pinning: `FrogPilot-Staging` `6976ff3db25adbf309a30f743a63bec24b2806f5`, `FrogPilot-Testing` `728f654727be9ecb71c16d95bd869ed051bb147f`, `FrogPilot-Development-New` `9b4d7ccc785f8e0812c1bb343a509c33e55bcebb`. None of those are the base.
@@ -50,14 +50,14 @@ The root commit message embeds `master commit: f8cb04e4a8b032b72a909f68b808a5093
 | Date | 2023-03-23 16:57 ET |
 | Subject | `bump panda` |
 | Author | BogGyver |
-| Clone | `/workspace/inventory/earlytesla-openpilot` (`--depth 1`) |
+| Clone | `inventory/earlytesla-openpilot` (`--depth 1`) |
 
 Submodules are not checked out inside that clone (relative gitlinks). They were cloned separately at the gitlink SHAs, which are also `HEAD` of `https://github.com/BogGyver/{opendbc,panda}.git` on branch `tesla_unity_dev`:
 
 | Submodule | Gitlink / HEAD | Date (ET) | Subject | Clone |
 | --- | --- | --- | --- | --- |
-| opendbc | `9c0b6fe3ae205beccb879635750150620b8f7f9b` | 2022-10-30 00:59 | `fix CANParser definition` | `/workspace/inventory/earlytesla-opendbc` |
-| panda | `f7751e4cf54de1719ba7ba7381c76cdde5328bb7` | 2023-03-23 16:56 | `send 0x659 only when no AP hardware` | `/workspace/inventory/earlytesla-panda` |
+| opendbc | `9c0b6fe3ae205beccb879635750150620b8f7f9b` | 2022-10-30 00:59 | `fix CANParser definition` | `inventory/earlytesla-opendbc` |
+| panda | `f7751e4cf54de1719ba7ba7381c76cdde5328bb7` | 2023-03-23 16:56 | `send 0x659 only when no AP hardware` | `inventory/earlytesla-panda` |
 | cereal | `f8f68fdb62a8c94762f6081a2253d43fe5b5b45a` | not cloned | BogGyver/cereal `HEAD` matches the gitlink | not needed for path inventory |
 
 `commaai/opendbc` and `commaai/panda` HEADs are different commits. Do not substitute them.
@@ -72,7 +72,7 @@ Submodules are not checked out inside that clone (relative gitlinks). They were 
 | Date | 2025-05-20 05:31 ET (`2025-05-20T11:31:43+02:00`) |
 | Subject | `fix` |
 | Author | lukasloetkolben |
-| Clone | `/workspace/inventory/frog_ap1` (started `--depth 1`, deepened ~40 commits; not a full history) |
+| Clone | `inventory/frog_ap1` (started `--depth 1`, deepened ~40 commits; not a full history) |
 
 ### Parent / divergence
 

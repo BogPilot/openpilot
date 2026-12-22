@@ -176,4 +176,4 @@ BogPilot port (experiment, not yet car-tested):
 - Panda (`safety_tesla.h` `tesla_ap1_standby_frame`): with `TESLA_FLAG_AP1 | LONG_CONTROL | AP1_STANDSTILL` and longitudinal not allowed, the only 0x2b9 shape accepted besides the inactive 0/0 frame is setSpeed 0, accState 0 or 4, aebEvent 0, accelMax <= 0 m/s^2, accelMin in [min_accel, 0], min <= max. Stock-AEB rejection and the engaged checks are unchanged. Without the bit nothing changes.
 - Side effect: while standby frames are sent, the panda's recent-TX drop replaces the stock bus-2 0x2b9 on bus 0 (as Tinkla did). Stock AEB still forwards (the drop is skipped while stock AEB is active, and the panda rejects OP 0x2b9 then).
 - Open: whether the DI needs accelMax > 0 to accept a 0 mph engage. Only a car test can tell; raising it needs a panda change.
-- Tests: `panda/tests/safety/test_tesla_ap1_standstill.py`, `selfdrive/car/tesla/tests/test_ap1_standstill.py`. Replay: `/workspace/out/standstill_replay/`.
+- Tests: `panda/tests/safety/test_tesla_ap1_standstill.py`, `selfdrive/car/tesla/tests/test_ap1_standstill.py`.

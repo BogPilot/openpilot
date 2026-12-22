@@ -1,4 +1,4 @@
-"""AP1 regen-aware early stop braking (prototype, local only).
+"""AP1 regen-aware early stop braking (prototype).
 
 Goal: when a stop is known early (stopped/slow lead from radarState, or the
 model's predicted stop in experimental mode), begin a gentle, regen-only
