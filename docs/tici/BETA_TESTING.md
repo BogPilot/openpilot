@@ -18,7 +18,7 @@ Report every time in US Eastern time (ET) and every temperature in degrees Fahre
 1. Check over SSH what `cat /VERSION` prints and write it down. If you want the best-known start, flash stock with
    flash.comma.ai (AGNOS 12.8, openpilot 0.10.0 `release-tici`).
 2. Turn on SSH with your own key, and check that you can log in. Every recovery step below needs SSH or a PC.
-3. Keep the device on power for the whole install. Have a PC with Chrome ready for flash.comma.ai in case you need to
+3. Keep the device on power for the whole install. Have a PC with your web browser ready for flash.comma.ai in case you need to
    go back to stock.
 
 ## Install
@@ -74,7 +74,7 @@ The device shows a hold screen while it waits between update tries, and the upda
 photo of it and write down the ET time. The screen names only what you can do without SSH, because SSH cannot be
 turned on before the install reaches the menu:
 - "AGNOS update stopped" (a swap was already tried): every new swap is refused until that attempt is cleared, a reboot
-  or power-cycle does not clear this, and the way back is flash.comma.ai from a computer with Chrome.
+  or power-cycle does not clear this, and the way back is flash.comma.ai from a computer with your web browser.
 - "AGNOS update did not finish" (no swap was tried): the update is tried again by itself every few minutes, so keep the
   device powered and connected; a power-cycle also runs it again; flash.comma.ai goes back to stock instead.
 
@@ -95,6 +95,6 @@ first. Details, including the steps that need SSH:
   update again at once.
 
 ## Going back to stock
-Use flash.comma.ai from a PC with Chrome. It writes stock AGNOS 12.8 to both slots and erases `/data` (your settings
+Use flash.comma.ai from a PC with your web browser. It writes stock AGNOS 12.8 to both slots and erases `/data` (your settings
 and logs on the device are lost, so copy the logs above first). Then install stock openpilot as usual. Do not try to
 install an older openpilot directly on top of this branch's AGNOS; always start again from a fresh stock flash.

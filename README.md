@@ -7,7 +7,7 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
+openpilot 0.11.2 for legacy Tesla Model S and Model X. On the comma 3X branches: Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, and confirmed working on the comma 4 with the Autopilot 1 Model S. On this comma 3 branch: those cars plus Autopilot 2 / 2.5 Model S and Model X.
 
 </div>
 
@@ -16,6 +16,13 @@ openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot 
 > It is a separate branch for the comma 3 (AGNOS 18.4 userspace). Do not install it on a comma 3X or a comma 4, and do
 > not install the comma 3X branches on a comma 3. What this branch changes, and what is in place so far, is listed in
 > [docs/tesla/DIVERGENCES_C3.md](docs/tesla/DIVERGENCES_C3.md).
+>
+> **On this branch:** install on a comma 3 with `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`);
+> see [docs/tici/INSTALLER.md](docs/tici/INSTALLER.md) and [docs/tici/BETA_TESTING.md](docs/tici/BETA_TESTING.md).
+> This branch supports the Pre-Autopilot Model S, the Autopilot 1 Model S and Model X, and the Autopilot 2 / 2.5
+> Model S and Model X (Autopilot 2 / 2.5 openpilot longitudinal needs a second panda on the powertrain bus), and adds
+> the optional Pre-Autopilot Tinkla Buddy instrument cluster display. The comma 3X and comma 4 notes below describe
+> the comma 3X branches.
 
 BogPilot is a community fork of FrogPilot, which is a fork of openpilot. It is not a comma product. You are always
 responsible for driving: keep your hands on the wheel and your eyes on the road, and be ready to take over at any time.
@@ -51,15 +58,18 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 | none | no | no | **Not supported.** An AP2 car is never treated as AP1 |
+| Model S and Model X, Autopilot 2 | none | no | no | **Not supported** on the comma 3X and comma 4 branches. An AP2 car is never treated as AP1 |
+| Model S and Model X, Autopilot 2 / 2.5 (2016 to 2019), comma 3 branch only | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, only with a second panda (an external black panda or an external H7 panda) on the powertrain bus. Without it the car is steering only and keeps its own cruise | Supported on this comma 3 branch. Works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
 Mobileye on the camera bus. A Pre-AP Model S without a pedal is detected from the same chassis signature, no Autopilot
-frames, and the gateway car configuration. Any Pre-AP car can also be picked in Car Selection. Car Selection
-and ForceFingerprint can always override detection.
+frames, and the gateway car configuration. On this comma 3 branch, an Autopilot 2 / 2.5 Model S or Model X is
+detected after the AP1 and Pre-AP checks, from its own CAN markers or from powertrain traffic on the second panda.
+Any Pre-AP car, and on this branch an Autopilot 2 / 2.5 car, can also be picked in Car Selection. Car Selection is
+only a fallback: a car that detection recognises always wins over a saved Car Selection choice.
 
 **Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S and 16.8 on the AP1
 Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
@@ -74,6 +84,13 @@ depend on these numbers.
 - **Retrofitted AP1 stalk (Pre-AP):** detected automatically after you hold two different follow distances for about
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
+- **Second panda (Autopilot 2 / 2.5, comma 3 branch):** an external black panda or an external H7 panda on USB, used
+  for the powertrain bus (buses 4 to 7). The comma 3's internal panda stays the main panda. The second panda's app
+  firmware is updated automatically only if it already has a development bootloader and the ignition is off; the
+  bootloader is never written and DFU is never used. An offroad alert says when a second panda is not used.
+- **Tinkla Buddy (Pre-AP, comma 3 branch):** Pre-AP: Tinkla Buddy Instrument Cluster in BogPilot > Vehicle Settings
+  (shown only on Pre-AP, off by default). When on, BogPilot sends the Autopilot display messages on the chassis bus so
+  a Tinkla Buddy can show them on the instrument cluster of a Pre-AP Model S with an MCU1 screen. Display only.
 
 ## What's new
 

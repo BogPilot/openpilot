@@ -15,7 +15,7 @@ https://comma.ai/support/flash-your-comma. If they ever differ from what
 flash.comma.ai shows, follow flash.comma.ai.
 
 You need:
-- A computer with a WebUSB browser (Chrome, Edge or Opera) on Windows, macOS,
+- A computer with your web browser (one that supports WebUSB) on Windows, macOS,
   Linux or Android.
 - A good USB-C data cable. **Not** the cable that came with the comma device;
   that one is not a standard USB-C cable. A USB 3 cable is faster.

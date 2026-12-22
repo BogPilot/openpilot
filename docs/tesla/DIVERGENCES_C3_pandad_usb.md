@@ -49,12 +49,13 @@ entry for `DIVERGENCES_C3.md`.
 
 ## Not done / needs a device or build
 - Resolved: `openpilot/selfdrive/pandad/pandad` is the checked-in libusb ARM64 build for AGNOS 18.4 userspace
-  (sha256 `b7cfb632b655ddd5a0d43d911f049bca4427b099dcf3e444f5e31291579dbfe7`).
+  (sha256 `b7cfb632b655ddd5a0d43d911f049bca4427b099dcf3e444f5e31291579dbfe7` at that rebuild; the current
+  committed `pandad` is sha256 `e829be164cb0b8b57a1a519155e6b0d87d366e884bfded8917bc3a57c275e48a`, rebuilt with second-panda support).
 - libusb must be present on the comma 3 OS image; not checked on a device.
 - The gate, USB transfers, health decoding and IRQ pinning have only been tested on the host with a fake transport.
 - Resolved: `pandad.py` must not flash a comma 3 panda. `flash_panda()` now starts with `require_c3_flasher()`, which
   raises `C3FlashRefused` before any reset, DFU, erase or write unless the `panda_tici` python package and its images
-  are present and valid. No images are built yet, so every flash is refused until the ARM build exists.
+  are present and valid. The `panda_tici` images are committed, so the internal panda is flashed with them when it is out of date.
 - Resolved: the firmware image path. `panda_tici/board/obj/panda.bin.signed` is the path used by the `panda_tici`
   build, the C++ `up_to_date()` check and the python side.
 - `tests/test_pandad_canprotocol.cc` (built only with extras) still has a RED_PANDA case with CAN FD frames, which

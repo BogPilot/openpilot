@@ -10,7 +10,7 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
 
 ## For the driver
 
-- Developer settings has a Jetlink mode picker, on the comma 3X and the comma 4: Off, USB computer or Android, or iPhone. On the
+- Developer settings has a Jetlink mode picker, on the comma 3, the comma 3X and the comma 4: Off, USB computer or Android, or iPhone. On the
   comma 3X it steps with - and +; on the comma 4 a tap goes to the next mode. With the car on a change is saved at once and takes effect after the car restarts: modeld asks Jetlink once, when it starts, whether the
   big model joins, and Jetlink holds a switch between the USB and iPhone cable until the car is off. Turning the link on or off is refused
   while openpilot is engaged. A note under the row says so. Off is the default.
@@ -26,7 +26,7 @@ Android phone running the Jetlink app) and its setup guides are in the Jetlink p
   mode is chosen. If the link drops or lags while engaged, the comma says TAKE CONTROL and keeps driving on the small model, still engaged.
 - The comma must be powered by the car (the harness or its own power port), never by the computer. While the mode is USB computer or Android or iPhone, Jetlink
   holds the USB port, so ADB over USB is not available.
-- Jetlink works on both the comma 4 and the comma 3X. BogPilot takes its GPS from the Tesla's own bus, so a computer or phone on the comma 3X's USB-C port does not cost it GPS.
+- Jetlink works on the comma 3, the comma 4 and the comma 3X. BogPilot takes its GPS from the Tesla's own bus, so a computer or phone on the comma 3X's USB-C port does not cost it GPS.
 - Konik A1M: plug Jetlink into the USB port below the screen, under the removable 3D-printed cover. Do not use the side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes major errors.
 
 ## What BogPilot changed

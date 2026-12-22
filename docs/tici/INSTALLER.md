@@ -54,11 +54,11 @@ first start. Testers must never be told to pre-flash AGNOS 12.8.
   `BogPilot/bogpilot-tesla-c3`. Setup expands it to `https://installer.comma.ai/BogPilot/bogpilot-tesla-c3`; comma's host
   returns its own Wayland-era installer for AGNOS 13 and older, with our repository and branch patched in. It has no
   device refusal, no retries and no install log; the branch's own start-up guard still refuses other devices.
-- Primary: `https://installer.bogpilot.app/bogpilot-tesla-c3`. The host change is prepared but not deployed; today that
-  path returns 404.
+- Primary: `https://installer.bogpilot.app/bogpilot-tesla-c3` (also `https://installer.bogpilot.app/c3`). The host
+  serves this branch: AGNOS 12.8 and 13 setup get the `weston` installer and AGNOS 14 and newer get the `drm` installer.
 
-## What the installer.bogpilot.app host change needs (prepared, not deployed)
-The prepared files are the current `bogpilot-tesla-alpha` installers from that host (one `drm`, one `weston`) with
+## What the installer.bogpilot.app host serves for this branch
+The served files are the current `bogpilot-tesla-alpha` installers from that host (one `drm`, one `weston`) with
 only the branch name changed to `bogpilot-tesla-c3`; the repository URL is unchanged. They are not built from this
 branch's installer sources, so the host gives no device refusal of its own. Other devices are refused by the branch's
 start-up gate after the clone.

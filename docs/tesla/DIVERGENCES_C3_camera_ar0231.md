@@ -31,8 +31,7 @@ comma 3. Index entry for `DIVERGENCES_C3.md`.
   (`DIVERGENCES_C3_device_id.md`).
 
 ## Not done here
-- The committed `camerad` binary is a prebuilt ARM executable; it contains no AR0231 until it is rebuilt from this
-  source. Until then a comma 3 still runs the old binary and its cameras stay disabled.
+- Resolved: the committed `camerad` is rebuilt from this source for AGNOS 18.4 and includes the AR0231 sensor.
 - Brightness and frame rate on a real camera. Auto exposure is the shared code unchanged; its constants were not
   retuned for the AR0231 (release-tici ships the same shared code).
 - The kernel side: the AR0231 sensor node in the boot image's device tree, the camera driver and the kernel header set

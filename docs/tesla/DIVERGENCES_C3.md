@@ -47,6 +47,10 @@ across directories). Each line names the entry that explains the change.
 - `openpilot/common/bogpilot_models/__init__.py`: "Comment wording".
 - `docs/bogpilot_c3x.md`: "Comment wording".
 - `docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md`: "Comment wording".
+- `docs/jetlink.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
+- `docs/tesla/DIVERGENCES.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
+- `docs/tesla/DIVERGENCES_ap1_lead_side_check.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
+- `docs/tesla/DIVERGENCES_ap1_stopped_lead.md`: "Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch".
 - `opendbc_repo/opendbc/car/tesla_ap1/carcontroller.py`: "Comment wording".
 - `opendbc_repo/opendbc/car/tesla_ap1/interface.py`: "Comment wording".
 - `opendbc_repo/opendbc/car/tesla_ap1/regen_aware.py`: "Comment wording".
@@ -245,7 +249,9 @@ and their paths are listed in the index above.
 - `docs/tesla/DIVERGENCES_C3_launch_tici.md`: tici-only launch: removal of the overlay-swap `agnos.py --verify` line,
   NVMe partition 1 mount (`c3_mount_nvme`), stock loggerd-crash handling.
 - `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`: AR0231 sensor in the shared camerad (comma `release-tici` registers).
-- `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad accepts only the comma 3 F4 panda over USB, v16 health, IRQ affinity.
+- `docs/tesla/DIVERGENCES_C3_pandad_usb.md`: pandad talks to the comma 3 F4 panda over USB, v16 health, IRQ affinity.
+  An optional external second panda (black panda or external H7) is described in "AP2 / AP2.5 Model S and X and
+  second-panda support".
 - `docs/tici/AGNOS_C3.md` and `docs/tici/ROLLBACK.md`: AGNOS 18.4 manifest with the 12.8 abl and boot, swap preflight,
   boot chain check, updater loop that retries until the update succeeds, and the way back to stock with flash.comma.ai.
 - "Panda (F4)" entries below: the Tesla-only F4 panda firmware source in `panda_tici/`.
@@ -303,6 +309,29 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - `panda_tici/board/obj/bootstub.panda.bin`: sha256 `4301935346dd910ac22cddc60db4990e74a422ca297cf7473e57ffb3efe74295`
 - `panda_tici/board/obj/panda.bin.signed`: sha256 `ca1a2840f982743b889422d8e235d7952b37d01858d60e272a870b333fe73c07`
 - `rednose_repo/rednose/helpers/ekf_sym_pyx.so`: sha256 `6bd31f2f237d242f0437cf0991cb2f0359b60472d497a3df03e17ad5d829bbf9`
+
+Current committed prebuilts on this branch (rebuilt for the AP2 / AP2.5 and second-panda support, and the panda
+firmware and libpanda again for the Pre-AP Tinkla Buddy display). These replace the hashes listed above for the
+files that were rebuilt since:
+
+- `openpilot/common/libparams_c.so`: sha256 `f1c7ea7a486fe8ddbedb97a321bde0ec28c4fd313a401125e142763054e553c9`
+- `openpilot/selfdrive/pandad/pandad`: sha256 `e829be164cb0b8b57a1a519155e6b0d87d366e884bfded8917bc3a57c275e48a`
+- `openpilot/system/camerad/camerad`: sha256 `8a041beeb6919d34e295bb247b5a3d189ebcba52b1e9022ee3b8e92e8f3288cd`
+- `openpilot/system/loggerd/bootlog`: sha256 `9567058d9ce760e7680ea11e8a82ed6d7a1a99e4e9b9f17c1eccdb9fa8b884dd`
+- `openpilot/system/loggerd/encoderd`: sha256 `971e9cc56d4f7fc899fbbfd9ca8f0adbeada4f8312e2b0458823e101f5004504`
+- `openpilot/system/loggerd/loggerd`: sha256 `4933ed0a93b4530dc27747c06ebe83c63a7806215052a9c888172a35eea1428c`
+- `panda_tici/board/obj/bootstub.panda.bin`: sha256 `d7f3f5d6315374631b4170a5bb14feb461c73da83f099dbff58b437849696219`
+- `panda_tici/board/obj/panda.bin.signed`: sha256 `a2170f454ff0dde1b6503b3b06b9e37fce406a12a8aecbd530b8fea7c8489c04`,
+  version `DEV-f62279c682709d3c4f1b5d1164d82728e0ca12ff-c-48fad563-DEBUG` (F4 source identity `48fad563`)
+- `panda/board/obj/panda_h7.bin.signed`: sha256 `233b6902faa9a774ca42c19ef4c4a913607c379e8f90b1033813c330bde80586`
+- `panda/board/obj/body_h7.bin.signed`: sha256 `37a25775d23fb7edf9f83ff53a247b5375a98962fcc37827fe5e5c145efa0337`
+- `panda/board/obj/panda.bin.signed` (STM32F4 black panda): sha256 `be407a97c710ec2db8fc97694241fbd2626294010215f8f1642c71b7d624d81c`
+- `panda/board/obj/bootstub.panda.bin` (STM32F4 black panda): sha256 `19aa56fb161d4668a66ec6c9e44364d40b42a15e375c75fd806e14ecb3094ea1`
+- `panda/board/obj/version`: `DEV-f62279c682709d3c4f1b5d1164d82728e0ca12ff-c-c9a8312c-DEBUG` (panda source identity `c9a8312c`)
+- `panda/tests/libpanda/libpanda.so`: sha256 `be0608a5e7794ac6ba78b9070d01ed70d93d3c6fd8591b02a87e8da9968820e8`
+
+The other files listed above (`ipc_pyx.so`, `visionipc_pyx.so`, `bridge`, the acados libraries, `libcar.so`,
+`libpose.so` and `ekf_sym_pyx.so`) are unchanged.
 
 ## Branch scaffolding: divergence doc, report tool, README section
 - Platforms: comma 3 only (this branch).
@@ -783,7 +812,11 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Credits: BogPilot H7 guard and gate (structure); comma.ai panda (MIT) F4 limits through `f4_link_gate.py`.
 
 ## H7 panda identity checks retired on the comma 3
-- Platforms: comma 3 (tests only). The H7 guard, the code 4 pairing tool and the H7 prebuilt are unchanged.
+- Platforms: comma 3 (tests only). The H7 guard and the code 4 pairing tool are unchanged.
+- Later on this branch: with second-panda support, `panda/board/obj/` holds rebuilt H7, body H7 and STM32F4
+  black-panda firmware for an external second panda, built from this tree's panda source. The H7 real-tree guard test is
+  still skipped; `tools/bogpilot/panda_prebuilt_guard.py` passes on the committed tree (see "Current committed
+  prebuilts" under "Rebuilt prebuilts for AGNOS 18.4 userspace"). The text below describes the earlier state.
 - Reference behaviour: bogpilot-tesla-fix checks on the real tree that the committed H7 prebuilt
   (`panda/board/obj/version`) carries the H7 source identity: `test_panda_prebuilt_guard.py::test_real_tree_passes`
   and `test_err4_panda_pairing.py::test_this_tree_passes_with_its_computed_panda_identity` (the AP1 code 4 recovery
@@ -986,8 +1019,8 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
   (README rewrite with comma 3X and comma 4 UI videos and posters under `docs/media/`).
 - Our behaviour: none of the three is taken. The five native processes and `libparams_c.so` stay the AGNOS 18.4
   builds listed in "Rebuilt prebuilts for AGNOS 18.4 userspace", rebuilt from the synced source (pandad is the USB
-  build). The comma 3 runs the F4 image from `panda_tici/`, so the H7 prebuilt in `panda/board/obj/` stays at the
-  earlier build (see "H7 panda identity checks retired on the comma 3"), and the F4 image is rebuilt from the synced
+  build). The comma 3 runs the F4 image from `panda_tici/`, so the H7 prebuilt in `panda/board/obj/` stayed at the
+  earlier build (see "H7 panda identity checks retired on the comma 3"; it was rebuilt later for the external second panda), and the F4 image is rebuilt from the synced
   safety source. The README keeps its comma 3 section, and the comma 3X / comma 4 media are not shipped. The
   `libparams_c.so` change in `7771f97` (Adaptive Accel Near Lead default on) is also not taken as a binary: the source
   is ported, the library is rebuilt for AGNOS 18.4.
@@ -1217,7 +1250,7 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Tests: openpilot/common/tests/test_lane_change_fresh_defaults.py, openpilot/selfdrive/test/test_jetlink_offline.py, openpilot/selfdrive/ui/tests/test_phase2_vehicle_info.py.
 - Credits: BogPilot; Jetlink (MIT).
 
-### AP2 / AP2.5 Model S and X and second-panda support
+## AP2 / AP2.5 Model S and X and second-panda support
 - Files: `opendbc_repo/opendbc/safety/modes/tesla_ap2_pt.h`, `opendbc_repo/opendbc/safety/modes/tesla.h`, `opendbc_repo/opendbc/car/tesla_ap1/**`, `openpilot/common/params_keys.h`, `openpilot/selfdrive/selfdrived/alerts_offroad.json`, `openpilot/selfdrive/pandad/**`, `panda/**`, `panda_tici/board/obj/**`, and rebuilt params-carrying device binaries (`openpilot/common/libparams_c.so`, `openpilot/selfdrive/pandad/pandad`, `openpilot/system/camerad/camerad`, `openpilot/system/loggerd/bootlog`, `openpilot/system/loggerd/encoderd`, `openpilot/system/loggerd/loggerd`).
 - What changed: adds AP2 and AP2.5 Model S and X car port, auto-detection (AP1 by CAN -> Pre-AP by CAN -> AP2, with Car Selection as fallback only), Car Selection UI, AP1 stalk/radar/lead filters, AP1 instrument cluster takeover and lane scaling, regen/decel tuning, powertrain-bus-only independent `DAS_control` counter, AP2 powertrain panda safety mode (`tesla_ap2_pt.h`), STM32F4 black-panda firmware build support in `panda/`, and `Offroad_SecondPandaFirmware`.
 - Comma 3 (`tici`) specifics: `openpilot/selfdrive/pandad/` keeps comma 3's USB-only internal `dos` panda gate (`panda_f4.h`, `panda_comms_usb.cc`, `usb_access.py`, `panda_tici/board/obj/panda.bin.signed`, v16 health struct) intact while discovering an optional external second panda (STM32F4 black panda or external H7 panda) on USB in any enumeration order, assigning it buses 4-7 (`bus_offset = 4`), decoding its `panda/board/health.h` health packet into `health_t`, and verifying its signature against `panda/board/obj/panda.bin.signed` (black panda) or `panda/board/obj/panda_h7.bin.signed` (external H7). Second-panda automatic app updates in `pandad.py` stay strictly gated on an existing development (`-DEBUG`) bootloader and ignition off, never touching bootloaders or using DFU.
@@ -1226,10 +1259,27 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Tests: `test_ap2_platform.py`, `test_ap2_autodetect_dash.py`, `test_ap2_das_counter.py`, `test_ap2_fingerprint.py`, `test_ap2_stalk.py`, `test_tesla_ap2_pt.py`, `test_tesla_ap2_engage_hold.py`, `test_ap2_engage_hold.py`, `test_ap2_parity.py`, `test_pandad_multipanda.py`, `test_pandad_second_panda.py`, `test_black_panda_python.py`, and `tools/bogpilot/tests/test_c3_pandad_*.py`.
 - Credits: BogPilot; Tinkla; comma.ai panda (MIT).
 
-### Pre-AP Tinkla Buddy instrument cluster display
+## Pre-AP Tinkla Buddy instrument cluster display
 - Files: `opendbc_repo/opendbc/car/tesla_ap1/preap/buddy_hud.py`, `opendbc_repo/opendbc/car/tesla_ap1/preap/carcontroller.py`, `opendbc_repo/opendbc/car/tesla_ap1/preap/carstate.py`, `opendbc_repo/opendbc/car/tesla_ap1/interface.py`, `opendbc_repo/opendbc/car/tesla_ap1/safety_flags.py`, `opendbc_repo/opendbc/car/tesla_ap1/values.py`, `opendbc_repo/opendbc/dbc/tesla_preap_buddy.dbc`, `opendbc_repo/opendbc/safety/modes/tesla_preap.h`, `opendbc_repo/opendbc/safety/tests/test_tesla_preap_tinkla_buddy.py`, `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_buddy_hud.py`, `openpilot/selfdrive/car/card.py`, `openpilot/selfdrive/ui/bogpilot/phase2_vehicle.py`, `openpilot/selfdrive/ui/bogpilot/toggle_help.py`, `panda/board/obj/**`, `panda/tests/libpanda/libpanda.so`, and `panda_tici/board/obj/**`.
 - What changed: adds the opt-in, default-off Pre-AP Tinkla Buddy instrument cluster display setting (`/data/params_bogpilot/EnableTinklaBuddy`) with a Pre-AP-only Vehicle Settings toggle and help text. When enabled on a Pre-AP Model S, BogPilot sends the Tinkla display frames on chassis bus 0 (`0x399`, `0x389`, `0x659`, `0x239`, `0x309`, `0x3A9`, `0x329`, `0x369`, `0x349`) packed from `tesla_preap_buddy.dbc`. Panda safety (`tesla_preap.h`) allows these frames only when `TESLA_FLAG_PREAP_TINKLA_BUDDY` (8192) is set, requires `controls_allowed` for active states, and enforces that `0x659` steering and pedal bits remain display-only. Rebuilds `panda_tici` internal F4, `panda` H7/body_h7/F4 black panda firmware, and `libpanda.so` cleanly.
 - Why: enables optional Autopilot instrument cluster graphics on Pre-AP Model S vehicles equipped with MCU1 and a Tinkla Buddy while keeping default-off and strict display-only panda enforcement.
 - Safety-relevant: yes (`TESLA_FLAG_PREAP_TINKLA_BUDDY` gating, `controls_allowed` checks for active states, display-only bit enforcement in `tesla_preap.h`).
 - Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_buddy_hud.py`, `opendbc_repo/opendbc/safety/tests/test_tesla_preap_tinkla_buddy.py`.
 - Credits: BogPilot; Tinkla (BogGyver/openpilot and BogGyver/panda).
+
+## Documentation aligned with AP2 / AP2.5, second-panda and comma 3 support on this branch
+- Files: `README.md`, `docs/bogpilot_c3x.md`, `docs/jetlink.md`, `docs/tesla/DIVERGENCES.md`, `docs/tesla/DIVERGENCES_C3.md`,
+  `docs/tesla/DIVERGENCES_C3_camera_ar0231.md`, `docs/tesla/DIVERGENCES_C3_pandad_usb.md`, `docs/tesla/DIVERGENCES_ap1_lead_side_check.md`,
+  `docs/tesla/DIVERGENCES_ap1_stopped_lead.md`, `docs/tesla/DIVERGENCES_ap1_vision_only_lead_gate.md`, `docs/tici/AGNOS_C3.md`,
+  `docs/tici/BETA_TESTING.md`, `docs/tici/INSTALLER.md`, `docs/tici/ROLLBACK.md`.
+- What changed: documentation only. The README names the comma 3 install URLs (`installer.bogpilot.app/bogpilot-tesla-c3` and
+  `installer.bogpilot.app/c3`), lists AP2 / AP2.5 Model S and X, the second panda and the Pre-AP Tinkla Buddy display for this
+  branch, and says Car Selection is a fallback only. The divergence docs give the AP2 / AP2.5 scope of the lead filters and of
+  Conditional Experimental Mode, list the current prebuilt hashes and firmware versions, and record the rebuilt `camerad` with the
+  AR0231 sensor, the committed internal panda images and the H7 firmware rebuilt for the external second panda.
+  `docs/tici/INSTALLER.md` says installer.bogpilot.app serves this branch. The comma 3 guides say to use flash.comma.ai from your
+  web browser. `docs/jetlink.md` includes the comma 3.
+- Why: keep the documentation aligned with the code on this branch.
+- Safety-relevant: no; text only.
+- Tests: `tools/bogpilot/tests/test_c3_divergence_report.py`, `openpilot/common/tests/test_release_notes.py`.
+- Credits: BogPilot.

@@ -110,12 +110,12 @@ script and from the background updater (`updated.py` calls
    - Swap recorded: "AGNOS update stopped"; a swap to the new AGNOS was already
      tried and the device is still on its previous AGNOS; every new swap is
      refused until that earlier attempt is cleared; a reboot or power-cycle does
-     not clear this; the way back is flash.comma.ai from a computer with Chrome
+     not clear this; the way back is flash.comma.ai from a computer with your web browser
      (this erases the device).
    - No swap recorded: "AGNOS update did not finish"; the update is tried again
      by itself every few minutes until it succeeds (keep the device powered and
      connected); a power-cycle also runs it again; to go back to stock instead,
-     use flash.comma.ai from a computer with Chrome.
+     use flash.comma.ai from a computer with your web browser.
    It does not mention SSH, removing the record or a factory reset (Settings is not
    reachable in this state). updater_weston is a compiled binary that only shows
    "Update failed" and is not changed, so an AGNOS without pyray or PyQt5 keeps the
