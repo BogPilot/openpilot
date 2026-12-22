@@ -9,8 +9,7 @@ bus 2 and none on bus 0), so reading bus 0 alone never saw them.
 
 0x32B and 0x350 are also AP2-only in Tinkla's dicts but they appear on the AP1
 radar bus (bus 1) in our own AP1 Model S logs, so they are not markers. No
-other marker address appeared on any bus of any AP1 Model S log checked
-(see docs/bogpilot_ap2_port_plan.md).
+other marker address appeared on any bus of any AP1 Model S log checked.
 
 AP2 Model X bus-0 CAN frames in Tinkla's dictionary are byte-identical to AP1
 Model X. With a second panda on the powertrain bus (ap2_powertrain_present:

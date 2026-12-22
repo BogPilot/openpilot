@@ -862,7 +862,7 @@ def apply_legacy_tesla_decel_eco_plus_once(params=None, bogpilot_dir: Path | Non
 
 # ---------------------------------------------------------------------------------------------------------------
 # bogpilot-1.0-testap1: one-time "near-stock openpilot 1.0 planning" defaults for the legacy Teslas (AP1 Model S, AP1 Model X,
-# Pre-AP Model S). The test branch drives openpilot 1.0's planner with comfort regen, our follow distances / stalk follow ring,
+# Pre-AP Model S). This build drives openpilot 1.0's planner with comfort regen, our follow distances / stalk follow ring,
 # Speed Limit Controller (re-enabled by apply_testap1_slc_on_once below) and Auto Speed on top, while these five extra planner
 # layers start OFF:
 #   AP1ThrottleGate, CurveSpeedController, ForceStops, AccelDecelProfiles, StopHold = "0"
