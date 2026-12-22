@@ -24,7 +24,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 
 > [!NOTE]
 > **This branch is BogPilot 1.0 testing: `bogpilot-1.0-testing`.** It was called `bogpilot-1.0-testap1`; the name changed
-> because the build is for Pre-AP as well as AP1. It is based on openpilot 1.0 and runs on AGNOS 20.8. It is a test
+> because the build is for AP1, Pre-AP, and AP2 / AP2.5 (beta). It is based on openpilot 1.0 and runs on AGNOS 20.8. It is a test
 > branch, not the supported release. The supported release stays `bogpilot-tesla` (openpilot 0.11.2, AGNOS 19.9).
 
 > [!IMPORTANT]
@@ -32,8 +32,8 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 > The supported release stays `bogpilot-tesla` (openpilot 0.11.2, AGNOS 19.9): `installer.bogpilot.app/bogpilot-tesla`
 > Install URL for this branch: `installer.bogpilot.app/bp1.0-test`
 >
-> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and
-> Pre-Autopilot Model S are untested on the comma 4.
+> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X,
+> Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
 >
 > Installing on a comma 4: [docs/comma4_install.md](docs/comma4_install.md)
 >
@@ -41,7 +41,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 > `installer.bogpilot.app/bogpilot-tesla-c3`
 
 > [!WARNING]
-> **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
+> **Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 are untested on the comma 4.**
 > If you try either, expect problems and report them in GitHub Issues.
 > The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
 > the supported device for every car in the table below.
@@ -63,7 +63,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
 | Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car. Works with both AP2 harness types. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
-**Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
+**Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
