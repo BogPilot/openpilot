@@ -33,7 +33,7 @@ Stock openpilot v0.11.2 has no AP2 or AP2.5 Model S/X platform. Its Tesla suppor
 
 ## Implemented vs still unverified on a real AP2 / AP2.5 car
 
-Implemented (synthetic and unit tests only):
+Implemented (built and checked with synthetic and unit tests):
 - Startup auto-detection in the order AP1 by CAN, then Pre-AP by CAN, then AP2. AP2 Model S is detected from its AP2-S-only bus-0 markers, or from second-panda powertrain traffic on buses 4 and 6 with no Model X evidence. AP2 Model X is detected only when the second panda's powertrain traffic is present and the bus-0 frames are a clean Model X.
 - A positively detected car always wins over a saved Car Selection choice. Car Selection is only the fallback when nothing is detected. The old rule that let a forced AP2 choice replace its detected AP1 twin is removed.
 - AP1 dash takeover on AP2 / AP2.5: cluster substitution (0x399 / 0x389 / 0x239), IC lane lines with BogPilot's AP1 lane fit (unscaled, not Tinkla's 0.5), blind spot from 0x399, map/GPS speed limits, outside temperature, standstill engage with openpilot longitudinal, and Auto Height (Very Low on Model X). Auto Height reads the chassis panda config, which is the first safety config on a two-panda AP2.
@@ -52,7 +52,7 @@ Still unverified on a real car:
 - The second panda needs firmware with the AP2 powertrain mode. The prebuilt debug-signed firmware in this tree has it. pandad writes this build's panda firmware to the second panda's app area automatically, only while the car is off and only when the second panda already has a development bootloader. Its bootloader is never replaced and DFU is never used. If the second panda cannot be used, an alert says so and the car keeps its own cruise control.
 - A short drive log (steering only is enough) to confirm the radar tracks and the cluster frames.
 
-## Still unknown (nothing here is car-verified)
+## Still unknown (not yet confirmed across AP2 / AP2.5 cars)
 
 - Whether comma 3X and comma four accept and power a second USB panda next to the internal one.
 - Whether powertrain traffic is visible on host buses 4 and 6 during fingerprinting.
