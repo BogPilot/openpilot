@@ -92,7 +92,7 @@ class PolicyToggles:
     C3X has no reachable developer-widget panel, so the UI gate is the user's AdjacentLeadsUI setting
     alone (BogPilot Visuals panel). radard still computes the leads (BSMFlameTracks); the UI decides visibility.
   The longitudinal term is applied by the caller from the real CarParams. A read failure never hides the lead marker
-  (fail visible, rc8 safety D4): Hide Lead Marker keeps its last value read successfully this process, or OFF when
+  (fail visible): Hide Lead Marker keeps its last value read successfully this process, or OFF when
   there is none. The optional extras (personality pill, side boxes) fail closed."""
 
   CLOSED = {"hide_lead_marker": False, "onroad_distance_button": False, "adjacent_leads": False}

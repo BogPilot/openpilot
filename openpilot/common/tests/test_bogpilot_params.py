@@ -2,7 +2,7 @@
 
 fixtures/bogpilot_defaults_367e1fe.json is a snapshot of 367e1fe bogpilot_default_params +
 misc_tuning_levels (+ params.cc flags, EXCLUDED_KEYS), taken straight from the reference git objects
-by /workspace/agnos/tools/check_defaults_367e1fe.py (expression defaults evaluated with the
+by a defaults-check script (expression defaults evaluated with the
 reference's own constants). This test never regenerates it.
 """
 import json
@@ -17,7 +17,7 @@ from openpilot.common.params import Params
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/bogpilot_defaults_367e1fe.json").read_text(encoding="utf-8"))
 RAW_REF = FIXTURE["defaults"]
-# Product (bogpilot-tesla-c3x): approved shipping overlay on top of the 367e1fe snapshot
+# Product (comma 3X build): approved shipping overlay on top of the 367e1fe snapshot
 # (AOL off, metrics on, TuningLevel intentionally unset 0/0, ...). The fixture itself stays untouched.
 from openpilot.common.bogpilot_shipping_defaults import PARAM_OVERRIDES as SHIPPING
 REF = {k: ([SHIPPING[k][0], SHIPPING[k][1], v[2]] if k in SHIPPING else v) for k, v in RAW_REF.items()}

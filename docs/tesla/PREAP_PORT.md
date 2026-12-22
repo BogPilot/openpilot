@@ -86,8 +86,6 @@ Code: `opendbc_repo/opendbc/car/tesla_ap1/preap/`, panda mode `opendbc_repo/open
   driver is gas-overriding, and narrowing the stock-cruise spoof.
 
 ### Brake press keeps steering, cuts only the pedal
-**Status: Reviewed and approved by the BogPilot maintainers, November 2026.**
-
 Pressing the brake while engaged on a Pre-AP Model S now stops the pedal only. Steering carries on.
 (The Model S has no brake control; the driver's foot is the brake, and regen is the only thing the pedal can do below it.)
 - Panda (`tesla_preap.h`): a stalk pull arms a steering latch. A brake press still drops `controls_allowed`, which is what blocks the

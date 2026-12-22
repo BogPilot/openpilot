@@ -73,6 +73,6 @@ git diff --check
 
 29 tests pass (14 original flame tests, 15 adapter/contract tests). Adapter
 render tests use dependency doubles, not a real graphics context. The available
-Mac Python lacks pyray and ruff. Full module import in the matching AGNOS 19.9
+The desktop Python used here lacks pyray and ruff. Full module import in the matching AGNOS 19.9
 build environment, rendered C3X/C4 layout validation, boot and device tests
 remain outstanding. Existing source tests are not a claim of a full UI build.

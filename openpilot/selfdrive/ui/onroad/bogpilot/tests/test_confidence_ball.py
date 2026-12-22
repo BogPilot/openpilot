@@ -722,7 +722,7 @@ class ViewBase(TailBase):
 
 
 # pre-change (previous release baseline 27e82a496) AugmentedRoadView._render with the same fakes: scissor, camera, composer (alert inside), end, border
-RC7_GOLDEN = {
+PRECHANGE_GOLDEN = {
   True: ["scissor_begin", "camera", "model", "hud", "stock_dm", "alert", "scissor_end", "border_frame", "border"],
   False: ["scissor_begin", "camera", "model", "hud", "alert", "stock_dm", "scissor_end", "border_frame", "border"],
 }
@@ -765,7 +765,7 @@ class TestViewOrder(ViewBase):
       self.toggles["RedesignUI"] = redesign
       v = self.view(self.composer(alert=H.FakeAlert(self.calls, SimpleNamespace(size=H.FULL))))
       self.run_frame(v)
-      self.assertEqual(list(self.calls), RC7_GOLDEN[redesign], redesign)
+      self.assertEqual(list(self.calls), PRECHANGE_GOLDEN[redesign], redesign)
       self.assertNotIn("ball", self.calls)
       self.assertIsNone(v._confidence_ball.last_draw)
       self.assertEqual(v._confidence_ball.keepouts(H.Rect(30, 30, 2100, 1020)), [])
@@ -774,7 +774,7 @@ class TestViewOrder(ViewBase):
     c = self.composer()
     c.full_alert_pending = lambda: True                     # what it returns on any error
     self.run_frame(self.view(c))
-    self.assertEqual(list(self.calls), RC7_GOLDEN[True])
+    self.assertEqual(list(self.calls), PRECHANGE_GOLDEN[True])
 
 
 class TestBallOffOrFailingMatchesPreChange(ViewBase):
@@ -788,8 +788,8 @@ class TestBallOffOrFailingMatchesPreChange(ViewBase):
           self.calls.clear()
           self.toggles["RedesignUI"] = redesign
           self.run_frame(self.view(self.composer(alert=H.FakeAlert(self.calls, alert)), **kw))
-          rc7 = [c for c in RC7_GOLDEN[redesign] if c not in ("scissor_begin", "scissor_end", "border_frame", "border")]
-          self.assertEqual(self.content(), rc7, (redesign, kw, alert))
+          pre = [c for c in PRECHANGE_GOLDEN[redesign] if c not in ("scissor_begin", "scissor_end", "border_frame", "border")]
+          self.assertEqual(self.content(), pre, (redesign, kw, alert))
           self.assertNotIn("ball", self.calls)
           tail = ["alert"] if redesign else ["alert", "stock_dm"]
           self.assertEqual(self.calls[-len(tail) - 2:], ["scissor_begin"] + tail + ["scissor_end"])

@@ -1,7 +1,7 @@
 """Pure Device Controls consumers for proposed UI/power hooks; never writes Params or hardware.
 
 Absent/disabled parent masters preserve the caller's stock behavior. Malformed saved
-values fail closed to stock. Integration hooks live in PROPOSED_shared.patch only.
+values fail closed to stock. Integration hooks live in the shared integration changes only.
 """
 from __future__ import annotations
 

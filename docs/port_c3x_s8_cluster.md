@@ -4,7 +4,7 @@
 > released build. For what the release does, see `README.md` and `docs/bogpilot_c3x.md`.
 
 Base: release-tizi `f7db927c7` (0.11.2 / AGNOS 19.9), on top of the onroad
-adapter and shipping-defaults cherry-picks.
+adapter and the shipping-defaults changes.
 Source-only; no pyray render, device install or drive test.
 
 ## Layout contract
@@ -30,7 +30,7 @@ of frame rate; cleared on drive start or stale carState. Settings row:
 SERVICE_LIST. Stock release-tizi never shows CSC. No planner or csc-straight
 import. In the release, `plannerd` publishes `bogpilotPlan`.
 
-## Cherry-pick note
+## Merge note
 
 The shipping-defaults `onroad/bogpilot/file_toggles.py` and `__init__.py` conflicted with
 the onroad adapter. The adapter's versions are kept (plus HideAccelGraph): the shipping-defaults

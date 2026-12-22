@@ -53,7 +53,7 @@ CHEDDAR: dict = \
    "credit": "comma.ai openpilot b3ab22efe (#39255), MIT; see notices/cheddar_b3ab22efe_MIT.txt",
    "published": True,
    "url": f"{CHEDDAR_RELEASE}/driving_tinygrad.pkl",
-   # bench comma 3X QCOM compile, 2026-11-22, tinygrad tree 1a561665 (same pipeline reproduced the stock pkl and both
+   # bench comma 3X QCOM compile, tinygrad tree 1a561665 (same pipeline reproduced the stock pkl and both
    # warps bit-for-bit); warps are not shipped because Cheddar uses the stock warp programs unchanged
    "abi_digest": "19cecd0112b85e40fcaecff7084aafe836bd0a8ec87a25f17ce48247a3a20576",
    "files": [

@@ -26,7 +26,7 @@ FILE_ONLY_UI_KEYS = frozenset({"RedesignUI", "BSMFlameTracks", "SwapSpeedGraph",
 
 FILE_TOGGLES: dict[str, tuple[bool | None, str]] = {
   # UI (default on)
-  # Reserved, default OFF (default OFF: the normal screen-sleep timer wins). bogpilot-tesla-c3x ships no
+  # Reserved, default OFF (default OFF: the normal screen-sleep timer wins). The comma 3X build ships no
   # screensaver and no settings row; nothing reads this key.
   "OffroadScreensaver": (False, "Reserved offroad screensaver setting (default OFF, no C3X implementation)"),
   "BSMFlameTracks": (True, "'Bog to the Future' flame tracks behind >88 mph blind-spot passers"),

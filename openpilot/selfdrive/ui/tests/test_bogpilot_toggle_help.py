@@ -139,7 +139,7 @@ class TestHelpTable(unittest.TestCase):
     self.assertIn("stock", (HELP["driving_model.default"].what + HELP["driving_model.status"].what).lower())
     self.assertIn("steering only", (HELP["CarSelection"].what + HELP["CarSelection"].note).lower())
 
-  def test_onroad_timeout_help_matches_t1063(self):
+  def test_onroad_timeout_help_matches_expected_wording(self):
     from openpilot.selfdrive.ui.bogpilot.toggle_help import HELP
     from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
     entry = HELP["ScreenTimeoutOnroad"]

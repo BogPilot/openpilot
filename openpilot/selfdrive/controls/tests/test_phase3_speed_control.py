@@ -646,7 +646,7 @@ class TestPreviousSpeedLimitCadence(unittest.TestCase):
     import tempfile
     from pathlib import Path
     from openpilot.common.bogpilot_ram_params import RamParams as MemParams
-    mem = MemParams(root=Path(tempfile.mkdtemp(prefix="t2512_mem_")))
+    mem = MemParams(root=Path(tempfile.mkdtemp(prefix="bp_mem_")))
     self.ctl._mem = mem
     self.ctl._persist_previous(30 * MPH)
     self.t[0] += 1.0
@@ -659,14 +659,14 @@ class TestPreviousSpeedLimitCadence(unittest.TestCase):
                               auto_speed=True)
     ctl2._mem = mem
     self.assertAlmostEqual(ctl2._read_previous(self.store), 40 * MPH)      # a restarted plannerd reads RAM first
-    ctl2._mem = MemParams(root=Path(tempfile.mkdtemp(prefix="t2512_mem_")))   # after a reboot RAM is empty: flash value
+    ctl2._mem = MemParams(root=Path(tempfile.mkdtemp(prefix="bp_mem_")))   # after a reboot RAM is empty: flash value
     self.assertAlmostEqual(ctl2._read_previous(self.store), 30 * MPH)
 
   def test_bad_ram_value_falls_back_to_flash(self):
     import tempfile
     from pathlib import Path
     from openpilot.common.bogpilot_ram_params import RamParams as MemParams
-    mem = MemParams(root=Path(tempfile.mkdtemp(prefix="t2512_mem_")))
+    mem = MemParams(root=Path(tempfile.mkdtemp(prefix="bp_mem_")))
     self.ctl._mem = mem
     self.store.vals["PreviousSpeedLimit"] = str(25 * MPH)
     for bad in ("", "nan", "-3", "abc"):

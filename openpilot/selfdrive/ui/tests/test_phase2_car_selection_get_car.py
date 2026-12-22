@@ -1,6 +1,6 @@
 """UI apply_choice -> Params -> get_car fingerprint_override -> CarParams.
 
-Exercises the same consumer path PROPOSED_shared.patch wires into get_car/card.
+Exercises the same consumer path the shared integration changes wire into get_car/card.
 When the shared patch is not yet applied, a local wrapper identical to that patch
 is used so the lane can verify the contract natively. Prefer real get_car when
 fingerprint_override is present.
@@ -51,7 +51,7 @@ def _get_car_cp(detected, params):
       CI = car_helpers.get_car(None, None, None, False, False, None, fingerprint_override=override)
       return CI.CP
 
-    # Lane-native equivalent of PROPOSED_shared.patch get_car body (must stay in sync)
+    # Equivalent of the shared integration changes' get_car body (must stay in sync)
     candidate, fingerprints, vin, car_fw, source, exact_match = car_helpers.fingerprint(
       None, None, None, None)
     if candidate is None:

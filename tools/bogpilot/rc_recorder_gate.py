@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent recorder acceptance. No singleton, device, screen or native imports.
 
-Run on the authorized Mac/AGNOS VM only. All output uses an owned temporary
+Run in the authorized build environment only. All output uses an owned temporary
 sandbox. Fault injections are labelled synthetic. Missing dependencies are
 PENDING, not PASS. No third-party packages are required.
 """
