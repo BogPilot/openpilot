@@ -28,8 +28,8 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 > Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
 >
 > **comma 3:** do not install `bogpilot-tesla`. comma does not officially support AGNOS 19.9 on comma 3 hardware.
-> For a comma 3 and an AP1 Model S, use the `bogpilot-tesla-0.9.7` branch (AGNOS 10.1):
-> `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
+> For comma 3 drivers, we now recommend `bogpilot-tesla-c3` (openpilot 0.11.2):
+> `installer.bogpilot.app/c3`
 
 > [!WARNING]
 > **Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.**
