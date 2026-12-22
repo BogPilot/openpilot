@@ -52,7 +52,7 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car. Works with both AP2 harness types: Tinkla's AP2 harness and dual-CAN HW2 harness boxes. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Confirmed on a real AP2 car with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Works with both AP2 harness types: Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
@@ -63,8 +63,8 @@ frames, and the gateway car configuration. BogPilot looks for the car at startup
 detected from its own CAN frames, or, for an AP2 Model X, from the second panda's powertrain traffic. A car it detects
 always wins. Car Selection is used only when no car is detected.
 
-**Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S and 16.8 on the AP1
-Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
+**Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S, 16.8 on the AP1
+Model X, and 15.0 on the AP2 / AP2.5 Model S and Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
 depend on these numbers.
 
 ### Optional hardware
@@ -91,6 +91,27 @@ This list covers the work since the last update of this branch, newest first. Fu
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### Latest build
+- **Map data waits for a good GPS fix (Curve Speed Control and Map Data, mapd v2).** Map curve speeds and map speed
+  limits are ignored until GPS has a valid, accurate fix (within 30 m), so a cold GPS start or a temporary loss of fix
+  no longer causes false slowdowns.
+- **Jetlink "Communication Issue Between Processes" fixed (comma 3X and comma 4).** With Jetlink on, repeated
+  disengages about a minute into a drive are fixed: the updater and Jetlink no longer open extra car state
+  subscriptions that overflowed the reader limit.
+- **Automatic Lane Changes defaults (still off by default).** On a new install, or when these have never been set,
+  Minimum Lane Change Speed now starts at 35 mph (was 20 mph) and Lane Change Delay at 1.5 seconds (was 1.0 second).
+  Values you already set are kept.
+- **Vehicle Info blind spot row.** BogPilot > Vehicle Settings > Vehicle Info has a new read-only Blind Spot
+  Monitoring row that shows Yes, No or Unavailable for the car.
+- **Tinkla Buddy instrument cluster (Pre-AP Model S with an MCU1 screen and a Tinkla Buddy, optional, off by
+  default).** Turn on **Pre-AP: Tinkla Buddy Instrument Cluster** in BogPilot > Vehicle Settings (shown only on
+  Pre-AP). BogPilot then sends the Autopilot display messages (driving state, set speed, speed limit, lane path and
+  lead cars) on the chassis bus, so the Tinkla Buddy can show them on the instrument cluster. Display only: it never
+  steers, accelerates or brakes. The internal panda only lets these messages through while the setting is on, so the
+  panda updates itself once on the next start. Takes effect the next time the car starts.
+- **Autopilot 2 / 2.5 Model S and Model X (beta).** Openpilot longitudinal now works when a second panda is connected
+  to the powertrain bus. The second panda can be a black panda (older USB panda) or an external comma panda. If the
+  second panda cannot be used, an alert says so and the car keeps its own cruise control; steering is unchanged. An
+  AP2 / AP2.5 Model S is also recognized as AP2 when the AP2-only frames arrive only from the Autopilot computer side.
 - **Better lead car detection from the radar and the comma camera together (Tesla AP1 with openpilot longitudinal, and
   Pre-AP Model S with the Bosch radar retrofit and Comma Pedal).** The radar and the comma camera's view of the car
   ahead are combined more carefully, so a real car ahead is found sooner and held more steadily, and objects that are
@@ -200,7 +221,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   region before you drive for the most accurate Curve Speed Control responses. A download started while driving is limited
   to 5 Mbit/s, runs at the lowest priority and stays away from the driving processes. Automatic map updates wait until the
   car is off.
-- **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off. Each is
+- **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off or in Park. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Increase Curve Target Speed** (Gas / Brake, right below Map Curve Speed, at every tuning level): raises the curve
   speeds that come from the maps by 0 to 20 %. It ships at 10 %. It needs Curve Speed Control and Map Curve Speed.

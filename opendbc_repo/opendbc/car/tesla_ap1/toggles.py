@@ -120,7 +120,7 @@ def _as_text(stored: str | bytes | None) -> str:
 
 
 # AP1 standstill-engage experiment (Tinkla standby DAS_control). File-backed,
-# default ON on this test branch: /data/params_bogpilot/AP1StandstillEngage ("0"/"off" = off). Read once
+# default ON: /data/params_bogpilot/AP1StandstillEngage ("0"/"off" = off). Read once
 # at car init (interface.py) and turned into panda TESLA_FLAG_AP1_STANDSTILL.
 AP1_STANDSTILL_PATH = IC_INTEGRATION_DIR / "AP1StandstillEngage"
 _ap1_standstill_path = AP1_STANDSTILL_PATH
