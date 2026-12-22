@@ -7,7 +7,7 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X and Pre-Autopilot Model S, on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
+openpilot 0.11.2 for Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S and Autopilot 2 / 2.5 Model S and Model X (beta), on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
 
 </div>
 
@@ -52,15 +52,16 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Checked with synthetic and unit tests only; awaiting confirmation from a real AP2 or AP2.5 car. Works with both AP2 harness types: Tinkla's AP2 harness and dual-CAN HW2 harness boxes. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
 **Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
 Mobileye on the camera bus. A Pre-AP Model S without a pedal is detected from the same chassis signature, no Autopilot
-frames, and the gateway car configuration. Any Pre-AP car can also be picked in Car Selection. Car Selection
-and ForceFingerprint can always override detection.
+frames, and the gateway car configuration. BogPilot looks for the car at startup in this order: AP1, then Pre-AP, then AP2 / AP2.5. An AP2 / AP2.5 car is
+detected from its own CAN frames, or, for an AP2 Model X, from the second panda's powertrain traffic. A car it detects
+always wins. Car Selection is used only when no car is detected.
 
 **Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S and 16.8 on the AP1
 Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
@@ -77,6 +78,12 @@ depend on these numbers.
 - **Retrofitted AP1 stalk (Pre-AP):** detected automatically after you hold two different follow distances for about
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
+- **Tinkla Buddy instrument cluster (Pre-AP Model S with an MCU1 screen and a Tinkla Buddy, optional, off by
+  default):** turn on **Pre-AP: Tinkla Buddy Instrument Cluster** in BogPilot > Vehicle Settings (shown only on
+  Pre-AP). BogPilot then sends the Autopilot display messages (driving state, set speed, speed limit, lane path and
+  lead cars) on the chassis bus, so the Tinkla Buddy can show them on the instrument cluster. Display only: it never
+  steers, accelerates or brakes. The internal panda only lets these messages through while the setting is on, so the
+  panda updates itself once on the next start. Takes effect the next time the car starts.
 
 ## What's new
 
@@ -104,10 +111,13 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - **First engage no longer dropped (AP1 Model S and Model X).** A stalk pull at the start of a drive is no longer
   cancelled by a brief blip; a real refusal still cancels a fraction of a second later.
 - **Cruise stalk taps (AP1 Model S and Model X with openpilot longitudinal, Pre-AP with the Comma Pedal).** The first
-  tap up or down, light or deep, sets your current speed and leaves the Speed Limit Controller. Later taps step
-  normally: a light tap changes the set by 1 (hold it to keep stepping), a deep tap goes to the next or previous 5,
-  and up taps keep stepping from a set you already raised. If Curve Speed Control or a lead car has slowed you below
-  the set, a tap sets your current speed instead. The tapped set holds through lower limits and school zones until you
+  tap while moving, light or deep, leaves the Speed Limit Controller. While moving, the first tap up steps up from
+  your cruise target speed (the set speed you had): 1 more with a light tap, or 5 more with a deep tap, and never
+  lower than your current speed plus the same step. The first tap down sets your current speed: 1 less with a light
+  tap, or the previous multiple of 5 with a deep tap. Later taps step normally: a light tap changes the set by 1 (hold
+  it to keep stepping), a deep tap goes to the next or previous 5, and up taps keep stepping from a set you already
+  raised. If Curve Speed Control or a lead car has slowed you below the set, a later down tap sets your current speed
+  instead. The tapped set holds through lower limits and school zones until you
   pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
   openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
   On the Model X these taps use the Model S stalk signals, which are not yet confirmed on a real Model X drive log, so Model X taps are provisional.
@@ -192,6 +202,11 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   car is off.
 - **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
+- **Increase Curve Target Speed** (Gas / Brake, right below Map Curve Speed, at every tuning level): raises the curve
+  speeds that come from the maps by 0 to 20 %. It ships at 10 %. It needs Curve Speed Control and Map Curve Speed.
+  Only the curve speeds from the maps are raised; the camera curve slowdown, braking for cars ahead and stopping are
+  not changed. A faster curve speed means more sideways force: 10 % faster is about 21 % more, and 20 % about 44 % more
+  (about 0.24 g and 0.29 g with the 0.20 g Curve Speed Lateral Cap). The curve braking limits stay the same.
 - **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
   pedal limits, each starting at the car's current value.
 - **Trim detection** on AP1 and Pre-AP: single or dual motor and Performance are read from the car. Display and comfort
@@ -200,10 +215,12 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
   resets, downloads and pedal calibration still need Park or the car off. A setting saved in the background while
   another save is waiting is always written, never dropped.
-- **Software updates** run only with the car off. While the car is on, the update button on the comma 3X and the
-  comma 4 is greyed out and reads "available when offroad".
-- On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, the first tap up or down on the
-  cruise stalk sets your current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
+- **Software updates:** update checks and downloads work with the car off, and while the car is on in Park. While
+  driving, the comma 3X says "Updates are only downloaded while the car is off or in park." and the comma 4 reads
+  "available in Park". Installing an update still needs the car off.
+- On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, while moving, the first tap up
+  on the cruise stalk steps up from your cruise target speed (+1 light, +5 deep), and the first tap down sets your
+  current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
   through speed limit changes until a stalk pull hands the speed back to the Speed Limit Controller. A tapped speed is
   a ceiling: openpilot does not go above it, only your accelerator can.
 - **Stalk follow distance ring** (AP1 Model S, and Model X with openpilot longitudinal): turning it while engaged no

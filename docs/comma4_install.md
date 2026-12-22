@@ -35,6 +35,8 @@ Testing branches use the same host:
 |---|---|
 | `bogpilot-tesla` (release) | `installer.bogpilot.app/bogpilot-tesla` |
 | `bogpilot-tesla-alpha` (alpha, new fixes land here first) | `installer.bogpilot.app/bogpilot-tesla-alpha` |
+| `bogpilot-tesla-connect` (comma connect features) | `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` |
+| `bogpilot-1.0-testing` (BogPilot 1.0 testing, openpilot 1.0, AGNOS 20.8) | `installer.bogpilot.app/bp1.0-test` |
 
 ## If the install stops at 10%
 
