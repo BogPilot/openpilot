@@ -13,7 +13,7 @@ import raylib_nb as rl
 
 
 def _fake_device_type():
-  # The AGNOS build VM has no device tree; report the comma 3X so the big UI (2160x1080) layout is used.
+  # The AGNOS build environment has no device tree; report the comma 3X so the big UI (2160x1080) layout is used.
   if not os.path.exists("/sys/firmware/devicetree/base/model"):
     import openpilot.common.hardware.comma.hardware as comma_hw
     comma_hw.get_device_type = lambda: "tizi"

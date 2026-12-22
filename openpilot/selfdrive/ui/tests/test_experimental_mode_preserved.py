@@ -17,7 +17,7 @@ MICI_TOGGLES = UI / "mici" / "layouts" / "settings" / "toggles.py"
 
 
 def _fake_device_type():
-  # The AGNOS build VM has no device tree; report the comma 3X so the UI modules import.
+  # The AGNOS build environment has no device tree; report the comma 3X so the UI modules import.
   if not os.path.exists("/sys/firmware/devicetree/base/model"):
     import openpilot.common.hardware.comma.hardware as comma_hw
     comma_hw.get_device_type = lambda: "tizi"

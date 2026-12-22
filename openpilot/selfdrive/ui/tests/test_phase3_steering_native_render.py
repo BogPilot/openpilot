@@ -13,7 +13,7 @@ class TestSteeringTuningNativeRender(unittest.TestCase):
   def test_render_click_store_every_state(self):
     os.environ["BOGPILOT_PARAMS_DIR"] = tempfile.mkdtemp(prefix="steer-render-")
     if not os.path.exists("/sys/firmware/devicetree/base/model"):
-      # Linux dev VM without a comma devicetree: only the device-type probe is faked, nothing else.
+      # Linux test environment without a comma devicetree: only the device-type probe is faked, nothing else.
       import openpilot.common.hardware.comma.hardware as comma_hw
       comma_hw.get_device_type = lambda: "pc"
     import raylib_nb as rl
