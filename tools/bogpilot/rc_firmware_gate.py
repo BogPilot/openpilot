@@ -37,7 +37,7 @@ PINNED_SIGNING_LINES = (
 PINNED_TOOLCHAIN = 'arm-none-eabi-gcc (Arm GNU Toolchain 13.2.rel1 (Build arm-13.7)) 13.2.1 20231009'
 TOOLCHAIN_COMMENT = b'GCC: (Arm GNU Toolchain 13.2.rel1 (Build arm-13.7)) 13.2.1 20231009'
 SOURCE_MANIFEST = '.panda-source.json'
-# Compilation database of the release build (root SConstruct, the cb8/cb11 path); it holds the panda firmware entries.
+# Compilation database of the release build (root SConstruct, the combined build path); it holds the panda firmware entries.
 COMPILE_DB = 'compile_commands.json'
 ARTIFACT_MANIFEST = 'rc-firmware-artifacts.json'
 OUTPUTS = ('panda/board/obj/panda_h7.bin.signed', 'panda/board/obj/body_h7.bin.signed',

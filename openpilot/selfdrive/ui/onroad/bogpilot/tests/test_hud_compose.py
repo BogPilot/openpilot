@@ -420,7 +420,7 @@ class TestPolicy(unittest.TestCase):
       self.assertEqual((v["hide_lead_marker"], v["onroad_distance_button"]), (hide, odb), vals)
 
   def test_failure_keeps_lead_marker_visible(self):
-    # rc8 safety D4 (fail visible): a read failure never hides the lead marker; the optional extras fail closed.
+    # Fail visible: a read failure never hides the lead marker; the optional extras fail closed.
     v = self.ns()["PolicyToggles"](self.Store(QOLVisuals=KeyError("x")), clock=lambda: 0.0).get()
     self.assertEqual(v, {"hide_lead_marker": False, "onroad_distance_button": False, "adjacent_leads": False})
 

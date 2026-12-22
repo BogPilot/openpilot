@@ -105,7 +105,7 @@ Recorded disagreements only where the cited files were read. No speculation.
   skips only that frame and the box is tried again on the next one (the log is rate-limited to one line per 5 s).
   The lead box draws at any road-view width, and with RedesignUI off it is drawn (box only, no labels) right after the
   stock model layer. The optional extras (personality pill, side boxes, labels) still fail closed.
-- Why: rc8 safety review item D4 / validation_rc8 4.7: the lead marker must fail visible, never hidden.
+- Why: the lead marker must fail visible, never hidden.
 - Safety-relevant: yes (display). The driver keeps the lead marker through storage stalls and painter faults.
 - Tests: `openpilot/selfdrive/ui/onroad/bogpilot/tests/test_lead_marker_fixes.py`, `test_hud_compose.py`.
 

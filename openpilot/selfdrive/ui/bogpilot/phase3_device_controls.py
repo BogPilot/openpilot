@@ -3,7 +3,7 @@
 sysData owns the System Settings parent page. This module delivers the Device
 Controls nested pages (Device Settings / Screen Settings) plus preference writes
 with readback. Runtime hooks for ui_state Device and power_monitoring are proposed
-separately in PROPOSED_shared.patch — do not claim working until INT applies them.
+separately in the shared integration changes.
 """
 from __future__ import annotations
 
@@ -345,8 +345,8 @@ class DeviceControlsMenu:
 def create_device_controls_layout(store=None, runtime_hooks=True, show_header=False):
   """Raylib Device Controls page for nesting under System Settings (sysData parent).
 
-  runtime_hooks=True shows numeric/screen toggles as editable only when INT has
-  applied PROPOSED_shared.patch. When False, masters still save but numeric rows
+  runtime_hooks=True shows numeric/screen toggles as editable only when the shared integration
+  changes are applied. When False, masters still save but numeric rows
   explain that runtime integration is pending (no fake working claim).
   """
   import pyray as rl
@@ -589,5 +589,5 @@ REGISTRATION_HINT = '''
 from openpilot.selfdrive.ui.bogpilot.phase3_device_controls import create_device_controls_layout
 # inside System Settings page factory, after Data / before Utilities:
 #   "Device Controls" -> create_device_controls_layout(runtime_hooks=True, show_header=False)
-# Set runtime_hooks=True ONLY after applying PROPOSED_shared.patch (ui_state + power_monitoring).
+# Set runtime_hooks=True ONLY after applying the shared integration changes (ui_state + power_monitoring).
 '''

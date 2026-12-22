@@ -1,6 +1,6 @@
 """BogPilot shipping defaults + settings visibility (shipping defaults).
 
-Locked for bogpilot-tesla-c3 / bogpilot-tesla-c3x:
+Locked for the comma 3X / comma 4 builds:
   - Border Metrics at Minimal, default ON (BSM side red via BlindSpotMetrics)
   - Developer HUD / Widgets / 300px Sidebar under Developer, default OFF
   - Sidebar Metrics CPU/GPU/RAM ON; those + approved accel-layout toggles at Minimal

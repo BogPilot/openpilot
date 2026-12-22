@@ -1,4 +1,4 @@
-"""cell_fetch.py (mapd v2 mode downloader): resume, truncation, corruption, tar-slip, cell swap. Local only, no network."""
+"""cell_fetch.py (mapd v2 mode downloader): resume, truncation, corruption, tar-slip, cell swap. Runs offline, no network."""
 import gzip
 import http.server
 import io
