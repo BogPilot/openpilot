@@ -17,7 +17,7 @@ release (openpilot 0.11.2, AGNOS 19.9).
 | comma connect features | `bogpilot-tesla-connect` | comma 3X, comma 4 | 19.9 | 0.11.2 | `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` |
 | BogPilot 1.0 testing (very early alpha, almost no road time) | `bogpilot-1.0-testing` | comma 3X, comma 4 | 20.8 | 1.0 | `installer.bogpilot.app/bp1.0-test` |
 | BogPilot for comma 3 (beta, with AP2 / AP2.5 and Tinkla Buddy) | `bogpilot-tesla-c3` | comma 3 | 18.4 userspace | 0.11.2 | `installer.bogpilot.app/bogpilot-tesla-c3` |
-| BogPilot for comma 3 (legacy 0.9.7, Model S AP1) | `bogpilot-tesla-0.9.7` | comma 3 | 10.1 | FrogPilot 0.9.7 | `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` |
+| Legacy comma 3 line (older 0.9.7, no longer receiving feature updates) | `bogpilot-tesla-0.9.7` | comma 3 | 10.1 | FrogPilot 0.9.7 | `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` |
 
 - Public tree: https://github.com/BogPilot/openpilot/tree/bogpilot-tesla
 - Custom-software installer URL (comma setup / Software panel):
@@ -31,7 +31,8 @@ installer.bogpilot.app/bogpilot-tesla
 ### Wrong-branch warning
 
 - **On a comma 3, do not install `bogpilot-tesla`.** comma does not officially support AGNOS 19.9 on comma 3
-  hardware. With a comma 3 and a Model S AP1, use `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` (AGNOS 10.1).
+  hardware. For comma 3 drivers, we now recommend `bogpilot-tesla-c3` (openpilot 0.11.2):
+  `installer.bogpilot.app/c3`.
 - The installer on this branch checks the device: a comma 3 is always sent to the comma 3 branch `bogpilot-tesla-c3`;
   comma 3X and comma four get this branch.
 - The older 0.9.7 / AGNOS 10.1 line on `bogpilot-tesla-0.9.7` has **no shared history** with this tree. Installing it
