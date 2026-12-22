@@ -1,8 +1,15 @@
-# bogpilot OSM Map Data (mapd) - slice 1
+# bogpilot OSM Map Data (mapd)
 
-Producer side of the 0.9.7 "Map Data" speed-limit source. **No planner activation, no UI rows, nothing starts on a device**:
-the `bogpilot_mapd` process only runs when the `Phase3MapDataEnabled` file marker is true, a region is selected and the
-pinned mapd binary verifies. Nothing writes the marker in this slice.
+Map data for the Speed Limit Controller (Map Data source) and for Curve Speed Control. **On a device, the `bogpilot_mapd`
+process runs** when the Speed Limit Controller is on (its default) and at least one map region is selected
+(`MapsSelected`, picked on the Maps page under BogPilot > Navigation > Maps). It then installs the pinned,
+sha256-verified mapd binary if it is missing and runs it (`supervisor.py`, `ACTIVATION_POLICY = "default_on"`).
+mapd v2 is the engine in use; the planner reads its map speed limits and curve data through `consumer.py`. With no
+region selected, the process does not start. The older `Phase3MapDataEnabled` marker is only needed by the earlier
+"adoption" mode, which is not the default.
+
+The table below lists the original modules; later modules in this folder (`mapd_v2.py`, `cell_fetch.py`,
+`consumer.py`, `map_data_controller.py` and others) add mapd v2, the planner inputs and the Maps page.
 
 | module | role |
 |---|---|
@@ -17,5 +24,5 @@ pinned mapd binary verifies. Nothing writes the marker in this slice.
 | `supervisor.py` | process entry: runs the verified binary with backoff and feeds GPS |
 
 Licenses: mapd and the region boxes are MIT (Copyright 2023 Jacob Pfeifer, see `LICENSE.mapd`); the region grouping is from
-BogPilot (MIT). Map data is OpenStreetMap-derived (ODbL): the UI slice must show "(c) OpenStreetMap contributors".
+BogPilot (MIT). Map data is OpenStreetMap-derived (ODbL): the UI must show "(c) OpenStreetMap contributors".
 `catalog/*.json` are byte-copies from mapd tag v1.12.0.
