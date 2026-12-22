@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only C3X candidate acceptance. Never launches services, builds, or takes locks.
 
-All native evidence is supplied by the coordinated AGNOS VM run. A green report
+All native evidence is supplied by the coordinated native build run. A green report
 means build/import evidence is complete, NOT booted, flashed, or road validated.
 """
 from __future__ import annotations

@@ -65,8 +65,8 @@ printf '%s\n' "$FINAL" > "$OUT/final-source-commit"
    `.panda-source.json`. Keep a separate extracted reference archive root. Never
    manufacture .git metadata. The firmware build step takes the normal build lock atomically,
    owns/reports liveness and releases in EXIT trap. Never steal another lock.
-4. Build with the release build path (the cb8/cb11 combined build scripts on the
-   AGNOS VM): **agnos:19.9-build**, a build slot lock, 4 GB memory cap, network
+4. Build with the release build path (the combined build scripts in the
+   AGNOS 19.9 build environment): **agnos:19.9-build**, a build slot lock, 4 GB memory cap, network
    off, `/dev/null` bound at `/dev/ion`, run as the VM user, no flash. Extract the
    source tar and manifest into two NEW separate trees (`build1`, `build2`) and build
    each once, from clean, mounted at `/data/openpilot`:
@@ -74,7 +74,7 @@ printf '%s\n' "$FINAL" > "$OUT/final-source-commit"
 ```bash
 set -euo pipefail
 unset RELEASE
-export PATH=/usr/local/venv/bin:/usr/local/.cargo/bin:/usr/bin:/usr/local/bin:/bin HOME=/scratch/home
+export PATH=/usr/local/venv/bin:/usr/local/.cargo/bin:/usr/bin:/usr/local/bin:/bin HOME=/tmp/build-home
 mkdir -p $HOME; cd /data/openpilot
 rm -rf panda/board/obj panda/tests/libpanda/libpanda.so && mkdir -p panda/board/obj
 python3 panda/build_identity.py verify            # DEV-<source commit>-c-<identity>-DEBUG
