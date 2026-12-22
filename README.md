@@ -48,7 +48,7 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 | Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, using the second panda (an external black panda or an external H7 panda) on the powertrain bus | Beta and auto-detected on this comma 3 branch and the comma 3X branches. AP2 / AP2.5 needs the second panda on the powertrain bus, using Tinkla's AP2 harness or xnor's HW2 Dual CAN Harness Box. If the second panda is missing at startup, an AP2 Model X can be detected as an AP1 Model X, which uses the same steering. If the second panda disconnects while driving, openpilot disengages. Confirmed on a real AP2 car on the comma 3X with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Not yet road-tested on the comma 3. |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal, including Experimental Mode, with a second panda (an external black panda) on the powertrain bus. Without it, steering only, and the car keeps its own cruise control (stock TACC) | Beta and auto-detected on this comma 3 branch and the comma 3X branches. AP2 / AP2.5 needs the second panda on the powertrain bus, using Tinkla's AP2 harness or xnor's HW2 Dual CAN Harness Box. If the second panda is missing at startup, an AP2 Model X can be detected as an AP1 Model X, which uses the same steering. If the second panda disconnects while driving, openpilot disengages. Confirmed on a real AP2 car on the comma 3X with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Not yet road-tested on the comma 3. |
 
 **Devices.** The comma 3X and the comma 4 support every car in the table.
 
@@ -74,7 +74,7 @@ depend on these numbers.
 - **Retrofitted AP1 stalk (Pre-AP):** detected automatically after you hold two different follow distances for about
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
-- **Second panda (Autopilot 2 / 2.5):** an external black panda or an external H7 panda on USB, used
+- **Second panda (Autopilot 2 / 2.5):** an external black panda on USB, used
   for the powertrain bus (buses 4 to 7). The comma 3's internal panda stays the main panda. The second panda's app
   firmware is updated automatically only if it already has a development bootloader and the ignition is off; the
   bootloader is never written and DFU is never used. An offroad alert says when a second panda is not used.
@@ -93,8 +93,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - **Autopilot 2 / 2.5 Model S and Model X (beta):** auto-detected (AP1 by CAN, then Pre-AP by CAN, then AP2, with Car
   Selection as a fallback only) and driven with AP1 steering, stalk controls, radar and lead filters, instrument cluster
   takeover and regen / decel tuning. Works with Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box.
-- **Second panda on the comma 3 (AP2 / AP2.5 openpilot longitudinal and Experimental Mode):** an external black panda or
-  external H7 panda on USB can join as the second panda for the powertrain bus. Its app firmware updates automatically
+- **Second panda on the comma 3 (AP2 / AP2.5 openpilot longitudinal and Experimental Mode):** an external black panda on USB can join as the second panda for the powertrain bus. Its app firmware updates automatically
   only if it already has a development bootloader and the ignition is off.
 - **Map data (mapd v2):** map curve speeds and speed limits are ignored whenever GPS has no usable fix or is stale
   (more than 3 s), which prevents false low curve targets during GPS cold starts.
