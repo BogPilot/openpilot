@@ -277,7 +277,7 @@ class LongitudinalPlanner:
     # Curve speed control (AP1, Pre-AP pedal in FULL): one curve candidate (a_curve) plus a cap on positive cruise accel.
     # The cruise speed itself is not lowered for curves (returned unchanged).
     self.curve_speed.show_set = bool(getattr(self.speed_control, "set_flash", False))   # a stalk tap shows the stored set
-    v_cruise = self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay)
+    v_cruise = self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay, experimental=self.experimental)
     # Stage 1, phase 2 (speed_targets.py): the force-stop target (needs the CEM state above).
     v_cruise = self._force_stop_target(sm, v_cruise, v_ego, reset_state)
 
@@ -354,6 +354,12 @@ class LongitudinalPlanner:
       sm, output_a_target_mpc, output_should_stop_mpc, output_a_target_e2e, output_should_stop_e2e, experimental, v_ego,
       reset_state, above_set, t_follow, profile_limits)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+    if self.arbiter is not None and self.curve_speed.skipped_experimental and not reset_state:
+      # CSC skipped in Experimental Mode: the comfort state (cruise / curve brake) would otherwise follow the uncapped
+      # cruise accel while the model's request wins, and leaving Experimental Mode mid-curve would step the plan up to it.
+      # Keep it at the plan output so Experimental Mode off resumes from what the car is actually doing.
+      self.arbiter.comfort = float(self.output_a_target)
+      self.arbiter.initialized = True
 
     if self.stage_records.enabled:
       try:

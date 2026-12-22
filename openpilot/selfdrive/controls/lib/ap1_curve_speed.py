@@ -37,6 +37,7 @@ Units: speeds m/s, road curvature 1/m (signed, daily sign convention), accelerat
 from __future__ import annotations
 
 import math
+import time
 
 from openpilot.cereal import log
 
@@ -61,6 +62,10 @@ AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
 MAP_TOGGLE = "CSCMapCurvature"
+# Disable in Experimental Mode (Gas / Brake, default OFF): a BogPilot file toggle under /data/params_bogpilot, not a
+# Params key, so the committed params library needs no rebuild. ON: Curve Speed Control is skipped while the resolved
+# Experimental Mode (manual, or Conditional Experimental Mode) is active.
+EXP_DISABLE_TOGGLE = "CSCDisableExperimentalMode"
 
 
 def _service_ok(sm, name) -> bool:
@@ -130,6 +135,9 @@ class Ap1CurveSpeed:
     self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed, read at start (the end-of-blend lift)
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
+    self._exp_disable = False     # Disable in Experimental Mode, re-read at most every TOGGLE_CACHE_S
+    self._exp_disable_next = -1.0
+    self.skipped_experimental = False  # this tick: CSC skipped by Disable in Experimental Mode
 
   @property
   def a_brake(self) -> float:
@@ -207,6 +215,22 @@ class Ap1CurveSpeed:
     except Exception:
       return False
 
+  def _exp_disable_on(self) -> bool:
+    """Disable in Experimental Mode (file toggle, default OFF). Read from the file store directly: a missing, empty or
+    unreadable file is OFF, today's behaviour. Cached for TOGGLE_CACHE_S like the other CSC toggles."""
+    now = time.monotonic()
+    if now >= self._exp_disable_next:
+      self._exp_disable_next = now + TOGGLE_CACHE_S
+      try:
+        # Same file and read rules as bogpilot_toggles.read_toggle, but resolved per read so a changed
+        # BOGPILOT_PARAMS_DIR (tests) is honoured.
+        from openpilot.common.bogpilot_store import read_text
+        text = read_text(EXP_DISABLE_TOGGLE)
+        self._exp_disable = text is not None and text.strip().lower() in ("1", "true", "on")
+      except Exception:
+        self._exp_disable = False
+    return self._exp_disable
+
   def _release(self, reset_state: bool, dt_s: float) -> None:
     if self.planner is None:
       self.a_curve = 0.0
@@ -278,10 +302,20 @@ class Ap1CurveSpeed:
       self.csc.flush()
     self._parked = bool(parked)
 
-  def update(self, sm, v_ego, v_cruise, reset_state, action_delay=None) -> float:
-    """Returns the cruise speed for the cruise candidate: always v_cruise (curves no longer lower it)."""
+  def update(self, sm, v_ego, v_cruise, reset_state, action_delay=None, experimental: bool = False) -> float:
+    """Returns the cruise speed for the cruise candidate: always v_cruise (curves no longer lower it).
+
+    experimental: the planner's resolved Experimental Mode (manual Experimental Mode or Conditional Experimental Mode).
+    With Disable in Experimental Mode on, CSC is skipped while it is True, exactly as when Curve Speed Control is off
+    (_inactive: the curve request releases at the release jerk, the cruise accel cap is lifted, cscActive goes False).
+    Leaving Experimental Mode hands back to the normal CSC path, whose onset jerk brings the curve braking in."""
+    self.skipped_experimental = False
     if not self.available:
       return self._inactive(v_cruise, reset_state)
+    if experimental and self._exp_disable_on():
+      self._flush_on_park(sm)
+      self.skipped_experimental = True
+      return self._inactive(v_cruise, reset_state, self.clock.step(sm))
     self._flush_on_park(sm)
 
     dt_s = self.clock.step(sm)

@@ -552,6 +552,14 @@ _add("CSCMapCurvature", "Map Curve Speed",
           "the normal braking limits; lead car braking and stops are not affected. On by default. "
           "Legacy Teslas only. " + _GB,
      default="On", default_param="CSCMapCurvature")
+_add("CSCDisableExperimentalMode", "Disable in Experimental Mode",
+     "Skips Curve Speed Control while Experimental Mode is active, so the driving model handles curve speed on its own. "
+     "Curve Speed Control works as usual whenever Experimental Mode is off. When Experimental Mode turns on or off in a "
+     "curve, the curve braking releases or comes back in smoothly.",
+     when="If you want the driving model to choose the speed through curves by itself in Experimental Mode.",
+     note="Off by default. Only works while Curve Speed Control is on. Braking for "
+          "cars ahead and for stops is not affected. " + _GB,
+     default="Off")
 _add("CSCTeslaSmoothing", "Smooth Curve Braking",
      "Makes Curve Speed Control slow the car for a curve in one smooth regen pull instead of brake, ease, brake. Braking "
      "starts as soon as a curve needs it and is held steady through the curve rather than easing off each time the curve "

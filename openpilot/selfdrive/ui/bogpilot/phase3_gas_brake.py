@@ -39,6 +39,12 @@ CSC_DESC = "Slow down before curves ahead, using the camera and the downloaded m
 MAP_CURVE_KEY = "CSCMapCurvature"   # read live by ap1_curve_speed, like CurveSpeedController
 MAP_CURVE_TITLE = "Map Curve Speed"
 MAP_CURVE_DESC = "Slow for curves from the downloaded maps before the camera sees them (needs downloaded maps). Only ever slows for a curve."
+# Disable in Experimental Mode: a BogPilot file toggle (/data/params_bogpilot/CSCDisableExperimentalMode), default OFF,
+# read live by ap1_curve_speed (cached about 1 s).
+EXP_DISABLE_KEY = "CSCDisableExperimentalMode"
+EXP_DISABLE_TITLE = "Disable in Experimental Mode"
+EXP_DISABLE_DESC = ("Skip Curve Speed Control while Experimental Mode is active, so the driving model handles curve speed "
+                    "on its own. Off by default.")
 # The two curve rows, in page order: Curve Speed Control, then Map Curve Speed right below it.
 CURVE_ROWS = ((CSC_KEY, CSC_TITLE, CSC_DESC), (MAP_CURVE_KEY, MAP_CURVE_TITLE, MAP_CURVE_DESC))
 # Consumer-backed control IDs (feeds Page.controls so an empty page is omitted by the navigation).
@@ -162,6 +168,39 @@ def set_csc(store, on, can_edit=None, long_on=None, key=CSC_KEY) -> bool:
     store.put_bool(key, bool(on))
   store.invalidate()
   return store.get_bool(key) == bool(on)
+
+
+def exp_disable_visible(store, cp=None) -> bool:
+  """Disable in Experimental Mode sits with the curve rows: shown wherever Curve Speed Control is shown."""
+  return csc_visible(store, cp, CSC_KEY)
+
+
+def exp_disable_on(store) -> bool:
+  """The saved Disable in Experimental Mode value (missing file: OFF)."""
+  from openpilot.common.bogpilot_store import read_text
+  try:
+    text = read_text(EXP_DISABLE_KEY)   # same file and read rules as bogpilot_toggles.read_toggle
+  except Exception:
+    return False
+  return text is not None and text.strip().lower() in ("1", "true", "on")
+
+
+def exp_disable_shown_on(store) -> bool:
+  """What the switch shows: its saved value only while Curve Speed Control is on (display only, like Map Curve Speed)."""
+  return bool(store.get_bool(CSC_KEY)) and exp_disable_on(store)
+
+
+def set_exp_disable(store, on, can_edit=None, long_on=None) -> bool:
+  """Write Disable in Experimental Mode (file toggle). Refused unless editable now and openpilot longitudinal is on, and
+  while Curve Speed Control is off (its switch is disabled then)."""
+  if map_curve_gated(store):
+    return False
+  if (can_edit is not None and not can_edit()) or (long_on is not None and not long_on()):
+    return False
+  from openpilot.common.bogpilot_store import write_text   # same file as bogpilot_toggles.write_toggle ("1" / "0")
+  if not write_text(EXP_DISABLE_KEY, "1" if on else "0"):
+    return False
+  return exp_disable_on(store) == bool(on)
 
 
 INCREASE_KEY = "CurveTargetSpeedIncrease"   # Tesla Tuning file store (TeslaTuningCurveTargetSpeedIncrease), read at start
@@ -465,6 +504,18 @@ def create_gas_brake_layout(store=None, cp_source=None, can_edit=None):
           inc = attach_help(inc, INCREASE_KEY)
           inc.set_level_gate(None)   # driver preference next to the curve rows: not hidden below Tuning Level Advanced
           items.append(inc)
+        if exp_disable_visible(self.store, self.cp):
+          # Disable in Experimental Mode, right below Increase Curve Target Speed.
+          def exp_disable_enabled():
+            # Does nothing while Curve Speed Control is off: shown OFF and disabled then.
+            return bool(curve_enabled() and not map_curve_gated(self.store))
+          erow = toggle_item(EXP_DISABLE_TITLE, EXP_DISABLE_DESC, exp_disable_shown_on(self.store),
+                             enabled=exp_disable_enabled,
+                             callback=lambda on: set_exp_disable(self.store, on, self.can_edit,
+                                                                 lambda: self.cp.openpilotLongitudinalControl),
+                             icon=resolve_icon(EXP_DISABLE_KEY))
+          self.curve_toggles[EXP_DISABLE_KEY] = erow
+          items.append(attach_help(erow, EXP_DISABLE_KEY))
 
 
       def sync_map_curve():
@@ -473,6 +524,9 @@ def create_gas_brake_layout(store=None, cp_source=None, can_edit=None):
         row = self.curve_toggles.get(MAP_CURVE_KEY)
         if row is not None:
           row.action_item.set_state(map_curve_shown_on(self.store))
+        erow = self.curve_toggles.get(EXP_DISABLE_KEY)
+        if erow is not None:
+          erow.action_item.set_state(exp_disable_shown_on(self.store))
 
       self.sync_map_curve = sync_map_curve
 

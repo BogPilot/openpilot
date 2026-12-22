@@ -69,6 +69,9 @@ FILE_TOGGLES: dict[str, tuple[bool | None, str]] = {
   "TeslaPreApAutoSpeed": (False, "Pre-AP SLC auto set speed"),
   # Pre-AP From-Stop Speed (tesla_ap1/preap/params.py). Default OFF = NAP standstill engage. Backed up and restored; never reset.
   "TeslaPreApFromStopSpeed": (False, "Pre-AP from-stop set speed"),
+  # Disable in Experimental Mode (controls/lib/ap1_curve_speed.py). Default OFF = Curve Speed Control stays active in
+  # Experimental Mode. Backed up and restored.
+  "CSCDisableExperimentalMode": (False, "Skip Curve Speed Control while Experimental Mode is active"),
 }
 
 # key: (default, allowed values) for the few text-valued files
