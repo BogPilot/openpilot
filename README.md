@@ -1,13 +1,15 @@
 # BogPilot
 
 > [!IMPORTANT]
-> **This is `bogpilot-tesla-0.9.7`, the FrogPilot 0.9.7 / AGNOS 10.1 line, for comma 3 owners with a Model S AP1.**
-> Install URL: `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
+> **This is `bogpilot-tesla-0.9.7`, the older FrogPilot 0.9.7 / AGNOS 10.1 line.** It has not received any of the recent BogPilot feature updates.
 >
-> The current release, BogPilot on openpilot 0.11.2 / AGNOS 19.9, is on `bogpilot-tesla` and is **comma 3X only**:
-> `installer.comma.ai/BogPilot/bogpilot-tesla`. comma 3 owners should not install `bogpilot-tesla`, since comma doesn't
-> officially support AGNOS 19.9 on comma 3 hardware. A 0.11.0 / AGNOS 17.2 LTS version will be backported from 0.11.2
-> once the full legacy Tesla integration is complete in v0.11.2.
+> **For comma 3 drivers, we now recommend `bogpilot-tesla-c3`** (openpilot 0.11.2):
+> `installer.bogpilot.app/c3`
+>
+> **For comma 3X and comma 4 drivers**, the current 0.11.2 / AGNOS 19.9 release is `bogpilot-tesla`:
+> `installer.bogpilot.app/bogpilot-tesla` (do not install `bogpilot-tesla` on a comma 3, since AGNOS 19.9 is not supported on comma 3 hardware).
+>
+> Legacy 0.9.7 install URL (comma 3 only, no longer receiving feature updates): `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7`
 
 BogPilot is an MIT-licensed research fork of FrogPilot, **Tesla Model S AP1 focused for now**. AP1 support is a fresh port built from BogGyver's Tinkla project, the long-standing AP1 reference. It does not reuse Model 3/Y code.
 
@@ -295,8 +297,9 @@ And lots more! From safety enhancements to personalization options, **FrogPilot*
 ------
 | Branch                     | Install&nbsp;URL          | Description                                            | Recommended&nbsp;For     |
 |----------------------------|---------------------------|--------------------------------------------------------|--------------------------|
-| bogpilot-tesla-0.9.7       | `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` | This branch: the 0.9.7 / AGNOS 10.1 line (AP1 milestone 4: SLC / stalk cruise work plus longitudinal smoothing). | comma 3 with a Model S AP1 |
-| bogpilot-tesla             | `installer.comma.ai/BogPilot/bogpilot-tesla` | Current release: openpilot 0.11.2 / AGNOS 19.9. comma 3X only. | comma 3X |
+| bogpilot-tesla-c3          | `installer.bogpilot.app/c3` | Current comma 3 release: openpilot 0.11.2 (recommended for comma 3 drivers). | comma 3 |
+| bogpilot-tesla             | `installer.bogpilot.app/bogpilot-tesla` | Current release: openpilot 0.11.2 / AGNOS 19.9. | comma 3X and comma 4 |
+| bogpilot-tesla-0.9.7       | `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` | This branch: older 0.9.7 / AGNOS 10.1 line (has not received recent feature updates). | Legacy archive only (use `bogpilot-tesla-c3` on comma 3) |
 | bogpilot-tesla-slc-raise   | `installer.comma.ai/BogPilot/bogpilot-tesla-slc-raise` | Testing branch for the SLC / stalk cruise and longitudinal smoothing work, merged at milestone 4. No longer published. | Not needed |
 | bogpilot-tesla-cluster     | `installer.comma.ai/BogPilot/bogpilot-tesla-cluster` | Older AP1 cluster work branch. No longer published. | Not needed |
 | FrogPilot                  | upstream FrogPilot only   | Upstream FrogPilot release name. Still accepted here.  | Not this fork            |
@@ -308,7 +311,7 @@ And lots more! From safety enhancements to personalization options, **FrogPilot*
 🧰 How to Install
 ------
 
-See **Install** above: `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` on a comma 3, or `installer.comma.ai/BogPilot/bogpilot-tesla` for the 0.11.2 release on a comma 3X. Do not enter `frogpilot.download` (or `staging.` / `testing.`), which install upstream FrogPilot.
+See **Install** above: `installer.bogpilot.app/c3` for the recommended 0.11.2 release on a comma 3, `installer.bogpilot.app/bogpilot-tesla` for the 0.11.2 release on a comma 3X or comma 4, or `installer.comma.ai/BogPilot/bogpilot-tesla-0.9.7` for this older 0.9.7 line on a comma 3. Do not enter `frogpilot.download` (or `staging.` / `testing.`), which install upstream FrogPilot.
 
 🐞 Bug Reports / Feature Requests
 ------

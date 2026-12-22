@@ -1,6 +1,6 @@
 # BogPilot Tesla docs
 
-Status: **AP1 Model S driving, tag `ap1-driving-milestone-4`** (2026-10-07) on `bogpilot-tesla`. openpilot steers (angle control on `0x488`) and controls longitudinal (`0x2b9`) on AP1 through one harness and one panda. Other Tesla platforms stay `dashcamOnly`. Research code, not a product or a safety certification. Install: `installer.comma.ai/BogPilot/bogpilot-tesla`.
+Status: **AP1 Model S driving, tag `ap1-driving-milestone-4`** (2026-10-07) on `bogpilot-tesla`. openpilot steers (angle control on `0x488`) and controls longitudinal (`0x2b9`) on AP1 through one harness and one panda. Other Tesla platforms stay `dashcamOnly`. Research code, not a product or a safety certification. Install: `installer.bogpilot.app/bogpilot-tesla`.
 
 This file started as the Phase 1 note (base tree, docs, identity, no actuation). Phase 1 is long done; [`PHASE1_STATUS.md`](PHASE1_STATUS.md) is kept as history.
 
