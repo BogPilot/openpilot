@@ -7,7 +7,7 @@ paraphrased. The only inputs are this tree's own modeld.py contract and the ship
 - Exactly one driving model: the stock **Default (stock)** (`driving_tinygrad.pkl` + the two `driving_warp_*` programs).
   The six stock model hashes are pinned in `openpilot/common/bogpilot_models/stock.py` and tested against the real files
   and `tools/bogpilot/c3x_stock_models_f7db927.json`.
-- Downloader (`openpilot/common/bogpilot_models/installer.py`): fetches a catalog item only while the car is off,
+- Downloader (`openpilot/common/bogpilot_models/installer.py`): fetches a catalog item only while the car is off or in Park,
   only from our own GitHub releases (org BogPilot; redirects only to GitHub release-asset hosts,
   `source.py`), checks every file's pinned sha256 and size, stages it in a hidden directory, runs the full
   validation below, and only then renames it into `/data/bogpilot/models/<id>/`. A failed update keeps the old
@@ -83,8 +83,9 @@ Anything else is "Not usable: <reason>" on the page and can never be selected.
 - Chestnut GPU setups always keep the stock models (alert says why); the DM model is never touched.
 
 ## Not covered / honest limits
-- No alternate exists today that is compatible with this modeld; the machinery is proven with synthetic ABI-identical test
-  models only. Real on-device inference of an alternate has never been run.
+- comma.ai's Cheddar is offered in `source.CATALOG` as an optional download (see "What ships" above). Apart from it, no
+  alternate is offered; the machinery is proven with synthetic ABI-identical test models only. Real on-device inference
+  of an alternate has never been run.
 - Unpickling a model executes whatever tinygrad reconstruction that pickle encodes. The class allow-list and hash pins
   limit this, but installing a model is still a trust decision by the person who installs it.
 - Mici (small screen) UI is not wired; the comma 3X uses the tici UI.

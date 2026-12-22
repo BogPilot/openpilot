@@ -86,7 +86,7 @@ class DeveloperLayout(Widget):
                                              "Jetlink change")
     # Read-only "Big model: <name>, <state>" under it, shown only while the mode is not Off (read from the row, not from a param each frame)
     self._jetlink_model = text_item(lambda: tr(jetlink_ui.MODEL_TITLE), lambda: jetlink_ui.model_value())
-    # Early warp (on by default on this test branch): JetlinkEarlyWarp, read when Jetlink next joins; car off only
+    # Early warp (on by default): JetlinkEarlyWarp, read when Jetlink next joins; car off only
     self._jetlink_warp = toggle_item(
       lambda: tr(jetlink_ui.WARP_TITLE),
       description=lambda: tr(jetlink_ui.WARP_HELP),

@@ -65,13 +65,14 @@ responsible for driving: keep your hands on the wheel and your eyes on the road,
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
 Mobileye on the camera bus. A Pre-AP Model S without a pedal is detected from the same chassis signature, no Autopilot
-frames, and the gateway car configuration. On this comma 3 branch, an Autopilot 2 / 2.5 Model S or Model X is
-detected after the AP1 and Pre-AP checks, from its own CAN markers or from powertrain traffic on the second panda.
-Any Pre-AP car, and on this branch an Autopilot 2 / 2.5 car, can also be picked in Car Selection. Car Selection is
+frames, and the gateway car configuration. An Autopilot 2 / 2.5 Model S or Model X is detected after the AP1 and
+Pre-AP checks, from its own CAN markers or from powertrain traffic on the second panda (beta and auto-detected on
+this comma 3 branch and the comma 3X branches). Any Pre-AP car, and an Autopilot 2 / 2.5 car, can also be picked in
+Car Selection. Car Selection is
 only a fallback: a car that detection recognises always wins over a saved Car Selection choice.
 
-**Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S and 16.8 on the AP1
-Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
+**Starting steering values.** paramsd starts from a steer ratio of 14.0 on the AP1 and Pre-AP Model S, 16.8 on the AP1
+Model X, and 15.0 on the AP2 / AP2.5 Model S and Model X, then learns each car's own value. A learned value you already have is kept. The panda steering limits do not
 depend on these numbers.
 
 ### Optional hardware
@@ -97,10 +98,31 @@ This list covers the work since the last update of this branch, newest first. Fu
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### Latest build
+- **Pre-AP Tinkla Buddy instrument cluster (optional, Pre-AP only, off by default):** on a Pre-AP Model S with an MCU1
+  screen, BogPilot sends the Autopilot display messages on the chassis bus so a Tinkla Buddy can show them. Display only.
+- **Autopilot 2 / 2.5 Model S and Model X (beta):** auto-detected (AP1 by CAN, then Pre-AP by CAN, then AP2, with Car
+  Selection as a fallback only) and driven with AP1 steering, stalk controls, radar and lead filters, instrument cluster
+  takeover and regen / decel tuning. Works with Tinkla's AP2 harness and the HW2 Dual CAN Harness Box.
+- **Second panda on the comma 3 (AP2 / AP2.5 openpilot longitudinal and Experimental Mode):** an external black panda or
+  external H7 panda on USB can join as the second panda for the powertrain bus. Its app firmware updates automatically
+  only if it already has a development bootloader and the ignition is off.
+- **Map data (mapd v2):** map curve speeds and speed limits are ignored whenever GPS has no usable fix or is stale
+  (more than 3 s), which prevents false low curve targets during GPS cold starts.
+- **Lane change defaults on new installs:** minimum lane change speed 35 mph and lane change time 1.5 s. Automatic Lane
+  Changes stays off, and saved settings are kept.
+- **Jetlink on the comma 3:** while driving with Jetlink on, Jetlink reads the car's state from the driving model's own
+  connection instead of opening a second one, so the programs reading the car's state stay below the messaging limit.
+- **comma 3 settings storage:** pandad keeps settings and panda state in `/data/params`, so they are kept across restarts
+  and updates.
+- **AP1 Model X with openpilot longitudinal:** Gas / Brake shows the Speed Limit Controller page and the standstill tap
+  speed row, and Tesla Tuning shows the Standby Brake Limit, Standby Jerk Down and Standby Jerk Up rows, as on the
+  Model S. No default changed.
+
+### Earlier update
 - **Map curve speed holds through short map data gaps.** When mapd briefly stops reporting a curve (for example when it
   switches to the next road segment), the curve point is kept for up to 3 s instead of being released at once, so the car
   no longer speeds up into a curve and then brakes late.
-- **Software update button greyed out while onroad**, on the comma 3X and the comma 4. The updater only runs offroad, so
+- **Software update button greyed out while onroad.** The updater only runs offroad, so
   the button now reads "available when offroad" instead of doing nothing.
 - **Steer ratio starting value 14.0 for the AP1 and Pre-AP Model S** (was 15.0), where paramsd settled on real Model S
   drives. The AP1 Model X stays at 16.8.
@@ -145,10 +167,10 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   mapd v2 and Map Curve Speed are on by default.
 - **Auto Height (AP1 air suspension, off by default):** asks for your Park height when you shift into Park and your Drive
   height when you shift from Park into Drive. The panda allows it only while stopped, never while moving or engaged.
-- **Drive Summary** after each drive on the comma 3X home screen: percent of the drive with openpilot steering, distance,
+- **Drive Summary** after each drive on the home screen: percent of the drive with openpilot steering, distance,
   drive time and percent in Experimental Mode.
 - **Map downloads on the device:** pick countries or U.S. states under Navigation > Maps.
-- **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off. Each is
+- **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off or in Park. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
   pedal limits, each starting at the car's current value.
@@ -173,14 +195,14 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 Requirements: on this comma 3 branch, a comma 3 and a harness for your car (see [docs/tici/BETA_TESTING.md](docs/tici/BETA_TESTING.md)). The comma 3X branches need a comma 3X or a comma 4 on AGNOS 19.9. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 
 1. On the setup screen, choose custom software and enter:
-   `installer.bogpilot.app/bogpilot-tesla`
+   comma 3 (this branch): `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`).
 
-   Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
+   comma 3X / comma 4: `installer.bogpilot.app/bogpilot-tesla`
 
-   comma 3 branch: `installer.bogpilot.app/bogpilot-tesla-c3` (or `installer.bogpilot.app/c3`).
+   comma 3X / comma 4 testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
 
-   comma Connect branch: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers).
-2. After install, check that Settings > Software shows branch `bogpilot-tesla`.
+   comma Connect branch (comma 3X / comma 4): `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers).
+2. After install, check that Settings > Software shows branch `bogpilot-tesla-c3` on a comma 3 (or `bogpilot-tesla` on a comma 3X or comma 4).
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install

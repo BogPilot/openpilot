@@ -119,7 +119,7 @@ class DeveloperLayoutMici(NavScroller):
     # Its text is set from the shared once-a-second status read, only while it shows.
     self._jetlink_model = GreyBigButton(jetlink_ui.MODEL_TITLE.lower(), "")
     self._jetlink_model.set_visible(lambda: self._jetlink.on)
-    # Early warp switch (JetlinkEarlyWarp, on by default on this test branch), shown only while the mode is not off; with the car on
+    # Early warp switch (JetlinkEarlyWarp, on by default), shown only while the mode is not off; with the car on
     # it is saved at once and applies the next time the car starts
     self._jetlink_warp = BigToggle(jetlink_ui.WARP_TITLE.lower(), initial_state=jetlink_ui.warp_on(ui_state.params),
                                    toggle_callback=self._on_jetlink_warp)

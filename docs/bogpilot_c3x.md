@@ -1,28 +1,30 @@
-# BogPilot on comma 3X (AGNOS 19.9)
+# BogPilot on comma 3 (AGNOS 18.4 userspace)
 
-This is the comma 3X build of BogPilot, published as `bogpilot-tesla`. BogPilot is a
+This is the comma 3 build of BogPilot, published as `bogpilot-tesla-c3`. BogPilot is a
 community fork, not a comma product. See the README's testing status for what has
 been tested. You are responsible for local laws and for staying attentive behind the wheel.
 
 This page is the install and onboarding guide for the **openpilot 0.11.2 /
-AGNOS 19.9** BogPilot comma 3X line. `bogpilot-tesla` is the repository's default
-branch and the supported release.
+AGNOS 18.4 userspace** BogPilot comma 3 branch `bogpilot-tesla-c3`. This branch is
+in development and is for the comma 3 only. The comma 3X branches (`bogpilot-tesla`
+and its testing branches) are for the comma 3X and the comma 4.
 
 ## Install the correct branch
 
 | What you want | Branch | Approx tip (Nov 2026) | AGNOS | openpilot base |
 |---|---|---|---|---|
-| **BogPilot comma 3X (this guide)** | **`bogpilot-tesla`** | see branch head | **19.9** | **0.11.2** |
-| BogPilot for comma 3 (Pre-AP, AP1, AP2 / AP2.5) | `bogpilot-tesla-c3` | see branch head | 18.4 (userspace) | 0.11.2 |
+| BogPilot comma 3X | `bogpilot-tesla` | see branch head | 19.9 | 0.11.2 |
+| **BogPilot for comma 3 (this guide; Pre-AP, AP1, AP2 / AP2.5)** | **`bogpilot-tesla-c3`** | see branch head | **18.4 (userspace)** | **0.11.2** |
 
-- Public tree: https://github.com/BogPilot/openpilot/tree/bogpilot-tesla
-- Custom-software installer URL (comma setup / Software panel):
+- Public tree: https://github.com/BogPilot/openpilot/tree/bogpilot-tesla-c3
+- Custom-software installer URL for the comma 3 (comma setup / Software panel):
 
 ```text
-installer.bogpilot.app/bogpilot-tesla
+installer.bogpilot.app/bogpilot-tesla-c3
 ```
 
-- Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
+  or `installer.bogpilot.app/c3` (same installer).
+- comma 3X / comma 4: `installer.bogpilot.app/bogpilot-tesla`. Testing branch: `installer.bogpilot.app/bogpilot-tesla-alpha` (alpha, new fixes land here first).
 
 ### Wrong-branch warning
 
@@ -35,8 +37,8 @@ installer.bogpilot.app/bogpilot-tesla
 
 ## Hardware assumptions
 
-- Device: **comma 3X**
-- OS: **AGNOS 19.9** (see `launch_env.sh`: `AGNOS_VERSION="19.9"`)
+- Device: **comma 3**
+- OS: **AGNOS 18.4 userspace** (see `launch_env.sh`: `AGNOS_VERSION="18.4"`)
 - Tesla **AP1 Model S** (`TESLA_AP1_MODELS`): drive tested, the most tested car (see the README's testing status)
 - Tesla **AP1 Model X** (`TESLA_AP1_MODELX`): auto-detected from its Model X markers (strict marker auto-detect); Car Selection is only a fallback when no car is detected. Same defaults as the AP1 Model S: openpilot longitudinal on, including engage from a stop, with stock TACC through Disable openpilot Longitudinal Control. Drive tested on recent builds (see the README's testing status)
 - Tesla **Pre-AP Model S** (`TESLA_PREAP_MODELS`): lateral through the Pre-AP safety flag, longitudinal only with a Comma Pedal; drive tested on several Pre-AP cars, with and without the Comma Pedal and with the Bosch radar retrofit
@@ -97,11 +99,12 @@ UI -> store -> consumer test.
   - Alert Volume Controller (live reload in `soundd`; Prompt, Prompt Distracted and Warning alerts have a 25% audible floor in both the UI and soundd and cannot be muted; Engage/Disengage/Refuse can be muted)
   - BogPilot Alerts: **Green Light** and **Lead Departed** only (fresh default ON). Goat Scream is not shipped
 - **Driving Controls**
-  - Driving Model: the stock **Default (stock)** model is the only one shipped. A model you install yourself is checked
+  - Driving Model: only the stock **Default (stock)** model ships inside the build. comma.ai's Cheddar is offered as an optional
+    download on the Driving Model page, only while the car is off or in Park. A model you install yourself is checked
     (hashes and 0.11.2 compatibility) before it can be selected; see `tools/bogpilot/BOGPILOT_MODEL_SELECTOR.md`
   - Gas / Brake (needs openpilot longitudinal; edits only offroad): Advanced Longitudinal Tuning (actuator delay, max acceleration, Stop Acceleration and Stopping Rate; Stop Acceleration is limited to -0.5 m/s^2 or lower and Stopping Rate to 0.1 m/s^3 or higher in the UI and again in LongControl, so a stale saved value is clamped; defaults equal stock stopping, and a saved 0.9.7 value stays dormant until you change that row), Longitudinal Tuning (acceleration/deceleration profile, Human-Like Acceleration), Quality of Life (force stop at detected stops, increased stopped distance). Not everything starts stock-equivalent: on the legacy Teslas (AP1 Model S / X, Pre-AP Model S) the Longitudinal Tuning group (acceleration/deceleration profile, Human-Like Acceleration) is live from the first drive with its shown defaults (Sport, Human-Like Acceleration on) until you turn Longitudinal Tuning off, and Driving Personalities, Human-Like Following and the lead detection threshold use their saved or default values from the first drive. Advanced Longitudinal Tuning and Quality of Life stay stock-equivalent until you explicitly turn that group on offroad; their saved legacy values do not activate on their own. Turning a group on applies the values shown in its rows (for example Sport acceleration), so review them first
   - Settings reset (Utilities) restores the fresh-install table and clears all 13 Phase3 adoption markers, so gas/lane-change consumers return to stock until re-adopted.
-  - Steering Tuning: Advanced Lateral Tuning parent, Actuator Delay, Steer Ratio, Pause Steering Below, Turn Signal Only (all default OFF/unset = stock steering; friction / lateral-accel rows appear only on torque-controlled cars). Lane Changes (Driving Controls > Lane Changes: Lane Changes, Automatic Lane Changes, delay, minimum speed, minimum lane width, one change per signal) is registered; Automatic (nudgeless) and One-per-signal stay dormant until you change a row offroad (saved legacy values never activate on their own). Blind-spot SNA, stale (>1.5 s without a good 0x399 frame) or invalid data counts as OCCUPIED and blocks lane changes. Human-Like Lane Changes has a row on Driving Controls > Gas / Brake > Longitudinal Tuning, right after Human-Like Following. It shows only when the car has openpilot longitudinal control and radar is not marked unavailable, Disable openpilot Longitudinal is off, Longitudinal Tuning is on, and the tuning level is Advanced or Developer (an unconfirmed tuning level counts as Developer). In this port that means an AP1 Model S or AP1 Model X with openpilot longitudinal, or a Pre-AP Model S with the pedal and the optional Bosch radar retrofit turned on (Vehicle Settings > Pre-AP: Bosch Radar, `TeslaRadarEnabled`, default Off). Without that toggle Pre-AP is marked radar-unavailable and does not show the row. It can be changed only offroad. It is on by default on the AP1 Model S and AP1 Model X, as in 0.9.7, and on a Pre-AP Model S that started with the Bosch radar on (decided at car start; a saved Off is kept); turning it off keeps the normal lead choice during lane changes. Turn Desires has no menu row in this build and stays dormant. Speed Limit Controller settings are under Driving Controls > Gas / Brake on an AP1 Model S or AP1 Model X with openpilot longitudinal control and on a Pre-AP Model S with the pedal. On those cars it is on by default (Speed Limit Controller switch, default On) and the switch turns it off. The set speed follows the dashboard speed limit plus the offset for that speed band, with Fallback Speed, Override Speed and limit confirmation; the AP1 Model S and Model X also have source priority and a map-data look-ahead toward a lower upcoming limit, and Pre-AP adds Match Speed Limit on Engage. The look-ahead needs offline map data that is not included in this build, and this build has no page to download it, so it does nothing on a normal install.
+  - Steering Tuning: Advanced Lateral Tuning parent, Actuator Delay, Steer Ratio, Pause Steering Below, Turn Signal Only (all default OFF/unset = stock steering; friction / lateral-accel rows appear only on torque-controlled cars). Lane Changes (Driving Controls > Steering > Lane Changes: Lane Changes, Automatic Lane Changes, delay, minimum speed, minimum lane width, one change per signal) is registered; Automatic (nudgeless) and One-per-signal stay dormant until you change a row offroad (saved legacy values never activate on their own). Blind-spot SNA, stale (>1.5 s without a good 0x399 frame) or invalid data counts as OCCUPIED and blocks lane changes. Human-Like Lane Changes has a row on Driving Controls > Gas / Brake > Longitudinal Tuning, right after Human-Like Following. It shows only when the car has openpilot longitudinal control and radar is not marked unavailable, Disable openpilot Longitudinal is off, Longitudinal Tuning is on, and the tuning level is Advanced or Developer (an unconfirmed tuning level counts as Developer). In this port that means an AP1 Model S or AP1 Model X with openpilot longitudinal, or a Pre-AP Model S with the pedal and the optional Bosch radar retrofit turned on (Vehicle Settings > Pre-AP: Bosch Radar, `TeslaRadarEnabled`, default Off). Without that toggle Pre-AP is marked radar-unavailable and does not show the row. It can be changed only offroad. It is on by default on the AP1 Model S and AP1 Model X, as in 0.9.7, and on a Pre-AP Model S that started with the Bosch radar on (decided at car start; a saved Off is kept); turning it off keeps the normal lead choice during lane changes. Turn Desires has no menu row in this build and stays dormant. Speed Limit Controller settings are under Driving Controls > Gas / Brake on an AP1 Model S or AP1 Model X with openpilot longitudinal control and on a Pre-AP Model S with the pedal. On those cars it is on by default (Speed Limit Controller switch, default On) and the switch turns it off. The set speed follows the dashboard speed limit plus the offset for that speed band, with Fallback Speed, Override Speed and limit confirmation; the AP1 Model S and Model X also have source priority and a map-data look-ahead toward a lower upcoming limit, and Pre-AP adds Match Speed Limit on Engage. The look-ahead needs offline OpenStreetMap data that is not included in this build; it can be downloaded on the device under BogPilot > Navigation > Maps, and without that data the look-ahead does nothing.
 - **Vehicle Settings**
   - Car Selection (fallback only, see above)
   - Vehicle Controls (only on a detected AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S or Model X, or Pre-AP Model S):
@@ -132,7 +135,7 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 |---|---|
 | Lane Changes (automatic/nudgeless) | Integrated with adoption markers and BSM fail-closed; Human-Like Lane Changes has a row under Gas / Brake > Longitudinal Tuning on an AP1 Model S or AP1 Model X with openpilot longitudinal (gated as described under Driving Controls above) and is on by default there, as in 0.9.7; the Turn Desires consumer is present but has no menu row (dormant) |
 | Drive stats producer (`trackd`) | Present but needs extra verification before relying on it |
-| Driving Model | Stock model only ships; user-installed models are validated before they can be selected |
+| Driving Model | Only the stock model ships inside the build; comma.ai's Cheddar is an optional download (car off or in Park); installed models are validated before they can be selected |
 | Always-On Lateral (AOL) | **Blocked** (safety findings); out of runtime |
 | The Bog | Not restored |
 
@@ -142,14 +145,14 @@ sidebar box to cycle them. Defaults and details are in the README's Features and
 - Testing is as listed in the README's testing status: the AP1 Model S is the most tested car; the AP1 Model X and the Pre-AP Model S are drive tested on recent builds with drive logs, and some Model X comfort and stop values are still provisional
 - AP1 fingerprint needs the CAN signature (or developer `FINGERPRINT`); empty FW table
 - Drive Stats producer needs extra verification before you rely on it
-- AOL core excluded; only the stock driving model ships; Goat Scream skipped
+- AOL core excluded; only the stock driving model ships inside the build (comma.ai's Cheddar is an optional download); Goat Scream skipped
 - Telemetry: the tip's own cloud/uploader toggles default OFF and are audited by tests; no claim beyond what those tests prove (see the README's Privacy section)
 - Lineage note: Pre-AP signal definitions come from BogPilot 0.9.7, Tinkla / BogGyver and NotAutopilot (NAP). The Pre-AP pedal longitudinal controller and the radar donor VIN are derived from NAP; see `docs/bogpilot_c3x_provenance.md`.
 
 ## After install checklist
 
-1. Confirm Software / branch shows **`bogpilot-tesla`**
-2. Confirm device is on **AGNOS 19.9**
+1. Confirm Software / branch shows **`bogpilot-tesla-c3`**
+2. Confirm device is a **comma 3** on **AGNOS 18.4** (userspace)
 3. Connect harness + car (or set developer `FINGERPRINT` only if you know why)
 4. Expect Vehicle Controls only after an AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S or Model X, or Pre-AP Model S fingerprint
 5. Expect the BogPilot menu as above (Alerts and Sounds, Driving Controls, Navigation, System Settings, Appearance, Vehicle Settings); Lane Changes is under Driving Controls > Steering
