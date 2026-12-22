@@ -1,11 +1,11 @@
 """BogPilot Visuals/theme gap closure.
 
-telemetryAudit found 21 ON-unregistered visuals/theme prefs. This module is the
-lane catalog: which keys get a Visuals menu row with a real 0.11.2 raylib
+This module is the
+catalog of visuals/theme preferences: which keys get a Visuals menu row with a real 0.11.2 raylib
 consumer, which stay omitted (with reasons), and the sidebar visibility policy
-used by the proposed sidebar.py consumer patch.
+used by the sidebar.py consumer.
 
-Rules (FANOUT): no inert toggles; preserve stored choices; stock lead-box /
+Rules: no inert toggles; preserve stored choices; stock lead-box /
 IC-only paths untouched; AOL / Model Selector / The Bog / Goat Scream out.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 # ---------------------------------------------------------------------------
-# Visuals menu rows this lane adds (parents / peers of already-wired children)
+# Visuals menu rows this module adds (parents / peers of already-wired children)
 # ---------------------------------------------------------------------------
 # Each entry: (param_key, title, description). Titles match 0.9.7 bogpilot-tesla
 # where the raylib consumer is a straight port of that feature.
@@ -97,7 +97,7 @@ assert len(set(AUDIT_KEYS)) == 21
 
 # ---------------------------------------------------------------------------
 # Sidebar visibility policy (consumer for ShowCPU / ShowMemoryUsage /
-# NumericalTemp / Fahrenheit). Pure; sidebar.py applies via shared patch.
+# NumericalTemp / Fahrenheit). Pure; sidebar.py applies it.
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class SidebarMetricPolicy:

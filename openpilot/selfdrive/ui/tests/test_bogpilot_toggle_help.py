@@ -44,7 +44,7 @@ def _registered_keys():
 
 def _fake_device_type():
   if not os.path.exists("/sys/firmware/devicetree/base/model"):
-    # Linux dev VM without a comma devicetree: only the device-type probe is faked, nothing else.
+    # Linux host without a comma devicetree: only the device-type probe is faked, nothing else.
     import openpilot.common.hardware.comma.hardware as comma_hw
     comma_hw.get_device_type = lambda: "pc"
 
@@ -203,7 +203,7 @@ class TestHelpNative(unittest.TestCase):
 
     cls.rl, cls.gui_app = rl, gui_app
     if not gui_app.big_ui() and not rl.is_window_ready():
-      # The TICI screen is 2160x1080: size the window like the device (the dev VM reports no comma devicetree).
+      # The TICI screen is 2160x1080: size the window like the device (this host reports no comma devicetree).
       gui_app._width, gui_app._height = 2160, 1080
       gui_app._scaled_width, gui_app._scaled_height = int(2160 * gui_app._scale), int(1080 * gui_app._scale)
     gui_app.init_window("Toggle help native test")

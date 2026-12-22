@@ -29,8 +29,8 @@ AP1 Model S (`TESLA_AP1_MODELS`) and Pre-AP Model S (`TESLA_PREAP_MODELS`), and 
   object approached at 6 to 7 m/s, which the exemption keeps.
 - Not covered: the real MPC response, road behaviour, or any platform other than AP1 Model S.
 
-## Pre-AP data (proxy; there are no Pre-AP drive logs in the archive)
-- No Pre-AP rlogs exist on the team Macs or the 14 TB archive (all logged drives fingerprint as AP1 Model S). So the Pre-AP numbers below are a PROXY: the same 715 AP1 segments (same Bosch radar and camera model) replayed through the Pre-AP radard path: the branch's real `get_lead`, `Track`, `KalmanParams` and `vision_only_lead_blocked`, plus the real `StuckTrackFilter`, no AP1 glitch filter, and no radar-only low-speed lead. Nothing was measured on a Pre-AP car.
+## Pre-AP data (proxy; no Pre-AP drive logs were available)
+- No Pre-AP rlogs were available for replay (all logged drives fingerprint as AP1 Model S). So the Pre-AP numbers below are a PROXY: the same 715 AP1 segments (same Bosch radar and camera model) replayed through the Pre-AP radard path: the branch's real `get_lead`, `Track`, `KalmanParams` and `vision_only_lead_blocked`, plus the real `StuckTrackFilter`, no AP1 glitch filter, and no radar-only low-speed lead. Nothing was measured on a Pre-AP car.
 - Gate on vs gate off, surrogate brake request, no MPC:
   - Same-lane pickups (429 events, 25 to 50 mph): 0 later than 0.25 s, 0 never picked, worst delay 0.
   - Cut-ins (418): 0 not selected within 10 s, 0 later first brake request.

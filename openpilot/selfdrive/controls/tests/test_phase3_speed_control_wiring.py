@@ -1,7 +1,7 @@
 """gasFollowSpeed wiring: real capnp + compiled long MPC + real LongitudinalPlanner + native Params + the SLC panel editor.
 
 Synthetic deterministic open-loop replays only (no route log, no drive). BASELINE_LONG_PLANNER points at the 4f09d9ff
-longitudinal_planner.py so the fresh-install replay is compared bit-for-bit with the planner that is on the bench today.
+longitudinal_planner.py so the fresh-install replay is compared bit-for-bit with the planner from that commit.
 BogPilot baseline, not stock: longitudinal_planner.py differs from the stock import, so this stays on the BogPilot commit.
 """
 import importlib.util

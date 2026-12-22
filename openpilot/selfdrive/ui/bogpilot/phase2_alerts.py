@@ -266,7 +266,7 @@ def dispatch_optional_alerts(runtime, am, frame, cs, sm, now, event_api=None):
   False permanently disables this instance until daemon restart. Discard only
   our owned notifications, including partially-added ones, without touching
   stock entries. KeyboardInterrupt/SystemExit are intentionally not swallowed.
-  event_api is optional for Mac-native tests that AST-load Alert classes without msgq.
+  event_api is optional for tests that AST-load Alert classes without msgq.
   """
   try:
     keys = runtime.update(cs, sm, now)

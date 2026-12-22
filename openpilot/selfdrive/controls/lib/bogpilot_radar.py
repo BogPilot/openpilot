@@ -168,7 +168,7 @@ class BogPilotRadar:
     return msg
 
   def publish(self, pm, valid: bool) -> None:
-    # messaging import deferred so Mac unit tests need not load AGNOS msgq
+    # messaging import deferred so unit tests without the native msgq build need not load it
     from openpilot.cereal import messaging
     frs = messaging.new_message("bogpilotRadarState")
     frs.valid = valid

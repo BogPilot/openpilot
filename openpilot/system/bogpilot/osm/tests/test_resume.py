@@ -203,7 +203,7 @@ def test_slc_off_pauses_the_job_and_slc_on_resumes_it(tmp_path):
 # ---------------------------------------------------------------- mapd v1.12.0 never gets OSMDownloadBounds (it panics on it)
 def test_a_leftover_bounds_request_is_removed_and_never_written(rig):
   """mapd v1.12.0 DownloadBounds writes progress.LocationDetails["CUSTOM"], which DownloadIfTriggered never creates: a nil
-  pointer panic that loop() recovers from every second, so the request is never cleared (real binary, AGNOS VM)."""
+  pointer panic that loop() recovers from every second, so the request is never cleared (real binary, AGNOS build environment)."""
   rig.mem.put("OSMDownloadBounds", RS.cell_bounds(rig.cells[0]))     # left by the previous build's resumer
   assert rig.r.step() == "idle"
   assert rig.mem.get("OSMDownloadBounds") is None

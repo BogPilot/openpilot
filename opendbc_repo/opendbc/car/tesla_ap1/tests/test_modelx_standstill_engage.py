@@ -156,7 +156,7 @@ def _libsafety():
   try:
     from opendbc.safety.tests.libsafety import libsafety_py
     return libsafety_py
-  except Exception as e:  # libsafety is built by scons (AGNOS VM); a plain checkout may not have it
+  except Exception as e:  # libsafety is built by scons (AGNOS build environment); a plain checkout may not have it
     pytest.skip(f"libsafety not built: {e}")
 
 

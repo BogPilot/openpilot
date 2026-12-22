@@ -211,7 +211,7 @@ class TestUIStoreConsumer(unittest.TestCase):
 
 
 class TestSimulatedHookedDevicePower(unittest.TestCase):
-  """Simulate the PROPOSED ui_state/power_monitoring call sites without editing shared files."""
+  """Simulate the ui_state/power_monitoring call sites without editing shared files."""
 
   def test_device_interactive_timeout_callsite(self):
     store = MemoryStore({"ScreenManagement": "1", "ScreenTimeout": "15"})

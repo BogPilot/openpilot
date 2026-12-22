@@ -26,7 +26,7 @@ def test_volume_info_rows_fit_three_x_content():
   Re-measure if the wording, font, or page width changes. These caps are the measured widths plus a
   small rounding margin, and both sit under TICI_CONTENT_WIDTH.
   """
-  # title + value, px, as measured on a local Mac
+  # title + value, px, as measured
   measured = {
     (ps.WARNING_MINIMUM_TITLE, ps.WARNING_MINIMUM_NOTE): 430.4 + 1120.3,
     (ps.STORAGE_TITLE, ps.STORAGE_NOTE): 190.3 + 932.1,

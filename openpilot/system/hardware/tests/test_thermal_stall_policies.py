@@ -89,7 +89,7 @@ def test_warm_device_is_overheated_either_way(policy):
   assert overheated_s(statuses(12.0, policy, 90.0)) == 30.0
 
 
-# ---- part 2: selfdrived's real state machine (Linux / VM: needs msgq) ----
+# ---- part 2: selfdrived's real state machine (Linux: needs msgq) ----
 
 def run_selfdrived(st, engaged):
   pytest.importorskip("msgq")

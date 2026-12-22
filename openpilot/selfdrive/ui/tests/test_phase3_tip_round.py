@@ -133,7 +133,7 @@ def test_menu_row_is_offroad_and_long_gated(tmp_path):
 def test_row_title_description_and_help_text():
   assert TITLES["tip_round"] == "Round Set Speed Tips"
   assert "whole mph" in DESCRIPTIONS["tip_round"]
-  HELP = pytest.importorskip("openpilot.selfdrive.ui.bogpilot.toggle_help").HELP   # needs zmq (VM); skipped without native deps
+  HELP = pytest.importorskip("openpilot.selfdrive.ui.bogpilot.toggle_help").HELP   # needs zmq; skipped without native deps
   e = HELP["tip_round"]
   assert e.default == "On" and "20 instead of 15" in e.what and "saved earlier is kept" in e.note.lower().replace("a value", "A value").lower()
 

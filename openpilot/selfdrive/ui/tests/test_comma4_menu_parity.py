@@ -30,8 +30,8 @@ def _fake_device_type():
 
 
 def _native_missing() -> str | None:
-  """The menus import ui_state (msgq) and Params (libparams); a Mac pyray-stub env has neither built. Those tests run
-  natively (AGNOS runner); here they skip with this reason."""
+  """The menus import ui_state (msgq) and Params (libparams); an environment without the native builds has neither. Those tests run
+  natively (AGNOS build environment); here they skip with this reason."""
   try:
     from openpilot.common.params import Params
     Params()

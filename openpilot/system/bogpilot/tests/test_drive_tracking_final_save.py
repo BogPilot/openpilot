@@ -302,7 +302,7 @@ def _real_params():
     p = Params()
     p.get("BogPilotStats")
     return p
-  except Exception as e:  # no native libparams (e.g. a Mac checkout)
+  except Exception as e:  # no native libparams (e.g. a checkout without the native build)
     pytest.skip(f"native Params unavailable: {type(e).__name__}")
 
 

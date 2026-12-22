@@ -2,7 +2,7 @@
 
 The panda forwards the stock DAS 0x488 to the EPAS again once openpilot has not sent an accepted frame for 100 ms
 (tesla_ap1.h, TESLA_AP1_STEER_SUBSTITUTE_TIMEOUT_US). If card stalls for that long (a system-wide hiccup, recorded
-on the bench comma when the on-device screen recorder started), the EPAS gets stock frames, and when card wakes up
+on a bench device when the on-device screen recorder started), the EPAS gets stock frames, and when card wakes up
 it works through the queued CAN. Before this module it then sent at once from the stale stock counter it had just read, so:
   - its first frame reused a counter the panda had just forwarded from the stock DAS (both ctr 9, about 0.5 ms apart),
   - frames went out 5 to 13 ms apart while the backlog drained (nominal 20 ms),

@@ -17,7 +17,7 @@ Finished cells are never fetched again, so a resume costs only the missing cells
 
 Never OSMDownloadBounds: mapd v1.12.0 panics on it (download.go DownloadBounds writes
 progress.LocationDetails["CUSTOM"], a map entry DownloadIfTriggered never creates: nil pointer, recovered by loop()),
-so the request is never cleared and nothing downloads. Seen with the real binary on the AGNOS VM. mapd v1 also wipes
+so the request is never cleared and nothing downloads. Seen with the real binary in the AGNOS build environment. mapd v1 also wipes
 OSMDownloadLocations when it starts (ResetParams), so a request written just before mapd launched is lost; the job file
 and the gap fetch below finish that download anyway. A leftover OSMDownloadBounds is removed on every step.
 """

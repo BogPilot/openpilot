@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """BogPilot AP1 safety (TESLA_FLAG_AP1): a latched EAC_ERROR_HIGH_ANGLE_RATE_REQ (7) does not lock lateral out for good.
 
-Recorded on the bench comma: after a 130 ms card stall the EPAS went ACTIVE/0 -> AVAILABLE/0 -> INHIBITED/7 ->
+Recorded on a bench device: after a 130 ms card stall the EPAS went ACTIVE/0 -> AVAILABLE/0 -> INHIBITED/7 ->
 AVAILABLE/7 and kept code 7 for the rest of the drive. The panda refused every ANGLE frame with code 7, and the car side
 never sent one, so lateral stayed off. The panda now lets an active steering frame through with code 7 only while the
 same EPAS_sysStatus (0x370) frame says AVAILABLE (not ACTIVE) and the last EPB_epasControl (0x214, bus 0) said
@@ -90,7 +90,7 @@ class TestTeslaAp1EpasRateReq(TestTeslaAp1EpasTmpFault):
     self.assertFalse(self.tx(0), "no EPB frame since init")
 
   def test_recorded_sequence(self):
-    # Bench comma, combined build 3: ACTIVE/IDLE -> AVAILABLE/IDLE -> INHIBITED/7 -> AVAILABLE/7 (latched), EPB allow 1 at
+    # Bench device: ACTIVE/IDLE -> AVAILABLE/IDLE -> INHIBITED/7 -> AVAILABLE/7 (latched), EPB allow 1 at
     # 10 Hz throughout. Then the recovery request clears it: AVAILABLE/IDLE -> ACTIVE/IDLE.
     self.init()
     self.set_epb((1, 0))

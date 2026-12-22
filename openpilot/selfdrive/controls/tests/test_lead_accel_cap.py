@@ -17,7 +17,7 @@ def test_values_are_nap_s_follow_table_unchanged():
 def test_constants_match_the_mpc():
   try:
     from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib import long_mpc as mpc
-  except Exception as e:   # no native msgq/acados on this machine (a Mac): the AGNOS run covers it
+  except Exception as e:   # no native msgq/acados here: the AGNOS run covers it
     pytest.skip(f"mpc not importable here: {type(e).__name__}")
   assert (lac.COMFORT_BRAKE, lac.STOP_DISTANCE) == (mpc.COMFORT_BRAKE, mpc.STOP_DISTANCE)
 

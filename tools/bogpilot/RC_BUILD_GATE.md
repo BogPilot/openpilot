@@ -115,8 +115,8 @@ compiles the shm `visionbuf.cc`; the comma's camera driver can only import ION d
 3. Take the native build lock only after checking its holder is alive and the final inputs.
    If occupied, stop/publish pending; never overwrite or steal. Keep the lock for
    the agreed session, release only if it is still yours, in an EXIT trap.
-   This tool itself NEVER reads/writes global locks or changes VM state.
-4. NEW isolated VM source tree from exact archive + generated firmware manifest;
+   This tool itself NEVER reads/writes global locks or changes build environment state.
+4. NEW isolated source tree from exact archive + generated firmware manifest;
    matching existing dependency environment. Inside `agnos:19.9-build`, use device
    build configuration (`/AGNOS` present); verify `/VERSION`=19.9 and uname=aarch64.
    Existing DEBUG/ALLOW_DEBUG/signing policy unchanged. Full system build ONCE:

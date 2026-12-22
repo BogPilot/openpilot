@@ -204,7 +204,7 @@ def test_mapbox_count_saves_at_most_once_a_minute_plus_park():
 
 
 def test_report_counts():
-  """Prints the counts, and saves them under $HOME/counts.json when HOME is a scratch directory (the VM runner's evidence dir)."""
+  """Prints the counts, and saves them under $HOME/counts.json when HOME is a scratch directory (the test runner's evidence dir)."""
   import os
   text = json.dumps(measure(), sort_keys=True)
   print("COUNTS " + text)

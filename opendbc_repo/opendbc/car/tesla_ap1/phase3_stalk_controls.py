@@ -353,8 +353,8 @@ def apply_experimental_toggle(params, cp, cs, started, current=None):
   return value
 
 
-# A non blocking param write becomes visible to other processes only after its fsync, which took 0.35-3.2 s on the
-# bench comma while engaged (Nov 30 logs). Past this the saved value wins again, so a lost write can never leave the
+# A non blocking param write becomes visible to other processes only after its fsync, which took 0.35-3.2 s on a
+# bench device while engaged (recorded bench logs). Past this the saved value wins again, so a lost write can never leave the
 # shown mode and the saved param disagreeing.
 PENDING_TIMEOUT_S = 5.0
 

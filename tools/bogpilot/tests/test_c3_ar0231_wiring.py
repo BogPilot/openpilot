@@ -62,7 +62,7 @@ def test_every_sensor_source_is_built():
   for cc in sorted((CAM / "sensors").glob("*.cc")):
     assert f"'sensors/{cc.name}'" in scons, cc.name
   assert "'sensors/ar0231.cc'" in scons
-  assert 'arch != "Darwin"' in scons  # still not built on the Mac
+  assert 'arch != "Darwin"' in scons  # still not built on macOS
 
 
 def test_rest_of_camera_path_is_byte_identical():

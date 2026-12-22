@@ -236,7 +236,7 @@ def test_menu_registration():
 
 @pytest.fixture
 def fonts():
-  """Font-resource stand-in only (no display on the build VM): the real raylib widgets and their callbacks stay real."""
+  """Font-resource stand-in only (no display in the build environment): the real raylib widgets and their callbacks stay real."""
   import pyray as rl
   from openpilot.system.ui.lib.application import gui_app
   original = gui_app.font

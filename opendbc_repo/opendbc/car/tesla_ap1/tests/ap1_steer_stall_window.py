@@ -1,4 +1,4 @@
-"""Recorded AP1 Model S card loop around a 130 ms card stall (bench comma, combined build 3), for the 0x488 restart replay.
+"""Recorded AP1 Model S card loop around a 130 ms card stall (bench device), for the 0x488 restart replay.
 
 One row per card step (carState), 1.8 s. Columns: t_us from the window start; stock DAS 0x488 counters received on bus 2
 since the previous step (what card drained); 0x370 eacStatus (0 INHIBITED, 1 AVAILABLE, 2 ACTIVE), eacErrorCode

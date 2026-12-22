@@ -1,6 +1,6 @@
 """AP1 0x488 restart after a card stall (steer_resync.Ap1SteerResync, wired in CarController).
 
-Recorded on the bench comma: card made no step for 130 ms, the panda forwarded the stock DAS 0x488 after 100 ms, and the
+Recorded on a bench device: card made no step for 130 ms, the panda forwarded the stock DAS 0x488 after 100 ms, and the
 old controller resumed at once from a stale stock counter. Its first frame repeated the counter the panda had just
 forwarded, the next frames went out 5 ms apart, and the EPAS latched INHIBITED + code 7 40 ms later.
 """

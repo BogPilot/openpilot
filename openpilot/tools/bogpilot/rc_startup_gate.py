@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed release acceptance for REAL native Params/settings lifecycle.
 
-Run only in matching AGNOS 19.9 build VM, externally serialized by its build lock.
+Run only in the matching AGNOS 19.9 build environment, externally serialized by its build lock.
 No manager main/init/thread, network, daemon or live data/cache access. All fixtures
 are synthetic and every mutation lives under a new explicit sandbox directory.
 """
@@ -76,7 +76,7 @@ def source_identity(expected_commit, manifest=None):
 
 def require_native_runtime():
   if platform.system() != "Linux" or not Path("/VERSION").is_file() or Path("/VERSION").read_text().strip() != "19.9":
-    raise RuntimeError("requires matching AGNOS 19.9 build VM; no mocked acceptance")
+    raise RuntimeError("requires matching AGNOS 19.9 build environment; no mocked acceptance")
 
 
 def scope_coverage():

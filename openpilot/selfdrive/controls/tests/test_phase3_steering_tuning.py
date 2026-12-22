@@ -34,7 +34,7 @@ OMITTED = ('SteerKP', 'ForceTorqueController', 'NNFF', 'NNFFLite')
 
 
 def _legacy_lateral_settings():
-  """Legacy 0.9.7 inventory lives in git history only; skip (not fail) where that commit is not in the checkout (e.g. AGNOS VM stage)."""
+  """Legacy 0.9.7 inventory lives in git history only; skip (not fail) where that commit is not in the checkout (e.g. an AGNOS build environment)."""
   import subprocess
   import unittest
   try:

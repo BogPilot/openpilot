@@ -832,7 +832,7 @@ def create_vehicle_settings_layout(params=None):
   """Lazy UI factory for historical BogPilot -> Vehicle Settings navigation.
 
   Parent owns the navigation/back button and separate Vehicle Info submenu.
-  No top-level settings wiring is changed by this lane.
+  No top-level settings wiring is changed here.
   """
   from openpilot.common.params import Params
   from openpilot.selfdrive.ui.ui_state import ui_state

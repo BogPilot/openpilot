@@ -60,14 +60,14 @@ cp .panda-source.json "$OUT/source-manifest.json"
 printf '%s\n' "$FINAL" > "$OUT/final-source-commit"
 ```
 
-3. Transfer source tar and source-manifest.json to a NEW isolated VM build tree.
+3. Transfer source tar and source-manifest.json to a NEW isolated build tree.
    Extract full tar (not just a symlink without its target); copy manifest as root
    `.panda-source.json`. Keep a separate extracted reference archive root. Never
    manufacture .git metadata. The firmware build step takes the normal build lock atomically,
    owns/reports liveness and releases in EXIT trap. Never steal another lock.
-4. Build with the release build path (the cb8/cb11 combined build scripts on the
-   AGNOS VM): **agnos:19.9-build**, a build slot lock, 4 GB memory cap, network
-   off, `/dev/null` bound at `/dev/ion`, run as the VM user, no flash. Extract the
+4. Build with the release build path (the combined build scripts in the
+   AGNOS build environment): **agnos:19.9-build**, a build slot lock, 4 GB memory cap, network
+   off, `/dev/null` bound at `/dev/ion`, run as the build user, no flash. Extract the
    source tar and manifest into two NEW separate trees (`build1`, `build2`) and build
    each once, from clean, mounted at `/data/openpilot`:
 

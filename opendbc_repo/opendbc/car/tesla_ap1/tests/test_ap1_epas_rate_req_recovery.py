@@ -1,6 +1,6 @@
 """Latched EAC_ERROR_HIGH_ANGLE_RATE_REQ (7) recovery on AP1 (epas_gate.EpasTmpFaultRecovery, code 7 rules).
 
-Recorded on the bench comma (combined build 3): after a 130 ms card stall the EPAS latched INHIBITED/7, then AVAILABLE/7,
+Recorded on a bench device: after a 130 ms card stall the EPAS latched INHIBITED/7, then AVAILABLE/7,
 and lateral stayed off for the rest of the drive through five re-engagements: code 7 is a temporary fault, so latActive
 stayed false, nothing sent ANGLE, and only a new ANGLE request clears the latch. The code 4 recovery now covers code 7 too,
 with the same bounds and a tighter status rule: only while the EPAS reports AVAILABLE with code 7.

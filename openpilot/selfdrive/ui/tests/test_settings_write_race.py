@@ -123,7 +123,7 @@ class TestRealParamsLibrary(unittest.TestCase):
   def test_device_controls_writes_read_back_with_real_params(self):
     try:
       from openpilot.common.params import Params
-    except Exception as exc:  # the library is built per machine (device .so / Mac .dylib)
+    except Exception as exc:  # the library is built per machine (device .so / macOS .dylib)
       self.skipTest(f"params library unavailable: {type(exc).__name__}")
     with tempfile.TemporaryDirectory() as d:
       try:

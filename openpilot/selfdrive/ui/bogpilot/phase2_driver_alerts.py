@@ -295,7 +295,7 @@ def stopping_distance_text(meters, metric):
 def make_alert(name, arg=None, metric=False, event_api=None):
   """AlertManager entry for one request. Priorities and sounds follow 0.9.7 events.py.
 
-  event_api is optional so Mac-native tests can AST-load the real Alert classes without msgq.
+  event_api is optional so tests can AST-load the real Alert classes without msgq.
   Startup default text keeps the official infinity sign (U+221E); other texts are ASCII.
   """
   if event_api is None:

@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def load_backend():
-  """Load the lane module even when not installed on PYTHONPATH."""
+  """Load the module even when not installed on PYTHONPATH."""
   path = HERE / "phase3_system_utilities.py"
   if not path.is_file():
     # Installed tree path during worktree runs.

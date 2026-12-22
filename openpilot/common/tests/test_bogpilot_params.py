@@ -174,7 +174,7 @@ def test_reset_and_backup(tmp_path):
 def test_file_toggle_defaults(monkeypatch, tmp_path):
   monkeypatch.setattr(bt, "BOGPILOT_DIR", tmp_path)
   # ShowAccelGraph / LowerSpeedLimitsBox ship OFF; SwapSpeedGraph remains a legacy file default ON.
-  # telemetryAudit: cloud-only orphans (upload rate / remote stream / HEVC stream) ship OFF (no menus, no uploader).
+  # cloud-only orphans (upload rate / remote stream / HEVC stream) ship OFF (no menus, no uploader).
   on = {"BSMFlameTracks", "ConfidenceBall", "RedesignUI", "SwapSpeedGraph"}
   off = {"DeveloperHUD", "HideAccelGraph", "ShowAccelGraph", "LowerSpeedLimitsBox", "OccViz", "LiveYOLO", "OffroadScreensaver",
          "ShowUploadRate", "RemoteUIStream", "HevcStream"}

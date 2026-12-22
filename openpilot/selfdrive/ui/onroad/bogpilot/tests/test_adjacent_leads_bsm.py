@@ -1,7 +1,7 @@
 """Adjacent radar lead boxes, distance colour boundaries, stock 0.11.2 DM, BSM UI wiring.
 
 Current-schema synthetic message stand-ins only (labelled); no device, no recorded data. Native renders and the real
-replay are separate VM evidence."""
+replay are separate native evidence."""
 import hashlib
 import math
 import sys

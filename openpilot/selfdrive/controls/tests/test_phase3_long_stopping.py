@@ -1,4 +1,4 @@
-"""Native Mac, dependency-free unit and deterministic helper replay tests."""
+"""Dependency-free unit and deterministic helper replay tests."""
 import importlib.util
 import math
 from pathlib import Path

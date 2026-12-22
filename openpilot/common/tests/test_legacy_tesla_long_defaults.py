@@ -5,7 +5,7 @@ import pytest
 from openpilot.common import bogpilot_ap1_profile as P
 from openpilot.common.bogpilot_params import BOGPILOT_PARAMS
 
-# initData.params of a logged 0.9.7 drive and the bench device, read-only (no secret keys)
+# initData.params of a logged 0.9.7 drive and a bench device, read-only (no secret keys)
 STORED_0_9_7 = {
   "LongitudinalTune": "1", "AccelerationProfile": "2", "DecelerationProfile": "2", "HumanAcceleration": "1", "HumanFollowing": "1",
   "CustomPersonalities": "1",
@@ -92,7 +92,7 @@ def test_other_platforms_and_unknown_car_get_nothing_and_retry_later(model, tmp_
 
 def test_097_device_snapshot_is_a_no_op(tmp_path):
   p = FakeParams(CarModel="TESLA_AP1_MODELS", TuningLevel="3", TuningLevelConfirmed="1", **STORED_0_9_7)
-  tmp_path.joinpath(P.MARKER_NAME).write_text("1\n")          # AP1DefaultsApplied is on the bench
+  tmp_path.joinpath(P.MARKER_NAME).write_text("1\n")          # AP1DefaultsApplied is already set
   assert run(p, tmp_path) == [] and p.puts == []
   assert json.loads(P.legacy_tesla_long_marker_path(tmp_path).read_text())["written"] == {}
 

@@ -544,7 +544,7 @@ def apply_legacy_slc_defaults_once(params=None, bogpilot_dir: Path | None = None
 #
 # Platforms: the three tesla_ap1 platforms (AP1 Model S, AP1 Model X, Pre-AP Model S). AP2 is not a platform in this
 # tree (values.py), so it receives nothing. Values are exactly what the 0.9.7 device stored (initData.params of the
-# logged 0.9.7 drive and the bench device, read-only) and what the 0.9.7 source (026cfb31 = 04d560f3e,
+# logged 0.9.7 drive and a bench device, read-only) and what the 0.9.7 source (026cfb31 = 04d560f3e,
 # frogpilot_acceleration.py / frogpilot_following.py, byte-identical in both) turns into limits:
 #   Acceleration Sport (max 3.0/2.5/2.0/1.5/1.0/0.8/0.6 m/s^2 at 0/5/10/15/20/25/40 m/s), Deceleration Eco+ (ACCEL_MIN/4 =
 #   -0.875 m/s^2), Human-Like Acceleration on, Human Following on, Custom Personalities on with Aggressive 1.25 s / Standard

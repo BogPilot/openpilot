@@ -4,7 +4,7 @@
 Target: AGNOS 18.4 userspace (with the 12.8 abl and boot), built in the 18.4 container on an arm64 host; the ION
 VisionBuf evidence stays required because that container has no /dev/ion unless the build provides one.
 
-All native evidence is supplied by the coordinated AGNOS VM run. A green report
+All native evidence is supplied by the AGNOS build environment run. A green report
 means build/import evidence is complete, NOT booted, flashed, or road validated.
 """
 from __future__ import annotations
@@ -343,9 +343,9 @@ def inspect(root: Path, candidate: str, artifact_root: Path | None = None, manif
           "native_plan": {"build": ["scons", "-j4"], "targets": [], "python_imports": modules, "conditional_webcam_imports": conditional_webcam_imports(root),
                       "default_c3x_required_python_imports": [m for m in modules if m not in conditional_webcam_imports(root)],
                           "native_executables_not_executed": native,
-                          "constraints": ["One primary-coordinated VM lock slot only after final SHA and UI ready",
+                          "constraints": ["One build lock slot only after final SHA and UI ready",
                                           "Imports require isolated container HOME/PARAMS_ROOT/LOG_ROOT and timeouts",
-                                          "GPU/device-only imports blocked on VM remain blocked, never passed/skipped",
+                                          "GPU/device-only imports blocked in the build environment remain blocked, never passed/skipped",
                                           "Never run launch scripts, manager_init, process prepare/start, camera/GPU daemons"]}}
 
 

@@ -30,7 +30,7 @@ PYTHONPATH=$PWD python openpilot/tools/bogpilot/rc_startup_gate.py \
   --expected-commit "$(git rev-parse HEAD)"
 ```
 
-For a git-free VM archive, first export scoped source identity on the clean final
+For a git-free source archive, first export scoped source identity on the clean final
 source-host candidate (after committing this tool), then transfer it alongside the
 matching archive and add --source-manifest /path/to/lifecycle-source.json above:
 
@@ -46,7 +46,7 @@ fails closed. The manifest is operator provenance, not an independent authentici
 proof. Git mode also rejects dirty lifecycle paths. Full build/source/native-output
 manifest verification remains the packaging track's responsibility.
 No outputs are rebuilt by this tool. Matching real libparams_c.so is mandatory;
-Mac execution deliberately fails before importing it. Each run makes a new private
+Running it on macOS deliberately fails before importing it. Each run makes a new private
 sandbox subtree (data are retained for audit); forbidden live/system roots and
 source-tree sandbox paths are refused, including resolved symlink targets.
 The native Params constructor always gets an explicit sandbox path; its resolved
@@ -93,6 +93,6 @@ PYTHONPATH=$PWD python -m pytest -q \
 ```
 
 Limits: no real power cut/fsync failure certification, no private vehicle data,
-no automatic recovery/restore, no data-retention policy change. Native VM run and
+no automatic recovery/restore, no data-retention policy change. Native build-environment run and
 final candidate SHA acceptance were not part of this note. No
 production data mutation, product push, flash or binary commits.

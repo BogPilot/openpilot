@@ -1,7 +1,7 @@
 """AP1 long stalk hold: Experimental Mode switches on the hold's frame, not when the saved param comes back.
 
 card saves ExperimentalMode with a non blocking put. The new value is visible to other processes only after the
-writer thread's fsync, which took 0.35-3.2 s on the bench comma while engaged, so the published mode used to switch
+writer thread's fsync, which took 0.35-3.2 s on a bench device while engaged, so the published mode used to switch
 late, often after the stalk was released. These tests run the real selfdrived / card methods (AST-extracted, inert
 fakes, no sockets, processes or real Params) against a param store whose writes land 3 s late.
 """

@@ -747,7 +747,7 @@ class SelfdriveD:
     """AP1 long pull/push: switch the published experimentalMode on the carState frame the hold completes.
 
     card saves the param on that same frame, but the non blocking write is only visible after its fsync (0.35-3.2 s while
-    engaged on the bench comma), so waiting for params_thread showed the switch late, often after the stalk was released.
+    engaged on a bench device), so waiting for params_thread showed the switch late, often after the stalk was released.
     Only a fresh carState counts: data_sample() hands back CS_prev when none arrived, and that must not flip again.
     """
     if self.CP.brand != "tesla_ap1" or CS is self.CS_prev:

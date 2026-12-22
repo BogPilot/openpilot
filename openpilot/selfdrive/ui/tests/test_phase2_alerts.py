@@ -202,7 +202,7 @@ class TestPhase2Alerts(unittest.TestCase):
   def test_real_alert_and_manager_source_with_real_enums(self):
     from openpilot.cereal import log
     from opendbc.car.structs import car
-    # Execute unmodified production class ASTs without Mac-incompatible msgq imports.
+    # Execute unmodified production class ASTs without the native msgq imports.
     root = MODULE_PATH.parents[3]
     ns = dict(IntEnum=IntEnum, DT_CTRL=.01, log=log, car=car, dataclass=dataclass, defaultdict=defaultdict)
     events = ast.parse((root / "selfdrive/selfdrived/events.py").read_text())
@@ -471,7 +471,7 @@ class TestPhase2Alerts(unittest.TestCase):
     """Simulate AP1 apply rules: saved OFF must not be rewritten even if profile lists ON.
 
     feae already omits GreenLight/LeadDeparting from AP1_PARAM_PROFILE; this locks the
-    lane contract that INT's shared patch must keep AP1_NEVER_WRITE_KEYS unwritable.
+    contract that keeps AP1_NEVER_WRITE_KEYS unwritable.
     """
     table = {k: "1" for k in m.ACTIVE_ALERT_KEYS}  # shipping fresh-ON defaults
     table["CustomAlerts"] = "0"

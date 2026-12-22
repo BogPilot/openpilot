@@ -1,8 +1,8 @@
 """Steering Tuning shared-file integration: UI -> ParamStore -> real lagd / real controlsd.
 
-Needs PROPOSED_shared.patch (controlsd.py, lagd.py, layouts/settings/bogpilot.py) applied; skipped when it is
-not, unless BOGPILOT_REQUIRE_STEER_PATCH=1 (INT sets this after applying). Native tests also need the aarch64/Linux
-msgq build (AGNOS VM); BOGPILOT_REQUIRE_STEER_NATIVE=1 turns a missing native stack into a failure, not a skip.
+Needs the shared steering tuning wiring (controlsd.py, lagd.py, layouts/settings/bogpilot.py); skipped when it is
+not, unless BOGPILOT_REQUIRE_STEER_PATCH=1. Native tests also need the aarch64/Linux
+msgq build (AGNOS build environment); BOGPILOT_REQUIRE_STEER_NATIVE=1 turns a missing native stack into a failure, not a skip.
 """
 import os
 import time
@@ -20,7 +20,7 @@ REQUIRE_NATIVE = os.getenv('BOGPILOT_REQUIRE_STEER_NATIVE') == '1'
 
 
 def need_patch(test):
-  return unittest.skipUnless(PATCHED or REQUIRE_PATCH, 'PROPOSED_shared.patch not applied')(test)
+  return unittest.skipUnless(PATCHED or REQUIRE_PATCH, 'shared steering tuning wiring not present')(test)
 
 
 class MemoryParams:
@@ -113,7 +113,7 @@ def native_ready():
 NATIVE = native_ready()
 
 
-@unittest.skipUnless(NATIVE or REQUIRE_NATIVE, 'native msgq stack unavailable (run in AGNOS VM)')
+@unittest.skipUnless(NATIVE or REQUIRE_NATIVE, 'native msgq stack unavailable (run in the AGNOS build environment)')
 class TestSharedPatchNative(unittest.TestCase):
   def editor(self, store, offroad=True):
     from openpilot.selfdrive.ui.bogpilot.phase3_steering_tuning import TuningEditor

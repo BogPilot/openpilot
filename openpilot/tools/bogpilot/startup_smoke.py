@@ -2,8 +2,8 @@
 """Sandbox-only startup/import smoke, never a hardware/boot certification.
 
 Default: real Python imports with explicit hardware/IPC/Params mocks in tests.
---native-imports: matching AGNOS 19.9 VM ONLY; real native Params/schema imports,
-no manager.main/thread/daemon start. Must run under the shared VM build lock.
+--native-imports: matching AGNOS 19.9 build environment ONLY; real native Params/schema imports,
+no manager.main/thread/daemon start. Must run under the shared build lock.
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def main():
                            "--basetemp", str(run / "pytest")], cwd=REPO, env=env)
   report["synthetic_exit"] = result.returncode
   if args.native_imports or args.native_manifest:
-    assert platform.system() == "Linux" and Path("/VERSION").read_text().strip() == "19.9", "native checks require matching AGNOS 19.9 VM"
+    assert platform.system() == "Linux" and Path("/VERSION").read_text().strip() == "19.9", "native checks require matching AGNOS 19.9 build environment"
   if args.native_manifest:
     report["manifest_files_verified"] = verify_manifest(args.native_manifest)
   if args.native_imports:

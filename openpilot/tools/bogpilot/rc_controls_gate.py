@@ -61,7 +61,7 @@ def main(argv=None):
   parser = argparse.ArgumentParser(description=__doc__)
   parser.add_argument("--sandbox-root", required=True, type=Path)
   parser.add_argument("--plan", action="store_true")
-  parser.add_argument("--lock-owner", help="attest externally held AGNOS VM build lock holder")
+  parser.add_argument("--lock-owner", help="attest externally held AGNOS build lock holder")
   args = parser.parse_args(argv)
   sandbox = args.sandbox_root.expanduser().resolve()
   if sandbox == Path("/") or any(sandbox.is_relative_to(p) for p in (Path("/data"), Path("/cache"))):
@@ -82,7 +82,7 @@ def main(argv=None):
   lock = Path.home() / ".bogpilot_locks/agnos_vm_build.lock"
   # Lock acquisition/liveness are orchestration's responsibility; never steal/release.
   if not lock.exists():
-    report["blocker"] = "shared VM build lock absent; no execution"
+    report["blocker"] = "shared build lock absent; no execution"
     print(json.dumps(report, indent=2))
     return 2
   if not all(Path(s).is_file() for s in suites):

@@ -1258,7 +1258,7 @@ class TestPixelsMatchPreChange(NativeBase):
     probe_none = self.frame_png(True, None, None, False, {})
     probe_full = self.frame_png(True, H.FULL, None, False, {})
     if probe_none == probe_full:
-      self.skipTest("this backend does not rasterize filled shapes; run the pixel check on the GL VM")
+      self.skipTest("this backend does not rasterize filled shapes; run the pixel check on a GL backend")
     for redesign in (True, False):
       for alert_size in (None, H.SMALL, H.MID, H.FULL):
         for bsm in (None, (True, False), (False, True)):

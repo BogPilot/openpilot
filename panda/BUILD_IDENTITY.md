@@ -32,7 +32,7 @@ the entire product tree or external compiler. Output ELFs and signatures still
 require actual AGNOS19.9 repeated-build comparison; unit tests only establish
 deterministic identity generation.
 
-Build only in the serialized AGNOS19.9 VM, without RELEASE set, using existing
+Build only in the serialized AGNOS 19.9 build environment, without RELEASE set, using existing
 SCons targets. Retain rebuilt outputs in a separate local staging directory.
 Compare embedded version, expected manifest and repeat-build SHA256s before any
 artifact commit. Do not copy generated artifacts into a product branch implicitly.

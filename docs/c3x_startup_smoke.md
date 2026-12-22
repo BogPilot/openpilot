@@ -81,12 +81,12 @@ raise if a daemon launch is attempted. No daemon/hardware/registration is starte
 explicit missing-module validations. Contract fixture backup/reset
 tests prove orchestration only, NOT durability or cross-module transaction correctness.
 
-After assembly, use the matching AGNOS 19.9 build VM and acquire its existing
+After assembly, use the matching AGNOS 19.9 build environment and acquire its existing
 serialized build lock; never run native checks on a desktop or a device:
 
 ```
 PYTHONPATH=$PWD python openpilot/tools/bogpilot/startup_smoke.py \
-  --sandbox-root /path/to/vm/sandbox --native-imports \
+  --sandbox-root /path/to/dedicated/sandbox --native-imports \
   --native-manifest /path/to/build-manifest.json
 ```
 

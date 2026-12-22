@@ -1,9 +1,9 @@
-"""gasAccelStop lane: production-store (async Params) race, stock-equivalent defaults, composed page.
+"""gasAccelStop: production-store (async Params) race, stock-equivalent defaults, composed page.
 
 All stores here are REAL compiled-Params ParamStore objects with PRODUCTION defaults (non-blocking put) unless a
 test says otherwise: the earlier tests used a store whose setup writes were forced to block=True, which hides
 the asynchronous-Params readback race this file is about. Stock baselines are the untouched feae source files
-(BASELINE_* env, copied before the lane overlay). Synthetic native replays only - no route log, no road test.
+(BASELINE_* env, copied before this change). Synthetic native replays only - no route log, no road test.
 """
 import os
 from types import SimpleNamespace as NS

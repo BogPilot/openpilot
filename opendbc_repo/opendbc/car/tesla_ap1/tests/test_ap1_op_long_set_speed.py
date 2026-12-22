@@ -167,7 +167,7 @@ def test_no_entry_alert_text():
   try:
     from openpilot.selfdrive.selfdrived import events
     from openpilot.cereal import log
-  except ImportError as e:  # needs the built msgq/cereal (VM); skipped on a bare checkout
+  except ImportError as e:  # needs the built msgq/cereal; skipped on a bare checkout
     pytest.skip(f"openpilot runtime not built: {e}")
   alert = events.EVENTS[log.OnroadEvent.EventName.ap1SpeedLimitUnknown][events.ET.NO_ENTRY]
   top, bottom = alert.alert_text_1, alert.alert_text_2

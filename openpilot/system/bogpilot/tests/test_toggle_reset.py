@@ -1,4 +1,4 @@
-"""Sandbox-only reset tests; no Params construction, Mac/VM/product data IO."""
+"""Sandbox-only reset tests; no Params construction, host or device data IO."""
 import tempfile
 import json
 import importlib.util

@@ -34,7 +34,7 @@ def test_file_toggle_and_backup_scope_list_the_key():
 
 
 def test_startup_defaults_and_backup_do_not_raise_unknown_key(tmp_path):
-  """VM check with real Params: defaults + backup/restore never call libparams for this key."""
+  """Check with real Params: defaults + backup/restore never call libparams for this key."""
   from openpilot.common.params import Params, UnknownKeyName
   from openpilot.common.prefix import OpenpilotPrefix
 
