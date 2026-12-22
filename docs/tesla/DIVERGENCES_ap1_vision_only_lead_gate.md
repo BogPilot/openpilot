@@ -31,7 +31,7 @@ AP1 Model S (`TESLA_AP1_MODELS`) and Pre-AP Model S (`TESLA_PREAP_MODELS`), and 
 
 ## Pre-AP data (proxy; there are no Pre-AP drive logs in the archive)
 - No Pre-AP rlogs exist on the team Macs or the 14 TB archive (all logged drives fingerprint as AP1 Model S). So the Pre-AP numbers below are a PROXY: the same 715 AP1 segments (same Bosch radar and camera model) replayed through the Pre-AP radard path: the branch's real `get_lead`, `Track`, `KalmanParams` and `vision_only_lead_blocked`, plus the real `StuckTrackFilter`, no AP1 glitch filter, and no radar-only low-speed lead. Nothing was measured on a Pre-AP car.
-- Gate on vs gate off, surrogate brake request, no MPC (`work/scratch/preap_vo60_proxy_20261121`):
+- Gate on vs gate off, surrogate brake request, no MPC:
   - Same-lane pickups (429 events, 25 to 50 mph): 0 later than 0.25 s, 0 never picked, worst delay 0.
   - Cut-ins (418): 0 not selected within 10 s, 0 later first brake request.
   - Regen start (169 events): 0 later by more than 0.25 s.
