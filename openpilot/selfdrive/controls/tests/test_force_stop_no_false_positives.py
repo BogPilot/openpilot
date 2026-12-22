@@ -23,7 +23,7 @@ SUFFIX = {"S": "", "X": "_x", "PREAP": "_preap"}
 # name -> (artifact, flag ticks today on AP1 (S and X, identical), flag ticks today on Pre-AP)
 FIRES = {
   "nostop_crest_20ms": ("crest, 30 m for 1.5 s", 1, 1),
-  "nostop_curve_20ms": ("bend with a real curve, 35 m for 1.8 s", 16, 17),
+  "nostop_curve_20ms": ("bend with a real curve, 35 m for 1.8 s", 12, 12),   # curve blend lift: 16 / 17 before
   "nostop_crest_long_20ms": ("crest, 80 m for 4 s", 51, 52),
   "nostop_gantry_long_15ms": ("overhead gantry, 45 m for 3 s", 30, 32),
   "nostop_rail_crossing_long_10ms": ("rail crossing, 40 m for 4 s", 54, 54),

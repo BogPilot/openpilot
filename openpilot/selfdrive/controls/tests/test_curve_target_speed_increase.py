@@ -62,8 +62,10 @@ def test_map_point_raised_after_the_lateral_limit(percent):
   step(c)
   lat = c.csc.effective_lateral_acceleration()
   s = 1.0 + percent / 100.0
-  assert c.map_cap == pytest.approx(map_curve_cap(20.0, lat) * s)
-  assert c.planner.v_limit == pytest.approx(c.map_cap)
+  # curve blend on: the map point enters unraised; the increase is the one lift at the end of the blend
+  assert c.map_cap == pytest.approx(map_curve_cap(20.0, lat))
+  comfort = min(s, (P.TESLA_COMFORT_LAT_ACCEL / lat) ** 0.5)      # 20 % is capped at about 11.8 % when lat is 2.0
+  assert c.planner.v_limit == pytest.approx(c.map_cap * comfort)
   assert c.planner.map_point.speed == pytest.approx(20.0)       # mapd's own value (trigger distance) is not raised
 
 
@@ -75,7 +77,7 @@ def test_lateral_cap_and_learned_limit_do_not_clamp_the_increase_away(lat):
     c = csc(20.0, percent)
     point = c._map_point(True, lat)
     base = map_curve_cap(20.0, lat)
-    assert point[0] == pytest.approx(base * (1.0 + percent / 100.0))
+    assert point[0] == pytest.approx(base)   # curve blend on: unraised here, lifted at the end of the blend
     assert point[1] == pytest.approx(20.0)
 
 
@@ -135,4 +137,4 @@ def test_help_entry_plain_ascii():
   assert title == "Increase Curve Target Speed" and default == "10 %" and rng == "0 % to 20 %"
   for s in (title, what, when, note):
     assert s.isascii() and "?" not in s
-  assert "21 %" in note and "44 %" in note and "Map Curve Speed" in note
+  assert "21 %" in note and "15 %" in note and "Map Curve Speed" in note   # 20 % can be capped, so 44 % is no longer promised

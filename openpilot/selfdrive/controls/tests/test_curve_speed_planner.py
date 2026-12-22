@@ -90,7 +90,8 @@ def test_straight_and_gentle_roads_never_brake():
 
 def test_request_matches_kinematics_with_action_delay():
   v, start, k = 13.4, 60.0, 0.0161
-  v_curve = (LAT / k) ** 0.5
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  v_curve = (LAT / k) ** 0.5 * LIFT   # vision-only curve: lifted by the end-of-blend lift (was the unlifted speed)
   for delay in (0.0, 0.35, 0.4, 0.6):
     p = CurveSpeedPlanner()
     p.update(v, DT, LAT, delay, vision=vision(v, curve_ahead(start, k)))
@@ -188,7 +189,8 @@ def _closed_loop(curvature_of_s, v0, seconds, delay=0.35, lat=LAT, map_fn=None, 
 @pytest.mark.parametrize("delay", [0.35, 0.4])
 def test_closed_loop_approach_entry_exit(delay):
   k, x0, length = 0.02, 250.0, 120.0      # 10 m/s curve
-  v_curve = (LAT / k) ** 0.5
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  v_curve = (LAT / k) ** 0.5 * LIFT   # lifted curve speed (about 11.0 m/s, was 10.0)
   rows = _closed_loop(lambda s: k if x0 <= s < x0 + length else 0.0, 25.0, 30.0, delay=delay)
   v_entry = next(v for s, v, *_ in rows if s >= x0)
   in_curve = [v for s, v, *_ in rows if x0 <= s < x0 + length]
@@ -229,8 +231,9 @@ def test_s_bend_keeps_limiting_through_the_straight_between():
     return 0.0
   rows = _closed_loop(road, 25.0, 30.0)
   v_between = [v for s, v, *_ in rows if 260.0 <= s < 290.0]
-  v2 = (LAT / k2) ** 0.5
-  assert max(v_between) <= (LAT / k1) ** 0.5 + 0.5    # never speeds up between the bends
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  v2 = (LAT / k2) ** 0.5 * LIFT                      # lifted curve speed (about 9.0 m/s, was 8.2)
+  assert max(v_between) <= (LAT / k1) ** 0.5 * LIFT + 0.5    # never speeds up between the bends
   assert next(v for s, v, *_ in rows if s >= 290.0) <= v2 + 0.5
   assert min(v for s, v, *_ in rows if 200.0 <= s < 350.0) >= v2 - 0.5
 
@@ -242,7 +245,8 @@ def test_cruise_ceiling():
   step(p, 20.0, curve_ahead(150.0, 0.02))          # a slower curve ahead: no positive cruise accel
   assert p.cruise_ceiling == 0.0
   step(p, 9.0, curve_ahead(60.0, 0.02))            # the car slower than the curve: accel allowed, bounded
-  v_curve = (LAT / 0.02) ** 0.5
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  v_curve = (LAT / 0.02) ** 0.5 * LIFT   # lifted curve speed
   x_entry = min(xi for xi in 9.0 * T if xi >= 60.0)
   # every curve node must stay reachable at constant accel: the farthest node binds
   x_far = max(xi for xi in 9.0 * T if xi >= 60.0)
@@ -319,6 +323,7 @@ def test_map_only_curve_brakes_and_lands():
   assert min(r[2] for r in rows) < -0.3                         # it braked
   assert min(r[2] for r in rows) >= A_MIN - 1e-9
   v_at = next(v for s, v, *_ in rows if s >= x_curve - 5.0)
+  v_map = v_map * C.curve_target_speed_scale()   # map-only: lifted once at the end (about 13.2 m/s, was 12.0 unlifted here)
   assert v_at <= v_map + 1.0
   assert min(v for s, v, *_ in rows) >= v_map - 0.6
 
@@ -334,9 +339,10 @@ def test_vision_only_and_map_only_agree_on_the_same_curve_speed():
 
 
 def test_fused_envelope_takes_the_slower_source():
+  # 10 m/s vision and 7 m/s map disagree strongly (agreement 0.30): the blend takes the lower source, then the end lift.
   p = CurveSpeedPlanner()
   p.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(100.0, 0.02)), map_speed=7.0, map_speed_raw=7.0)
-  assert p.v_limit == pytest.approx(7.0)
+  assert p.v_limit == pytest.approx(7.0 * C.curve_target_speed_scale())   # 7.7, was 7.0
 
 
 def test_module_reads_no_deceleration_profile():
@@ -424,18 +430,21 @@ def test_late_lower_map_value_brakes_at_once_and_only_lowers_speed():
   """The real defect: mapd holds 12.2 m/s (above the car, so no braking) until the bend is about 13 m away, then reports
   10.0. The planner must start braking within a second (it used to see a bend 100 m away and ask for almost nothing), keep
   the curve limit at mapd's 10.0 (never above it) and never ask for acceleration."""
-  v = 11.0
+  # car at 12.0 m/s (was 11.0): with the end lift the late 10.0 m/s map value becomes 11.0, so at 11.0 the car is already
+  # at the lifted curve speed and has nothing to brake for. The late-value behavior itself is unchanged.
+  v = 12.0
   p = CurveSpeedPlanner()
   p.map_point.update(12.2, v, 0.0, DT)
   p.map_point.distance = 14.0
   p.map_point.speed = 12.2
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
   assert _drive(p, v, 5, 12.2) == 0.0        # 12.2 is above the car: nothing to brake for
-  assert p.v_limit == pytest.approx(12.2)
+  assert p.v_limit == pytest.approx(12.2 * LIFT)   # lifted once at the end (13.42, was 12.2)
   p.map_point.distance = 14.0
   a = 0.0
   for _ in range(int(1.0 / DT)):
     a = p.update(v, DT, LAT, 0.35, vision=None, map_speed=10.0, map_speed_raw=10.0)
-    assert a <= 0.0 and p.v_limit == pytest.approx(10.0)
+    assert a <= 0.0 and p.v_limit == pytest.approx(10.0 * LIFT)   # 11.0, was 10.0: never above mapd's 10.0 x the lift
   assert a < -0.5 and a >= A_MIN - 1e-9
   assert p.map_distance < 14.0
 
@@ -460,7 +469,7 @@ def test_refined_map_value_cannot_command_above_the_curve_limit_or_accelerate():
     a = p.update(v, DT, LAT, 0.35, vision=None, map_speed=raw, map_speed_raw=raw)
     assert a <= 0.0 and a >= A_MIN - 1e-9
     if math.isfinite(p.v_limit):
-      assert p.v_limit <= max(raw, 5.0) + 1e-9
+      assert p.v_limit <= max(raw, 5.0) * C.curve_target_speed_scale() + 1e-9   # at most the lift above the map speed
     v = max(v + min(a, 0.0) * DT + (0.2 * DT if a == 0.0 and v < 12.0 else 0.0), 5.0)
 
 
@@ -506,7 +515,7 @@ def test_map_gap_planner_keeps_braking_through_the_gap():
   assert a_before < 0.0
   for _ in range(20):
     p.update(14.0, DT, LAT, 0.35, vision=None, map_speed=0.0, map_speed_raw=0.0)
-    assert p.v_limit == pytest.approx(10.0) and p.map_distance is not None
+    assert p.v_limit == pytest.approx(10.0 * C.curve_target_speed_scale()) and p.map_distance is not None   # 11.0, was 10.0
   assert p.a_curve <= a_before + 1e-9 or p.a_curve < 0.0
 
 
@@ -567,5 +576,5 @@ def test_map_gap_closed_loop_lands_on_the_curve_speed():
     return v_map, v_map
   rows = _closed_loop(lambda s: 0.0, 14.0, 40.0, map_fn=map_fn)
   v_at = next(v for s, v, *_ in rows if s >= x_curve - 5.0)
-  assert v_at <= v_map + 0.45
+  assert v_at <= v_map * C.curve_target_speed_scale() + 0.45   # lifted map speed (about 11.0, was 10.0)
   assert min(r[2] for r in rows) >= A_MIN - 1e-9

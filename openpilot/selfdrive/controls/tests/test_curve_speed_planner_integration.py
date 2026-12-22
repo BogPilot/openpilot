@@ -30,7 +30,8 @@ def test_curve_braking_identical_under_every_deceleration_profile(decel):
   assert [r[4] for r in log] == pytest.approx([r[4] for r in ref], abs=1e-9)
   assert min(r[4] for r in log) >= A_MIN - 1e-9 and min(r[4] for r in log) < -0.5
   v_entry = next(v for s, v, *_ in log if s >= START)
-  assert v_entry <= V_CURVE + 0.5
+  from openpilot.selfdrive.controls.lib import curve_speed_planner as CSP
+  assert v_entry <= V_CURVE * CSP.curve_target_speed_scale() + 0.5   # curve blend lift (about 11.0 m/s, was 10.0)
 
 
 def test_eco_plus_floor_applies_to_cruise_only_not_curves():
@@ -103,7 +104,8 @@ def test_cruise_speed_not_lowered_and_exit_has_no_hold():
   t_accel = next(i for i, r in enumerate(rows_after) if r[2] > 0.05) * DT_MDL
   assert t_accel < 2.0
   # display set speed follows the curve speed while controlling and returns to the set speed after
-  assert min(r[3] for r in log) <= V_CURVE + 0.5
+  from openpilot.selfdrive.controls.lib import curve_speed_planner as CSP
+  assert min(r[3] for r in log) <= V_CURVE * CSP.curve_target_speed_scale() + 0.5   # curve blend lift (about 11.0, was 10.0)
   assert rows_after[int(2.0 / DT_MDL)][3] == pytest.approx(30.0)
 
 

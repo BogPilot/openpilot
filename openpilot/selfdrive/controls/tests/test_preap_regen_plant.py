@@ -297,7 +297,7 @@ def test_open_road_on_regen_plant():
 
 
 # name -> (flag ticks on the regen plant, hand-back distance m from the model's false stop point)
-NOSTOP_PINS = {"nostop_crest_20ms": (1, 45.0), "nostop_crest_short_20ms": (0, 45.0), "nostop_curve_20ms": (17, 40.0),
+NOSTOP_PINS = {"nostop_crest_20ms": (1, 45.0), "nostop_crest_short_20ms": (0, 45.0), "nostop_curve_20ms": (13, 40.0),   # curve blend lift: 17 before
                "nostop_gantry_25ms": (0, 35.0), "nostop_gantry_slow_12ms": (0, 35.0), "nostop_rail_crossing_15ms": (0, 60.0),
                "nostop_crest_long_20ms": (52, 45.0), "nostop_gantry_long_15ms": (32, 40.0), "nostop_rail_crossing_long_10ms": (56, 40.0)}
 

@@ -21,9 +21,11 @@ invalid modelV2 or carState, short or non-finite model arrays, or a non-finite s
 release jerk; a state reset drops it at once) and publish bogpilotPlan.cscActive = False so the UI blanks.
 
 Map Curve Speed (CSCMapCurvature, mapd v2 only): mapd v2's mapCurveSpeed, rescaled from mapd's 2.0 m/s^2 to the one
-lateral limit (never up), then raised by Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..20 %,
-shipped 10 %; applied after the lateral limit so that limit cannot undo it) and floored at CRUISING_SPEED, is a point of
-the same envelope as the vision nodes, so a curve only the map knows about brakes the same way (no vision gate). mapd's
+lateral limit (never up) and floored at CRUISING_SPEED, is a point of the same envelope as the vision nodes, so a curve
+only the map knows about brakes the same way (no vision gate). With the curve blend on (curve_speed_planner.
+CURVE_BLEND_LIFT) the map speed enters unraised, and Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..20 %,
+shipped 10 %) is applied once at the end of the vision + map blend. With the blend off it is raised by that percentage
+here, after the lateral limit so that limit cannot undo it. mapd's
 own value (its trigger distance) is not raised. Only with a fresh mapdOut (<= 0.5 s). Toggle off (or
 mapd v1): nothing is read.
 
@@ -41,6 +43,7 @@ from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
+from openpilot.selfdrive.controls.lib import curve_speed_planner as _csp
 from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, ONSET_JERK, RELEASE_JERK,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
                                                                   curve_target_speed_scale, pedal_curve_floor,
@@ -124,7 +127,7 @@ class Ap1CurveSpeed:
     self._rising = False            # the rise limit is still catching up after the curve left the envelope
     self._dt_s = dt
     self.map_cap = 0.0            # Map Curve Speed point speed used this tick (m/s), 0 = none
-    self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed (map points only), read at start
+    self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed, read at start (the end-of-blend lift)
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
 
@@ -158,7 +161,12 @@ class Ap1CurveSpeed:
     try:
       from openpilot.system.bogpilot.osm.mapd_v2 import map_curve_cap
       raw = self._map_curve_speed()
-      cap = map_curve_cap(raw, lat) * self.map_scale   # raised after the lateral limit, never before it
+      cap = map_curve_cap(raw, lat)
+      if not _csp.CURVE_BLEND_LIFT:
+        cap *= self.map_scale   # blend off: raised after the lateral limit, never before it
+      # blend on: the map speed enters the blend unraised; Increase Curve Target Speed is the one lift at the end.
+      # Map Curve Speed off: no lift (target_scale 1.0), so camera-only curves stay as before, as the setting is only
+      # used while Curve Speed Control and Map Curve Speed are both on.
     except Exception:
       return 0.0, 0.0
     if not (cap > 0.0 and math.isfinite(cap)):
@@ -339,7 +347,8 @@ class Ap1CurveSpeed:
       floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
       self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vision_curve_points(x, v, yaw, yaw_t, lat),
                                          map_speed=map_speed, map_speed_raw=map_raw, a_ego=a_ego, active=True, floor=floor,
-                                         lat_accel=lateral_acceleration)
+                                         lat_accel=lateral_acceleration,
+                                         target_scale=self.map_scale if self._map_on() else 1.0)
       self.cruise_ceiling = self.planner.cruise_ceiling
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf

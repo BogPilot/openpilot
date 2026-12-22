@@ -92,7 +92,8 @@ def test_any_sign_of_a_turn_keeps_the_curve(keep):
         "nan": dict(lat=math.nan), "vision_bend": dict(vision=bend_vision(13.0, 30.0, 1.0 / 60.0))}[keep]
   d.run(10.0, V_MAP, **kw)
   assert d.p.map_distance == 0.0 and not d.p.map_memory.is_ghost(V_MAP)
-  assert d.p.v_limit <= V_MAP + 1e-6
+  from openpilot.selfdrive.controls.lib.curve_speed_planner import curve_target_speed_scale
+  assert d.p.v_limit <= V_MAP * curve_target_speed_scale() + 1e-6   # kept; lifted once at the end of the blend
 
 
 def test_turning_restarts_the_straight_timer():

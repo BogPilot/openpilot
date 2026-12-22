@@ -166,8 +166,10 @@ def test_regular_mode_slows_for_curve_ahead():
   v_in_curve = [v for s, v in csc if START <= s < START + 150.0]
   print("entry", v_entry, "base", v_entry_base, "min in curve", min(v_in_curve), "max in curve", max(v_in_curve))
   assert v_entry_base > 24.0                 # stock regular mode does not slow for the curve
-  assert v_entry <= V_CURVE + 0.5            # reaches the curve speed by the curve
-  assert max(v_in_curve) <= V_CURVE + 0.5 and max(v_in_curve) ** 2 * K <= LAT + 0.25
+  from openpilot.selfdrive.controls.lib import curve_speed_planner as CSP
+  v_lift = V_CURVE * CSP.curve_target_speed_scale()   # curve blend: lifted once at the end (about 11.0 m/s, was 10.0)
+  assert v_entry <= v_lift + 0.5             # reaches the curve speed by the curve
+  assert max(v_in_curve) <= v_lift + 0.5 and max(v_in_curve) ** 2 * K <= CSP.TESLA_COMFORT_LAT_ACCEL + 0.25
   assert min(v_in_curve) >= CRUISING_SPEED   # never stops for a curve
   assert any(row[5] for row in log)          # CSC controlled speed
   assert all(row[4] >= A_MIN - 1e-9 for row in log)
@@ -308,6 +310,8 @@ def test_disengage_resets_and_reengage_restarts_target():
   assert p.curve_speed.planner.a_curve == 0.0
   p.update(SM(msgs(18.0, 30.0, 291.0, road(300.0, K, 150.0))))
   # the curve planner restarts at once and reports the curve speed ahead (no seed ramp from v_ego)
+  # this test store only answers the Curve Speed Control toggle, so Map Curve Speed reads as off and the end lift is not
+  # applied: the reported curve speed stays the unlifted 10.0 m/s
   assert p.curve_speed.controlling and p.curve_speed.target == pytest.approx(V_CURVE, rel=1e-3)
 
 
