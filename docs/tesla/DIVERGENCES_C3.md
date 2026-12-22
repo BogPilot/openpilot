@@ -231,6 +231,10 @@ across directories). Each line names the entry that explains the change.
 
 - `openpilot/selfdrive/selfdrived/alerts_offroad.json`: Offroad_SecondPandaFirmware alert ("AP2 / AP2.5 Model S and X and second-panda support").
 
+- `opendbc_repo/opendbc/dbc/tesla_preap_buddy.dbc`: Pre-AP Tinkla Buddy display frame DBC ("Pre-AP Tinkla Buddy instrument cluster display").
+- `opendbc_repo/opendbc/safety/modes/tesla_preap.h`: Pre-AP Tinkla Buddy safety flag and display-only TX checks ("Pre-AP Tinkla Buddy instrument cluster display").
+- `opendbc_repo/opendbc/safety/tests/test_tesla_preap_tinkla_buddy.py`: Pre-AP Tinkla Buddy panda safety tests ("Pre-AP Tinkla Buddy instrument cluster display").
+
 ## Per-feature divergence files
 Some changes are explained in their own file next to this one, in the same entry format. They are part of this record,
 and their paths are listed in the index above.
@@ -1221,3 +1225,11 @@ those targets in separate trees are byte-identical; `camerad` and `encoderd` aga
 - Safety-relevant: yes (`tesla_ap2_pt.h` powertrain safety mode, strict internal vs external panda identity separation, dev-bootloader-only second-panda app flashing).
 - Tests: `test_ap2_platform.py`, `test_ap2_autodetect_dash.py`, `test_ap2_das_counter.py`, `test_ap2_fingerprint.py`, `test_ap2_stalk.py`, `test_tesla_ap2_pt.py`, `test_tesla_ap2_engage_hold.py`, `test_ap2_engage_hold.py`, `test_ap2_parity.py`, `test_pandad_multipanda.py`, `test_pandad_second_panda.py`, `test_black_panda_python.py`, and `tools/bogpilot/tests/test_c3_pandad_*.py`.
 - Credits: BogPilot; Tinkla; comma.ai panda (MIT).
+
+### Pre-AP Tinkla Buddy instrument cluster display
+- Files: `opendbc_repo/opendbc/car/tesla_ap1/preap/buddy_hud.py`, `opendbc_repo/opendbc/car/tesla_ap1/preap/carcontroller.py`, `opendbc_repo/opendbc/car/tesla_ap1/preap/carstate.py`, `opendbc_repo/opendbc/car/tesla_ap1/interface.py`, `opendbc_repo/opendbc/car/tesla_ap1/safety_flags.py`, `opendbc_repo/opendbc/car/tesla_ap1/values.py`, `opendbc_repo/opendbc/dbc/tesla_preap_buddy.dbc`, `opendbc_repo/opendbc/safety/modes/tesla_preap.h`, `opendbc_repo/opendbc/safety/tests/test_tesla_preap_tinkla_buddy.py`, `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_buddy_hud.py`, `openpilot/selfdrive/car/card.py`, `openpilot/selfdrive/ui/bogpilot/phase2_vehicle.py`, `openpilot/selfdrive/ui/bogpilot/toggle_help.py`, `panda/board/obj/**`, `panda/tests/libpanda/libpanda.so`, and `panda_tici/board/obj/**`.
+- What changed: adds the opt-in, default-off Pre-AP Tinkla Buddy instrument cluster display setting (`/data/params_bogpilot/EnableTinklaBuddy`) with a Pre-AP-only Vehicle Settings toggle and help text. When enabled on a Pre-AP Model S, BogPilot sends the Tinkla display frames on chassis bus 0 (`0x399`, `0x389`, `0x659`, `0x239`, `0x309`, `0x3A9`, `0x329`, `0x369`, `0x349`) packed from `tesla_preap_buddy.dbc`. Panda safety (`tesla_preap.h`) allows these frames only when `TESLA_FLAG_PREAP_TINKLA_BUDDY` (8192) is set, requires `controls_allowed` for active states, and enforces that `0x659` steering and pedal bits remain display-only. Rebuilds `panda_tici` internal F4, `panda` H7/body_h7/F4 black panda firmware, and `libpanda.so` cleanly.
+- Why: enables optional Autopilot instrument cluster graphics on Pre-AP Model S vehicles equipped with MCU1 and a Tinkla Buddy while keeping default-off and strict display-only panda enforcement.
+- Safety-relevant: yes (`TESLA_FLAG_PREAP_TINKLA_BUDDY` gating, `controls_allowed` checks for active states, display-only bit enforcement in `tesla_preap.h`).
+- Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_buddy_hud.py`, `opendbc_repo/opendbc/safety/tests/test_tesla_preap_tinkla_buddy.py`.
+- Credits: BogPilot; Tinkla (BogGyver/openpilot and BogGyver/panda).
