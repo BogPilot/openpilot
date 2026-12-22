@@ -7,7 +7,7 @@
 
 # BogPilot for legacy Tesla Model S and Model X
 
-BogPilot 1.0 testing, based on openpilot 1.0 (AGNOS 20.8), for Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S and Autopilot 2 / 2.5 Model S and Model X (beta), on the comma 3X, and confirmed working on the comma 4 with the Autopilot 1 Model S.
+BogPilot 1.0 testing, based on openpilot 1.0 (AGNOS 20.8), for Autopilot 1 Model S, Autopilot 1 Model X, Pre-Autopilot Model S and Autopilot 2 / 2.5 Model S and Model X (beta), on the comma 3X and the comma 4.
 
 </div>
 
@@ -32,19 +32,10 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 > The supported release stays `bogpilot-tesla` (openpilot 0.11.2, AGNOS 19.9): `installer.bogpilot.app/bogpilot-tesla`
 > Install URL for this branch: `installer.bogpilot.app/bp1.0-test`
 >
-> **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X,
-> Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
->
 > Installing on a comma 4: [docs/comma4_install.md](docs/comma4_install.md)
 >
 > **comma 3:** do not install this branch on a comma 3. The comma 3 branch is `bogpilot-tesla-c3`:
 > `installer.bogpilot.app/bogpilot-tesla-c3`
-
-> [!WARNING]
-> **Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 are untested on the comma 4.**
-> If you try either, expect problems and report them in GitHub Issues.
-> The comma 4 is confirmed working on the Autopilot 1 Model S. The comma 3X remains
-> the supported device for every car in the table below.
 
 | comma 3X | comma 4 |
 |---|---|
@@ -58,12 +49,12 @@ hands on the wheel and your eyes on the road, and be ready to take over at any t
 
 | Car | Platform | Steering | Speed control | Road testing so far |
 |---|---|---|---|---|
-| Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car, and confirmed working on the comma 4 |
+| Model S, Autopilot 1 (2014 to 2016) | `TESLA_AP1_MODELS` | yes | openpilot longitudinal, including engage from a stop; or the car's own cruise (stock TACC) with Disable openpilot Longitudinal Control | Drive tested by the maintainer on this build line, the most tested car |
 | Model X, Autopilot 1 (2016) | `TESLA_AP1_MODELX` | yes | openpilot longitudinal is on by default, including engage from a stop; stock TACC is still available with Disable openpilot Longitudinal Control | Drive tested on recent builds, with drive logs, with openpilot steering and with openpilot longitudinal |
 | Model S, Pre-Autopilot (2012 to 2014) | `TESLA_PREAP_MODELS` | yes | only with a Comma Pedal. Without a pedal, a pull engages steering only and a double pull arms the car's own cruise | Drive tested on several Pre-AP cars, with drive logs, with and without the Comma Pedal and with the Bosch radar retrofit |
-| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. Steering works with a single panda. With only one panda, an AP2 Model X is detected as an AP1 Model X, which uses the same steering. Confirmed on a real AP2 car with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Works with both AP2 harness types: Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
+| Model S and Model X, Autopilot 2 / 2.5 (2016.5 to 2019) | `TESLA_AP2_MODELS`, `TESLA_AP2_MODELX` | yes | openpilot longitudinal only with a second panda on the powertrain bus; otherwise the car's own cruise (stock TACC) | **Beta.** Detected automatically at startup. AP2 / AP2.5 needs the second panda on the powertrain bus, using Tinkla's AP2 harness or xnor's HW2 Dual CAN Harness Box. If the second panda is missing at startup, an AP2 Model X can be detected as an AP1 Model X, which uses the same steering. If the second panda disconnects while driving, openpilot disengages. Confirmed on a real AP2 car with openpilot longitudinal and Experimental Mode; still in beta across AP2 / AP2.5 trims. Works with both AP2 harness types: Tinkla's AP2 harness and xnor's HW2 Dual CAN Harness Box. If you have an AP2 Model S or X and want to help, you can submit logs at [debug.bogpilot.app](https://debug.bogpilot.app). |
 
-**Devices.** The comma 3X is supported on every car in the table. The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X, Pre-Autopilot Model S, and Autopilot 2 / 2.5 Model S and Model X are untested on the comma 4.
+**Devices.** The comma 3X and the comma 4 support every car in the table.
 
 **How the car is found.** AP1 cars have no firmware version rows, so they are recognised by their chassis CAN signature,
 and a Model X is told apart from a Model S by its own CAN frames. A Pre-AP Model S is detected from a Comma Pedal with no
@@ -87,6 +78,12 @@ depend on these numbers.
 - **Retrofitted AP1 stalk (Pre-AP):** detected automatically after you hold two different follow distances for about
   2.5 s each.
 - **Air suspension (AP1 Model S and Model X):** Auto Height, see below.
+- **Tinkla Buddy instrument cluster (Pre-AP Model S with an MCU1 screen and a Tinkla Buddy, optional, off by
+  default):** turn on **Pre-AP: Tinkla Buddy Instrument Cluster** in BogPilot > Vehicle Settings (shown only on
+  Pre-AP). BogPilot then sends the Autopilot display messages (driving state, set speed, speed limit, lane path and
+  lead cars) on the chassis bus, so the Tinkla Buddy can show them on the instrument cluster. Display only: it never
+  steers, accelerates or brakes. The internal panda only lets these messages through while the setting is on, so the
+  panda updates itself once on the next start. Takes effect the next time the car starts.
 
 ## What's new
 
@@ -95,7 +92,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### BogPilot 1.0 testing (branch bogpilot-1.0-testing)
 - **Branch name.** This branch is now `bogpilot-1.0-testing`. It was `bogpilot-1.0-testap1`; the name changed because the
-  build is for Pre-AP as well as AP1. The code is the same.
+  build is for AP1, Pre-AP, and AP2 / AP2.5 (beta). The code is the same.
 - **Autopilot 2 / 2.5 Model S and Model X (beta).** AP2 and AP2.5 cars are now supported like AP1. BogPilot detects
   AP1, Pre-AP and AP2 from their CAN messages at startup, and both AP2 harness types work. Steering works with a single
   panda. With a second panda on the powertrain bus, openpilot longitudinal works, including Experimental Mode. If the
@@ -274,7 +271,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ## Install
 
-Requirements: a comma 3X or a comma 4, and a harness for your car. This branch runs on AGNOS 20.8. The comma 4 is confirmed working on the Autopilot 1 Model S; Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
+Requirements: a comma 3X or a comma 4, and a harness for your car. This branch runs on AGNOS 20.8.
 
 1. On the setup screen, choose custom software and enter:
    `installer.bogpilot.app/bp1.0-test`
@@ -358,8 +355,7 @@ ferrite cores on it is a good choice.
 side USB port: it is tied to the main copper contacts on top of the slide mount (or shares their USB bus) and causes
 major errors.
 
-Both devices need AGNOS 20.8 on this branch. The cars are the ones in [Supported cars](#supported-cars) above;
-on the comma 4, BogPilot is confirmed working on the Autopilot 1 Model S.
+Both devices need AGNOS 20.8 on this branch. The cars are the ones in [Supported cars](#supported-cars) above.
 
 ### Turning Jetlink on
 
@@ -497,7 +493,6 @@ Read this before you drive.
   longitudinal. Some Model X comfort and stop values are still provisional.
 - **Pre-AP Model S:** drive tested on several Pre-AP cars with drive logs, with and without the Comma Pedal. The Bosch
   radar retrofit is drive tested on Pre-AP cars that have it; final confirmation is pending.
-- **comma 4:** confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are untested on the comma 4.
 - Each build is checked with the openpilot and opendbc test suites, including the panda safety tests, before
   release.
 

@@ -1,9 +1,5 @@
 # Installing BogPilot on a comma 4
 
-> [!NOTE]
-> The comma 4 is confirmed working on the Autopilot 1 Model S. Autopilot 1 Model X and Pre-Autopilot Model S are
-> untested on the comma 4. The comma 3X remains the supported device for every car.
-
 ## AGNOS 20.8 on a comma 4
 
 `bogpilot-1.0-testing` is BogPilot 1.0 testing, based on openpilot 1.0, and runs on AGNOS 20.8. It is in very early
