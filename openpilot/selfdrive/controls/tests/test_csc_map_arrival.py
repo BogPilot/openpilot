@@ -219,7 +219,7 @@ def test_latch_keeps_a_nearer_curve_it_replaces():
   d.tick(10.0, a_ego=5.0)                               # a slower value appears during a hard acceleration
   assert d.p.map_point.latched and d.p.map_point.hold is not None
   assert d.p.map_point.hold[0] == pytest.approx(14.0) and d.p.map_point.hold[1] == pytest.approx(near - v * DT, abs=0.5)
-  assert d.p.v_limit == pytest.approx(14.0)              # the nearer curve still limits
+  assert d.p.v_limit == pytest.approx(14.0 * C.curve_target_speed_scale())   # nearer held curve participates in lift
 
 
 def test_latch_expires_and_normal_values_seed_as_before():

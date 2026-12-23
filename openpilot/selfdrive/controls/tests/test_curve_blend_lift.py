@@ -35,9 +35,9 @@ def test_sources_agree_about_ten_percent_above_and_within_physics_cap():
 
 def test_sources_disagree_strongly_close_to_the_lower_source():
   t = blend_curve_target(20.0, 10.0, True, 2.0, 1.10)
-  assert t == pytest.approx(11.0)            # the lower source, lifted once
+  assert t == pytest.approx(11.0, abs=0.01)  # smooth Gaussian agreement: within 0.01 m/s of lower source lifted once
   t = blend_curve_target(10.0, 20.0, False, 2.0, 1.10)
-  assert t == pytest.approx(11.0)
+  assert t == pytest.approx(11.0, abs=0.01)
 
 
 def test_one_source_only():
@@ -55,22 +55,24 @@ def test_physics_cap_engages_when_the_lift_would_exceed_comfort():
   assert blend_curve_target(12.0, 12.0, True, 1.5, 1.20) == pytest.approx(12.0 * 1.15)
 
 
-def test_never_more_than_fifteen_percent_above_the_higher_source_and_never_below_the_lower():
+def test_never_more_than_fifteen_percent_above_conservative_and_never_below_lower():
   for vv in np.linspace(6.0, 30.0, 13):
     for vm in list(np.linspace(6.0, 30.0, 13)) + [0.0]:
-      for near in (True, False):
-        for lift in (1.0, 1.1, 1.2):
-          for a in (1.0, 2.0):
-            t = blend_curve_target(float(vv), float(vm), near, a, lift)
-            hi = max(vv, vm)
+      for d_vis in (40.0, 120.0, 200.0):
+        for lift in (1.0, 1.1, 1.15, 1.2):
+          for a in (1.0, 1.5, 2.0):
+            t = blend_curve_target(float(vv), float(vm), d_vis, a, lift)
             lo = min(vv, vm) if vm > 0 else vv
-            assert t <= hi * 1.15 + 1e-9
+            assert t <= lo * 1.15 + 1e-9
+            assert a * (t / lo) ** 2 <= C.TESLA_COMFORT_LAT_ACCEL + 1e-9
             assert t >= lo - 1e-9
 
 
-def test_zero_increase_never_lowers_below_the_old_lower_source():
-  for vv, vm in ((12.0, 12.3), (20.0, 10.0), (12.0, 0.0)):
-    assert blend_curve_target(vv, vm, True, 2.0, 1.0) >= min(vv, vm if vm > 0 else vv) - 1e-9
+def test_zero_increase_matches_old_conservative_speed_exactly():
+  for vv, vm in ((12.0, 12.3), (15.03, 13.75), (5.0, 4.0), (20.0, 10.0), (12.0, 0.0)):
+    for d_vis in (40.0, 120.0, 200.0):
+      want = min(vv, vm if vm > 0 else vv)
+      assert blend_curve_target(vv, vm, d_vis, 2.0, 1.0) == pytest.approx(want, abs=1e-12)
 
 
 def test_planner_vision_only_lifted_once_and_far_continuation_does_not_undo_it():
@@ -99,7 +101,7 @@ def test_planner_later_tighter_bend_beyond_horizon_still_limits():
 
 
 def test_increase_setting_is_the_single_lift_not_stacked():
-  for percent in (0, 10, 20):
+  for percent in (0, 10, 15):
     c = csc(20.0, percent)
     step(c)
     lat = c.csc.effective_lateral_acceleration()
@@ -149,3 +151,77 @@ def test_map_curve_speed_off_leaves_camera_curves_unlifted():
     c.update(SM(msgs(25.0, 30.0, 0.0, road(100.0, 0.02, 150.0))), 25.0, 30.0, False)
     want = 10.0 * (1.10 if map_on else 1.0)
     assert c.planner.v_limit == pytest.approx(want, rel=1e-6)
+
+
+def test_continuous_agreement_no_cliff():
+  prev = None
+  for vm in np.linspace(10.0, 15.0, 501):
+    t = blend_curve_target(10.0, float(vm), 100.0, 2.0, 1.10)
+    if prev is not None:
+      assert abs(t - prev) < 0.02
+    prev = t
+
+
+def test_continuous_distance_no_120m_jump():
+  for vv, vm in ((35.0, 30.0), (30.0, 35.0), (12.0, 12.5)):
+    prev = None
+    for d in np.linspace(40.0, 200.0, 161):
+      t = blend_curve_target(vv, vm, float(d), 2.0, 1.15)
+      if prev is not None:
+        assert abs(t - prev) < 0.02
+      prev = t
+
+
+def test_far_point_noise_margin_prevents_200m_chatter():
+  p = CurveSpeedPlanner()
+  vals = []
+  for i in range(6):
+    v_bey = 34.40 if i % 2 == 0 else 34.45
+    p.update(35.0, DT, 1.5, 0.35, vision=(np.array([150.0, 210.0]), np.array([34.44, v_bey])), target_scale=1.15)
+    vals.append(p.v_limit)
+  for a, b in zip(vals, vals[1:]):
+    assert abs(b - a) < 0.1
+
+
+def test_hard_accel_hold_does_not_drop_target():
+  p = CurveSpeedPlanner()
+  p.update(25.0, DT, LAT, 0.35, vision=None, map_speed=12.0, map_speed_raw=12.0, target_scale=1.10)
+  v_before = p.v_limit
+  p.map_point.hold = [12.0, 80.0]
+  p.update(25.0, DT, LAT, 0.35, vision=None, map_speed=15.0, map_speed_raw=15.0, target_scale=1.10)
+  assert p.v_limit == pytest.approx(v_before)
+
+
+def test_tight_map_curve_floor_applied_after_increase():
+  for pct in (0, 10, 15):
+    p = CurveSpeedPlanner()
+    cap = map_curve_cap(4.0, 1.0)
+    p.update(15.0, DT, 1.0, 0.35, vision=None, map_speed=cap, map_speed_raw=4.0, target_scale=1.0 + pct / 100.0)
+    assert p.v_limit == pytest.approx(C.MAP_SPEED_FLOOR)
+
+
+def test_target_rate_limit_and_brief_source_dropout_hold():
+  p = CurveSpeedPlanner()
+  # Both sources present: 10.0 and 10.5
+  p.update(20.0, DT, LAT, 0.35, vision=(np.array([80.0]), np.array([10.0])), map_speed=10.5, map_speed_raw=10.5, target_scale=1.10)
+  v1 = p.v_limit
+  # Map drops out for 1 tick while vision stays at 10.0: held briefly so target does not step down abruptly
+  p.update(20.0, DT, LAT, 0.35, vision=(np.array([79.0]), np.array([10.0])), map_speed=0.0, map_speed_raw=0.0, target_scale=1.10)
+  assert abs(p.v_limit - v1) < 0.05
+  # Curve clears completely (vision gone and map gap expired): immediate clear, no exit hold
+  p.map_point.reset()
+  p.update(20.0, DT, LAT, 0.35, vision=None, map_speed=0.0, map_speed_raw=0.0, target_scale=1.10)
+  assert p.v_limit == math.inf
+
+
+def test_stored_value_above_15_clamped_without_overwriting_disk(tmp_path, monkeypatch):
+  from opendbc.car.tesla_ap1 import tesla_tuning as tt
+  monkeypatch.setenv("BOGPILOT_PARAMS_DIR", str(tmp_path))
+  f = tmp_path / tt.file_key("CurveTargetSpeedIncrease")
+  f.write_text("20\n")
+  try:
+    tt.reload()
+    assert tt.get("CurveTargetSpeedIncrease", 10.0) == pytest.approx(15.0)
+    assert f.read_text().strip() == "20"
+  finally:
+    tt._cache = None

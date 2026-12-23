@@ -214,12 +214,11 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off or in Park. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Increase Curve Target Speed** (Gas / Brake, right below Map Curve Speed, at every tuning level): raises the curve
-  speed by 0 to 20 %. It ships at 10 %. It needs Curve Speed Control and Map Curve Speed. The curve speed from the
-  camera and the curve speed from the maps are first combined into one curve speed: when they agree, the faster one
-  counts more, and when they disagree strongly, the slower one is used. This setting is then applied once, at the end.
-  The result is never more than 15 % above the faster of the two, and it stays within about 0.255 g of sideways force
-  for the curve (about 0.25 g at the 0.20 g Curve Speed Lateral Cap), so 20 % can come out lower. Braking for cars
-  ahead, stopping and the curve braking limits are not changed.
+  speed by 0 to 15 %. It ships at 10 %. It needs Curve Speed Control and Map Curve Speed. The camera and map curvatures
+  are combined continuously (with no sudden switch at 120 m or disagreement threshold), and this setting is applied once
+  to the combined target speed. At 0 % it matches the conservative curve speed. The result is never more than 15 % above
+  the conservative curve speed and stays within about 0.255 g of sideways force (about 11.8 % at the default 0.20 g
+  Curve Speed Lateral Cap). Braking for cars ahead, stopping and the curve braking limits are not changed.
 - **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
   pedal limits, each starting at the car's current value.
 - **Trim detection** on AP1 and Pre-AP: single or dual motor and Performance are read from the car. Display and comfort

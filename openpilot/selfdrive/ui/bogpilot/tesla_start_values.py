@@ -104,11 +104,11 @@ _TUNING_NOTES = {
   "AP1StandbyAccelMin": "Model S and Model X (with openpilot longitudinal on). The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
-  "CurveTargetSpeedIncrease": ("Needs Curve Speed Control and Map Curve Speed. The camera curve speed and the map curve speed are "
-                               "combined first, then this setting raises that curve speed once, at the end. The result is never more than "
-                               "15 % above the faster of the two and stays within about 0.255 g of sideways force, so 20 % can come out "
-                               "lower (10 % faster means about 21 % more sideways force). Braking for cars ahead, stopping and the curve "
-                               "braking limits are not changed."),
+  "CurveTargetSpeedIncrease": ("Needs Curve Speed Control and Map Curve Speed. The camera and map curvatures are combined "
+                               "continuously, then this setting raises the curve speed once (0 % matches the conservative curve speed). "
+                               "The result is never more than 15 % above the conservative curve speed and stays within about 0.255 g of "
+                               "sideways force (10 % faster means about 21 % more sideways force). Braking for cars ahead, stopping and "
+                               "the curve braking limits are not changed."),
   "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range. Pre-AP pedal cars may use the Pedal Regen Limit unless this is gentler.",
   "PreApPedalAccelMax": "Pre-AP only. Cannot go below 1.1 m/s^2, the top of the Pre-AP accel profiles.",
   "PreApPedalRegenMax": "Pre-AP only. Cannot be weaker than -1.0 m/s^2, so the pedal always has real regen braking.",

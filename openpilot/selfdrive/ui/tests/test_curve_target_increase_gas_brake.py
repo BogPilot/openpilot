@@ -1,7 +1,7 @@
 """Increase Curve Target Speed (CurveTargetSpeedIncrease) moved from Tesla Tuning to Gas / Brake, right below
 Map Curve Speed, on the comma 3X list and the comma 4 cards (same 3X rows through row_model).
 
-Same store, default 10 %, 0..20 % range and 1 % step. Shown at every Tuning Level wherever Curve Speed Control is shown;
+Same store, default 10 %, 0..15 % range and 1 % step. Shown at every Tuning Level wherever Curve Speed Control is shown;
 disabled unless Curve Speed Control and Map Curve Speed are both on; same onroad policy as the other curve rows.
 """
 import pyray as rl
@@ -93,12 +93,12 @@ def test_default_range_step_and_storage_unchanged(store):
   assert r.plus() and menu.read_value(GB.INCREASE_KEY) == 11.0 and row(page, TITLE).value() == "11 %"
   for _ in range(30):
     row(page, TITLE).plus()
-  assert menu.read_value(GB.INCREASE_KEY) == 20.0
+  assert menu.read_value(GB.INCREASE_KEY) == 15.0
   for _ in range(30):
     row(page, TITLE).minus()
   assert menu.read_value(GB.INCREASE_KEY) == 0.0
   trow = tt.BY_KEY[GB.INCREASE_KEY]
-  assert (trow.shipped, trow.lo, trow.hi, trow.step) == (10.0, 0.0, 20.0, 1.0)
+  assert (trow.shipped, trow.lo, trow.hi, trow.step) == (10.0, 0.0, 15.0, 1.0)
 
 
 def test_disabled_unless_csc_and_map_curve_are_on(store):

@@ -206,7 +206,7 @@ def increase_is_default() -> bool:
 
 
 def nudge_increase(store, direction: int, can_edit=None, long_on=None) -> float:
-  """Step by 1 % within 0..20 % (same store, bounds and step as the old Tesla Tuning row). Refused unless the page is
+  """Step by 1 % within 0..15 % (same store and step as the old Tesla Tuning row). Refused unless the page is
   editable, openpilot longitudinal is on, and Curve Speed Control and Map Curve Speed are both on."""
   menu = _increase_menu()
   if (can_edit is not None and not can_edit()) or (long_on is not None and not long_on()) or not increase_active(store):

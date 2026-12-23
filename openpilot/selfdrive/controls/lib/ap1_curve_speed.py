@@ -23,7 +23,7 @@ release jerk; a state reset drops it at once) and publish bogpilotPlan.cscActive
 Map Curve Speed (CSCMapCurvature, mapd v2 only): mapd v2's mapCurveSpeed, rescaled from mapd's 2.0 m/s^2 to the one
 lateral limit (never up) and floored at CRUISING_SPEED, is a point of the same envelope as the vision nodes, so a curve
 only the map knows about brakes the same way (no vision gate). With the curve blend on (curve_speed_planner.
-CURVE_BLEND_LIFT) the map speed enters unraised, and Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..20 %,
+CURVE_BLEND_LIFT) the map speed enters unraised, and Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..15 %,
 shipped 10 %) is applied once at the end of the vision + map blend. With the blend off it is raised by that percentage
 here, after the lateral limit so that limit cannot undo it. mapd's
 own value (its trigger distance) is not raised. Only with a fresh mapdOut (<= 0.5 s). Toggle off (or
@@ -171,7 +171,10 @@ class Ap1CurveSpeed:
       return 0.0, 0.0
     if not (cap > 0.0 and math.isfinite(cap)):
       return 0.0, 0.0
-    return max(cap, float(CRUISING_SPEED)), raw
+    if not _csp.CURVE_BLEND_LIFT:
+      return max(cap, float(CRUISING_SPEED)), raw
+    # blend on: pass unfloored cap into the planner so the 5.0 m/s floor is applied after the increase, not lifted above it.
+    return cap, raw
 
   def _observe_map(self, sm, v_ego) -> None:
     """Feed the planner's map memory every tick (engaged or not) so a hard acceleration latch is counted down with the
@@ -340,7 +343,7 @@ class Ap1CurveSpeed:
         delay = self.default_delay
       delay = delay if math.isfinite(delay) else self.default_delay
       map_speed, map_raw = self._map_point(True, lat)
-      self.map_cap = map_speed
+      self.map_cap = max(map_speed, float(CRUISING_SPEED)) if map_speed > 0.0 else 0.0
       # Pre-AP brakes by regen alone and the pedal path already clips every request at the Pedal Regen Limit: the curve may
       # ask for what it needs up to that limit, and the no-regen-left alert (preap_regen.py) hands over when regen falls
       # short. AP1 (friction brakes blend in) keeps the CurveMaxDecel floor.

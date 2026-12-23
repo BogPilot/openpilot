@@ -342,7 +342,7 @@ def test_fused_envelope_takes_the_slower_source():
   # 10 m/s vision and 7 m/s map disagree strongly (agreement 0.30): the blend takes the lower source, then the end lift.
   p = CurveSpeedPlanner()
   p.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(100.0, 0.02)), map_speed=7.0, map_speed_raw=7.0)
-  assert p.v_limit == pytest.approx(7.0 * C.curve_target_speed_scale())   # 7.7, was 7.0
+  assert p.v_limit == pytest.approx(7.0 * C.curve_target_speed_scale(), abs=0.05)   # ~7.7 (smooth curvature blend)
 
 
 def test_module_reads_no_deceleration_profile():

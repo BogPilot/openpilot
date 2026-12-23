@@ -1,4 +1,4 @@
-"""Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..20 %, shipped 10 %).
+"""Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..15 %, shipped 10 %).
 
 Map (mapd v2) curve points are raised by this percentage AFTER the one lateral limit (min(learned, Curve Speed Lateral Cap)),
 so the cap cannot silently undo it. Vision points, mapd's own value (its trigger distance), the curve braking limits and the
@@ -34,7 +34,7 @@ def step(c, v_ego=25.0, v_cruise=30.0):
 
 def test_tesla_tuning_row():
   r = tt.BY_KEY["CurveTargetSpeedIncrease"]
-  assert (r.shipped, r.lo, r.hi, r.step, r.decimals, r.unit) == (10.0, 0.0, 20.0, 1.0, 0, "%")
+  assert (r.shipped, r.lo, r.hi, r.step, r.decimals, r.unit) == (10.0, 0.0, 15.0, 1.0, 0, "%")
   assert r.group == tt.GROUP_CURVE and set(r.cars) == set(tt.ALL)
   keys = [k.key for k in tt.ROWS]
   assert keys.index("CurveTargetSpeedIncrease") == keys.index("CurveMaxLatAccel") + 1   # right below the lateral cap
@@ -46,8 +46,8 @@ def test_shipped_constant_is_ten_percent():
   assert P.curve_target_speed_scale() == pytest.approx(1.10)
 
 
-@pytest.mark.parametrize("percent,scale", [(0, 1.0), (10, 1.10), (20, 1.20), (-5, 1.0), (35, 1.20), (12.5, 1.125)])
-def test_scale_0_10_20_and_clamp(percent, scale):
+@pytest.mark.parametrize("percent,scale", [(0, 1.0), (10, 1.10), (15, 1.15), (20, 1.15), (-5, 1.0), (35, 1.15), (12.5, 1.125)])
+def test_scale_0_10_15_and_clamp(percent, scale):
   assert P.curve_target_speed_scale(percent) == pytest.approx(scale)
 
 
@@ -56,7 +56,7 @@ def test_scale_bad_input_is_no_increase(bad):
   assert P.curve_target_speed_scale(bad) == 1.0
 
 
-@pytest.mark.parametrize("percent", [0, 10, 20])
+@pytest.mark.parametrize("percent", [0, 10, 15])
 def test_map_point_raised_after_the_lateral_limit(percent):
   c = csc(20.0, percent)
   step(c)
@@ -73,7 +73,7 @@ def test_map_point_raised_after_the_lateral_limit(percent):
 def test_lateral_cap_and_learned_limit_do_not_clamp_the_increase_away(lat):
   # lat is min(learned, Curve Speed Lateral Cap). Above 2.0 (mapd's own 2.0 m/s^2) the rescale gives mapd's speed; below it
   # the speed is lower. Either way the increase is applied on top, never eaten by the clamp.
-  for percent in (0, 10, 20):
+  for percent in (0, 10, 15):
     c = csc(20.0, percent)
     point = c._map_point(True, lat)
     base = map_curve_cap(20.0, lat)
@@ -83,17 +83,20 @@ def test_lateral_cap_and_learned_limit_do_not_clamp_the_increase_away(lat):
 
 def test_lateral_accel_grows_with_the_square_of_the_increase():
   k = 2.0 / 20.0 ** 2                      # a curve mapd reports at 20 m/s with its 2.0 m/s^2
-  for percent, ratio in ((0, 1.0), (10, 1.21), (20, 1.44)):
+  for percent, ratio in ((0, 1.0), (10, 1.21), (15, 1.3225)):
     v = map_curve_cap(20.0, 2.0) * P.curve_target_speed_scale(percent)
     assert v * v * k == pytest.approx(2.0 * ratio)
-    assert v * v * k / G == pytest.approx(2.0 * ratio / G)   # 0.20 g, 0.25 g, 0.29 g
+    assert v * v * k / G == pytest.approx(2.0 * ratio / G)   # 0.20 g, 0.25 g, 0.27 g
 
 
 def test_cruising_speed_floor_still_applies():
-  c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
-  c.map_scale = P.curve_target_speed_scale(20)
-  c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 4.0))
-  assert c._map_point(True, 1.0)[0] == pytest.approx(max(CRUISING_SPEED, map_curve_cap(4.0, 1.0) * 1.2))
+  for pct in (0, 10, 15):
+    c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
+    c.map_scale = P.curve_target_speed_scale(pct)
+    c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 4.0))
+    step(c)
+    assert c.planner.v_limit == pytest.approx(CRUISING_SPEED)
+    assert c.map_cap >= CRUISING_SPEED
 
 
 def test_vision_points_are_not_raised():
@@ -102,7 +105,7 @@ def test_vision_points_are_not_raised():
   x, v, yaw = 25.0 * t, np.full(n, 25.0), np.full(n, 0.12)
   d0, vc0 = P.vision_curve_points(x, v, yaw, t, 2.0)
   a = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
-  for percent in (0, 10, 20):
+  for percent in (0, 10, 15):
     a.map_scale = P.curve_target_speed_scale(percent)
     d, vc = P.vision_curve_points(x, v, yaw, t, 2.0)
     assert np.array_equal(d, d0) and np.array_equal(vc, vc0)
@@ -110,7 +113,7 @@ def test_vision_points_are_not_raised():
 
 def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged():
   reqs = {}
-  for percent in (0, 10, 20):
+  for percent in (0, 10, 15):
     c = csc(15.0, percent)
     lo = 0.0
     for _ in range(60):
@@ -118,13 +121,13 @@ def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged(
       lo = min(lo, c.a_curve)
       assert c.a_curve >= P.A_MIN - 1e-9          # Curve Braking Limit unchanged
     reqs[percent] = lo
-  assert reqs[0] <= reqs[10] <= reqs[20] <= 0.0      # a higher curve speed asks for the same or gentler braking
+  assert reqs[0] <= reqs[10] <= reqs[15] <= 0.0      # a higher curve speed asks for the same or gentler braking
   assert P.A_MIN == pytest.approx(-1.2) and P.ONSET_JERK == pytest.approx(1.5) and P.RELEASE_JERK == pytest.approx(1.2)
 
 
 def test_curve_off_or_map_off_unchanged_by_the_increase():
   for vals in ({"map_curve": False}, {"csc": False}):   # a saved MapdV2 = 0 no longer turns map curves off
-    for percent in (0, 20):
+    for percent in (0, 15):
       c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store(**vals))
       c.map_scale = P.curve_target_speed_scale(percent)
       c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 12.0))
@@ -134,7 +137,7 @@ def test_curve_off_or_map_off_unchanged_by_the_increase():
 def test_help_entry_plain_ascii():
   from openpilot.selfdrive.ui.bogpilot.tesla_start_values import tuning_help
   title, what, when, note, default, rng = tuning_help("CurveTargetSpeedIncrease")
-  assert title == "Increase Curve Target Speed" and default == "10 %" and rng == "0 % to 20 %"
+  assert title == "Increase Curve Target Speed" and default == "10 %" and rng == "0 % to 15 %"
   for s in (title, what, when, note):
     assert s.isascii() and "?" not in s
   assert "21 %" in note and "15 %" in note and "Map Curve Speed" in note   # 20 % can be capped, so 44 % is no longer promised
