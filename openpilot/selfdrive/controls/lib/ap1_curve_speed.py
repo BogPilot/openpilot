@@ -306,13 +306,16 @@ class Ap1CurveSpeed:
     """Returns the cruise speed for the cruise candidate: always v_cruise (curves no longer lower it).
 
     experimental: the planner's resolved Experimental Mode (manual Experimental Mode or Conditional Experimental Mode).
-    With Disable in Experimental Mode on, CSC is skipped while it is True, exactly as when Curve Speed Control is off
+    With Disable in Experimental Mode on and Curve Speed Control on, CSC is skipped while it is True, exactly as when Curve Speed Control is off
     (_inactive: the curve request releases at the release jerk, the cruise accel cap is lifted, cscActive goes False).
     Leaving Experimental Mode hands back to the normal CSC path, whose onset jerk brings the curve braking in."""
     self.skipped_experimental = False
     if not self.available:
       return self._inactive(v_cruise, reset_state)
-    if experimental and self._exp_disable_on():
+    # Follow what the switch shows: while Curve Speed Control is off the Gas / Brake row shows Disable in
+    # Experimental Mode OFF and disabled, but keeps its saved value. A saved ON must not skip CSC then, so the
+    # planner never pins the arbiter comfort state while CSC is off (leaving Experimental Mode stays as before).
+    if experimental and self._toggle_on() and self._exp_disable_on():
       self._flush_on_park(sm)
       self.skipped_experimental = True
       return self._inactive(v_cruise, reset_state, self.clock.step(sm))

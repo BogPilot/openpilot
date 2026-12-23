@@ -178,3 +178,27 @@ def test_conditional_experimental_path_uses_resolved_flag(prefs):
     p2.long_accel = Conditional(p2.long_accel)
     approach(p2, False, n=80)
     assert p2.experimental is True and not p2.curve_speed.valid and p2.curve_speed.a_curve == 0.0
+
+
+@pytest.mark.parametrize("e2e_accel", [-1.5, -0.2, 0.3, 0.8])
+def test_csc_off_saved_on_matches_saved_off_through_experimental_mode(prefs, e2e_accel):
+  # Curve Speed Control off: the Gas / Brake row shows Disable in Experimental Mode OFF and disabled, but keeps a saved
+  # ON. Driving must follow what the switch shows, so a saved ON behaves exactly like a saved OFF (and like before the
+  # toggle existed), including leaving Experimental Mode mid-curve.
+  def run(saved):
+    (prefs / KEY).unlink(missing_ok=True)
+    if saved is not None:
+      set_toggle(prefs, saved)
+    p, log = planner(toggle=False), []
+    phases = [(True, 60), (False, 40), (True, 15), (False, 15), (True, 15), (False, 40)]
+    i = 0
+    for experimental, n in phases:
+      for _ in range(n):
+        p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, CURVE, experimental=experimental, e2e_accel=e2e_accel)))
+        comfort = None if p.arbiter is None else (p.arbiter.comfort, p.arbiter.initialized)
+        log.append((snapshot(p), p.curve_speed.skipped_experimental, comfort))
+        i += 1
+    return log
+  off, on, absent = run(False), run(True), run(None)
+  assert all(not row[1] for row in on)      # never skipped by the saved ON while Curve Speed Control is off
+  assert on == off == absent
