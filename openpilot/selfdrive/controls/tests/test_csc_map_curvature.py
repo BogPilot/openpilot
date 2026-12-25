@@ -133,9 +133,13 @@ def test_lower_raise_and_release_are_immediate():
   c = csc(Store(), tick)
   step(c)
   a = c.map_cap
+  v_hi = c.planner.v_limit
   tick.data = MapdV2Data(True, 25.0, 0, 0, 11.0)
   step(c)
-  assert c.map_cap < a and c.planner.v_limit == pytest.approx(c.map_cap * c.map_scale)     # lower at once
+  assert c.map_cap < a and c.planner.v_limit < v_hi                                        # starts slewing down immediately
+  for _ in range(15):
+    step(c)
+  assert c.planner.v_limit == pytest.approx(c.map_cap * c.map_scale)                       # settles at lowered target
   kept = c.planner.v_limit
   tick.data = MapdV2Data(True, 25.0, 0, 0, 0.0)              # curve left mapd's report
   assert step(c) == pytest.approx(30.0) and c.map_cap == 0.0
@@ -154,7 +158,7 @@ def test_immediate_rise_at_curve_exit():
   tick.data = MapdV2Data(True, 25.0, 0, 0, 18.0)             # exit: mapd's next-curve speed rises
   step(c)
   up = c.map_cap
-  assert up > low and c.planner.v_limit == pytest.approx(up * c.map_scale)
+  assert up > low and c.planner.v_limit >= up - 1e-9 and c.planner.v_limit <= up * c.map_scale + 1e-9
   assert up <= 18.0 * c.map_scale + 1e-9 and up >= CRUISING_SPEED
   tick.data = MapdV2Data(True, 25.0, 0, 0, 25.0)
   step(c)

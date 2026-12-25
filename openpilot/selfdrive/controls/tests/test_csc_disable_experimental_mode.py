@@ -202,3 +202,22 @@ def test_csc_off_saved_on_matches_saved_off_through_experimental_mode(prefs, e2e
   off, on, absent = run(False), run(True), run(None)
   assert all(not row[1] for row in on)      # never skipped by the saved ON while Curve Speed Control is off
   assert on == off == absent
+
+
+def test_disable_experimental_mode_still_observes_map_memory(prefs):
+  # Issue #6: skipping CSC in Experimental Mode must still advance map_memory latch/ghost distance countdowns
+  from openpilot.system.bogpilot.osm.mapd_v2 import MapdV2Data
+  from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Tick
+  set_toggle(prefs, True)
+  p = planner(toggle=True)
+  p.curve_speed._map_tick = Tick(MapdV2Data(True, 10.0, 0, 0, 0.0))
+  # Seed a ghost entry in map_memory, then drive in Experimental Mode with CSC disabled
+  p.curve_speed.planner.map_memory.add_ghost(10.0)
+  p.curve_speed.planner.map_memory.ghost_left = 100.0
+  assert p.curve_speed.planner.map_memory.is_ghost(10.0)
+  # Drive 150 m at 20 m/s in Experimental Mode (7.5 s = 150 ticks at 20 Hz)
+  for i in range(150):
+    p.update(SM(msgs(20.0, 30.0, 20.0 * i * DT_MDL, CURVE, experimental=True)))
+    assert p.curve_speed.skipped_experimental is True
+  # Ghost distance (100 m) must have counted down to 0 while driving in Experimental Mode
+  assert not p.curve_speed.planner.map_memory.is_ghost(10.0)

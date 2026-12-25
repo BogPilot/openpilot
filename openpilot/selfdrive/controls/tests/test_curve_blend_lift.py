@@ -18,7 +18,7 @@ INF = math.inf
 
 def test_switch_and_comfort_constant():
   assert C.CURVE_BLEND_LIFT is True
-  assert C.TESLA_COMFORT_LAT_ACCEL == pytest.approx(2.5)
+  assert C.TESLA_COMFORT_LAT_ACCEL == pytest.approx(2.65)
 
 
 def test_sources_agree_about_ten_percent_above_and_within_physics_cap():
@@ -30,14 +30,15 @@ def test_sources_agree_about_ten_percent_above_and_within_physics_cap():
   t = blend_curve_target(12.0, 12.5, True, 2.0, 1.10)
   # the blend itself leans to the higher speed, but vision (12.0) is the trusted source, so the comfort cap holds the
   # target at 12.0 x sqrt(2.5 / 2.0) = 13.42
-  assert 1.10 * 12.0 <= t <= 12.0 * (2.5 / 2.0) ** 0.5 + 1e-9
+  assert 1.10 * 12.0 <= t <= 12.0 * (C.TESLA_COMFORT_LAT_ACCEL / 2.0) ** 0.5 + 1e-9
 
 
 def test_sources_disagree_strongly_close_to_the_lower_source():
-  t = blend_curve_target(20.0, 10.0, True, 2.0, 1.10)
-  assert t == pytest.approx(11.0, abs=0.01)  # smooth Gaussian agreement: within 0.01 m/s of lower source lifted once
-  t = blend_curve_target(10.0, 20.0, False, 2.0, 1.10)
-  assert t == pytest.approx(11.0, abs=0.01)
+  # Extreme straight-road vs blind-curve disagreement stays conservative and safe
+  t = blend_curve_target(80.0, 10.0, 120.0, 2.0, 1.10)
+  assert t == pytest.approx(11.0, abs=0.15)
+  t = blend_curve_target(10.0, 80.0, 120.0, 2.0, 1.10)
+  assert t == pytest.approx(11.0, abs=0.15)
 
 
 def test_one_source_only():
@@ -47,11 +48,15 @@ def test_one_source_only():
 
 
 def test_physics_cap_engages_when_the_lift_would_exceed_comfort():
-  # 20 % lift on a 2.0 m/s^2 base would be 2.88 m/s^2: capped at sqrt(2.5 / 2.0) = 1.118 x
-  t = blend_curve_target(12.0, 12.0, True, 2.0, 1.20)
-  assert t == pytest.approx(12.0 * math.sqrt(2.5 / 2.0))
-  assert 2.0 * (t / 12.0) ** 2 == pytest.approx(2.5)
-  # a lower base lateral accel leaves more room for the comfort cap, but 15 % over the source still binds: 13.8
+  # At default 2.0 m/s^2, the full 0..15 % slider is reachable (2.0 * 1.15^2 = 2.645 <= 2.65 m/s^2)
+  assert blend_curve_target(12.0, 12.0, True, 2.0, 1.12) == pytest.approx(12.0 * 1.12)
+  assert blend_curve_target(12.0, 12.0, True, 2.0, 1.15) == pytest.approx(12.0 * 1.15)
+  assert blend_curve_target(12.0, 12.0, True, 2.0, 1.20) == pytest.approx(12.0 * 1.15)
+  # Above default base lateral accel (e.g. 2.5 m/s^2), TESLA_COMFORT_LAT_ACCEL = 2.65 still caps lateral accel
+  t = blend_curve_target(12.0, 12.0, True, 2.5, 1.15)
+  assert t == pytest.approx(12.0 * math.sqrt(C.TESLA_COMFORT_LAT_ACCEL / 2.5))
+  assert 2.5 * (t / 12.0) ** 2 == pytest.approx(C.TESLA_COMFORT_LAT_ACCEL)
+  # A lower base lateral accel still binds at 15 % overshoot
   assert blend_curve_target(12.0, 12.0, True, 1.5, 1.20) == pytest.approx(12.0 * 1.15)
 
 
@@ -90,14 +95,15 @@ def test_planner_map_only_lifted_once():
 
 
 def test_planner_later_tighter_bend_beyond_horizon_still_limits():
-  # gentle bend near (k 0.005, 20 m/s), tighter bend far beyond 200 m (k 0.02, 10 m/s): the tighter one is not lifted away
+  # gentle bend near (k 0.005, 20 m/s), tighter bend far beyond 200 m (k 0.02, 10 m/s): the tighter bend still limits
+  # and passes cleanly through _blend() (lifted once, rate-limited) rather than bypassing _blend() raw
   def road(x):
     if 60.0 <= x < 150.0:
       return 0.005
     return 0.02 if x >= 215.0 else 0.0
   p = CurveSpeedPlanner()
   p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, road))
-  assert p.v_limit == pytest.approx(10.0, rel=1e-6)
+  assert p.v_limit == pytest.approx(10.0 * 1.10, rel=1e-6)
 
 
 def test_increase_setting_is_the_single_lift_not_stacked():
@@ -225,3 +231,56 @@ def test_stored_value_above_15_clamped_without_overwriting_disk(tmp_path, monkey
     assert f.read_text().strip() == "20"
   finally:
     tt._cache = None
+
+
+def test_jitter_spike_and_map_step_rate_limited_no_sawtooth():
+  # Issue #1: a 1-tick vision jitter dip must not punch through BLEND_RATE_DOWN, and pure-map steps must also slew
+  p = CurveSpeedPlanner()
+  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([14.0])), map_speed=13.5, map_speed_raw=13.5, target_scale=1.10)
+  v0 = p.v_limit
+  # Single-tick vision jitter dip to 10.0 m/s
+  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([10.0])), map_speed=13.5, map_speed_raw=13.5, target_scale=1.10)
+  v1 = p.v_limit
+  assert v0 - v1 <= C.BLEND_RATE_DOWN * DT + 1e-6
+  # Next tick vision recovers: no sawtooth ratchet downward
+  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([14.0])), map_speed=13.5, map_speed_raw=13.5, target_scale=1.10)
+  assert p.v_limit >= v1
+
+  # Pure-map downward step is also rate-limited rather than jumping instantaneously in 1 tick
+  pm = CurveSpeedPlanner()
+  pm.update(18.0, DT, LAT, 0.35, vision=None, map_speed=15.0, map_speed_raw=15.0, target_scale=1.10)
+  m0 = pm.v_limit
+  pm.update(18.0, DT, LAT, 0.35, vision=None, map_speed=8.0, map_speed_raw=8.0, target_scale=1.10)
+  m1 = pm.v_limit
+  assert m0 - m1 <= C.BLEND_RATE_DOWN * DT + 1e-6
+
+
+def test_d_vis_uses_tightest_curve_node_not_bumper():
+  # Issue #2: a gentle bumper node at 0.2 m must not pin d_vis=0.2 m when the actual tight curve is at 170 m
+  p_near = CurveSpeedPlanner()
+  p_far = CurveSpeedPlanner()
+  # Both have a gentle bumper node (v=40 m/s at 0.2 m) and a real curve (v=13 m/s), differing only in curve distance
+  p_near.update(20.0, DT, LAT, 0.35, vision=(np.array([0.2, 40.0]), np.array([40.0, 13.0])),
+                map_speed=11.0, map_speed_raw=11.0, target_scale=1.10)
+  p_far.update(20.0, DT, LAT, 0.35, vision=(np.array([0.2, 170.0]), np.array([40.0, 13.0])),
+               map_speed=11.0, map_speed_raw=11.0, target_scale=1.10)
+  # Near vision (40 m -> w_vis=1.0) trusts vision more than far vision (170 m -> w_vis~0.41)
+  assert p_near.v_limit > p_far.v_limit + 0.05
+
+
+def test_moderate_disagreement_blends_while_blind_curve_stays_safe():
+  # Issue #4: moderate 25 % OSM-vs-vision disagreement blends toward vision instead of collapsing to map
+  t_mod = blend_curve_target(15.0, 12.0, 50.0, 2.0, 1.10)
+  assert t_mod > 12.0 * 1.10 + 0.3
+  # Extreme straight-road vs blind-curve disagreement stays conservative
+  t_blind = blend_curve_target(80.0, 8.0, 120.0, 2.0, 1.10)
+  assert t_blind <= 8.0 * 1.12
+
+
+def test_beyond_200m_highway_vision_node_rate_limited_and_blended():
+  # Issue #5: at highway speed, a tighter vision node past 200 m must not bypass _blend() and jump raw in 1 tick
+  p = CurveSpeedPlanner()
+  p.update(30.0, DT, LAT, 0.35, vision=(np.array([100.0, 230.0]), np.array([28.0, 28.0])), target_scale=1.10)
+  v0 = p.v_limit
+  p.update(30.0, DT, LAT, 0.35, vision=(np.array([100.0, 230.0]), np.array([28.0, 18.0])), target_scale=1.10)
+  assert v0 - p.v_limit <= C.BLEND_RATE_DOWN * DT + 1e-6

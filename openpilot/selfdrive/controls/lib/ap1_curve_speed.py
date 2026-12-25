@@ -315,16 +315,14 @@ class Ap1CurveSpeed:
     # Follow what the switch shows: while Curve Speed Control is off the Gas / Brake row shows Disable in
     # Experimental Mode OFF and disabled, but keeps its saved value. A saved ON must not skip CSC then, so the
     # planner never pins the arbiter comfort state while CSC is off (leaving Experimental Mode stays as before).
-    if experimental and self._toggle_on() and self._exp_disable_on():
-      self._flush_on_park(sm)
-      self.skipped_experimental = True
-      return self._inactive(v_cruise, reset_state, self.clock.step(sm))
     self._flush_on_park(sm)
-
     dt_s = self.clock.step(sm)
     self._dt_s = self.dt if dt_s is None else dt_s
     self.enabled_toggle = self._toggle_on()
     self._observe_map(sm, v_ego)
+    if experimental and self.enabled_toggle and self._exp_disable_on():
+      self.skipped_experimental = True
+      return self._inactive(v_cruise, reset_state, dt_s)
     path = model_path(sm['modelV2']) if _service_ok(sm, 'modelV2') else None
     fresh = path is not None and _service_ok(sm, 'carState') and math.isfinite(v_ego) and math.isfinite(v_cruise)
     if not self.enabled_toggle or not fresh:

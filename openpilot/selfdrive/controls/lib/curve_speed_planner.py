@@ -17,7 +17,7 @@ and a hardcoded 0.3 s lag) and the second Smooth Curve Braking envelope that ran
    Curve blend and lift (CURVE_BLEND_LIFT, on): vision and map speeds are converted to curvatures (k = a_lat / v^2) and
    combined continuously with distance-weighted mean and Gaussian curvature agreement (no hard threshold at 0.6 or 120 m).
    Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..15 %, shipped 10 %) is applied once to the combined-curvature
-   target speed before the comfort lateral-accel cap (2.5 m/s^2), the +15 % conservative ceiling, and the 5.0 m/s map floor.
+   target speed before the comfort lateral-accel cap (2.65 m/s^2), the +15 % conservative ceiling, and the 5.0 m/s map floor.
    At 0 % the target matches the conservative envelope exactly. Target changes are rate-limited over time with a brief
    single-source dropout hold. With the blend off, the older behavior stays.
 2. One braking stage. For each point, the steady decel that reaches its speed (CURVE_LEAD_S + action_delay) before it:
@@ -59,18 +59,17 @@ TARGET_SPEED_INCREASE_MAX = 15.0   # %, same top as the Tesla Tuning row
 # by Increase Curve Target Speed (0..15 %), then capped by TESLA_COMFORT_LAT_ACCEL and BLEND_MAX_OVERSHOOT over the
 # conservative target, then floored at MAP_SPEED_FLOOR for map points. At 0 % the conservative envelope is returned unchanged.
 CURVE_BLEND_LIFT = True
-TESLA_COMFORT_LAT_ACCEL = 2.5     # m/s^2 (about 0.255 g), comfort lateral accel cap on the conservative curvature
-BLEND_SIGMA_K = 0.25              # relative curvature disagreement scale (|k_vis - k_map| / max(k_vis, k_map))
+TESLA_COMFORT_LAT_ACCEL = 2.65    # m/s^2 (about 0.27 g), comfort lat accel cap (allows full 0..15 % lift at 2.0 m/s^2)
+BLEND_SIGMA_K = 0.50              # relative curvature disagreement scale (|k_vis - k_map| / max(k_vis, k_map))
 BLEND_D_NEAR = 60.0               # m, full near vision weight (BLEND_W_NEAR) at or below this distance
 BLEND_D_FAR = 180.0               # m, far vision weight (BLEND_W_FAR) at or above this distance (smoothstep between)
 BLEND_W_NEAR = 1.0                # camera curvature weight when near
 BLEND_W_FAR = 0.4                 # camera curvature weight when far
-BLEND_VISION_HORIZON = 200.0      # m, primary vision blend horizon
-BLEND_FAR_MARGIN = 0.05           # noise margin for continuing curves past BLEND_VISION_HORIZON (5 % speed tolerance)
 BLEND_MAX_OVERSHOOT = 1.15        # lifted target is at most 15 % above the conservative (tighter-curvature) speed
 BLEND_SOURCE_HOLD_S = 0.15        # s (3 ticks at 20 Hz), brief hold when one source drops out while the other stays active
 BLEND_RATE_UP = 4.0               # m/s^2, max upward target speed slew rate (0.20 m/s per 50 ms tick)
-BLEND_RATE_DOWN = 8.0             # m/s^2, max downward target speed slew rate (safety ceiling still clamps immediately)
+BLEND_RATE_DOWN = 8.0             # m/s^2, max downward target speed slew rate (0.40 m/s per 50 ms tick)
+BLEND_SLEW_HEADROOM = 3.0         # m/s above v_ego from which downward slew starts after straight-road high targets
 MAP_SPEED_FLOOR = 5.0             # m/s (matches bogpilot_csc.CRUISING_SPEED), applied to map points AFTER the increase
 A_MIN = _tt.get("CurveMaxDecel", -1.2)                        # m/s^2, stays in the regen range (no friction thunk)
 A_MIN_SHIPPED = -1.2                                          # m/s^2, the shipped CurveMaxDecel (the setting only goes gentler)
@@ -460,7 +459,7 @@ def _vision_dist_weight(d_vis: float) -> float:
 
 def blend_curve_target(v_vis: float, v_map: float, d_vis: float, a_lat: float, lift: float) -> float:
   """One curve target from the vision speed v_vis (inf = no vision curve point) and the map speed v_map (0 = no map curve),
-  both before any increase, with d_vis = distance (m) to the nearest vision curve node (bool also accepted: True = near).
+  both before any increase, with d_vis = distance (m) to the tightest vision curve node (bool also accepted: True = near).
 
   At lift <= 1.0 (0 % increase), returns the exact conservative speed min(v_vis, v_map).
   Above 0 %: converts both sources to curvatures k = a_lat / v^2, combines them continuously with a distance-weighted mean
@@ -599,7 +598,7 @@ class CurveSpeedPlanner:
 
     self.blend_target = math.nan
     if CURVE_BLEND_LIFT and active and len(vc):
-      d, vc = self._blend(d, vc, n_vision, map_index, hold_index, a_lat, target_scale, dt)
+      d, vc = self._blend(d, vc, n_vision, map_index, hold_index, a_lat, target_scale, dt, v_ego)
     else:
       self._clear_blend_state()
 
@@ -643,7 +642,7 @@ class CurveSpeedPlanner:
     self._last_vis = None
     self._last_map = None
 
-  def _blend(self, d, vc, n_vision, map_index, hold_index, a_lat, target_scale, dt):
+  def _blend(self, d, vc, n_vision, map_index, hold_index, a_lat, target_scale, dt, v_ego=math.inf):
     """Combine vision and map curvatures continuously, apply the 0..15 % increase once before comfort/overshoot caps,
     rate-limit target changes over time with a brief single-source dropout hold, and apply MAP_SPEED_FLOOR (5.0 m/s) to
     map points after the increase. At 0 % (lift <= 1.0) returns the exact conservative envelope."""
@@ -659,22 +658,15 @@ class CurveSpeedPlanner:
           vc[hold_index] = MAP_SPEED_FLOOR
       return d, vc
 
+    # All vision nodes participate in the blend (no 200 m horizon split that lets far nodes bypass blending/slew),
+    # and d_vis is the distance to the tightest vision curve node so _vision_dist_weight() varies continuously.
     vd, vvc = d[:n_vision], vc[:n_vision]
-    in_h = vd <= BLEND_VISION_HORIZON
-    beyond = ~in_h
-    if np.any(in_h):
-      v_in = float(np.min(vvc[in_h]))
-      d_vis = float(np.min(vd[in_h]))
-      # Far-point noise margin: a node past 200 m within BLEND_FAR_MARGIN of v_in is the same continuing bend.
-      part = in_h | (beyond & (vvc >= v_in * (1.0 - BLEND_FAR_MARGIN)))
-      v_vis = float(np.min(vvc[part]))
-    elif np.any(beyond):
-      v_vis = float(np.min(vvc[beyond]))
-      d_vis = float(np.min(vd[beyond]))
-      part = beyond & (vvc >= v_vis * (1.0 - BLEND_FAR_MARGIN))
+    if n_vision > 0:
+      idx_min = int(np.argmin(vvc))
+      v_vis = float(vvc[idx_min])
+      d_vis = float(vd[idx_min])
     else:
       v_vis, d_vis = math.inf, math.inf
-      part = in_h
 
     map_speeds = []
     if map_index is not None and math.isfinite(vc[map_index]) and vc[map_index] > 0.0:
@@ -711,28 +703,32 @@ class CurveSpeedPlanner:
     a = _finite(a_lat, TESLA_CSC_MAX_LAT_ACCEL)
     if not (math.isfinite(a) and a > 0.0):
       a = TESLA_CSC_MAX_LAT_ACCEL
+    # Safety/comfort bounds (TESLA_COMFORT_LAT_ACCEL, BLEND_MAX_OVERSHOOT, v_cons floor) are enforced inside
+    # blend_curve_target() BEFORE temporal rate limiting so 1-tick vision jitter or map steps never punch through
+    # BLEND_RATE_DOWN / BLEND_RATE_UP and create a sawtooth ratchet.
     raw_target = blend_curve_target(v_vis_eff, v_map_eff, d_vis_eff, a, lift)
     if not math.isfinite(raw_target):
       self._clear_blend_state()
       return d, vc
 
-    # Rate-limit target changes over time whenever vision participates (eliminating 20 Hz camera flicker and transitions).
-    # Pure map-only curves (no current or held vision) are already discrete piecewise-constant steps from mapd, so they
-    # respond immediately to a tighter bend or curve exit without extra lag.
-    vis_active = vis_ok or (math.isfinite(v_vis_eff) and v_vis_eff > 0.0)
-    if vis_active and math.isfinite(self._prev_target):
-      target = float(np.clip(raw_target, self._prev_target - BLEND_RATE_DOWN * dt, self._prev_target + BLEND_RATE_UP * dt))
+    if math.isfinite(self._prev_target):
+      # When entering a curve from straight-road high vision targets, start downward slew near v_ego + headroom
+      # so braking is never delayed by slewing down from an irrelevant 100+ mph straight-road speed.
+      prev_down = self._prev_target
+      if math.isfinite(v_ego) and v_ego >= 0.0 and raw_target < v_ego + BLEND_SLEW_HEADROOM:
+        prev_down = min(prev_down, v_ego + BLEND_SLEW_HEADROOM)
+      target = float(np.clip(raw_target, prev_down - BLEND_RATE_DOWN * dt, self._prev_target + BLEND_RATE_UP * dt))
     else:
       target = raw_target
     v_cons_now = min(v_vis if vis_ok else math.inf, v_map if map_ok else math.inf)
-    v_comfort_now = v_cons_now * math.sqrt(TESLA_COMFORT_LAT_ACCEL / a)
-    target = max(min(target, v_comfort_now, v_cons_now * BLEND_MAX_OVERSHOOT), v_cons_now)
-    self._prev_target = target
+    # Keep _prev_target synchronized with the actual envelope floor (vc[vc < target] = target never lowers vc),
+    # preventing straight-road 60<->80 m/s oscillations when v_cons_now steps above target.
+    self._prev_target = max(target, min(v_cons_now, raw_target))
     self.blend_target = target
 
     vc = vc.copy()
     raise_mask = np.zeros(len(vc), dtype=bool)
-    raise_mask[:n_vision] = part
+    raise_mask[:n_vision] = True
     if map_index is not None:
       raise_mask[map_index] = True
     if hold_index is not None:
