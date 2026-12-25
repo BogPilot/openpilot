@@ -23,6 +23,11 @@ comma 3. Index entry for `DIVERGENCES_C3.md`.
 - `cameras/spectra.cc`: the probe chain becomes AR0231, OX03C10, OS04C10, the order release-tici uses. On a comma 3
   the first probe finds the camera, with no failed probes before it. The branch only runs on a comma 3, so the order
   of the other two does not matter here. A failed chain still disables that camera exactly as before.
+- `cameras/bps_blobs.h`: index `1` (`ImageSensor::AR0231`) in `bps_cfg`, `bps_striping_output`, and `bps_settings`
+  is populated with the 1928x1208 12-bit MIPI RAW BPS blobs (matching index `2`, `OX03C10`, which shares identical
+  BPS geometry and matches `spectra.cc`'s linearization and gamma CDM configuration; `bps_cfg[1]` is also
+  byte-identical to release-tici). Without index `1`, camera 2 (`ISP_BPS_PROCESSED`) passes zeroed IO config bytes
+  to `cam-icp` (`CAM_ACQUIRE_DEV`) and aborts with `ETIMEDOUT`.
 - `SConscript`: `sensors/ar0231.cc` joins the camerad build list (still not built on macOS).
 - Nothing else in the camera path changed: the other sensors, `sensor.h`, `camera_qcom2.cc` (auto exposure, grey
   target), the ISP and frame code are pinned byte-identical by test. Frames are 1928x1208, the size the shipped
