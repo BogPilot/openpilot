@@ -34,9 +34,14 @@ MAP_CURVE_LAT_A = 2.0                           # m/s^2, written to every person
 # s, curve_target_speed_time_offset: mapd starts reporting a curve this many seconds (at the curve speed) before its
 # jerk-limited braking distance. mapd's default is 1.5 s; 10 s lets the curve speed planner start a gentler pull earlier.
 # Curves only (the next speed limit has its own offsets). The planner seeds the distance to the curve from this same
-# value (curve_speed_planner.MAPD_TIME_OFFSET).
+# value. The curve planner no longer reads mapd mapCurveSpeed (it uses mapdExtendedOut.path).
 MAP_CURVE_TIME_OFFSET = 10.0
 FRESH_S = 0.5                                   # mapdOut is published at 20 Hz
+EXT_SERVICE = "mapdExtendedOut"                 # mapd v2 path ahead, published at 1 Hz (not logged)
+EXT_FRESH_S = 2.5                               # s, no usable mapdExtendedOut for this long: drop the map path (vision only)
+MAX_PATH_OFFSET_M = 25.0                        # m, ego farther than this from the path: reject it (vision only)
+MIN_PATH_CURVATURE = 1e-4                       # 1/m, straighter path nodes never limit speed
+EARTH_RADIUS_M = 6371000.0
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
 CAR_STATE_SERVICE = "bogpilotCarState"          # legacy Model S / X car GPS fix health (carGpsOk)
 GPS_FRESH_S = GPS_STALE_S                       # matches gps_feed.STALE_S and no_gps_indicator.STALE_S
@@ -119,6 +124,7 @@ class MapdV2Data:
   way_id: int = 0                 # mapd's matched OSM way (0 = none); only compared, never logged
   way_selection: str = ""         # mapd waySelectionType: current, predicted, possible, extended, fail ("" = unknown)
   way_center_distance: float = 0.0  # m, mapd distanceFromWayCenter
+  tile_loaded: bool = False       # mapdOut.tileLoaded
 
 
 NO_V2 = MapdV2Data()
@@ -140,7 +146,7 @@ def parse(msg) -> MapdV2Data:
       way_center = way_center if math.isfinite(way_center) else 0.0
     except Exception:
       way_id, way_selection, way_center = 0, "", 0.0   # older mapdOut without the way fields: no way tracking
-    return MapdV2Data(True, sl, nsl, nd, cv, str(msg.roadName or "")[:64], way_id, way_selection, way_center)
+    return MapdV2Data(True, sl, nsl, nd, cv, str(msg.roadName or "")[:64], way_id, way_selection, way_center, True)
   except Exception:
     return NO_V2
 
@@ -170,6 +176,7 @@ class MapdOutReader:
     self._last_t = None
     self._last = NO_V2
     self.data = NO_V2
+    self.path = MapPathTracker()
 
   def _make(self):
     if self._sm is None and not self._failed:
@@ -178,7 +185,7 @@ class MapdOutReader:
           self._sm = self._factory()
         else:
           from openpilot.cereal import messaging
-          self._sm = messaging.SubMaster(["mapdOut", *GPS_SERVICES, CAR_STATE_SERVICE])
+          self._sm = messaging.SubMaster(["mapdOut", EXT_SERVICE, *GPS_SERVICES, CAR_STATE_SERVICE])
       except Exception:
         self._failed = True
     return self._sm
@@ -225,7 +232,29 @@ class MapdOutReader:
       self._car_gps_ok_t = None
       self._last, self._last_t = NO_V2, None
     self.data = self._last if (self._last_t is not None and 0.0 <= now - self._last_t <= FRESH_S) else NO_V2
+    try:
+      self._update_path(sm, now)
+    except Exception:
+      self.path.drop_candidate()
     return self.data
+
+  def _update_path(self, sm, now) -> None:
+    """Take a new mapdExtendedOut sample (1 Hz) when mapdOut is fresh, its tile is loaded and GPS is fresh."""
+    d = self.data
+    if not (d.fresh and d.tile_loaded):
+      self.path.gate_ok = False
+      return
+    self.path.gate_ok = True
+    if sm is None or not sm.updated.get(EXT_SERVICE):
+      return
+    if not sm.valid.get(EXT_SERVICE):
+      self.path.drop_candidate()
+      return
+    pts = extract_path_ahead(sm[EXT_SERVICE])
+    if pts is None:
+      self.path.drop_candidate()
+      return
+    self.path.new_candidate(pts, now)
 
 
 _SHARED: dict = {}
@@ -255,14 +284,132 @@ class SharedTick:
     return r.data
 
 
-def map_curve_cap(curve_speed: float, lat_accel_limit: float) -> float:
-  """mapCurveSpeed was computed at MAP_CURVE_LAT_A (v = sqrt(a / k)); rescale to the planner's cornering limit, never up:
-  v_cap = v_map * sqrt(min(a_limit, MAP_CURVE_LAT_A) / MAP_CURVE_LAT_A). 0 = no cap."""
-  v = _finite_in(curve_speed, MIN_CURVE_MS, MAX_CURVE_MS)
+
+def _enu(lat, lon, lat0, lon0):
+  k = math.pi / 180.0 * EARTH_RADIUS_M
+  return (lon - lon0) * math.cos(math.radians(lat0)) * k, (lat - lat0) * k
+
+
+def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] | None:
+  """nodes: iterable of (lat, lon, curvature). Returns [(s, |curvature|)] for nodes ahead of ego within
+  MAP_HORIZON_M, s measured along the path from the projection of ego onto it. None = unusable path.
+
+  mapdExtendedOut.path[0] is the start of the current OSM way, often far behind ego, so ego (the origin of the local
+  tangent plane at out.position) is projected onto the polyline first."""
   try:
-    a = float(lat_accel_limit)
+    lat0 = float(lat0)
+    lon0 = float(lon0)
   except (TypeError, ValueError):
-    return 0.0
-  if v == 0.0 or not math.isfinite(a) or a <= 0.0:
-    return 0.0
-  return v * math.sqrt(min(a, MAP_CURVE_LAT_A) / MAP_CURVE_LAT_A)
+    return None
+  if not (math.isfinite(lat0) and math.isfinite(lon0)) or (lat0 == 0.0 and lon0 == 0.0):
+    return None
+  pts = []
+  try:
+    for n in nodes:
+      lat, lon, k = float(n[0]), float(n[1]), float(n[2])
+      if not (math.isfinite(lat) and math.isfinite(lon)):
+        return None
+      pts.append((_enu(lat, lon, lat0, lon0), abs(k) if math.isfinite(k) else 0.0))
+  except (TypeError, ValueError, IndexError):
+    return None
+  if len(pts) < 2:
+    return None
+  best = None
+  for i in range(len(pts) - 1):
+    (ax, ay), _ = pts[i]
+    (bx, by), _ = pts[i + 1]
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = 0.0 if l2 <= 0.0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / l2))
+    d = math.hypot(ax + t * dx, ay + t * dy)
+    if best is None or d < best[0]:
+      best = (d, i, t)
+  d_perp, i, t = best
+  if d_perp > MAX_PATH_OFFSET_M:
+    return None
+  # arc length from the projected point forward
+  (ax, ay), _ = pts[i]
+  (bx, by), _ = pts[i + 1]
+  s = (1.0 - t) * math.hypot(bx - ax, by - ay)   # projected point -> node i+1
+  out = []
+  j = i + 1
+  while j < len(pts):
+    if s > MAP_HORIZON_M:
+      break
+    if s > 0.0 and pts[j][1] > MIN_PATH_CURVATURE:
+      out.append((s, pts[j][1]))
+    if j + 1 < len(pts):
+      (x0, y0), _ = pts[j]
+      (x1, y1), _ = pts[j + 1]
+      s += math.hypot(x1 - x0, y1 - y0)
+    j += 1
+  return out
+
+
+def extract_path_ahead(ext) -> list[tuple[float, float]] | None:
+  """mapdExtendedOut -> [(s, |curvature|)] ahead of ego, or None when unusable."""
+  try:
+    pos = ext.position
+    nodes = [(p.latitude, p.longitude, p.curvature) for p in ext.path]
+  except Exception:
+    return None
+  return project_path(pos.latitude, pos.longitude, nodes)
+
+
+class MapPathTracker:
+  """Latest usable map path candidate and the accepted path, counted down with the distance driven at 20 Hz."""
+
+  def __init__(self):
+    self.gate_ok = False
+    self.candidate = None        # latest extracted [(s, k)] (None = unusable / none)
+    self.candidate_seq = 0       # increments on every new mapdExtendedOut sample
+    self.candidate_t = None      # monotonic time of the latest sample
+    self.points: list[tuple[float, float]] = []
+    self.s_driven = 0.0
+    self.accepted_t = None
+    self.have = False
+    self.candidate_driven = 0.0  # m driven since the latest candidate arrived (held candidates are adopted later)
+
+  def new_candidate(self, pts, now) -> None:
+    self.candidate = pts
+    self.candidate_seq += 1
+    self.candidate_t = now
+    self.candidate_driven = 0.0
+
+  def drop_candidate(self) -> None:
+    self.candidate = None
+    self.candidate_seq += 1
+    self.candidate_t = None
+
+  def accept(self, now) -> None:
+    if self.candidate is None:
+      self.clear()
+      return
+    self.points = list(self.candidate)
+    self.s_driven = self.candidate_driven
+    self.accepted_t = self.candidate_t if self.candidate_t is not None else now
+    self.have = True
+
+  def clear(self) -> None:
+    self.points = []
+    self.s_driven = 0.0
+    self.accepted_t = None
+    self.have = False
+
+  def ahead(self, v_ego: float, dt: float, now: float) -> list[tuple[float, float]]:
+    """Advance the accepted path by the distance driven this tick and return [(d, k)] with d > 0."""
+    try:
+      v = max(float(v_ego), 0.0)
+      step = max(float(dt), 0.0)
+    except (TypeError, ValueError):
+      v, step = 0.0, 0.0
+    if not (math.isfinite(v) and math.isfinite(step)):
+      v, step = 0.0, 0.0
+    self.candidate_driven += v * step
+    if not self.have:
+      return []
+    if not self.gate_ok or self.accepted_t is None or not (0.0 <= now - self.accepted_t <= EXT_FRESH_S):
+      self.clear()
+      return []
+    self.s_driven += v * step
+    return [(s - self.s_driven, k) for s, k in self.points if s - self.s_driven > 0.0]

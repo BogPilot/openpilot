@@ -16,14 +16,14 @@ from openpilot.selfdrive.controls.lib import curve_speed_planner as P
 from openpilot.selfdrive.controls.lib.bogpilot_csc import CRUISING_SPEED
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
 from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Store, Tick
-from openpilot.system.bogpilot.osm.mapd_v2 import MapdV2Data, map_curve_cap
+from openpilot.selfdrive.controls.tests.test_csc_map_curvature import live
 
 G = 9.80665
 
 
 def csc(raw, percent):
   c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
-  c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, raw))
+  c._map_tick = Tick(live(), [(100.0, 2.0 / raw ** 2)])
   c.map_scale = P.curve_target_speed_scale(percent)
   return c
 
@@ -63,28 +63,30 @@ def test_map_point_raised_after_the_lateral_limit(percent):
   lat = c.csc.effective_lateral_acceleration()
   s = 1.0 + percent / 100.0
   # curve blend on: the map point enters unraised; the increase is the one lift at the end of the blend
-  assert c.map_cap == pytest.approx(map_curve_cap(20.0, lat))
-  comfort = min(s, (P.TESLA_COMFORT_LAT_ACCEL / lat) ** 0.5)      # 20 % is capped at about 11.8 % when lat is 2.0
-  assert c.planner.v_limit == pytest.approx(c.map_cap * comfort)
-  assert c.planner.map_point.speed == pytest.approx(20.0)       # mapd's own value (trigger distance) is not raised
+  k = 2.0 / 20.0 ** 2
+  base = math.sqrt(lat / k)   # curvature converted once with the one lateral limit
+  want = max(base, min(base * s, math.sqrt(P.TESLA_COMFORT_LAT_ACCEL / k), base * P.BLEND_MAX_OVERSHOOT))
+  assert c.planner.v_limit == pytest.approx(want)
+  assert c.planner.map_speed == pytest.approx(c.planner.v_limit)   # logged map target is the lifted target
 
 
 @pytest.mark.parametrize("lat", [2.0, 3.37, 1.5, 1.0])
 def test_lateral_cap_and_learned_limit_do_not_clamp_the_increase_away(lat):
-  # lat is min(learned, Curve Speed Lateral Cap). Above 2.0 (mapd's own 2.0 m/s^2) the rescale gives mapd's speed; below it
-  # the speed is lower. Either way the increase is applied on top, never eaten by the clamp.
+  # The map path curvature is converted once with a_lat = min(learned, CurveMaxLatAccel); the increase is applied on top.
   for percent in (0, 10, 15):
-    c = csc(20.0, percent)
-    point = c._map_point(True, lat)
-    base = map_curve_cap(20.0, lat)
-    assert point[0] == pytest.approx(base)   # curve blend on: unraised here, lifted at the end of the blend
-    assert point[1] == pytest.approx(20.0)
+    p = P.CurveSpeedPlanner()
+    k = 2.0 / 20.0 ** 2
+    p.update(25.0, DT_MDL, lat, 0.35, vision=None, map_points=[(100.0, k)], target_scale=P.curve_target_speed_scale(percent))
+    base = math.sqrt(lat / k)
+    lift = P.curve_target_speed_scale(percent)
+    want = max(base, min(base * lift, math.sqrt(P.TESLA_COMFORT_LAT_ACCEL / k), base * P.BLEND_MAX_OVERSHOOT))
+    assert p.v_limit == pytest.approx(want, rel=1e-6)
 
 
 def test_lateral_accel_grows_with_the_square_of_the_increase():
   k = 2.0 / 20.0 ** 2                      # a curve mapd reports at 20 m/s with its 2.0 m/s^2
   for percent, ratio in ((0, 1.0), (10, 1.21), (15, 1.3225)):
-    v = map_curve_cap(20.0, 2.0) * P.curve_target_speed_scale(percent)
+    v = 20.0 * P.curve_target_speed_scale(percent)
     assert v * v * k == pytest.approx(2.0 * ratio)
     assert v * v * k / G == pytest.approx(2.0 * ratio / G)   # 0.20 g, 0.25 g, 0.27 g
 
@@ -93,7 +95,7 @@ def test_cruising_speed_floor_still_applies():
   for pct in (0, 10, 15):
     c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
     c.map_scale = P.curve_target_speed_scale(pct)
-    c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 4.0))
+    c._map_tick = Tick(live(), [(60.0, 2.0 / 4.0 ** 2)])
     step(c)
     assert c.planner.v_limit == pytest.approx(CRUISING_SPEED)
     assert c.map_cap >= CRUISING_SPEED
@@ -130,7 +132,7 @@ def test_curve_off_or_map_off_unchanged_by_the_increase():
     for percent in (0, 15):
       c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store(**vals))
       c.map_scale = P.curve_target_speed_scale(percent)
-      c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 12.0))
+      c._map_tick = Tick(live(), [(100.0, 2.0 / 12.0 ** 2)])
       assert step(c) == pytest.approx(30.0) and c.map_cap == 0.0
 
 

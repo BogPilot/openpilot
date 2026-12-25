@@ -48,9 +48,9 @@ def test_curve_lookahead_setting_matches_the_planner_and_leaves_speed_limits_alo
   from openpilot.selfdrive.controls.lib import curve_speed_planner as C
   s = json.loads(M.settings_json())
   for p in s["personalities"].values():
-    assert p["curve_target_speed_time_offset"] == M.MAP_CURVE_TIME_OFFSET == C.MAPD_TIME_OFFSET
+    assert p["curve_target_speed_time_offset"] == M.MAP_CURVE_TIME_OFFSET
     assert M.MAP_HORIZON_M == C.MAP_HORIZON_M
-    assert p["target_speed_accel"] == C.MAPD_ACCEL and p["target_speed_jerk"] == C.MAPD_JERK
+    assert p["target_speed_accel"] == 1.2 and p["target_speed_jerk"] == 0.6
     assert p["speed_limit_increase_target_speed_time_offset"] == 1.5
     assert p["speed_limit_decrease_target_speed_time_offset"] == 0.75
 
@@ -81,7 +81,7 @@ def out(**kw):
 
 
 def test_parse_bounds():
-  assert M.parse(out()) == M.MapdV2Data(True, 20.0, 15.0, 300.0, 12.0, "Main")
+  assert M.parse(out()) == M.MapdV2Data(True, 20.0, 15.0, 300.0, 12.0, "Main", tile_loaded=True)
   assert M.parse(out(tileLoaded=False)) == M.MapdV2Data(fresh=True)
   d = M.parse(out(speedLimit=float("nan"), nextSpeedLimit=0.0, mapCurveSpeed=1e9))
   assert (d.speed_limit, d.next_speed_limit, d.next_distance, d.curve_speed) == (0.0, 0.0, 0.0, 0.0)
@@ -216,7 +216,7 @@ def test_cereal_mapd_v2_round_trip():
   b = m.to_bytes()
   with log.Event.from_bytes(b) as e:
     assert e.which() == "mapdOut"
-    assert M.parse(e.mapdOut) == M.MapdV2Data(True, 20.0, 0.0, 0.0, 12.0, "Main", 0, "current", 0.0)
+    assert M.parse(e.mapdOut) == M.MapdV2Data(True, 20.0, 0.0, 0.0, 12.0, "Main", 0, "current", 0.0, True)
   assert custom.MapdOut.schema.node.id == 0xa4f1eb3323f5f582
   assert custom.MapdIn.schema.node.id == 0xc86a3d38d13eb3ef
   assert custom.MapdExtendedOut.schema.node.id == 0xa30662f84033036c

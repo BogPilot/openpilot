@@ -255,6 +255,8 @@ struct BogPilotPlan @0xa1680744031fdb2d {
   weatherDaytime @35 :Bool;
   weatherId @36 :Int16;
   cscActive @37 :Bool;
+  cscMapDistance @38 :Float32;   # m, distance to the slowest map path point ahead used by Curve Speed Control (0 = none)
+  cscMapSpeed @39 :Float32;      # m/s, target speed of that map path point (0 = none)
 }
 
 struct BogPilotRadarState @0xcb9fd56c7057593a {

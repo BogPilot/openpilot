@@ -60,12 +60,17 @@ def test_map_only_curve_brakes_in_the_planner(monkeypatch):
   p = planner()
   cs = p.curve_speed
   state = {"s": 0.0}
-  monkeypatch.setattr(cs, "_map_on", lambda: True)
-  monkeypatch.setattr(cs, "_map_curve_speed", lambda: 12.0 if 0.0 <= 450.0 - state["s"] <= 380.0 else 0.0)
+  from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Store, Tick, live
+  cs.store = Store()
+  tick = Tick(live())
+  cs._map_tick = tick
   v, s, a = 25.0, 0.0, 0.0
   rows = []
   for _ in range(int(30 / DT_MDL)):
     state["s"] = s
+    lat = cs.csc.effective_lateral_acceleration()
+    d = 450.0 - s
+    tick.reader.set([(d, lat / 12.0 ** 2)] if 0.0 < d <= 380.0 else [])
     p.update(SM(msgs(v, 30.0, s, road(), a_ego=a)))   # vision: straight road
     a = float(p.output_a_target)
     v = max(0.0, v + a * DT_MDL)

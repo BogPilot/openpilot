@@ -11,7 +11,6 @@ from openpilot.selfdrive.controls.lib import curve_speed_planner as C
 from openpilot.selfdrive.controls.lib.curve_speed_planner import CurveSpeedPlanner, blend_curve_target, vision_curve_points
 from openpilot.selfdrive.controls.tests.test_curve_speed_planner import DT, LAT, curve_ahead, vision
 from openpilot.selfdrive.controls.tests.test_curve_target_speed_increase import csc, step
-from openpilot.system.bogpilot.osm.mapd_v2 import map_curve_cap
 
 INF = math.inf
 
@@ -90,10 +89,10 @@ def test_planner_vision_only_lifted_once_and_far_continuation_does_not_undo_it()
 
 def test_planner_map_only_lifted_once():
   p = CurveSpeedPlanner()
-  p.update(25.0, DT, LAT, 0.35, vision=None, map_speed=12.0, map_speed_raw=12.0)
+  p.update(25.0, DT, LAT, 0.35, vision=None, map_points=[(100.0, LAT / (12.0) ** 2)])
   assert p.v_limit == pytest.approx(12.0)
   p2 = CurveSpeedPlanner()
-  p2.update(25.0, DT, LAT, 0.35, vision=None, map_speed=12.0, map_speed_raw=12.0, target_scale=1.10)
+  p2.update(25.0, DT, LAT, 0.35, vision=None, map_points=[(100.0, LAT / (12.0) ** 2)], target_scale=1.10)
   assert p2.v_limit == pytest.approx(13.2)
 
 
@@ -114,17 +113,19 @@ def test_increase_setting_is_the_single_lift_not_stacked():
     c = csc(20.0, percent)
     step(c)
     lat = c.csc.effective_lateral_acceleration()
-    base = map_curve_cap(20.0, lat)
-    s = min(1.0 + percent / 100.0, math.sqrt(C.TESLA_COMFORT_LAT_ACCEL / lat))
-    assert c.map_cap == pytest.approx(base)                    # not raised before the blend
-    assert c.planner.v_limit == pytest.approx(base * s)        # raised once, at the end
+    k = 2.0 / 20.0 ** 2
+    base = math.sqrt(lat / k)
+    s = 1.0 + percent / 100.0
+    want = max(base, min(base * s, math.sqrt(C.TESLA_COMFORT_LAT_ACCEL / k), base * C.BLEND_MAX_OVERSHOOT))
+    assert c.map_cap == pytest.approx(c.planner.v_limit)       # logged map target is the lifted target
+    assert c.planner.v_limit == pytest.approx(want)            # raised once, at the end
 
 
 def test_blend_off_restores_the_old_envelope(monkeypatch):
   monkeypatch.setattr(C, "CURVE_BLEND_LIFT", False)
   p = CurveSpeedPlanner()
-  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(100.0, 0.02)), map_speed=7.0 * 1.1, map_speed_raw=7.0)
-  assert p.v_limit == pytest.approx(7.7)
+  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(100.0, 0.02)), map_points=[(100.0, LAT / (7.0) ** 2)])
+  assert p.v_limit == pytest.approx(7.0)   # blend off: conservative map speed, no lift
   p = CurveSpeedPlanner()
   p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(100.0, 0.02)))
   assert p.v_limit == pytest.approx(10.0)
@@ -138,7 +139,7 @@ def test_lifted_target_only_makes_braking_gentler_and_never_positive():
       p = CurveSpeedPlanner()
       lo = 0.0
       for _ in range(80):
-        a = p.update(22.0, DT, LAT, 0.35, vision=vision(22.0, curve_ahead(80.0, 0.02)), map_speed=10.0, map_speed_raw=10.0)
+        a = p.update(22.0, DT, LAT, 0.35, vision=vision(22.0, curve_ahead(80.0, 0.02)), map_points=[(100.0, LAT / (10.0) ** 2)])
         assert a <= 0.0
         lo = min(lo, a)
       reqs[blend] = lo
@@ -152,10 +153,10 @@ def test_map_curve_speed_off_leaves_camera_curves_unlifted():
   from openpilot.common.realtime import DT_MDL
   from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs, road
   from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Store, Tick
-  from openpilot.system.bogpilot.osm.mapd_v2 import MapdV2Data
+  from openpilot.selfdrive.controls.tests.test_csc_map_curvature import live
   for map_on in (False, True):
     c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store(map_curve=map_on))
-    c._map_tick = Tick(MapdV2Data(True, 25.0, 0, 0, 0.0))
+    c._map_tick = Tick(live())
     c.map_scale = 1.10
     c.update(SM(msgs(25.0, 30.0, 0.0, road(100.0, 0.02, 150.0))), 25.0, 30.0, False)
     want = 10.0 * (1.10 if map_on else 1.0)
@@ -192,34 +193,32 @@ def test_far_point_noise_margin_prevents_200m_chatter():
     assert abs(b - a) < 0.1
 
 
-def test_hard_accel_hold_does_not_drop_target():
+def test_faster_map_point_is_followed_without_no_raise_latch():
   p = CurveSpeedPlanner()
-  p.update(25.0, DT, LAT, 0.35, vision=None, map_speed=12.0, map_speed_raw=12.0, target_scale=1.10)
+  p.update(25.0, DT, LAT, 0.35, vision=None, map_points=[(100.0, LAT / 12.0 ** 2)], target_scale=1.10)
   v_before = p.v_limit
-  p.map_point.hold = [12.0, 80.0]
-  p.update(25.0, DT, LAT, 0.35, vision=None, map_speed=15.0, map_speed_raw=15.0, target_scale=1.10)
-  assert p.v_limit == pytest.approx(v_before)
+  for _ in range(20):
+    p.update(25.0, DT, LAT, 0.35, vision=None, map_points=[(100.0, LAT / 15.0 ** 2)], target_scale=1.10)
+  assert p.v_limit > v_before          # the target may rise: no no-raise latch
 
 
 def test_tight_map_curve_floor_applied_after_increase():
   for pct in (0, 10, 15):
     p = CurveSpeedPlanner()
-    cap = map_curve_cap(4.0, 1.0)
-    p.update(15.0, DT, 1.0, 0.35, vision=None, map_speed=cap, map_speed_raw=4.0, target_scale=1.0 + pct / 100.0)
+    p.update(15.0, DT, 1.0, 0.35, vision=None, map_points=[(100.0, LAT / (4.0) ** 2)], target_scale=1.0 + pct / 100.0)
     assert p.v_limit == pytest.approx(C.MAP_SPEED_FLOOR)
 
 
 def test_target_rate_limit_and_brief_source_dropout_hold():
   p = CurveSpeedPlanner()
   # Both sources present: 10.0 and 10.5
-  p.update(20.0, DT, LAT, 0.35, vision=(np.array([80.0]), np.array([10.0])), map_speed=10.5, map_speed_raw=10.5, target_scale=1.10)
+  p.update(20.0, DT, LAT, 0.35, vision=(np.array([80.0]), np.array([10.0])), map_points=[(100.0, LAT / (10.5) ** 2)], target_scale=1.10)
   v1 = p.v_limit
   # Map drops out for 1 tick while vision stays at 10.0: held briefly so target does not step down abruptly
-  p.update(20.0, DT, LAT, 0.35, vision=(np.array([79.0]), np.array([10.0])), map_speed=0.0, map_speed_raw=0.0, target_scale=1.10)
+  p.update(20.0, DT, LAT, 0.35, vision=(np.array([79.0]), np.array([10.0])), map_points=None, target_scale=1.10)
   assert abs(p.v_limit - v1) < 0.05
   # Curve clears completely (vision gone and map gap expired): immediate clear, no exit hold
-  p.map_point.reset()
-  p.update(20.0, DT, LAT, 0.35, vision=None, map_speed=0.0, map_speed_raw=0.0, target_scale=1.10)
+  p.update(20.0, DT, LAT, 0.35, vision=None, map_points=None, target_scale=1.10)
   assert p.v_limit == math.inf
 
 
@@ -239,21 +238,21 @@ def test_stored_value_above_15_clamped_without_overwriting_disk(tmp_path, monkey
 def test_jitter_spike_and_map_step_rate_limited_no_sawtooth():
   # Issue #1: a 1-tick vision jitter dip must not punch through BLEND_RATE_DOWN, and pure-map steps must also slew
   p = CurveSpeedPlanner()
-  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([14.0])), map_speed=13.5, map_speed_raw=13.5, target_scale=1.10)
+  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([14.0])), map_points=[(100.0, LAT / (13.5) ** 2)], target_scale=1.10)
   v0 = p.v_limit
   # Single-tick vision jitter dip to 10.0 m/s
-  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([10.0])), map_speed=13.5, map_speed_raw=13.5, target_scale=1.10)
+  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([10.0])), map_points=[(100.0, LAT / (13.5) ** 2)], target_scale=1.10)
   v1 = p.v_limit
   assert v0 - v1 <= C.BLEND_RATE_DOWN * DT + 1e-6
   # Next tick vision recovers: no sawtooth ratchet downward
-  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([14.0])), map_speed=13.5, map_speed_raw=13.5, target_scale=1.10)
+  p.update(15.0, DT, LAT, 0.35, vision=(np.array([60.0]), np.array([14.0])), map_points=[(100.0, LAT / (13.5) ** 2)], target_scale=1.10)
   assert p.v_limit >= v1
 
   # Pure-map downward step is also rate-limited rather than jumping instantaneously in 1 tick
   pm = CurveSpeedPlanner()
-  pm.update(18.0, DT, LAT, 0.35, vision=None, map_speed=15.0, map_speed_raw=15.0, target_scale=1.10)
+  pm.update(18.0, DT, LAT, 0.35, vision=None, map_points=[(100.0, LAT / (15.0) ** 2)], target_scale=1.10)
   m0 = pm.v_limit
-  pm.update(18.0, DT, LAT, 0.35, vision=None, map_speed=8.0, map_speed_raw=8.0, target_scale=1.10)
+  pm.update(18.0, DT, LAT, 0.35, vision=None, map_points=[(100.0, LAT / (8.0) ** 2)], target_scale=1.10)
   m1 = pm.v_limit
   assert m0 - m1 <= C.BLEND_RATE_DOWN * DT + 1e-6
 
@@ -264,9 +263,9 @@ def test_d_vis_uses_tightest_curve_node_not_bumper():
   p_far = CurveSpeedPlanner()
   # Both have a gentle bumper node (v=40 m/s at 0.2 m) and a real curve (v=13 m/s), differing only in curve distance
   p_near.update(20.0, DT, LAT, 0.35, vision=(np.array([0.2, 40.0]), np.array([40.0, 13.0])),
-                map_speed=11.0, map_speed_raw=11.0, target_scale=1.10)
+                map_points=[(100.0, LAT / (11.0) ** 2)], target_scale=1.10)
   p_far.update(20.0, DT, LAT, 0.35, vision=(np.array([0.2, 170.0]), np.array([40.0, 13.0])),
-               map_speed=11.0, map_speed_raw=11.0, target_scale=1.10)
+               map_points=[(100.0, LAT / (11.0) ** 2)], target_scale=1.10)
   # Near vision (40 m -> w_vis=1.0) trusts vision more than far vision (170 m -> w_vis~0.41)
   assert p_near.v_limit > p_far.v_limit + 0.05
 

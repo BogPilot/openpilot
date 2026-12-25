@@ -104,93 +104,60 @@ def model_path(model):
 
 
 class MapWayHopGuard:
-  """Keeps a transient mapd way hop from feeding a wrong, slower map curve speed to the curve planner.
+  """Keeps a transient mapd way hop from feeding the path of a wrong road to the curve planner.
 
-  At a junction mapd can briefly match an intersecting way (waySelectionType possible / extended / predicted) and report
-  that way's curve speed, then snap back. Such a slower value, taken as a new curve and then "passed" on the snap-back,
-  made the planner brake hard far before the real curve.
-
-  The guard remembers the last way mapd confirmed (waySelectionType == current) and the curve speed accepted on it.
-  While mapd is on a different way that it has not confirmed, a curve speed that drops sharply below the accepted one
-  (below WAY_HOP_DROP_RATIO of it, and above 0) is held back and the accepted speed is used instead. The new value is
-  accepted as soon as mapd confirms a way (current), when mapd is back on the confirmed way with a speed that is not
-  such a drop, or when the unconfirmed way has lasted WAY_HOP_CONFIRM_S (a real turn mapd never marks current is not
-  held longer than that). A drop to 0 (no curve) is never held, so a curve that clears still releases. With no confirmed
-  way yet (startup, or mapdOut without way fields) nothing is held. Values that are not sharp drops pass unchanged."""
+  At a junction mapd can briefly match an intersecting way (waySelectionType possible / extended / predicted), so the
+  mapdExtendedOut path is then that other road. While mapd is on a different way that it has not confirmed
+  (waySelectionType != current and wayId != the last confirmed way) the last accepted path is held and keeps counting
+  down with the distance driven, for up to WAY_HOP_CONFIRM_S. The newest path is adopted as soon as mapd confirms a way
+  (current), when mapd is on the confirmed way, or when the unconfirmed way has lasted WAY_HOP_CONFIRM_S. With no
+  confirmed way yet (startup, or mapdOut without way fields) every path passes through."""
 
   def __init__(self):
     self.reset()
 
   def reset(self) -> None:
-    self.confirmed_way = None    # last wayId with waySelectionType == current
-    self.accepted = 0.0          # curve speed accepted on it (m/s)
-    self.hopping = False         # on a different, unconfirmed way
-    self.hop_s = 0.0             # s since that hop began
-    self.held = 0.0              # accepted speed when the hop began (m/s)
-    self.out = 0.0               # last output (m/s)
+    self.confirmed_way = None
+    self.hopping = False
+    self.hop_s = 0.0
+    self.seen_seq = 0
 
-  def _sharp_drop(self, speed: float) -> bool:
-    return speed > 0.0 and self.held > 0.0 and speed < WAY_HOP_DROP_RATIO * self.held
-
-  def update(self, speed: float, way_id, selection, dt: float) -> float:
-    try:
-      speed = float(speed)
-    except (TypeError, ValueError):
-      speed = 0.0
-    speed = speed if math.isfinite(speed) and speed > 0.0 else 0.0
+  def update(self, tracker, way_id, selection, dt: float, now: float) -> None:
     selection = str(selection or "")
     try:
       way_id = int(way_id)
     except (TypeError, ValueError):
       way_id = 0
     dt = dt if isinstance(dt, (int, float)) and math.isfinite(dt) and dt > 0.0 else 0.0
-    if selection == "" or way_id == 0:
-      # No way information: pass through and forget the hop (never hold on unknown data).
-      self.hopping = False
-      self.out = speed
-      return speed
-    if selection == "current":
-      self.confirmed_way = way_id
-      self.accepted = speed
+    new = tracker.candidate_seq != self.seen_seq
+    self.seen_seq = tracker.candidate_seq
+    if not tracker.gate_ok:
       self.hopping = False
       self.hop_s = 0.0
-      self.out = speed
-      return speed
-    if self.confirmed_way is None:
-      self.accepted = speed
-      self.out = speed
-      return speed
-    if way_id == self.confirmed_way:
-      # Back on the confirmed way (still possible / extended): a sharp drop left over from the hop stays held until
-      # mapd confirms the way again or the hop times out; anything else is accepted.
-      if self.hopping and self._sharp_drop(speed):
-        self.hop_s += dt
-        if self.hop_s < WAY_HOP_CONFIRM_S:
-          self.out = self.held
-          return self.held
+      tracker.clear()
+      return
+    if selection == "" or way_id == 0 or self.confirmed_way is None or selection == "current" or way_id == self.confirmed_way:
+      if selection == "current" and way_id != 0:
+        self.confirmed_way = way_id
+      elif self.confirmed_way is None and selection not in ("", "current") and way_id != 0:
+        pass
       self.hopping = False
       self.hop_s = 0.0
-      self.accepted = speed
-      self.out = speed
-      return speed
+      if new:
+        tracker.accept(now)   # after a hold, wait for the next 1 Hz path sample (it is from the confirmed road)
+      return
+    # different, unconfirmed way
     if not self.hopping:
       self.hopping = True
       self.hop_s = 0.0
-      self.held = self.accepted
     else:
       self.hop_s += dt
     if self.hop_s >= WAY_HOP_CONFIRM_S:
-      # Sustained on the new way without confirmation: adopt it so a real turn is not held on stale data.
       self.hopping = False
+      self.hop_s = 0.0
       self.confirmed_way = way_id
-      self.accepted = speed
-      self.out = speed
-      return speed
-    if self._sharp_drop(speed):
-      self.out = self.held
-      return self.held
-    self.out = speed
-    return speed
+      tracker.accept(now)
+    # else hold the accepted path (its countdown continues in tracker.ahead)
 
 
 class Ap1CurveSpeed:
@@ -226,9 +193,8 @@ class Ap1CurveSpeed:
     self.map_cap = 0.0            # Map Curve Speed point speed used this tick (m/s), 0 = none
     self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed, read at start (the end-of-blend lift)
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
-    self._way_guard = MapWayHopGuard()   # holds a sharp map curve speed drop while mapd is on an unconfirmed other way
-    self._way_guard_step = True   # the guard advances once per update() (mapd is read twice per tick)
-    self._way_guard_out = 0.0
+    self._way_guard = MapWayHopGuard()   # holds the last accepted map path while mapd is on an unconfirmed other way
+    self.map_points = []          # map path points ahead this tick
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
     self._exp_disable = False     # Disable in Experimental Mode, re-read at most every TOGGLE_CACHE_S
     self._exp_disable_next = -1.0
@@ -245,75 +211,35 @@ class Ap1CurveSpeed:
     except Exception:
       return False
 
-  def _map_curve_speed(self) -> float:
-    try:
-      if self._map_tick is None:
-        from openpilot.system.bogpilot.osm.mapd_v2 import SharedTick
-        self._map_tick = SharedTick()
-      d = self._map_tick.get()
-      raw = float(d.curve_speed) if d.fresh else 0.0
-    except Exception:
-      return 0.0
-    try:
-      if self._way_guard_step:
-        self._way_guard_step = False
-        if d.fresh:
-          self._way_guard_out = self._way_guard.update(raw, getattr(d, "way_id", 0), getattr(d, "way_selection", ""),
-                                                       self._dt_s)
-        else:
-          self._way_guard_out = raw   # stale mapdOut: no curve, and the guard keeps its way state
-      return self._way_guard_out if d.fresh else raw
-    except Exception:
-      return raw
+  def _map_reader(self):
+    if self._map_tick is None:
+      from openpilot.system.bogpilot.osm.mapd_v2 import SharedTick
+      self._map_tick = SharedTick()
+    from openpilot.system.bogpilot.osm.mapd_v2 import SharedTick, shared_reader
+    d = self._map_tick.get()
+    r = getattr(self._map_tick, "reader", None)
+    if r is None and isinstance(self._map_tick, SharedTick):
+      r = shared_reader()
+    if r is None:
+      raise RuntimeError("no map reader")
+    return d, r
 
-  def _map_point(self, allowed: bool, lat: float) -> tuple[float, float]:
-    """(rescaled and raised map curve speed, mapd's own value); (0, 0) = none. Any problem = none."""
-    if not allowed or not self._map_on():
-      if self.planner is not None:
-        self.planner.map_point.reset()   # Map Curve Speed off: no point is kept through a gap
-      return 0.0, 0.0
+  def _map_path(self, v_ego, dt_s) -> list:
+    """[(distance m, curvature 1/m)] ahead from mapdExtendedOut.path, counted down with the distance driven.
+    Map Curve Speed off, stale mapdOut / GPS, no tile, or any problem: [] (vision only)."""
+    self.map_points = []
+    if not self._map_on():
+      self._way_guard.reset()
+      return []
     try:
-      from openpilot.system.bogpilot.osm.mapd_v2 import map_curve_cap
-      raw = self._map_curve_speed()
-      cap = map_curve_cap(raw, lat)
-      if not _csp.CURVE_BLEND_LIFT:
-        cap *= self.map_scale   # blend off: raised after the lateral limit, never before it
-      # blend on: the map speed enters the blend unraised; Increase Curve Target Speed is the one lift at the end.
-      # Map Curve Speed off: no lift (target_scale 1.0), so camera-only curves stay as before, as the setting is only
-      # used while Curve Speed Control and Map Curve Speed are both on.
+      d, reader = self._map_reader()
+      tracker = reader.path
+      now = reader._mono()
+      self._way_guard.update(tracker, getattr(d, "way_id", 0), getattr(d, "way_selection", ""), dt_s, now)
+      self.map_points = tracker.ahead(v_ego, dt_s, now)
     except Exception:
-      return 0.0, 0.0
-    if not (cap > 0.0 and math.isfinite(cap)):
-      return 0.0, 0.0
-    if not _csp.CURVE_BLEND_LIFT:
-      return max(cap, float(CRUISING_SPEED)), raw
-    # blend on: pass unfloored cap into the planner so the 5.0 m/s floor is applied after the increase, not lifted above it.
-    return cap, raw
-
-  def _observe_map(self, sm, v_ego) -> None:
-    """Feed the planner's map memory every tick (engaged or not) so a hard acceleration latch is counted down with the
-    distance driven and a dropped value stays dropped across disengages. Map Curve Speed or CSC off: nothing is kept."""
-    if self.planner is None:
-      return
-    if not self.enabled_toggle or not self._map_on():
-      self.planner.map_memory.reset()
-      return
-    try:
-      v = float(v_ego)
-    except (TypeError, ValueError):
-      return
-    if not math.isfinite(v):
-      return
-    try:
-      a_ego = float(sm['carState'].aEgo)
-    except (AttributeError, KeyError, TypeError, ValueError):
-      a_ego = 0.0   # unknown accel is never a hard acceleration latch
-    a_ego = a_ego if math.isfinite(a_ego) else 0.0
-    try:
-      raw = self._map_curve_speed()
-    except Exception:
-      raw = 0.0
-    self.planner.map_memory.observe(raw, v, a_ego, self._dt_s)
+      self.map_points = []
+    return self.map_points
 
   def _toggle_on(self) -> bool:
     try:
@@ -424,9 +350,8 @@ class Ap1CurveSpeed:
     self._flush_on_park(sm)
     dt_s = self.clock.step(sm)
     self._dt_s = self.dt if dt_s is None else dt_s
-    self._way_guard_step = True
     self.enabled_toggle = self._toggle_on()
-    self._observe_map(sm, v_ego)
+    self._map_path(v_ego, self._dt_s)   # advance the map path countdown every tick (engaged or not)
     if experimental and self.enabled_toggle and self._exp_disable_on():
       self.skipped_experimental = True
       return self._inactive(v_cruise, reset_state, dt_s)
@@ -484,17 +409,16 @@ class Ap1CurveSpeed:
       except (TypeError, ValueError):
         delay = self.default_delay
       delay = delay if math.isfinite(delay) else self.default_delay
-      map_speed, map_raw = self._map_point(True, lat)
-      self.map_cap = max(map_speed, float(CRUISING_SPEED)) if map_speed > 0.0 else 0.0
+      map_points = self.map_points
       # Pre-AP brakes by regen alone and the pedal path already clips every request at the Pedal Regen Limit: the curve may
       # ask for what it needs up to that limit, and the no-regen-left alert (preap_regen.py) hands over when regen falls
       # short. AP1 (friction brakes blend in) keeps the CurveMaxDecel floor.
       floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
       self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vision_curve_points(x, v, yaw, yaw_t, lat),
-                                         map_speed=map_speed, map_speed_raw=map_raw, a_ego=a_ego, active=True, floor=floor,
-                                         lat_accel=lateral_acceleration,
+                                         map_points=map_points, active=True, floor=floor,
                                          target_scale=self.map_scale if self._map_on() else 1.0)
       self.cruise_ceiling = self.planner.cruise_ceiling
+      self.map_cap = self.planner.map_speed
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
     self.curve_ahead = bool(control and math.isfinite(v_limit) and v_limit < v_cruise)
@@ -527,3 +451,7 @@ class Ap1CurveSpeed:
     plan.roadCurvature = float(self.road_curvature) if math.isfinite(self.road_curvature) else 0.0
     plan.vCruise = float(self.v_cruise_out) if math.isfinite(self.v_cruise_out) else 0.0
     plan.trackingLead = bool(self.tracking_lead.tracking)
+    md = self.planner.map_distance if self.planner is not None else None
+    plan.cscMapDistance = float(md) if md is not None and math.isfinite(md) else 0.0
+    ms_ = self.planner.map_speed if self.planner is not None else 0.0
+    plan.cscMapSpeed = float(ms_) if math.isfinite(ms_) else 0.0
