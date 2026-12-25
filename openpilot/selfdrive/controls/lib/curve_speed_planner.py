@@ -92,6 +92,7 @@ MAPD_JERK = 0.6                # m/s^3, target_speed_jerk
 MAPD_TIME_OFFSET = 10.0        # s, curve_target_speed_time_offset (mapd_v2.MAP_CURVE_TIME_OFFSET, test_mapd_v2 checks)
 MAP_HORIZON_M = 500.0          # m, road mapd always has loaded ahead (mapd_v2.MAP_HORIZON_M, mapd MIN_WAY_DIST)
 MAP_SPEED_STEP = 0.1           # m/s, a mapCurveSpeed change larger than this is a different curve (distance re-seeded)
+PRIOR_MAX = 4                  # displaced map points kept (counted down) so a snap-back can restore one
 MAP_REFINE_RATIO = 0.75        # a lower mapd value at least this fraction of the old one is the same bend measured again, closer
 MAP_SEED_MARGIN_S = 1.0        # s of travel taken off the seed: mapd checks its trigger once per GPS fix, with its own aEgo
 MAP_GAP_S = 3.0                # s, a mapd curve value that drops to 0 and returns within this is the same curve (mapd briefly
@@ -336,7 +337,13 @@ class MapCurvePoint:
   reporting again means the curve is inside its trigger distance), so a gap can only move the curve closer, never farther.
 
   A slightly lower value (down to MAP_REFINE_RATIO of the old one) while the point is still ahead is the same bend
-  measured again as it gets closer: the point keeps its counted-down distance (see update), not a fresh seed."""
+  measured again as it gets closer: the point keeps its counted-down distance (see update), not a fresh seed.
+
+  A faster value means the slower curve is behind only once the car has reached it (counted down to MIN_DISTANCE or
+  less): then the curve mapd reports now is taken as here, as before. While the slower point is still well ahead, the
+  faster value is a curve that disappeared or came from a transient mapd way switch, not one the car passed: if it is
+  the curve this point tracked before a slower value displaced it, that curve's counted-down distance and bound come
+  back (prior slot); otherwise the faster curve is seeded from mapd's trigger rule, never slammed to 0 m."""
 
   def __init__(self):
     self.reset()
@@ -349,6 +356,7 @@ class MapCurvePoint:
     self.bound = 0.0       # m, farthest the curve can still be by mapd's own (uncapped) trigger rule, counted down
     self.hold = None       # [cap m/s, distance m]: a nearer point kept when a hard acceleration latch replaced it
     self.latched = False   # seeded from a hard acceleration latch (see dormant)
+    self.prior = []        # displaced points, oldest first: [speed, distance m, bound m, cap m/s, latched], counted down
 
   def _seed(self, v_map_raw: float, v_ego: float, a_ego: float) -> float:
     return max(map_trigger_distance(v_ego, a_ego, v_map_raw) - max(float(v_ego), 0.0) * MAP_SEED_MARGIN_S, 0.0)
@@ -358,6 +366,20 @@ class MapCurvePoint:
       self.hold[1] -= driven
       if self.hold[1] <= 0.0:
         self.hold = None
+    if self.prior:
+      for q in self.prior:
+        q[1] = max(q[1] - driven, 0.0)
+        q[2] = max(q[2] - driven, q[1])
+      # a displaced curve counted down to the car is behind it: nothing to restore
+      self.prior = [q for q in self.prior if q[1] > MIN_DISTANCE]
+
+  def _displace(self, counted: float, driven: float) -> None:
+    # A slower value is about to replace the active point: keep the active point (counted down) in the prior slot, so it
+    # can come back if mapd reports its speed again. A slower value replacing an earlier displaced one keeps the earlier.
+    if self.speed <= 0.0:
+      return
+    self.prior.append([self.speed, counted, max(self.bound - driven, counted), self.cap, self.latched])
+    del self.prior[:-PRIOR_MAX]
 
   def _drop(self) -> None:
     hold = self.hold
@@ -389,6 +411,7 @@ class MapCurvePoint:
     self.gap = 0.0
     if self.speed <= 0.0 or v_map_raw < self.speed - MAP_SPEED_STEP:
       counted = max(self.distance - v * dt, 0.0)
+      self._displace(counted, v * dt)
       if latched:
         # A hard acceleration latch: mapd reports this curve from as far as latch_bound, so braking for it starts from
         # there, not from the capped normal seed. A nearer point that was still ahead is kept until the car reaches it.
@@ -416,10 +439,35 @@ class MapCurvePoint:
       # Faster: the slower curve (or its tightest part) is behind the car and mapd now reports a curve it triggered
       # earlier, while the slower one hid it. How far it is is unknown (at most its trigger distance), so take it as here,
       # unless it is a hard acceleration latch (then it is somewhere within latch_bound, as above).
-      self.speed = v_map_raw
-      self.distance = max(latch_bound - v * MAP_SEED_MARGIN_S, 0.0) if latched else 0.0
-      self.latched = latched
-      self.bound = max(latch_bound if latched else mapd_latch_distance(v, a_ego, v_map_raw), self.distance)
+      # Only once the slower point has been counted down to the car (MIN_DISTANCE or less): while it is still well ahead
+      # the car has not passed it, the slower value disappeared or came from a transient mapd way switch.
+      counted = max(self.distance - v * dt, 0.0)
+      prior, prior_index = None, -1
+      for i in range(len(self.prior) - 1, -1, -1):
+        if abs(v_map_raw - self.prior[i][0]) <= MAP_SPEED_STEP:
+          prior, prior_index = self.prior[i], i
+          break
+      if prior is not None and prior[1] > MIN_DISTANCE:
+        # Back to the curve a slower value displaced: its own counted-down distance and bound, not 0 m and not a new seed.
+        self.speed = v_map_raw
+        self.distance = prior[1]
+        self.bound = max(prior[2], prior[1])
+        self.latched = bool(prior[4])
+        if prior[3] > 0.0 and not (_finite(cap, 0.0) > 0.0):
+          self.cap = prior[3]
+        del self.prior[prior_index:]   # newer displaced values were the transient ones
+      elif counted <= MIN_DISTANCE or latched:
+        self.speed = v_map_raw
+        self.distance = max(latch_bound - v * MAP_SEED_MARGIN_S, 0.0) if latched else 0.0
+        self.latched = latched
+        self.bound = max(latch_bound if latched else mapd_latch_distance(v, a_ego, v_map_raw), self.distance)
+        self.prior = []
+      else:
+        # Still ahead: a different, faster curve, at most its trigger distance away (seeded as a new curve).
+        self.speed = v_map_raw
+        self.distance = self._seed(v_map_raw, v, a_ego)
+        self.latched = False
+        self.bound = max(mapd_latch_distance(v, a_ego, v_map_raw), self.distance)
     else:
       self.distance = max(self.distance - v * dt, 0.0)
       self.bound = max(self.bound - v * dt, self.distance)

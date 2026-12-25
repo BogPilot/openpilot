@@ -355,13 +355,25 @@ def test_module_reads_no_deceleration_profile():
 # --- map look-ahead: distance seed and map point ordering ---
 
 def test_map_point_faster_value_is_taken_as_here():
-  """A faster mapd value means the slower curve is behind; the curve mapd now reports was triggered while hidden, so its
-  distance is unknown: it is taken as here (never a phantom point far ahead, never a late seed)."""
+  """Once the slower point has been counted down to the car (MIN_DISTANCE or less), a faster mapd value means the slower
+  curve is behind; the curve mapd now reports was triggered while hidden, so its distance is unknown: it is taken as here
+  (never a phantom point far ahead, never a late seed)."""
   m = MapCurvePoint()
   m.update(12.0, 25.0, 0.0, DT)
+  m.distance = MIN_DISTANCE
   assert m.update(15.0, 12.0, 0.0, DT) == 0.0 and m.speed == 15.0
   assert m.update(15.0, 12.0, 0.0, DT) == 0.0
   assert m.update(11.0, 12.0, 0.0, DT) == pytest.approx(map_trigger_distance(12.0, 0.0, 11.0) - 12.0 * C.MAP_SEED_MARGIN_S)  # fresh trigger
+
+
+def test_map_point_faster_value_while_still_ahead_is_not_slammed_to_zero():
+  """A faster value while the slower point is still well ahead is not a curve the car passed: a different faster curve is
+  seeded from mapd's trigger rule instead of being taken as here."""
+  m = MapCurvePoint()
+  m.update(12.0, 25.0, 0.0, DT)
+  assert m.distance > 100.0
+  d = m.update(15.0, 25.0, 0.0, DT)
+  assert m.speed == 15.0 and d == pytest.approx(_seed(15.0, 25.0)) and d > MIN_DISTANCE
 
 
 # --- a lower value for a bend the point already tracks (mapd measures it tighter as it comes into range) ---
@@ -553,7 +565,8 @@ def test_map_gap_different_value_is_a_different_curve():
   m.update(0.0, 14.0, 0.0, DT)
   assert m.update(8.0, 14.0, 0.0, DT) == pytest.approx(_seed(8.0, 14.0))    # slower: new trigger
   m.update(0.0, 14.0, 0.0, DT)
-  assert m.update(12.0, 14.0, 0.0, DT) == 0.0                               # faster: taken as here (unchanged rule)
+  m.distance = MIN_DISTANCE
+  assert m.update(12.0, 14.0, 0.0, DT) == 0.0                               # faster, slower point reached: taken as here
 
 
 def test_map_gap_not_active_drops_the_point():
@@ -582,3 +595,96 @@ def test_map_gap_closed_loop_lands_on_the_curve_speed():
   v_at = next(v for s, v, *_ in rows if s >= x_curve - 5.0)
   assert v_at <= v_map * C.curve_target_speed_scale() + 0.45   # lifted map speed (about 11.0, was 10.0)
   assert min(r[2] for r in rows) >= A_MIN - 1e-9
+
+
+# --- snap-back after a transient slower map value while the curve is still far ahead ---
+
+MPH = 0.44704
+
+
+def _approach(m, v_map, v, seconds):
+  for _ in range(int(round(seconds / DT))):
+    m.update(v_map, v, 0.0, DT)
+
+
+def test_snap_back_from_transient_slower_value_restores_counted_down_distance():
+  """The map hop: 22.3 mph curve tracked far ahead, a transient 16.2 mph value for about 1.1 s, then 22.3 mph again while
+  the curve is still about 100 m ahead. The 22.3 mph point comes back with its counted-down distance, not 0 m."""
+  m = MapCurvePoint()
+  v = 12.5
+  m.update(22.3 * MPH, v, 0.0, DT)
+  _approach(m, 22.3 * MPH, v, 1.0)
+  before = m.distance
+  assert before > 90.0
+  m.update(16.2 * MPH, v, 0.0, DT)
+  assert m.speed == pytest.approx(16.2 * MPH)
+  _approach(m, 16.2 * MPH, v, 1.1)
+  d = m.update(22.3 * MPH, v, 0.0, DT)
+  expected = before - v * DT * (1 + int(round(1.1 / DT)) + 1)
+  assert m.speed == pytest.approx(22.3 * MPH)
+  assert d == pytest.approx(expected, abs=1e-6) and d > 80.0
+  assert m.update(22.3 * MPH, v, 0.0, DT) == pytest.approx(d - v * DT)   # keeps counting down from there
+
+
+def test_snap_back_planner_does_not_dive():
+  """Same sequence through the planner: the snap-back must not turn the request into full curve braking."""
+  def run(snap_fix):
+    p = CurveSpeedPlanner()
+    v = 12.5
+    out = []
+    seq = [(22.3 * MPH, 40), (16.2 * MPH, 22), (22.3 * MPH, 30)]
+    for raw, n in seq:
+      for _ in range(n):
+        if not snap_fix:
+          p.map_point.prior = []
+        out.append(p.update(v, DT, LAT, 0.35, vision=None, map_speed=raw * 0.96, map_speed_raw=raw))
+    return p, out
+  p, out = run(True)
+  assert p.map_point.distance > 60.0
+  assert min(out[-30:]) > A_MIN + 0.5            # gentle approach braking only, no -1.2 dive
+
+
+def test_repeated_transient_slower_values_restore_each_time():
+  m = MapCurvePoint()
+  v = 12.5
+  m.update(22.3 * MPH, v, 0.0, DT)
+  for _ in range(3):
+    ref = m.distance
+    m.update(16.2 * MPH, v, 0.0, DT)
+    _approach(m, 16.2 * MPH, v, 0.5)
+    d = m.update(22.3 * MPH, v, 0.0, DT)
+    assert d == pytest.approx(ref - v * DT * (2 + int(round(0.5 / DT))), abs=1e-6)
+    _approach(m, 22.3 * MPH, v, 0.5)
+
+
+def test_faster_different_curve_after_close_apex_still_taken_as_here():
+  """Curve after curve: the tight curve has been reached (counted down to the car), then mapd reports the wider next
+  curve. Unchanged: taken as here."""
+  m = MapCurvePoint()
+  v = 10.0
+  m.update(14.0, v, 0.0, DT)
+  m.update(9.0, v, 0.0, DT)            # tighter curve, seeded
+  m.distance = 3.0
+  assert m.update(13.0, v, 0.0, DT) == 0.0 and m.speed == 13.0
+
+
+def test_curve_clearing_releases_without_exit_hold():
+  p = CurveSpeedPlanner()
+  v = 12.5
+  for _ in range(60):
+    p.update(v, DT, LAT, 0.35, vision=None, map_speed=9.0, map_speed_raw=9.0)
+  assert p.a_curve < -0.2
+  for _ in range(int(C.MAP_GAP_S / DT) + 2):
+    p.update(v, DT, LAT, 0.35, vision=None, map_speed=0.0, map_speed_raw=0.0)
+  assert p.map_distance is None
+  a = p.a_curve
+  for _ in range(int(math.ceil(abs(A_MIN) / RELEASE_JERK / DT)) + 2):
+    a = p.update(v, DT, LAT, 0.35, vision=None, map_speed=0.0, map_speed_raw=0.0)
+  assert a == 0.0 and p.cruise_ceiling == math.inf
+
+
+def test_latched_faster_value_keeps_latch_distance():
+  m = MapCurvePoint()
+  m.update(12.0, 25.0, 0.0, DT)
+  d = m.update(15.0, 25.0, 0.0, DT, latch_bound=300.0)
+  assert d == pytest.approx(300.0 - 25.0 * C.MAP_SEED_MARGIN_S) and m.latched

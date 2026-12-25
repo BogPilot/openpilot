@@ -216,7 +216,7 @@ def test_cereal_mapd_v2_round_trip():
   b = m.to_bytes()
   with log.Event.from_bytes(b) as e:
     assert e.which() == "mapdOut"
-    assert M.parse(e.mapdOut) == M.MapdV2Data(True, 20.0, 0.0, 0.0, 12.0, "Main")
+    assert M.parse(e.mapdOut) == M.MapdV2Data(True, 20.0, 0.0, 0.0, 12.0, "Main", 0, "current", 0.0)
   assert custom.MapdOut.schema.node.id == 0xa4f1eb3323f5f582
   assert custom.MapdIn.schema.node.id == 0xc86a3d38d13eb3ef
   assert custom.MapdExtendedOut.schema.node.id == 0xa30662f84033036c

@@ -61,6 +61,8 @@ except ImportError:  # opendbc without the Pre-AP port
 AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
+WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
+WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
 MAP_TOGGLE = "CSCMapCurvature"
 # Disable in Experimental Mode (Gas / Brake, default OFF): a BogPilot file toggle under /data/params_bogpilot, not a
 # Params key, so the committed params library needs no rebuild. ON: Curve Speed Control is skipped while the resolved
@@ -101,6 +103,96 @@ def model_path(model):
   return list(ModelConstants.T_IDXS[:n]), x, v, yaw, yaw_t
 
 
+class MapWayHopGuard:
+  """Keeps a transient mapd way hop from feeding a wrong, slower map curve speed to the curve planner.
+
+  At a junction mapd can briefly match an intersecting way (waySelectionType possible / extended / predicted) and report
+  that way's curve speed, then snap back. Such a slower value, taken as a new curve and then "passed" on the snap-back,
+  made the planner brake hard far before the real curve.
+
+  The guard remembers the last way mapd confirmed (waySelectionType == current) and the curve speed accepted on it.
+  While mapd is on a different way that it has not confirmed, a curve speed that drops sharply below the accepted one
+  (below WAY_HOP_DROP_RATIO of it, and above 0) is held back and the accepted speed is used instead. The new value is
+  accepted as soon as mapd confirms a way (current), when mapd is back on the confirmed way with a speed that is not
+  such a drop, or when the unconfirmed way has lasted WAY_HOP_CONFIRM_S (a real turn mapd never marks current is not
+  held longer than that). A drop to 0 (no curve) is never held, so a curve that clears still releases. With no confirmed
+  way yet (startup, or mapdOut without way fields) nothing is held. Values that are not sharp drops pass unchanged."""
+
+  def __init__(self):
+    self.reset()
+
+  def reset(self) -> None:
+    self.confirmed_way = None    # last wayId with waySelectionType == current
+    self.accepted = 0.0          # curve speed accepted on it (m/s)
+    self.hopping = False         # on a different, unconfirmed way
+    self.hop_s = 0.0             # s since that hop began
+    self.held = 0.0              # accepted speed when the hop began (m/s)
+    self.out = 0.0               # last output (m/s)
+
+  def _sharp_drop(self, speed: float) -> bool:
+    return speed > 0.0 and self.held > 0.0 and speed < WAY_HOP_DROP_RATIO * self.held
+
+  def update(self, speed: float, way_id, selection, dt: float) -> float:
+    try:
+      speed = float(speed)
+    except (TypeError, ValueError):
+      speed = 0.0
+    speed = speed if math.isfinite(speed) and speed > 0.0 else 0.0
+    selection = str(selection or "")
+    try:
+      way_id = int(way_id)
+    except (TypeError, ValueError):
+      way_id = 0
+    dt = dt if isinstance(dt, (int, float)) and math.isfinite(dt) and dt > 0.0 else 0.0
+    if selection == "" or way_id == 0:
+      # No way information: pass through and forget the hop (never hold on unknown data).
+      self.hopping = False
+      self.out = speed
+      return speed
+    if selection == "current":
+      self.confirmed_way = way_id
+      self.accepted = speed
+      self.hopping = False
+      self.hop_s = 0.0
+      self.out = speed
+      return speed
+    if self.confirmed_way is None:
+      self.accepted = speed
+      self.out = speed
+      return speed
+    if way_id == self.confirmed_way:
+      # Back on the confirmed way (still possible / extended): a sharp drop left over from the hop stays held until
+      # mapd confirms the way again or the hop times out; anything else is accepted.
+      if self.hopping and self._sharp_drop(speed):
+        self.hop_s += dt
+        if self.hop_s < WAY_HOP_CONFIRM_S:
+          self.out = self.held
+          return self.held
+      self.hopping = False
+      self.hop_s = 0.0
+      self.accepted = speed
+      self.out = speed
+      return speed
+    if not self.hopping:
+      self.hopping = True
+      self.hop_s = 0.0
+      self.held = self.accepted
+    else:
+      self.hop_s += dt
+    if self.hop_s >= WAY_HOP_CONFIRM_S:
+      # Sustained on the new way without confirmation: adopt it so a real turn is not held on stale data.
+      self.hopping = False
+      self.confirmed_way = way_id
+      self.accepted = speed
+      self.out = speed
+      return speed
+    if self._sharp_drop(speed):
+      self.out = self.held
+      return self.held
+    self.out = speed
+    return speed
+
+
 class Ap1CurveSpeed:
   def __init__(self, CP, dt: float = DT_MDL, store=None, pedal_ok: bool | None = None):
     self.available = csc_supported(CP, pedal_ok)
@@ -134,6 +226,9 @@ class Ap1CurveSpeed:
     self.map_cap = 0.0            # Map Curve Speed point speed used this tick (m/s), 0 = none
     self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed, read at start (the end-of-blend lift)
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
+    self._way_guard = MapWayHopGuard()   # holds a sharp map curve speed drop while mapd is on an unconfirmed other way
+    self._way_guard_step = True   # the guard advances once per update() (mapd is read twice per tick)
+    self._way_guard_out = 0.0
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
     self._exp_disable = False     # Disable in Experimental Mode, re-read at most every TOGGLE_CACHE_S
     self._exp_disable_next = -1.0
@@ -156,9 +251,20 @@ class Ap1CurveSpeed:
         from openpilot.system.bogpilot.osm.mapd_v2 import SharedTick
         self._map_tick = SharedTick()
       d = self._map_tick.get()
-      return float(d.curve_speed) if d.fresh else 0.0
+      raw = float(d.curve_speed) if d.fresh else 0.0
     except Exception:
       return 0.0
+    try:
+      if self._way_guard_step:
+        self._way_guard_step = False
+        if d.fresh:
+          self._way_guard_out = self._way_guard.update(raw, getattr(d, "way_id", 0), getattr(d, "way_selection", ""),
+                                                       self._dt_s)
+        else:
+          self._way_guard_out = raw   # stale mapdOut: no curve, and the guard keeps its way state
+      return self._way_guard_out if d.fresh else raw
+    except Exception:
+      return raw
 
   def _map_point(self, allowed: bool, lat: float) -> tuple[float, float]:
     """(rescaled and raised map curve speed, mapd's own value); (0, 0) = none. Any problem = none."""
@@ -318,6 +424,7 @@ class Ap1CurveSpeed:
     self._flush_on_park(sm)
     dt_s = self.clock.step(sm)
     self._dt_s = self.dt if dt_s is None else dt_s
+    self._way_guard_step = True
     self.enabled_toggle = self._toggle_on()
     self._observe_map(sm, v_ego)
     if experimental and self.enabled_toggle and self._exp_disable_on():

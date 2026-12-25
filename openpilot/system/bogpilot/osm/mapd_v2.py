@@ -116,6 +116,9 @@ class MapdV2Data:
   next_distance: float = 0.0      # m
   curve_speed: float = 0.0        # m/s, mapd mapCurveSpeed at MAP_CURVE_LAT_A, 0 = no curve ahead
   road_name: str = ""
+  way_id: int = 0                 # mapd's matched OSM way (0 = none); only compared, never logged
+  way_selection: str = ""         # mapd waySelectionType: current, predicted, possible, extended, fail ("" = unknown)
+  way_center_distance: float = 0.0  # m, mapd distanceFromWayCenter
 
 
 NO_V2 = MapdV2Data()
@@ -130,7 +133,14 @@ def parse(msg) -> MapdV2Data:
     nsl = _finite_in(msg.nextSpeedLimit, MIN_LIMIT_MS, MAX_LIMIT_MS)
     nd = _finite_in(msg.nextSpeedLimitDistance, 0.0, 1.0e5) if nsl else 0.0
     cv = _finite_in(msg.mapCurveSpeed, MIN_CURVE_MS, MAX_CURVE_MS)
-    return MapdV2Data(True, sl, nsl, nd, cv, str(msg.roadName or "")[:64])
+    try:
+      way_id = int(msg.wayId)
+      way_selection = str(msg.waySelectionType or "")
+      way_center = float(msg.distanceFromWayCenter)
+      way_center = way_center if math.isfinite(way_center) else 0.0
+    except Exception:
+      way_id, way_selection, way_center = 0, "", 0.0   # older mapdOut without the way fields: no way tracking
+    return MapdV2Data(True, sl, nsl, nd, cv, str(msg.roadName or "")[:64], way_id, way_selection, way_center)
   except Exception:
     return NO_V2
 
