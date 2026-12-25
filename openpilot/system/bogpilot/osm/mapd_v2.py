@@ -23,6 +23,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from openpilot.system.bogpilot.gps_fix import GPS_STALE_S
+
 ENGINE_PARAM = "MapdV2"
 CURVE_PARAM = "CSCMapCurvature"
 SETTINGS_PARAM = "MapdSettings"                 # mapd v2 reads/writes /data/params/d/MapdSettings itself
@@ -36,7 +38,8 @@ MAP_CURVE_LAT_A = 2.0                           # m/s^2, written to every person
 MAP_CURVE_TIME_OFFSET = 10.0
 FRESH_S = 0.5                                   # mapdOut is published at 20 Hz
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
-GPS_FRESH_S = 3.0                               # matches gps_feed.STALE_S and consumer.read_gps_position
+CAR_STATE_SERVICE = "bogpilotCarState"          # legacy Model S / X car GPS fix health (carGpsOk)
+GPS_FRESH_S = GPS_STALE_S                       # matches gps_feed.STALE_S and no_gps_indicator.STALE_S
 MIN_LIMIT_MS, MAX_LIMIT_MS = 1.0, 45.0          # same bounds as the v1 reader (map_data.py)
 MIN_CURVE_MS, MAX_CURVE_MS = 4.0, 45.0          # mapd reports 0 for "no curve ahead"; below 4 m/s is not a road curve speed
 
@@ -153,6 +156,7 @@ class MapdOutReader:
     self._failed = False
     self._mono = mono
     self._gps_ok_t = None
+    self._car_gps_ok_t = None
     self._last_t = None
     self._last = NO_V2
     self.data = NO_V2
@@ -164,7 +168,7 @@ class MapdOutReader:
           self._sm = self._factory()
         else:
           from openpilot.cereal import messaging
-          self._sm = messaging.SubMaster(["mapdOut", *GPS_SERVICES])
+          self._sm = messaging.SubMaster(["mapdOut", *GPS_SERVICES, CAR_STATE_SERVICE])
       except Exception:
         self._failed = True
     return self._sm
@@ -190,7 +194,15 @@ class MapdOutReader:
       elif any_gps_bad:
         self._gps_ok_t = None
 
-      gps_fresh = self._gps_ok_t is not None and 0.0 <= now - self._gps_ok_t <= GPS_FRESH_S
+      if sm.updated.get(CAR_STATE_SERVICE):
+        if sm.valid.get(CAR_STATE_SERVICE) and bool(sm[CAR_STATE_SERVICE].carGpsOk):
+          self._car_gps_ok_t = now
+        else:
+          self._car_gps_ok_t = None
+
+      comma_fresh = self._gps_ok_t is not None and 0.0 <= now - self._gps_ok_t <= GPS_FRESH_S
+      car_fresh = self._car_gps_ok_t is not None and 0.0 <= now - self._car_gps_ok_t <= GPS_FRESH_S
+      gps_fresh = comma_fresh or car_fresh
       if not gps_fresh:
         self._last, self._last_t = NO_V2, None
       elif sm.updated["mapdOut"]:
@@ -200,6 +212,7 @@ class MapdOutReader:
           self._last, self._last_t = NO_V2, None
     except Exception:
       self._gps_ok_t = None
+      self._car_gps_ok_t = None
       self._last, self._last_t = NO_V2, None
     self.data = self._last if (self._last_t is not None and 0.0 <= now - self._last_t <= FRESH_S) else NO_V2
     return self.data

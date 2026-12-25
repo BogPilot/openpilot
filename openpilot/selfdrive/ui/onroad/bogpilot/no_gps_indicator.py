@@ -18,11 +18,11 @@ Pure logic (no pyray): the painters are redesign.paint_no_gps_indicator and c4_p
 """
 from __future__ import annotations
 
-from openpilot.system.bogpilot.gps_fix import MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
+from openpilot.system.bogpilot.gps_fix import GPS_STALE_S, MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
 
 SHOW_AFTER_S = 5.0     # no usable fix for this long before the icon shows (0.9.7 NOGPS_DEBOUNCE_MS)
 HIDE_AFTER_S = 2.0     # a usable fix held this long before it hides, so a fix that comes and goes does not flicker
-STALE_S = 2.0          # no GPS message for this long counts as no fix (selfdrived's gps_ok uses the same 2 s)
+STALE_S = GPS_STALE_S  # matches mapd_v2.GPS_FRESH_S and gps_feed.STALE_S so icon tracks what mapd v2 sees
 BLINK_S = 1.0          # red slash 1 s on / 1 s off
 
 

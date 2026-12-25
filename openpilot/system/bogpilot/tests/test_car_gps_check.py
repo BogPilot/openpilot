@@ -204,8 +204,10 @@ def test_only_the_map_position_reads_the_car_gps():
       readers.add(p.relative_to(ROOT).as_posix())
   assert readers == {
     "openpilot/system/bogpilot/car_gps_check.py", "openpilot/system/bogpilot/car_gps_blend.py",
+    "openpilot/system/bogpilot/gps_blend_msg.py",
     "openpilot/system/bogpilot/osm/gps_feed.py", "openpilot/system/bogpilot/osm/supervisor.py",
     "openpilot/system/bogpilot/osm/consumer.py",
+    "openpilot/system/ubloxd/ubloxd.py", "openpilot/system/qcomgpsd/qcomgpsd.py",      # blended GPS for mapd v2
     "openpilot/selfdrive/car/card.py", "openpilot/selfdrive/car/bogpilot_card.py",      # the sender
     "openpilot/cereal/services.py",
   }, readers

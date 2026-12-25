@@ -217,7 +217,10 @@ def main() -> NoReturn:
   gpio_init(GPIO.GNSS_PWR_EN, True)
   gpio_set(GPIO.GNSS_PWR_EN, True)
 
+  from openpilot.system.bogpilot.gps_blend_msg import GpsBlendMsg
   pm = messaging.PubMaster(['qcomGnss', 'gpsLocation'])
+  car_gps_sm = messaging.SubMaster(['bogpilotCarGps'])
+  blender = GpsBlendMsg()
 
   while 1:
     opcode, payload = diag.recv()
@@ -312,6 +315,13 @@ def main() -> NoReturn:
       gps.speedAccuracy = math.sqrt(sum([x**2 for x in vNEDsigma]))
       # quectel gps verticalAccuracy is clipped to 500, set invalid if so
       gps.hasFix = gps.verticalAccuracy != 500
+      try:
+        car_gps_sm.update(0)
+        if car_gps_sm.updated['bogpilotCarGps'] and car_gps_sm.valid['bogpilotCarGps']:
+          blender.feed_car(car_gps_sm['bogpilotCarGps'])
+        blender.apply(gps, msg.logMonoTime * 1e-9)
+      except Exception:
+        pass
       pm.send('gpsLocation', msg)
 
     elif log_type == LOG_GNSS_OEMDRE_SVPOLY_REPORT:

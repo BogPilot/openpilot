@@ -222,3 +222,47 @@ def test_cereal_mapd_v2_round_trip():
   assert custom.MapdExtendedOut.schema.node.id == 0xa30662f84033036c
   fields = log.Event.schema.fields
   assert fields["mapdOut"].proto.ordinal.explicit == 145 and fields["mapdIn"].proto.ordinal.explicit == 144
+
+
+def test_reader_accepts_car_gps_ok_when_comma_has_no_fix():
+  class CarSM(FakeSM):
+    def __init__(self):
+      super().__init__(with_gps=False)
+      self.car_ok, self.car_valid, self.car_new = True, True, False
+      self.updated[M.CAR_STATE_SERVICE] = False
+      self.valid[M.CAR_STATE_SERVICE] = True
+
+    def update(self, _t):
+      super().update(_t)
+      self.updated[M.CAR_STATE_SERVICE], self.valid[M.CAR_STATE_SERVICE] = self.car_new, self.car_valid
+      self.car_new = False
+
+    def __getitem__(self, k):
+      if k == M.CAR_STATE_SERVICE:
+        return SimpleNamespace(carGpsOk=self.car_ok)
+      return super().__getitem__(k)
+
+  sm, t = CarSM(), [0.0]
+  r = M.MapdOutReader(sm_factory=lambda: sm, mono=lambda: t[0])
+  # Comma u-blox has hasFix=False, but Tesla bus carGpsOk=True -> mapdOut accepted.
+  sm.gps_msg = gps(hasFix=False, horizontalAccuracy=68.4, source="ublox")
+  sm.gps_new = True
+  sm.car_ok, sm.car_new, sm.new = True, True, True
+  d = r.update()
+  assert d.fresh and d.speed_limit == 20.0 and d.curve_speed == 12.0
+  # Dropping carGpsOk while comma still has no fix immediately drops mapdOut.
+  t[0] += 0.1
+  sm.car_ok, sm.car_new, sm.new = False, True, True
+  assert r.update() == M.NO_V2
+  # Re-acquire carGpsOk, then go silent past GPS_FRESH_S -> expires cleanly.
+  t[0] += 0.1
+  sm.car_ok, sm.car_new, sm.new = True, True, True
+  assert r.update().fresh
+  t[0] += M.GPS_FRESH_S + 0.05
+  sm.new = True
+  assert r.update() == M.NO_V2
+
+
+def test_no_gps_indicator_staleness_matches_mapd_v2():
+  from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NG
+  assert NG.STALE_S == M.GPS_FRESH_S

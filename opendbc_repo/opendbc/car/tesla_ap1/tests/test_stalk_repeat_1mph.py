@@ -232,10 +232,10 @@ def drive_moving(h, seq, base_mph=50, v=V_MOVING):
 
 
 @pytest.mark.parametrize("seq,want", [
-  ([(LIGHT_UP, 0.30), (0, 1.0)], [51]), ([(LIGHT_DOWN, 0.30), (0, 1.0)], [44]),
-  ([(LIGHT_UP, 1.20), (0, 0.5)], [51]), ([(LIGHT_DOWN, 1.20), (0, 0.5)], [44]),
-  ([(DEEP_UP, 1.5), (0, 0.5)], [55]), ([(DEEP_DOWN, 0.2), (0, 0.5)], [40]),
-  ([(LIGHT_UP, 0.3), (DEEP_UP, 1.5), (0, 0.3)], [51, 55]), ([(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)], [44, 40]),
+  ([(LIGHT_UP, 0.30), (0, 1.0)], [51]), ([(LIGHT_DOWN, 0.30), (0, 1.0)], [45]),
+  ([(LIGHT_UP, 1.20), (0, 0.5)], [51]), ([(LIGHT_DOWN, 1.20), (0, 0.5)], [45]),
+  ([(DEEP_UP, 1.5), (0, 0.5)], [55]), ([(DEEP_DOWN, 0.2), (0, 0.5)], [45]),
+  ([(LIGHT_UP, 0.3), (DEEP_UP, 1.5), (0, 0.3)], [51, 55]), ([(LIGHT_DOWN, 0.8), (DEEP_DOWN, 1.0), (0, 0.3)], [45]),
 ], ids=["light_up", "light_dn", "light_up_held", "light_dn_held", "deep_up_held", "deep_dn", "light_then_deep_up",
         "light_held_then_deep_dn"])
 def test_ap1_moving_first_tap_is_travel_speed_plus_or_minus_the_tap_depth(seq, want):

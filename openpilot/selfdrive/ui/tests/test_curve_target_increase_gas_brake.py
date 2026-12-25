@@ -89,8 +89,8 @@ def test_default_range_step_and_storage_unchanged(store):
   set_curve(store, True, True)
   page = page_for(store)
   r = row(page, TITLE)
-  assert r.kind == rm.STEPPER and r.value() == "10 %" and menu.read_value(GB.INCREASE_KEY) == 10.0
-  assert r.plus() and menu.read_value(GB.INCREASE_KEY) == 11.0 and row(page, TITLE).value() == "11 %"
+  assert r.kind == rm.STEPPER and r.value() == "0 %" and menu.read_value(GB.INCREASE_KEY) == 0.0
+  assert r.plus() and menu.read_value(GB.INCREASE_KEY) == 1.0 and row(page, TITLE).value() == "1 %"
   for _ in range(30):
     row(page, TITLE).plus()
   assert menu.read_value(GB.INCREASE_KEY) == 15.0
@@ -98,7 +98,7 @@ def test_default_range_step_and_storage_unchanged(store):
     row(page, TITLE).minus()
   assert menu.read_value(GB.INCREASE_KEY) == 0.0
   trow = tt.BY_KEY[GB.INCREASE_KEY]
-  assert (trow.shipped, trow.lo, trow.hi, trow.step) == (10.0, 0.0, 15.0, 1.0)
+  assert (trow.shipped, trow.lo, trow.hi, trow.step) == (0.0, 0.0, 15.0, 1.0)
 
 
 def test_disabled_unless_csc_and_map_curve_are_on(store):
@@ -151,7 +151,7 @@ def test_locked_while_driving_like_the_curve_rows(store):
   assert not row(page, GB.CSC_TITLE).toggle_enabled()
   assert not row(page, TITLE).enabled()
   row(page, TITLE).plus()
-  assert menu.read_value(GB.INCREASE_KEY) == 10.0
+  assert menu.read_value(GB.INCREASE_KEY) == 0.0
 
 
 def test_comma4_card_for_the_increase_row(store):

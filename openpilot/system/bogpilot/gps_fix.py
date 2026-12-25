@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 
 MAX_HORIZONTAL_ACCURACY_M = 30.0
+GPS_STALE_S = 3.0            # shared freshness window for gps_feed, mapd v2 MapdOutReader, and no-GPS icon
 QCOM_SOURCE = "qcomdiag"     # GpsLocationData.SensorSource of qcomgpsd's gpsLocation
 
 

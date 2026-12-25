@@ -39,7 +39,7 @@ def test_light_up_held_into_deep_becomes_target_plus_5(model):
 
 
 @pytest.mark.parametrize("model", list(CPS))
-@pytest.mark.parametrize("spd,want", [(32, 31), (8, 30)], ids=["shallow_dn", "deep_dn"])
+@pytest.mark.parametrize("spd,want", [(32, 32), (8, 32)], ids=["shallow_dn", "deep_dn"])
 def test_down_tap_behind_a_32_lead_still_latches_the_travel_speed(model, spd, want):
   ctl, sm = slc_40(model)
   assert tap(ctl, sm, 40 * MPH, 32 * MPH, "dn", spd, limit=35 * MPH) == pytest.approx(want * MPH, abs=1e-3)
@@ -48,9 +48,9 @@ def test_down_tap_behind_a_32_lead_still_latches_the_travel_speed(model, spd, wa
 
 
 @pytest.mark.parametrize("model", list(CPS))
-def test_down_tap_at_32_point_4_deep_is_previous_5(model):
+def test_down_tap_at_32_point_4_deep_locks_exact_travel_speed(model):
   ctl, sm = slc_40(model)
-  assert tap(ctl, sm, 40 * MPH, 32.4 * MPH, "dn", 8, limit=35 * MPH) == pytest.approx(30 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 40 * MPH, 32.4 * MPH, "dn", 8, limit=35 * MPH) == pytest.approx(32 * MPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("model", list(CPS))
@@ -82,7 +82,7 @@ def test_preap_up_tap_behind_a_32_lead_steps_from_the_40_set(lever, want):
   assert pa.stepped(pa.drive(h, [(pa.LIGHT_UP, 0.1), (0, 0.3)], v_ego=32 * MPH)) == [want + 1]
 
 
-@pytest.mark.parametrize("lever,want", [(pa.LIGHT_DOWN, 31), (pa.DEEP_DOWN, 30)])
+@pytest.mark.parametrize("lever,want", [(pa.LIGHT_DOWN, 32), (pa.DEEP_DOWN, 32)])
 def test_preap_down_tap_behind_a_32_lead_still_latches_the_travel_speed(lever, want):
   assert pa.stepped(pa.drive(pa.make(40), [(lever, 0.1), (0, 0.3)], v_ego=32 * MPH)) == [want]
 

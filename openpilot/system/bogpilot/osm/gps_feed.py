@@ -17,11 +17,11 @@ import math
 
 from openpilot.system.bogpilot import car_gps_blend as cgb
 from openpilot.system.bogpilot import car_gps_check as cgc
-from openpilot.system.bogpilot.gps_fix import MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
+from openpilot.system.bogpilot.gps_fix import GPS_STALE_S, MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
 from openpilot.system.bogpilot.osm.memparams import MemParams
 
 MIN_BEARING_SPEED_MS = 3.0         # GNSS course over ground is noise below this
-STALE_S = 3.0
+STALE_S = GPS_STALE_S
 COMMA_MISSING_S = 2.0              # no usable comma fix for this long (1 Hz): the car position may stand in
 
 
@@ -75,6 +75,9 @@ class PositionSource:
     v = validate_fix(lat, lon, has_fix, h_acc, speed, bearing_deg, source)
     if v is None:
       return self._car(fix_t) if fix_t is not None else None
+    if str(source) == "car":
+      # Already substituted from the car GPS upstream (ubloxd / qcomgpsd): pass through without skewing the lag filter.
+      return self._out(v[0], v[1], v[2], True)
     verdict = self.check.check(fix_t, v[0], v[1]) if (self.check is not None and fix_t is not None) else None
     if self.blend is not None and verdict is not None:
       p = self.blend.comma(fix_t, v[0], v[1], _finite(h_acc), verdict, _finite(speed), v[2])

@@ -16,7 +16,7 @@ and a hardcoded 0.3 s lag) and the second Smooth Curve Braking envelope that ran
    Both use one lateral limit: a_lat = min(learned cornering limit, CurveMaxLatAccel).
    Curve blend and lift (CURVE_BLEND_LIFT, on): vision and map speeds are converted to curvatures (k = a_lat / v^2) and
    combined continuously with distance-weighted mean and Gaussian curvature agreement (no hard threshold at 0.6 or 120 m).
-   Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..15 %, shipped 10 %) is applied once to the combined-curvature
+   Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..15 %, shipped 0 %) is applied once to the combined-curvature
    target speed before the comfort lateral-accel cap (2.65 m/s^2), the +15 % conservative ceiling, and the 5.0 m/s map floor.
    At 0 % the target matches the conservative envelope exactly. Target changes are rate-limited over time with a brief
    single-source dropout hold. With the blend off, the older behavior stays.
@@ -52,7 +52,7 @@ TESLA_CSC_MAX_LAT_ACCEL = _tt.get("CurveMaxLatAccel", 2.0)   # m/s^2, cap on the
 # cap cannot silently undo it. A speed s times higher is s^2 times the lateral accel (+10 % = 1.21x, +20 % = 1.44x).
 # Vision curve points, the braking limits and the jerks are not touched.
 # With the curve blend on (CURVE_BLEND_LIFT) this percentage is instead the one lift at the end of the vision + map blend.
-CURVE_TARGET_SPEED_INCREASE = _tt.get("CurveTargetSpeedIncrease", 10.0)
+CURVE_TARGET_SPEED_INCREASE = _tt.get("CurveTargetSpeedIncrease", 0.0)
 TARGET_SPEED_INCREASE_MAX = 15.0   # %, same top as the Tesla Tuning row
 
 # Curve blend and lift. On: vision and mapd v2 curve speeds are combined continuously in curvature space, then lifted once

@@ -509,15 +509,30 @@ class UbloxMsgParser:
 
 
 def main():
+  from openpilot.system.bogpilot.gps_blend_msg import GpsBlendMsg, fill_car_gps_msg
+
   parser = UbloxMsgParser()
   pm = messaging.PubMaster(['ubloxGnss', 'gpsLocationExternal'])
   sock = messaging.sub_sock('ubloxRaw', timeout=100, conflate=False)
+  car_gps_sm = messaging.SubMaster(['bogpilotCarGps'])
+  blender = GpsBlendMsg()
   params = Params()
   last_position_save = float('-inf')
 
   while True:
     msg = messaging.recv_one(sock)
+    car_pos = None
+    try:
+      car_gps_sm.update(0)
+      if car_gps_sm.updated['bogpilotCarGps'] and car_gps_sm.valid['bogpilotCarGps']:
+        car_pos = blender.feed_car(car_gps_sm['bogpilotCarGps'])
+    except Exception:
+      pass
     if msg is None:
+      if car_pos is not None:
+        dat = messaging.new_message('gpsLocationExternal', valid=True)
+        fill_car_gps_msg(dat.gpsLocationExternal, car_pos)
+        pm.send('gpsLocationExternal', dat)
       continue
 
     data = bytes(msg.ubloxRaw)
@@ -531,6 +546,11 @@ def main():
       if not res:
         continue
       service, dat = res
+      if service == 'gpsLocationExternal':
+        try:
+          blender.apply(dat.gpsLocationExternal, log_time)
+        except Exception:
+          pass
       pm.send(service, dat)
 
       if service == 'gpsLocationExternal' and dat.gpsLocationExternal.hasFix and time.monotonic() - last_position_save > 60:

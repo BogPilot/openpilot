@@ -82,16 +82,19 @@ def test_zero_increase_matches_old_conservative_speed_exactly():
 
 def test_planner_vision_only_lifted_once_and_far_continuation_does_not_undo_it():
   p = CurveSpeedPlanner()
-  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(100.0, 0.02)))
+  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(100.0, 0.02)), target_scale=1.10)
   assert p.v_limit == pytest.approx(10.0 * 1.10, rel=1e-6)
-  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(230.0, 0.02)))   # bend only seen beyond 200 m
+  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, curve_ahead(230.0, 0.02)), target_scale=1.10)   # bend only seen beyond 200 m
   assert p.v_limit == pytest.approx(10.0 * 1.10, rel=1e-6)
 
 
 def test_planner_map_only_lifted_once():
   p = CurveSpeedPlanner()
   p.update(25.0, DT, LAT, 0.35, vision=None, map_speed=12.0, map_speed_raw=12.0)
-  assert p.v_limit == pytest.approx(13.2)
+  assert p.v_limit == pytest.approx(12.0)
+  p2 = CurveSpeedPlanner()
+  p2.update(25.0, DT, LAT, 0.35, vision=None, map_speed=12.0, map_speed_raw=12.0, target_scale=1.10)
+  assert p2.v_limit == pytest.approx(13.2)
 
 
 def test_planner_later_tighter_bend_beyond_horizon_still_limits():
@@ -102,7 +105,7 @@ def test_planner_later_tighter_bend_beyond_horizon_still_limits():
       return 0.005
     return 0.02 if x >= 215.0 else 0.0
   p = CurveSpeedPlanner()
-  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, road))
+  p.update(25.0, DT, LAT, 0.35, vision=vision(25.0, road), target_scale=1.10)
   assert p.v_limit == pytest.approx(10.0 * 1.10, rel=1e-6)
 
 

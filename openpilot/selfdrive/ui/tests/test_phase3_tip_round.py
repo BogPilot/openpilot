@@ -186,4 +186,4 @@ def test_tip_round_does_not_change_pull_or_whole_number_tips():
     out = ctl.update(sm, 10.0, 20.0, DT)
     assert out == pytest.approx(55 * MPH)                           # pull hand-over unchanged
     sm.set(v_ego=20.0, limit=50 * MPH, cruise=True, long_active=True, dn=True, spd=8)
-    assert ctl.update(sm, 10.0, 20.0, DT) == pytest.approx(40 * MPH)   # moving deep down tap: 20 m/s -> 45 mph, previous 5 = 40 either way
+    assert ctl.update(sm, 10.0, 20.0, DT) == pytest.approx(45 * MPH)   # moving deep down tap: 20 m/s -> 45 mph, previous 5 = 40 either way

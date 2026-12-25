@@ -189,23 +189,23 @@ def tap_travel_latch_ms(v_ego_ms: float, is_metric: bool = False) -> float | Non
 
 def first_tap_set_ms(travel_ms: float, direction: int, deep: bool, is_metric: bool = False) -> float:
   """The set the first moving stalk tap gives, from the travel speed in a whole display unit (tap_travel_latch_ms).
-  Light: +1 / -1 display unit. Deep: the next multiple of 5 above (up) or the previous multiple of 5 below (down), as the
-  stock openpilot long press (ceil / floor to 5) and Tesla TACC: 50..54 up -> 55, 50 down -> 45, 52 down -> 50 (km/h
-  multiples in metric). Up is capped at the cruise maximum. Down never goes below FIRST_TAP_MIN_MS and never above the
-  travel speed (a crawl under that floor keeps the travel speed)."""
+  Down (light or deep): locks the exact rounded travel speed (e.g. 23.2 mph -> 23 mph), with no -1 or snap-to-5 drop;
+  subsequent down taps step -1 (light) or snap to the previous multiple of 5 (deep).
+  Up: light +1 display unit, deep the next multiple of 5 above travel (50..54 -> 55; km/h multiples in metric), capped
+  at the cruise maximum."""
   travel = float(travel_ms)
   unit = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
   up = int(direction) >= 0
+  if not up:
+    return min(travel, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
   if deep:
     w = int(math.floor(round(travel / unit, 4) + 0.5))
     m = FIRST_TAP_DEEP_UNITS
-    target = (w // m + 1) * m if up else (w - m if w % m == 0 else (w // m) * m)
+    target = (w // m + 1) * m
     new = float(target) * unit
   else:
-    new = travel + (FIRST_TAP_LIGHT_UNITS if up else -FIRST_TAP_LIGHT_UNITS) * unit
-  if up:
-    return min(new, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
-  return min(travel, max(new, FIRST_TAP_MIN_MS))
+    new = travel + FIRST_TAP_LIGHT_UNITS * unit
+  return min(new, V_CRUISE_MAX_MPH * CV.MPH_TO_MS)
 
 
 def up_tap_from_target_ms(target_ms: float, travel_ms: float | None, deep: bool, is_metric: bool = False) -> float:
@@ -424,7 +424,7 @@ class Ap1RaiseHoldoff:
     self.tip_ms = min(first_tap_set_ms(travel, direction, bool(deep), self.is_metric), self.V_CRUISE_MAX_MS)
     self._tip_base_ms = travel
     self._first_tap_travel_ms = travel
-    self._tip_upgraded = bool(deep)
+    self._tip_upgraded = bool(deep) or int(direction) < 0
     return True
 
 
@@ -636,9 +636,9 @@ class Ap1RaiseHoldoff:
                             self.V_CRUISE_MAX_MS)
           self._tip_upgraded = True
       elif self._tip_press_active and not self._tip_upgraded and self._first_tap_travel_ms > 0.0:
-        # First moving tap still held: a light tap that reaches the deep detent becomes the next / previous 5 once; a held light tap
-        # never repeats.
-        if tip_full:
+        # First moving up tap still held: a light tap that reaches the deep detent becomes the next 5 once; a held light tap
+        # never repeats. (First moving down taps lock exact travel speed and ignore the mid-press deep upgrade.)
+        if tip_full and self.tip_dir > 0:
           self.tip_ms = min(first_tap_set_ms(self._first_tap_travel_ms, self.tip_dir, True, self.is_metric), self.V_CRUISE_MAX_MS)
           self._tip_upgraded = True
       elif self._tip_press_active and not self._tip_upgraded:

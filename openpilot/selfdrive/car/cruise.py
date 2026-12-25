@@ -243,7 +243,7 @@ class VCruiseHelper:
           # A tap with the gas pressed always latches the pressed travel speed (first or later), never a step below it.
           later = prev_kph > 0.0 and abs(float(self.v_cruise_kph) - prev_kph) < 0.05 and not bool(CS.gasPressed)
           if not later:
-            first_ms = latch_ms if bool(CS.gasPressed) else first_tap_set_ms(latch_ms, direction, ev == "press_deep", bool(is_metric))
+            first_ms = latch_ms if (bool(CS.gasPressed) or direction < 0) else first_tap_set_ms(latch_ms, direction, ev == "press_deep", bool(is_metric))
             # Only a real cruise target: a 0 set keeps the travel-speed rule (cur_units steps an up tip from the current speed).
             up_target_units = int(self._tesla_press["base_units"]) if float(self.v_cruise_kph) >= V_CRUISE_MIN else 0
             if direction > 0 and not bool(CS.gasPressed) and up_target_units > 0:
@@ -255,7 +255,7 @@ class VCruiseHelper:
             self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
             self._tesla_tap_latch_kph = float(self.v_cruise_kph)
             self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
-            self._tesla_press["first_travel_ms"] = 0.0 if bool(CS.gasPressed) else float(latch_ms)
+            self._tesla_press["first_travel_ms"] = 0.0 if (bool(CS.gasPressed) or direction < 0) else float(latch_ms)
             continue
           self._tesla_press["latched"] = False
       if (ev == "upgrade" and self._tesla_press.get("latched") and direction > 0
@@ -266,7 +266,7 @@ class VCruiseHelper:
         self.v_cruise_kph = float(np.clip(round(deep_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))
         self._tesla_tap_latch_kph = float(self.v_cruise_kph)
         continue
-      if ev == "upgrade" and self._tesla_press.get("latched") and float(self._tesla_press.get("first_travel_ms", 0.0) or 0.0) > 0.0:
+      if ev == "upgrade" and self._tesla_press.get("latched") and direction > 0 and float(self._tesla_press.get("first_travel_ms", 0.0) or 0.0) > 0.0:
         # A light first tap reached the deep detent while held: the next / previous 5 from the travel speed, once.
         deep_ms = first_tap_set_ms(float(self._tesla_press["first_travel_ms"]), direction, True, bool(is_metric))
         self.v_cruise_kph = float(np.clip(round(deep_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))

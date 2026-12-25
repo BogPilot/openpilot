@@ -185,11 +185,11 @@ class TestAp1Stalk(unittest.TestCase):
     self.engage(ctl, sm, 20.0, 45 * MPH, rwd=True)               # set 50
     self.assertAlmostEqual(run(ctl, sm, 10.0, 20.0, up=True, spd=16), 51 * MPH, places=3)   # first up tap: the set 50 + 1
     run(ctl, sm, 10.0, 20.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 35 * MPH, places=3)    # later deep down, car slowed to 40: previous 5 below 40
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 18.0, dn=True, spd=8), 40 * MPH, places=3)    # later deep down, car slowed to 40: locks travel speed 40
     run(ctl, sm, 10.0, 18.0)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, up=True, spd=4), 40 * MPH, places=3)    # later deep up: 35 -> 40
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, up=True, spd=4), 45 * MPH, places=3)    # later deep up: 40 -> 45
     run(ctl, sm, 10.0, 22.4)
-    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, limit=25 * MPH, n=3), 40 * MPH, places=3)      # tap holds
+    self.assertAlmostEqual(run(ctl, sm, 10.0, 22.4, limit=25 * MPH, n=3), 45 * MPH, places=3)      # tap holds
 
   def test_stopped_tips_plus_minus_one_and_next5(self):
     """Stopped (vEgo 0) with a set: the older +1 / prev 5 / next 5 steps from the set stay."""
@@ -901,7 +901,9 @@ class TestHeldGasPassThrough(unittest.TestCase):
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, rwd=True, cruise=False)
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, cruise=False)
     self.assertAlmostEqual(run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH), 40 * MPH, places=4)
-    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)   # one deep down tap at 25 mph latches 20 (was 4 taps 40-35-30-25-20)
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)   # first deep down tap at 25 mph locks 25
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)   # second deep down tap steps 25 -> 20
     run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
     self.assertAlmostEqual(run(ctl, sm, v_set, 22 * MPH, limit=35 * MPH), 20 * MPH, places=3)
     out = [run(ctl, sm, v_set, 22 * MPH, limit=25 * MPH) for _ in range(int(3.0 / DT))]
@@ -936,7 +938,9 @@ class TestHeldGasPassThrough(unittest.TestCase):
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, rwd=True, cruise=False)
     run(ctl, sm, 0.0, 25 * MPH, limit=35 * MPH, cruise=False)
     run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
-    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)   # one deep down tap at 25 mph latches 20 (was 4 taps 40-35-30-25-20)
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)   # first deep down tap at 25 mph locks 25
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
+    run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH, dn=True, spd=8)   # second deep down tap steps 25 -> 20
     run(ctl, sm, v_set, 25 * MPH, limit=35 * MPH)
     run(ctl, sm, v_set, 22 * MPH, limit=25 * MPH, n=int(3.0 / DT))
     return v_set, 25, 20 * MPH

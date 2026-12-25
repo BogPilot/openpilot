@@ -34,16 +34,16 @@ def step(c, v_ego=25.0, v_cruise=30.0):
 
 def test_tesla_tuning_row():
   r = tt.BY_KEY["CurveTargetSpeedIncrease"]
-  assert (r.shipped, r.lo, r.hi, r.step, r.decimals, r.unit) == (10.0, 0.0, 15.0, 1.0, 0, "%")
+  assert (r.shipped, r.lo, r.hi, r.step, r.decimals, r.unit) == (0.0, 0.0, 15.0, 1.0, 0, "%")
   assert r.group == tt.GROUP_CURVE and set(r.cars) == set(tt.ALL)
   keys = [k.key for k in tt.ROWS]
   assert keys.index("CurveTargetSpeedIncrease") == keys.index("CurveMaxLatAccel") + 1   # right below the lateral cap
   assert r.what.isascii()
 
 
-def test_shipped_constant_is_ten_percent():
-  assert P.CURVE_TARGET_SPEED_INCREASE == pytest.approx(10.0)
-  assert P.curve_target_speed_scale() == pytest.approx(1.10)
+def test_shipped_constant_is_zero_percent():
+  assert P.CURVE_TARGET_SPEED_INCREASE == pytest.approx(0.0)
+  assert P.curve_target_speed_scale() == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("percent,scale", [(0, 1.0), (10, 1.10), (15, 1.15), (20, 1.15), (-5, 1.0), (35, 1.15), (12.5, 1.125)])
@@ -137,7 +137,7 @@ def test_curve_off_or_map_off_unchanged_by_the_increase():
 def test_help_entry_plain_ascii():
   from openpilot.selfdrive.ui.bogpilot.tesla_start_values import tuning_help
   title, what, when, note, default, rng = tuning_help("CurveTargetSpeedIncrease")
-  assert title == "Increase Curve Target Speed" and default == "10 %" and rng == "0 % to 15 %"
+  assert title == "Increase Curve Target Speed" and default == "0 %" and rng == "0 % to 15 %"
   for s in (title, what, when, note):
     assert s.isascii() and "?" not in s
   assert "21 %" in note and "15 %" in note and "Map Curve Speed" in note   # 20 % can be capped, so 44 % is no longer promised
