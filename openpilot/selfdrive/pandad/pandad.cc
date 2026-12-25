@@ -439,12 +439,10 @@ void pandad_run(const std::vector<Panda *> &pandas) {
       process_peripheral_state(panda, &pm, no_fan_control, is_onroad);
     }
 
-    // Process panda state at 2 Hz
-    if (rk.frame() % 50 == 0) {
+    // Process panda state at 10 Hz
+    if (rk.frame() % 10 == 0) {
       sm.update(0);
-      if (sm.updated("selfdriveState")) {
-        engaged = sm["selfdriveState"].getSelfdriveState().getEnabled();
-      }
+      engaged = sm.allAliveAndValid({"selfdriveState"}) && sm["selfdriveState"].getSelfdriveState().getEnabled();
       if (sm.updated("deviceState")) {
         is_onroad = sm["deviceState"].getDeviceState().getStarted();
       }
@@ -452,7 +450,7 @@ void pandad_run(const std::vector<Panda *> &pandas) {
       panda_safety.configureSafetyMode(is_onroad);
     }
 
-    // send out peripheralState at 2Hz
+    // Send out peripheralState at 2Hz
     if (rk.frame() % 50 == 0) {
       send_peripheral_state(panda, &pm);
     }

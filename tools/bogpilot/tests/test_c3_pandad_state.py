@@ -55,3 +55,37 @@ def test_safety_modes_unchanged():
   safety = (ROOT / "openpilot/selfdrive/pandad/panda_safety.cc").read_text()
   assert safety.count("set_safety_model(") == 4  # ELM327 init, ELM327 update, safety_configs[i], NO_OUTPUT fallback
   assert "SafetyModel::ELM327, 1U" in safety and "set_safety_model(safety_model, safety_param)" in safety
+
+
+def _rk_blocks(body):
+  out = []
+  for m in re.finditer(r'if\s*\(rk\.frame\(\)\s*%\s*(\d+)\s*==\s*0\)\s*\{', body):
+    depth, i = 0, m.end() - 1
+    for j in range(i, len(body)):
+      depth += {"{": 1, "}": -1}.get(body[j], 0)
+      if depth == 0:
+        out.append((int(m.group(1)), body[i:j + 1]))
+        break
+  return out
+
+
+def test_pandad_run_publish_rates_match_services():
+  services = (ROOT / "openpilot/cereal/services.py").read_text()
+  m_ps = re.search(r'"pandaStates"\s*:\s*\([^,]+,\s*([0-9.]+)', services)
+  m_periph = re.search(r'"peripheralState"\s*:\s*\([^,]+,\s*([0-9.]+)', services)
+  assert m_ps and m_periph
+  panda_states_hz = float(m_ps.group(1))
+  peripheral_hz = float(m_periph.group(1))
+
+  f = _func("void pandad_run(")
+  m_rk = re.search(r'RateKeeper\s+rk\("pandad",\s*(\d+)\)', f)
+  assert m_rk, "RateKeeper loop rate missing"
+  loop_hz = int(m_rk.group(1))
+
+  blocks = _rk_blocks(f)
+  ps_divs = [div for div, blk in blocks if "process_panda_state(" in blk]
+  periph_divs = [div for div, blk in blocks if "send_peripheral_state(" in blk]
+  assert len(ps_divs) == 1 and len(periph_divs) == 1, (ps_divs, periph_divs)
+  assert loop_hz / ps_divs[0] == panda_states_hz, (loop_hz, ps_divs[0], panda_states_hz)
+  assert loop_hz / periph_divs[0] == peripheral_hz, (loop_hz, periph_divs[0], peripheral_hz)
+  assert 'engaged = sm.allAliveAndValid({"selfdriveState"}) && sm["selfdriveState"].getSelfdriveState().getEnabled();' in f
