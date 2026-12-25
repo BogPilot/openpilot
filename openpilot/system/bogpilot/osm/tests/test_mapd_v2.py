@@ -12,9 +12,9 @@ from openpilot.system.bogpilot.osm.tests.test_installer import elf, fetcher, man
 
 def test_v2_manifest_pinned_and_installs_beside_v1():
   m = I.load_engine_manifest(True)
-  assert m["version"] == "v2.4.0" and m["license"] == "MIT" and m["install_name"] == "mapd_v2"
-  assert m["sha256"] == "0bc3564ec634486d11e95b76e884fd37b783c66933405cec1bd59f179fa09e94" and m["size"] == 21933040
-  assert m["asset_url"] == "https://github.com/pfeiferj/mapd/releases/download/v2.4.0/mapd"
+  assert m["version"] == "v2.5.0" and m["license"] == "MIT" and m["install_name"] == "mapd_v2"
+  assert m["sha256"] == "c2ef54ea484c2dff9c595291a740ef3f0b4aca2da5e0eb1f5b2c6e795dba34a0" and m["size"] == 22326256
+  assert m["asset_url"] == "https://github.com/pfeiferj/mapd/releases/download/v2.5.0/mapd"
   assert I.load_engine_manifest(False)["version"] == "v1.12.0" and "install_name" not in I.load_engine_manifest(False)
   assert (I.V2_MANIFEST_PATH.parent / m["license_file"]).read_text().startswith("Copyright")
 
@@ -22,12 +22,12 @@ def test_v2_manifest_pinned_and_installs_beside_v1():
 def test_binary_path_and_side_by_side_install(tmp_path):
   st = OsmStorage(tmp_path / "osm")
   b1, b2 = elf(n=4096), elf(n=8192)
-  m1, m2 = manifest_for(b1), dict(manifest_for(b2), version="v2.4.0", install_name="mapd_v2")
+  m1, m2 = manifest_for(b1), dict(manifest_for(b2), version="v2.5.0", install_name="mapd_v2")
   assert I.binary_path(st, m1) == st.mapd_path and I.binary_path(st, m2) == st.root / "mapd_v2"
   I.install(st, m1, fetcher(b1))
   I.install(st, m2, fetcher(b2))
   assert I.verify_installed(st, m1) and I.verify_installed(st, m2)
-  assert st.version_path.read_text() == "v1.12.0" and (st.root / "mapd_v2_version").read_text() == "v2.4.0"
+  assert st.version_path.read_text() == "v1.12.0" and (st.root / "mapd_v2_version").read_text() == "v2.5.0"
   for bad in ("../mapd", "/bin/sh", "sh", "mapd/../x"):
     with pytest.raises(I.InstallError):
       I.binary_path(st, dict(m2, install_name=bad))
@@ -206,7 +206,7 @@ def test_cereal_mapd_v2_round_trip():
   assert SERVICE_LIST["mapdOut"].frequency == 20.0 and "mapdIn" in SERVICE_LIST and "mapdExtendedOut" in SERVICE_LIST
   assert "mapdCli" not in SERVICE_LIST
   from openpilot.cereal.services import QueueSize
-  for svc in ("mapdOut", "mapdExtendedOut", "mapdIn"):            # mapd v2.4.0 settings/const.go: QUEUE_SIZE_MEDIUM
+  for svc in ("mapdOut", "mapdExtendedOut", "mapdIn"):            # mapd v2.5.0 settings/const.go: QUEUE_SIZE_MEDIUM
     assert SERVICE_LIST[svc].queue_size == QueueSize.MEDIUM == 2 * 1024 * 1024
   for svc in ("carState", "selfdriveState", "gpsLocation", "gpsLocationExternal"):   # QUEUE_SIZE_SMALL in mapd
     assert SERVICE_LIST[svc].queue_size == QueueSize.SMALL == 250 * 1024

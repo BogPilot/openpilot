@@ -20,7 +20,7 @@ SEL = R.Selection((), ("RI",))
 def two_engines(tmp_path):
   st = OsmStorage(tmp_path / "osm")
   b1, b2 = elf(n=4096), elf(n=8192)
-  m1, m2 = manifest_for(b1), dict(manifest_for(b2), version="v2.4.0", install_name="mapd_v2")
+  m1, m2 = manifest_for(b1), dict(manifest_for(b2), version="v2.5.0", install_name="mapd_v2")
   I.install(st, m1, fetcher(b1))
   I.install(st, m2, fetcher(b2))
   return st, {False: m1, True: m2}

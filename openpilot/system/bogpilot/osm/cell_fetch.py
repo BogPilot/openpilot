@@ -5,7 +5,7 @@ mapd keeps running the whole time (no restart, no request through its loop), so 
 download. mapd v2 retries loading the tile for its position once a second while none is loaded, so a cell published
 here is picked up without telling mapd anything.
 
-Same host, archive names and on-disk layout as mapd v2.4.0 (settings/download.go):
+Same host, archive names and on-disk layout as mapd v2.5.0 (settings/download.go):
   https://map-data.pfeifer.dev/offline/<lat>/<lon>.tar.gz -> <osm root>/tmp/offline/<lat>/<lon>.tar.gz -> extracted under <osm root>
 and the same safety rules: the archive is read end to end (gzip CRC and length trailer included) BEFORE any live tile
 is touched and entries may not escape the osm root. Added here: an HTTP timeout, Range resume of a partial archive

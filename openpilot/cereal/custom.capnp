@@ -321,7 +321,7 @@ struct CustomReserved15 @0xbd443b539493bc68 {
 struct CustomReserved16 @0xfc6241ed8877b611 {
 }
 
-# mapd v2 (pfeiferj/mapd v2.4.0, MIT, cereal/custom/custom.capnp at tag v2.4.0): the three message structs keep the
+# mapd v2 (pfeiferj/mapd v2.5.0, MIT, cereal/custom/custom.capnp at tag v2.5.0): the three message structs keep the
 # CustomReserved17/18/19 ids, so mapd's own schema and ours agree on the wire. Copied verbatim (helper structs and enums
 # included); do not edit field numbers.
 struct MapdDownloadLocationDetails @0xff889853e7b0987f {

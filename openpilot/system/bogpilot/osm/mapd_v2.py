@@ -1,7 +1,7 @@
 """mapd v2 glue: engine switch, mapd settings, and the validated mapdOut reader shared by the planner consumers.
 
 Engine: mapd v2 is the only engine (the former Use mapd v2 toggle, param MapdV2, is gone and its saved value is
-ignored; startup writes MapdV2 = 1). mapd v2.4.0 (pinned in mapd_v2_manifest.json, installed next to v1 as osm/mapd_v2): msgq interface (mapdOut / mapdIn /
+ignored; startup writes MapdV2 = 1). mapd v2.5.0 (pinned in mapd_v2_manifest.json, installed next to v1 as osm/mapd_v2): msgq interface (mapdOut / mapdIn /
 mapdExtendedOut), downloads by cell_fetch.py in a separate low-priority process so speed limits stay live.
 
 BogPilot only READS mapd v2. mapd's own speed limit, map curve and vision curve controls stay OFF in the settings we
