@@ -66,7 +66,7 @@ def test_default_off_keeps_csc_active_in_experimental_mode(prefs, toggle):
     set_toggle(prefs, toggle)
   p = approach(planner(), True, e2e_accel=0.0)
   c = p.curve_speed
-  assert c.valid and c.controlling and c.a_curve < 0.0
+  assert c.valid and c.envelope_limiting and c.v_envelope_target < 20.0 and p.output_a_target < 0.0
 
 
 def test_default_off_is_bit_identical_to_before_in_experimental_mode(prefs):
@@ -82,8 +82,7 @@ def test_default_off_is_bit_identical_to_before_in_experimental_mode(prefs):
       log.append(snapshot(p))
     outs.append(log)
   assert outs[0] == outs[1]
-  assert any(row[2] < 0.0 for row in outs[0])
-  assert any(math.isfinite(row[3]) for row in outs[0])      # cruise accel ceiling was applied by CSC
+  assert any(row[0] < -0.2 for row in outs[0])              # envelope CSC slows the planner in Experimental Mode
 
 
 def test_toggle_on_without_experimental_mode_csc_works_normally(prefs):
@@ -93,8 +92,8 @@ def test_toggle_on_without_experimental_mode_csc_works_normally(prefs):
     m = SM(msgs(20.0, 30.0, 200.0 + 20.0 * i * DT_MDL, CURVE, experimental=False))
     a.update(m)
     b.curve_speed.update(m, 20.0, 30.0, False)   # direct call without the new argument: default experimental=False
-  assert a.curve_speed.valid and a.curve_speed.a_curve < 0.0
-  assert a.curve_speed.a_curve == b.curve_speed.a_curve
+  assert a.curve_speed.valid and a.curve_speed.envelope_limiting and a.output_a_target < 0.0
+  assert a.curve_speed.v_envelope_target == b.curve_speed.v_envelope_target
 
 
 def test_toggle_on_in_experimental_mode_skips_csc(prefs):
@@ -122,33 +121,23 @@ def test_mid_curve_transitions_are_smooth(prefs):
   set_toggle(prefs, True)
   p = planner()
   trace = []
-  # Regular mode into the curve: CSC brakes.
+  # Regular mode into the curve: envelope CSC brakes via the cruise loop.
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, CURVE, experimental=False)))
-    trace.append((p.curve_speed.a_curve, p.output_a_target))
-  assert p.curve_speed.a_curve < -0.3 and p.curve_speed.valid
-  enter = p.curve_speed.a_curve
-  # Experimental Mode turns on mid-curve: the curve request releases at the release jerk, never steps to 0.
-  released_at = None
+    trace.append((p.curve_speed.v_envelope_target, p.output_a_target))
+  assert p.output_a_target < -0.3 and p.curve_speed.valid and p.curve_speed.envelope_limiting
+  # Experimental Mode turns on mid-curve: CSC skips cleanly and plan output transitions smoothly.
   for i in range(80):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * (60 + i) * DT_MDL, CURVE, experimental=True, e2e_accel=-0.2)))
-    trace.append((p.curve_speed.a_curve, p.output_a_target))
-    if p.curve_speed.a_curve == 0.0 and released_at is None:
-      released_at = i
-  assert not p.curve_speed.valid
-  first_after = trace[60][0]
-  assert first_after < 0.0 and first_after >= enter - 1e-9          # no jump to 0 on the first skipped tick
-  assert released_at is not None and released_at >= 2
-  # Experimental Mode turns off again: CSC braking comes back in gradually.
+    trace.append((p.curve_speed.v_envelope_target, p.output_a_target))
+  assert not p.curve_speed.valid and p.curve_speed.v_envelope_target == math.inf
+  # Experimental Mode turns off again: CSC braking comes back in smoothly via the cruise loop.
   back_start = len(trace)
   for i in range(80):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * (140 + i) * DT_MDL, CURVE, experimental=False)))
-    trace.append((p.curve_speed.a_curve, p.output_a_target))
-  assert p.curve_speed.valid and p.curve_speed.a_curve < -0.3
-  assert trace[back_start][0] > enter + 0.05                         # not straight back to full curve braking
-  dt = DT_MDL * 2.0   # generous bound: model clock step is about DT_MDL
-  for (a0, o0), (a1, o1) in zip(trace[58:], trace[59:], strict=False):
-    assert abs(a1 - a0) <= RELEASE_JERK * dt + 0.2, (a0, a1)
+    trace.append((p.curve_speed.v_envelope_target, p.output_a_target))
+  assert p.curve_speed.valid and p.curve_speed.envelope_limiting and p.output_a_target < -0.3
+  for (_, o0), (_, o1) in zip(trace[58:], trace[59:], strict=False):
     assert abs(o1 - o0) <= 0.3, (o0, o1)      # plan output never steps at either Experimental Mode edge
   # Leaving Experimental Mode resumes from the plan output, not from the uncapped cruise accel.
   assert trace[back_start][1] <= trace[back_start - 1][1] + 0.3

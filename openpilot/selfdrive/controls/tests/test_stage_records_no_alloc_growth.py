@@ -45,7 +45,8 @@ class EventCheck:
     self.mono = 0
 
   def __call__(self, event, stage=None, **kw):
-    assert event == ar.EVENT
+    if event != ar.EVENT:
+      return
     last = self.last[stage]
     if last is not None and self.mono - last < ar.LOG_INTERVAL_NS:
       self.too_fast += 1

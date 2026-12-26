@@ -29,13 +29,13 @@ def cruise(v_set, v, prev, shape=False, cut=True, profile=None):
   return lp.get_cruise_accel(False, v_set, v, prev, 0.0, CP, DT, -0.3, True, profile, ap1_shape=shape, above_set=cut and v_set < v)
 
 
-def j_step(v, shape):
-  return float(np.interp(v, lp.A_CRUISE_MAX_BP, lp.J_CRUISE_VALS)) * (AP1_CRUISE_J_SCALE if shape else 1.0) * DT
+def j_step(v, shape, above_set=False):
+  return float(np.interp(v, lp.A_CRUISE_MAX_BP, lp.J_CRUISE_VALS)) * (AP1_CRUISE_J_SCALE if (shape and not above_set) else 1.0) * DT
 
 
 def lift_step(v, shape):
-  """Down step per frame above the set while a positive accel is carried: at least ABOVE_SET_LIFTOFF_JERK (1.5 m/s^3)."""
-  return max(j_step(v, shape), lp.ABOVE_SET_LIFTOFF_JERK * DT)
+  """Down step per frame above the set while a positive accel is carried: at least ABOVE_SET_LIFTOFF_JERK (2.0 m/s^3)."""
+  return max(j_step(v, shape, above_set=True), lp.ABOVE_SET_LIFTOFF_JERK * DT)
 
 
 def frames_to_nonpositive(v_set, v, prev, shape, cut):
@@ -50,7 +50,7 @@ def frames_to_nonpositive(v_set, v, prev, shape, cut):
 @pytest.mark.parametrize("shape", [False, True])
 def test_positive_accel_ramps_down_smoothly_above_the_set(shape):
   j = lift_step(V, shape)
-  assert lp.ABOVE_SET_LIFTOFF_JERK == 1.5
+  assert lp.ABOVE_SET_LIFTOFF_JERK == 2.0
   first = cruise(V_NEW, V, 0.40, shape, cut=True)
   assert first > 0.0                                   # no single-frame snap to <= 0
   assert first == pytest.approx(0.40 - j)              # one lift-off step down from the carried +0.4, at >= 1.5 m/s^3
@@ -61,7 +61,7 @@ def test_positive_accel_ramps_down_smoothly_above_the_set(shape):
 
 @pytest.mark.parametrize("shape", [False, True])
 def test_ramp_from_positive_prev_is_jerk_limited_through_zero(shape):
-  j = j_step(V, shape)
+  j = j_step(V, shape, above_set=True)
   jl = lift_step(V, shape)
   a = 0.40
   seq = [a]
@@ -77,8 +77,8 @@ def test_ramp_from_positive_prev_is_jerk_limited_through_zero(shape):
   crossings = [i for i in range(1, len(seq)) if seq[i - 1] > 0.0 >= seq[i]]
   assert len(crossings) == 1                           # passes through 0 once, continuously
   assert all(x >= y - 1e-12 for x, y in zip(seq, seq[1:], strict=False))   # monotone down
-  # unchanged from the law without the cut once it is at or below 0: same final plateau
-  assert a == pytest.approx(cruise(V_NEW, V, a, shape, cut=False))
+  # above_set bypasses AP1 soft shaping for crisp native-TACC-like regen (at least as strong as unshaped/shaped)
+  assert a <= cruise(V_NEW, V, a, shape, cut=False) + 1e-12
 
 
 def test_above_set_only_changes_the_liftoff_while_positive():
@@ -91,11 +91,11 @@ def test_above_set_only_changes_the_liftoff_while_positive():
     shape = bool(rng.integers(2))
     new, old = cruise(v_set, v, prev, shape, True), cruise(v_set, v, prev, shape, False)
     above = v_set < v
-    if above and prev > 0.0:
-      assert new <= old + 1e-12    # lift-off is at least as quick as the plain cruise jerk
-      changed += new < old - 1e-12
+    if above and (prev > 0.0 or shape):
+      assert new <= old + 1e-12 or (shape and prev < new)
+      changed += new != old
     else:
-      assert new == old            # not above the set, or already <= 0: unchanged
+      assert new == old            # not above the set, or unshaped and already <= 0: unchanged
       same += 1
   assert changed > 0 and same > 0
 

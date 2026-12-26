@@ -82,7 +82,9 @@ def run(v_cruise, mode=FULL, pedal=True, seconds=6.0, s0=200.0, v=20.0, road_k=N
   for i in range(int(seconds / DT_MDL)):
     s = s0 + v * i * DT_MDL
     out = c.update(SM(msgs(v, s, road_k, mode=mode, pedal=pedal, n=n), valid=valid), v, v_cruise, False)
-    assert out == v_cruise
+    assert out <= v_cruise + 1e-9                         # never raises the driver's stored set speed
+    if mode != FULL or not pedal or (valid is not None and not all(valid.values())) or (n is not None and n < 33):
+      assert out == pytest.approx(v_cruise)
     outs.append((c.v_cruise_out, c.a_curve, c.controlling))
   return c, outs
 
@@ -110,16 +112,18 @@ def test_controls_only_in_full_mode():
 
 
 def test_ap1_curve_request_keeps_the_curve_max_decel_floor():
-  """The same curve on AP1 (friction brakes blend in): the request never goes past CurveMaxDecel."""
+  """On AP1, curve deceleration is driven by the cruise loop tracking the approach envelope (external a_curve retired)."""
   cp = SimpleNamespace(carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True, pcmCruise=False)
   c = Ap1CurveSpeed(cp, DT_MDL, ToggleStore())
   assert c.available and not c.preap
-  mins = []
+  a_curves, targets = [], []
   for i in range(int(6.0 / DT_MDL)):
     s = 200.0 + 20.0 * i * DT_MDL
-    c.update(SM(msgs(20.0, s, road(), mode=FULL)), 20.0, 30.0, False)
-    mins.append(c.a_curve)
-  assert min(mins) < -0.5 and min(mins) >= A_MIN - 1e-9 and min(mins) == pytest.approx(A_MIN)
+    out = c.update(SM(msgs(20.0, s, road(), mode=FULL)), 20.0, 30.0, False)
+    a_curves.append(c.a_curve)
+    targets.append(out)
+  assert all(a == 0.0 for a in a_curves)
+  assert min(targets) < 20.0 - 5.0 and all(t <= 30.0 + 1e-9 for t in targets)
 
 
 @pytest.mark.parametrize("mode", [OFF, LAT_PENDING, LAT_ONLY])

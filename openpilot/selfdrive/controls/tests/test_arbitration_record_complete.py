@@ -78,7 +78,12 @@ class Checker:
       assert c[k] is not None, k
     # the speed target record is the target the cruise accel was computed from
     v_ego = sm['carState'].vEgo
-    gain = AP1_CRUISE_GAIN if planner.ap1_plan.active and not planner.experimental else 1.0
+    v_set_ref = float(getattr(planner, "v_set_display", v_control))
+    if getattr(sm['controlsState'], "forceDecel", False):
+      v_set_ref = 0.0
+    above_set = bool(planner.no_accel_above_set and v_set_ref < v_ego)
+    curve_tracking = bool(getattr(planner.curve_speed, "envelope_limiting", False))
+    gain = AP1_CRUISE_GAIN if (planner.ap1_plan.active and not planner.experimental and not (above_set or curve_tracking)) else 1.0
     expected = gain * (v_control - v_ego) if gain != 1.0 else v_control - v_ego
     assert c["speed_error"] == expected
     a_max = min(v for v in (c["max_stock"], c["max_profile"], c["max_turn"], c["max_throttle"]) if v is not None)
@@ -157,7 +162,7 @@ def test_scenarios_reach_the_main_winners():
     for k in seen:
       seen[k] |= chk.winners[k]
   assert {"driver_set", "force_decel", "force_stop", "slc"} <= seen["speed_target"], seen["speed_target"]
-  assert {"mpc", "cruise", "curve"} <= seen["arbitration"], seen["arbitration"]
+  assert {"mpc", "cruise"} <= seen["arbitration"], seen["arbitration"]
   assert {"stock", "none"} <= seen["lead_selection"], seen["lead_selection"]
   assert {"speed_error", "jerk_low", "jerk_high"} & seen["accel_limits"], seen["accel_limits"]
 

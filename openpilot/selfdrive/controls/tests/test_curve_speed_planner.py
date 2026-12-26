@@ -129,11 +129,14 @@ def test_landing_cap_math():
 
 def test_starts_without_debounce_and_ramps_at_onset_jerk():
   p = CurveSpeedPlanner()
-  out = [step(p, 25.0, curve_ahead(120.0, 0.02)) for _ in range(30)]
-  assert out[0] < 0.0                                  # first frame past START_DECEL already brakes (no 0.3 s wait)
-  assert out[0] >= -ONSET_JERK * DT - 1e-9
-  assert np.min(np.diff([0.0] + out)) >= -ONSET_JERK * DT - 1e-9
-  assert min(out) >= A_MIN - 1e-9
+  targets = []
+  for _ in range(30):
+    step(p, 25.0, curve_ahead(120.0, 0.02))
+    targets.append(p.v_target)
+  assert targets[0] < 25.0                             # first frame inside the envelope starts rolling down (no debounce)
+  assert targets[0] >= 25.0 - C.ENVELOPE_RATE_DOWN * DT - 1e-9
+  assert np.min(np.diff([25.0] + targets)) >= -C.ENVELOPE_RATE_DOWN * DT - 1e-9
+  assert p.a_curve == 0.0                              # AP1 retires external a_curve
 
 
 def test_weak_request_ignored():
@@ -144,15 +147,14 @@ def test_weak_request_ignored():
 
 
 def test_hold_leak_while_above_curve_speed():
-  """Model wobble (the curve estimate softens for a moment) only eases the held request at HOLD_LEAK."""
+  """When the curve estimate softens, the envelope target rises immediately (zero exit hold / no-raise latch)."""
   p = CurveSpeedPlanner()
-  for _ in range(40):
+  for _ in range(80):
     step(p, 22.0, curve_ahead(100.0, 0.02))
-  held = p.a_curve
-  assert held < -0.5
-  # wobble: the far curve looks looser for 0.5 s, still slower than the car
-  out = [step(p, 22.0, curve_ahead(100.0, 0.015)) for _ in range(10)]
-  assert np.max(np.diff([held] + out)) <= HOLD_LEAK * DT + 1e-9
+  held = p.v_target
+  assert held < 22.0
+  step(p, 22.0, curve_ahead(100.0, 0.015))
+  assert p.v_target > held
 
 
 def test_released_at_curve_speed_and_never_below():
@@ -161,23 +163,29 @@ def test_released_at_curve_speed_and_never_below():
   p = CurveSpeedPlanner()
   for _ in range(40):
     step(p, v_curve + 3.0, curve_ahead(20.0, k))
-  assert p.a_curve == pytest.approx(A_MIN)
+  assert p.v_target <= p.v_envelope + 0.1
   v = v_curve - 0.01
-  out = [step(p, v, curve_ahead(3.0, k)) for _ in range(40)]
-  assert p.landing_cap == 0.0 and out[-1] == 0.0
-  assert np.max(np.diff([A_MIN] + out)) <= RELEASE_JERK * DT + 1e-9
+  for _ in range(40):
+    step(p, v, curve_ahead(3.0, k))
+  assert p.v_target >= v_curve - 1e-6 and p.a_curve == 0.0
 
 
 def _closed_loop(curvature_of_s, v0, seconds, delay=0.35, lat=LAT, map_fn=None, lag_s=0.25, dead_steps=2):
-  """Point mass with actuator dead time + first-order lag. Returns rows (s, v, a_req, v_limit)."""
+  """Point mass driven by a cruise speed loop tracking p.v_target, with actuator dead time + first-order lag."""
   p = CurveSpeedPlanner()
-  v, s, a = v0, 0.0, 0.0
+  v, s, a, req_prev = v0, 0.0, 0.0, 0.0
   hist = [0.0] * (dead_steps + 1)
   rows = []
   for i in range(int(seconds / DT)):
     vis = vision_curve_points(*path(v, lambda x, s0=s: curvature_of_s(s0 + x)), lat)
     mp = map_fn(s) if map_fn else None
-    req = p.update(v, DT, lat, delay, vision=vis, map_points=mp)
+    p.update(v, DT, lat, delay, vision=vis, map_points=mp)
+    if math.isfinite(p.v_target) and p.v_target < v:
+      target_a = float(np.clip(p.v_target - v, A_MIN, 0.0))
+      req = float(np.clip(target_a, req_prev - 1.2 * DT, req_prev + RELEASE_JERK * DT))
+    else:
+      req = min(0.0, req_prev + RELEASE_JERK * DT)
+    req_prev = req
     hist.append(req)
     a += (1 - np.exp(-DT / lag_s)) * (hist[-1 - dead_steps] - a)
     v = max(0.0, v + a * DT)
@@ -203,22 +211,16 @@ def test_closed_loop_approach_entry_exit(delay):
 
 
 def test_exit_release_has_no_two_second_hold():
-  """At the curve speed with the curve ending: the request is fully released by |a|/RELEASE_JERK, far under 2 s."""
+  """Once the curve clears from the path, v_target returns to inf on the very next tick (zero exit hold)."""
   k = 0.02
   v_curve = (LAT / k) ** 0.5
   p = CurveSpeedPlanner()
   for _ in range(60):
     step(p, v_curve + 2.0, curve_ahead(40.0, k))
-  a0 = p.a_curve
-  assert a0 < -0.3
-  n = 0
-  while p.a_curve < 0.0:
-    step(p, v_curve, lambda s: 0.0)    # curve gone from the envelope
-    n += 1
-    assert n < 100
-  assert n * DT <= abs(a0) / RELEASE_JERK + DT + 1e-9
-  assert n * DT < 2.0
-  assert p.cruise_ceiling == math.inf   # cruise free again the moment the envelope clears
+  assert p.v_target < v_curve + 2.0
+  step(p, v_curve, lambda s: 0.0)    # curve gone from the envelope
+  assert p.v_target == math.inf
+  assert p.cruise_ceiling == math.inf
 
 
 def test_s_bend_keeps_limiting_through_the_straight_between():
@@ -239,38 +241,23 @@ def test_s_bend_keeps_limiting_through_the_straight_between():
 
 
 def test_cruise_ceiling():
+  # External cruise_ceiling is retired (always inf); the continuous approach envelope v_target bounds speed smoothly.
   p = CurveSpeedPlanner()
   step(p, 20.0, lambda s: 0.0)
-  assert p.cruise_ceiling == math.inf
-  step(p, 20.0, curve_ahead(150.0, 0.02))          # a slower curve ahead: no positive cruise accel
-  assert p.cruise_ceiling == 0.0
-  step(p, 9.0, curve_ahead(40.0, 0.02))            # slower than the curve and inside the near field: accel allowed, bounded
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
-  v_curve = (LAT / 0.02) ** 0.5 * LIFT   # lifted curve speed
-  x_entry = min(xi for xi in 9.0 * T if xi >= 40.0)
-  # every curve node must stay reachable at constant accel: the farthest node binds
-  x_far = max(xi for xi in 9.0 * T if xi >= 40.0)
-  # two-zone ceiling: the most restrictive reachable accel among the near-field nodes
-  d, vc = vision(9.0, curve_ahead(40.0, 0.02))
-  d, vc = np.asarray(d, dtype=float), np.asarray(vc, dtype=float)
-  d_eff = np.clip(d - 9.0 * (CURVE_LEAD_S + 0.35), MIN_DISTANCE, None)
-  margin = (vc ** 2 - 81.0) / (2.0 * d_eff)
-  zone = (d <= 9.0 * C.NEAR_FIELD_S + C.NEAR_FIELD_M) | (margin <= -C.COAST_DECEL)
-  assert p.cruise_ceiling == pytest.approx(max(float(np.min(margin[zone])), 0.0), rel=1e-6)
-  assert 0.0 < p.cruise_ceiling < math.inf
+  assert p.cruise_ceiling == math.inf and p.v_target == math.inf
+  step(p, 20.0, curve_ahead(150.0, 0.02))
+  assert p.cruise_ceiling == math.inf and math.isfinite(p.v_target) and p.v_target < 20.0
 
 
 def test_inactive_releases_at_release_jerk_and_reset_drops():
   p = CurveSpeedPlanner()
   for _ in range(40):
     step(p, 20.0, curve_ahead(60.0, 0.03))
-  a0 = p.a_curve
-  assert a0 < -0.5
-  a1 = p.update(20.0, DT, LAT, 0.35, active=False)
-  assert a1 == pytest.approx(a0 + RELEASE_JERK * DT)
-  assert p.cruise_ceiling == math.inf
+  assert p.v_target < 20.0
+  p.update(20.0, DT, LAT, 0.35, active=False)
+  assert p.v_target == math.inf and p.cruise_ceiling == math.inf
   p.reset()
-  assert p.a_curve == 0.0
+  assert p.a_curve == 0.0 and p.v_target == math.inf
 
 
 def test_non_finite_inputs_fail_closed():
@@ -326,7 +313,7 @@ def test_hysteretic_onset_waits_for_0_62_then_holds_to_0_15():
   near = CurveSpeedPlanner()
   for _ in range(40):
     near.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(80.0, 0.02)))
-  assert near.curve_braking and near.a_curve < 0.0
+  assert near.v_envelope < 20.0 and near.v_target < 20.0
 
 
 def test_onset_threshold_is_0_62():
@@ -336,24 +323,21 @@ def test_onset_threshold_is_0_62():
 
 def test_launch_cruise_ceiling_ignores_far_gentle_curve():
   p = CurveSpeedPlanner()
-  # far curve whose required decel is small: launch accel not capped
+  # far curve: approach envelope stays well above v_ego so launch accel is never blocked
   p.update(8.0, DT, LAT, 0.35, vision=None, map_points=map_curve(450.0, 7.5))
-  assert p.cruise_ceiling == math.inf or p.cruise_ceiling > 0.0
+  assert p.v_target > 20.0 and p.cruise_ceiling == math.inf
   q = CurveSpeedPlanner()
   q.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(60.0, 0.02)))
-  assert q.cruise_ceiling == 0.0   # near curve slower than the car
+  assert q.v_target < 20.0
 
 
 def test_map_curve_clears_releases_without_exit_hold():
   p = CurveSpeedPlanner()
   for _ in range(60):
     p.update(22.0, DT, LAT, 0.35, vision=None, map_points=map_curve(70.0, 11.0))
-  assert p.a_curve < -0.2
-  n = 0
-  while p.a_curve < 0.0 and n < 100:
-    p.update(22.0, DT, LAT, 0.35, vision=None, map_points=[])
-    n += 1
-  assert n * DT < 1.5
+  assert p.v_target < 22.0
+  p.update(22.0, DT, LAT, 0.35, vision=None, map_points=[])
+  assert p.v_target == math.inf and p.v_limit == math.inf
 
 
 def test_target_rise_is_not_latched():

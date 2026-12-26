@@ -338,8 +338,10 @@ class CarController(CarControllerBase):
     if rh is not None:
       can_sends.append(self.tesla_can.create_ride_height_request(rh))
 
-    # AP1 cluster frames. Display only. Added after every actuator frame and
-    # never read by the actuator plan above.
+    # AP1 cluster frames. Added after every actuator frame and never read by the actuator plan above.
+    # Not display only: the AP1 drive inverter enforces DAS_accSpeedLimit (0x389, the IC set digit) as an upper
+    # acceleration ceiling about 1 mph above that value, overriding the accel request. So the set digit
+    # (vCruiseCluster / hudControl.setSpeed) must never drop below the speed the car is actively commanded to hold.
     if self.cluster is not None:
       can_sends.extend(self.cluster_frames(CC, CS, now_nanos))
 

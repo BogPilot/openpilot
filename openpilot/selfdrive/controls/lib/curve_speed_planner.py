@@ -99,6 +99,14 @@ COAST_DECEL = 0.35             # m/s^2
 NEAR_FIELD_S = 3.0             # s of travel ...
 NEAR_FIELD_M = 30.0            # ... plus this distance: near-field points always cap cruise accel
 
+# Continuous approach-speed envelope. For every point ahead the fastest speed now from which that point's curve speed is
+# still reachable with a steady APPROACH_DECEL: v_allowed = sqrt(v_curve^2 + 2 * APPROACH_DECEL * d_eff). The lowest one is
+# the envelope. It equals the curve speed at the point and rises with distance, so the cruise target glides down as the
+# curve gets closer instead of dropping to the curve speed when the curve is first seen, and it rises again on its own
+# once the curve is passed (no exit hold, no no-raise latch).
+APPROACH_DECEL = 0.5           # m/s^2, comfortable approach decel of the envelope
+ENVELOPE_RATE_DOWN = 3.0       # m/s^2, fastest drop of the filtered envelope target (a newly seen close curve rolls in)
+
 
 def tesla_csc_lateral_accel(learned: float, cap: float = TESLA_CSC_MAX_LAT_ACCEL) -> float:
   """The one cornering limit: learned value with the Tesla cap applied (lower value wins)."""
@@ -249,6 +257,9 @@ class CurveSpeedPlanner:
     self._prev_target = math.nan       # last rate-limited blend target (m/s), NaN = no active curve
     self._last_map = None              # (points, age_s) brief hold when the map path drops out while vision stays
     self._last_vis = None              # ((d, v), age_s) brief hold when vision drops out while the map path stays
+    self.v_envelope = math.inf         # raw approach-speed envelope this tick (m/s), inf = nothing ahead limits
+    self.v_target = math.inf           # filtered envelope target (m/s), inf = no curve target
+    self.envelope_distance = None      # m to the point that sets the envelope, None = none
 
   @property
   def braking(self) -> bool:
@@ -326,7 +337,12 @@ class CurveSpeedPlanner:
       vc = np.zeros(0)
       self._prev_target = math.nan
 
+    self.v_envelope, self.envelope_distance = math.inf, None
     if len(vc) and active:
+      d_env = np.clip(d - v_ego * (CURVE_LEAD_S + delay), 0.0, None)
+      allowed = np.sqrt(vc ** 2 + 2.0 * APPROACH_DECEL * d_env)
+      j_env = int(np.argmin(allowed))
+      self.v_envelope, self.envelope_distance = float(allowed[j_env]), float(d[j_env])
       d_eff = np.clip(d - v_ego * (CURVE_LEAD_S + delay), MIN_DISTANCE, None)
       margin = (vc ** 2 - v_ego ** 2) / (2.0 * d_eff)    # < 0: decel needed, > 0: accel still allowed
       self.v_limit = float(np.min(vc))
@@ -369,6 +385,28 @@ class CurveSpeedPlanner:
       self.a_curve = min(self.env, self.a_curve + RELEASE_JERK * dt)
     if not active:
       self.curve_braking = self.curve_braking and self.a_curve < 0.0
+
+    # Approach-speed envelope filter: starts at v_ego when the envelope first falls below it (the target begins at the
+    # current speed, never with a step), follows the envelope down no faster than ENVELOPE_RATE_DOWN, and rises to the
+    # envelope at once when it rises (zero exit hold, zero no-raise latch).
+    env = self.v_envelope
+    if not active or not math.isfinite(env):
+      self.v_target = math.inf
+    elif not math.isfinite(self.v_target):
+      self.v_target = env if env >= v_ego else max(v_ego, env)
+      if env < v_ego:
+        self.v_target = max(env, self.v_target - ENVELOPE_RATE_DOWN * dt)
+    elif env >= self.v_target:
+      self.v_target = env
+    else:
+      self.v_target = max(env, self.v_target - ENVELOPE_RATE_DOWN * dt)
+
+    # The envelope target is tracked by the cruise speed loop (Ap1CurveSpeed returns it as the cruise target), so the
+    # curve request is no longer a separate min() candidate. Only a Pre-AP pedal whose own regen limit is deeper than
+    # the cruise floor keeps the request, and only for the part below that floor, so it can still brake as hard as before.
+    if self.floor >= A_MIN:
+      self.a_curve = 0.0
+    self.cruise_ceiling = math.inf
     return self.a_curve
 
   def _targets(self, d, k, is_map, a_lat, target_scale, dt, v_ego, active):

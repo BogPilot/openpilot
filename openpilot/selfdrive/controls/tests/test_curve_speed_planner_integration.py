@@ -26,9 +26,9 @@ def test_curve_braking_identical_under_every_deceleration_profile(decel):
   ref, log = [], []
   drive(profiled(1), 25.0, 30.0, road(START, K, LENGTH), 40.0, log=ref)
   drive(profiled(decel), 25.0, 30.0, road(START, K, LENGTH), 40.0, log=log)
-  # the curve request is the same on every frame; the car reaches the curve speed by the curve
-  assert [r[4] for r in log] == pytest.approx([r[4] for r in ref], abs=1e-9)
-  assert min(r[4] for r in log) >= A_MIN - 1e-9 and min(r[4] for r in log) < -0.5
+  # curve braking is identical under every decel profile and bounded by CurveMaxDecel (A_MIN = -1.2)
+  assert [r[2] for r in log] == pytest.approx([r[2] for r in ref], abs=1e-6)
+  assert min(r[2] for r in log) >= A_MIN - 1e-9 and min(r[2] for r in log) < -0.5
   v_entry = next(v for s, v, *_ in log if s >= START)
   from openpilot.selfdrive.controls.lib import curve_speed_planner as CSP
   assert v_entry <= V_CURVE * CSP.curve_target_speed_scale() + 0.5   # curve blend lift (about 11.0 m/s, was 10.0)
@@ -75,7 +75,7 @@ def test_map_only_curve_brakes_in_the_planner(monkeypatch):
     a = float(p.output_a_target)
     v = max(0.0, v + a * DT_MDL)
     s += v * DT_MDL
-    rows.append((s, v, cs.a_curve, cs.controlling, cs.map_cap))
+    rows.append((s, v, a, cs.controlling, cs.map_cap))
   assert any(r[4] > 0 for r in rows) and any(r[3] for r in rows)
   assert min(r[2] for r in rows) < -0.3
   # mapd's 12 m/s raised by Increase Curve Target Speed (shipped 10 %): the car reaches the raised map speed

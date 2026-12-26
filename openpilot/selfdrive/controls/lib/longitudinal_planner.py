@@ -42,7 +42,8 @@ from openpilot.selfdrive.controls.lib.accel_limits import (  # noqa: F401  (tabl
 # Stage 2 tables (A_CRUISE_MAX_*, A_CRUISE_MIN, MIN_ALLOW_THROTTLE_SPEED, the turn table) and get_max_accel live in
 # accel_limits.py since control-layering step 5; imported above under the same names.
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
-ABOVE_SET_LIFTOFF_JERK = 1.5   # m/s^3, lift-off floor above the set speed while a positive accel is carried (AP1 comfort DAS_jerkMin envelope)
+ABOVE_SET_LIFTOFF_JERK = 2.0   # m/s^3, lift-off floor above the set speed while a positive accel is carried (AP1 comfort DAS_jerkMin envelope)
+CURVE_TRACKING_JERK = 1.5      # m/s^3, decel ramp floor while tracking the curve approach envelope (matches curve ONSET_JERK)
 CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 ALLOW_THROTTLE_THRESHOLD = 0.4
 
@@ -50,13 +51,20 @@ def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
 def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle, profile_limits=None,
-                     throttle_cut=None, ap1_shape=False, above_set=False):
+                     throttle_cut=None, ap1_shape=False, above_set=False,
+                     curve_tracking=False):
   # Stage 2a (accel_limits.py): profile floor, stock or profile max, turn limit, throttle cut.
   min_accel, max_accel = cruise_limits(e2e, v_ego, angle_steers, CP, accel_coast, allow_throttle, profile_limits, throttle_cut)
+  if curve_tracking and not e2e:
+    # Curve braking is profile-independent: Eco+ (-0.875) never starves a curve, and Sport/Eco stay at CurveMaxDecel (-1.2)
+    # unless the driver also tapped set below v_ego (above_set).
+    min_accel = min(min_accel, A_CRUISE_MIN) if above_set else A_CRUISE_MIN
   speed_error, j_scale = v_cruise - v_ego, 1.0
-  if ap1_shape and not e2e:
+  if ap1_shape and not e2e and not (above_set or curve_tracking):
     # AP1 only: softer set-speed reaction (gain and slower jerk). The floor is the profile's (Eco+ -0.875 by default) or the
     # stock one; there is no extra floor here, so it can never be applied twice. Lead braking is untouched.
+    # Not while the car is above the set speed (a down tap slows crisply, like native TACC) and not while the curve
+    # approach envelope is below the car speed (the cruise loop then tracks the envelope without lag).
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
   target_accel = np.clip(speed_error, min_accel, max_accel)
   # above_set (legacy Teslas, the car is above the driver set speed: a down tap, a lower set or limit) no longer snaps
@@ -65,13 +73,15 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
   # and record_cruise_limits agree.
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
   j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if (above_set and a_cruise_prev > 0.0) else j_cruise
+  if curve_tracking:
+    j_down = max(j_down, CURVE_TRACKING_JERK)
   target_accel = float(np.clip(target_accel, a_cruise_prev - j_down * dt, a_cruise_prev + j_cruise * dt))
 
   return target_accel
 
 
 def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle,
-                         profile_limits=None, throttle_cut=None, ap1_shape=False, above_set=False):
+                         profile_limits=None, throttle_cut=None, ap1_shape=False, above_set=False, curve_tracking=False):
   """Step 1 record of get_cruise_accel's limits (same inputs, same math, nothing returned to the plan). a_out: its result."""
   c = rec.contributors
   rec.clear()
@@ -91,10 +101,13 @@ def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_
       clipped_accel_coast = max(accel_coast, ACCEL_MIN)
       coast_limit = np.interp(v_ego, [MIN_ALLOW_THROTTLE_SPEED, MIN_ALLOW_THROTTLE_SPEED*2], [max_accel, clipped_accel_coast])
       c["max_throttle"] = float(apply_cut(max_accel, coast_limit, throttle_cut))
-  c["floor"] = profile_limits[0] if profile_limits is not None and not e2e else A_CRUISE_MIN
+  floor = profile_limits[0] if profile_limits is not None and not e2e else A_CRUISE_MIN
+  if curve_tracking and not e2e:
+    floor = min(floor, A_CRUISE_MIN) if above_set else A_CRUISE_MIN
+  c["floor"] = floor
   speed_error = v_cruise - v_ego
   j_scale = 1.0
-  if ap1_shape and not e2e:
+  if ap1_shape and not e2e and not (above_set or curve_tracking):
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
   c["speed_error"] = speed_error
   # above_set (legacy Teslas, the car is above the driver set speed: a down tap, a lower set or limit) no longer snaps
@@ -103,6 +116,8 @@ def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_
   # and record_cruise_limits agree.
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
   j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if (above_set and a_cruise_prev > 0.0) else j_cruise
+  if curve_tracking:
+    j_down = max(j_down, CURVE_TRACKING_JERK)
   c["jerk_low"] = a_cruise_prev - j_down * dt
   c["jerk_high"] = a_cruise_prev + j_cruise * dt
   return accel_limits_winner(c, a_out)
@@ -277,7 +292,10 @@ class LongitudinalPlanner:
     # Curve speed control (AP1, Pre-AP pedal in FULL): one curve candidate (a_curve) plus a cap on positive cruise accel.
     # The cruise speed itself is not lowered for curves (returned unchanged).
     self.curve_speed.show_set = bool(getattr(self.speed_control, "set_flash", False))   # a stalk tap shows the stored set
+    self.v_ego_display = v_ego
+    self.v_set_display = v_cruise   # set speed before the curve envelope lowers the cruise target (display reference)
     v_cruise = self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay, experimental=self.experimental)
+    curve_tracking = bool(getattr(self.curve_speed, "envelope_limiting", False))
     # Stage 1, phase 2 (speed_targets.py): the force-stop target (needs the CEM state above).
     v_cruise = self._force_stop_target(sm, v_cruise, v_ego, reset_state)
 
@@ -345,7 +363,7 @@ class LongitudinalPlanner:
     self.a_cruise = get_cruise_accel(experimental, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
-                                     ap1_shape=self.ap1_plan.active, above_set=above_set)
+                                     ap1_shape=self.ap1_plan.active, above_set=above_set, curve_tracking=curve_tracking)
     a_cruise_jerk = self.a_cruise
     # Stage 2b (accel_limits.py): the curve ceiling, then the radar-priority inhibit; the result is the next a_cruise_prev.
     a_cruise_curve, self.a_cruise = cruise_post_caps(self.curve_speed, self.a_cruise, a_prev, sm['radarState'].leadOne)
@@ -354,6 +372,10 @@ class LongitudinalPlanner:
       sm, output_a_target_mpc, output_should_stop_mpc, output_a_target_e2e, output_should_stop_e2e, experimental, v_ego,
       reset_state, above_set, t_follow, profile_limits)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+    # Anti-windup: when another candidate (e2e, lead MPC) wins the min(), the cruise state follows the plan output, so it
+    # never winds up above what the car is actually doing and a down tap while e2e wins responds at once.
+    if self.no_accel_above_set and not reset_state and self.output_a_target < self.a_cruise:
+      self.a_cruise = float(self.output_a_target)
     if self.arbiter is not None and self.curve_speed.skipped_experimental and not reset_state:
       # CSC skipped in Experimental Mode: the comfort state (cruise / curve brake) would otherwise follow the uncapped
       # cruise accel while the model's request wins, and leaving Experimental Mode mid-curve would step the plan up to it.
@@ -370,7 +392,8 @@ class LongitudinalPlanner:
                             v_set=0.0 if force_decel else v_cruise_sc, v_control=v_cruise, mono_ns=mono_ns)
         winner, _ = record_cruise_limits(rec.accel_limits, a_cruise_jerk, experimental, v_cruise, v_ego, a_cruise_prev,
                                          steer_angle_without_offset, self.CP, self.dt, accel_coast, self.allow_throttle,
-                                         profile_limits, throttle_cut, ap1_shape=self.ap1_plan.active, above_set=above_set)
+                                         profile_limits, throttle_cut, ap1_shape=self.ap1_plan.active, above_set=above_set,
+                                         curve_tracking=curve_tracking)
         c = rec.accel_limits.contributors
         rec.accel_limits.extra["limited"] = a_cruise_jerk
         if a_cruise_curve != a_cruise_jerk:
@@ -457,6 +480,9 @@ class LongitudinalPlanner:
     msg.valid = bool(self.curve_speed.valid or self.speed_control.active or getattr(self.speed_control, "tap_latched", False) or
                      (la is not None and la.conditions is not None) or
                      (self.force_stop_result is not None and self.force_stop_result.forcing_stop))
+    if hasattr(self.curve_speed, "resolve_display"):
+      self.curve_speed.resolve_display(float(self.output_a_target), float(getattr(self, "v_set_display", 0.0)),
+                                       float(getattr(self, "v_ego_display", 0.0)))
     self.curve_speed.fill(msg.bogpilotPlan)
     self.speed_control.fill(msg.bogpilotPlan)
     if la is not None:

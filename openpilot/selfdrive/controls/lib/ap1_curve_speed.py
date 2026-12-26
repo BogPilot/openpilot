@@ -61,6 +61,9 @@ except ImportError:  # opendbc without the Pre-AP port
 AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
+ENVELOPE_LIMIT_MARGIN = 0.1    # m/s, envelope target this far below v_ego = the curve is limiting
+DISPLAY_BRAKE_ACCEL = -0.05     # m/s^2, plan output below this = braking
+DISPLAY_SLOWING_ACCEL = -0.15   # m/s^2, aEgo below this = the car is decelerating
 WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
 WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
 MAP_TOGGLE = "CSCMapCurvature"
@@ -195,10 +198,15 @@ class Ap1CurveSpeed:
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._way_guard = MapWayHopGuard()   # holds the last accepted map path while mapd is on an unconfirmed other way
     self.map_points = []          # map path points ahead this tick
+    self.a_ego_last = 0.0
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
     self._exp_disable = False     # Disable in Experimental Mode, re-read at most every TOGGLE_CACHE_S
     self._exp_disable_next = -1.0
     self.skipped_experimental = False  # this tick: CSC skipped by Disable in Experimental Mode
+    self.v_envelope_target = math.inf  # cruise target from the approach-speed envelope (m/s), inf = none
+    self.envelope_limiting = False    # the envelope target is below the car speed (the curve is slowing the car)
+    self.control_active = False       # CSC is allowed to control speed this tick
+    self.plan_a_target = 0.0          # last planner output accel (m/s^2), set by LongitudinalPlanner before publishing
 
   @property
   def a_brake(self) -> float:
@@ -291,6 +299,9 @@ class Ap1CurveSpeed:
     self.target = v_cruise
     self.road_curvature = 0.0
     self.v_cruise_out = v_cruise
+    self.v_envelope_target = math.inf
+    self.envelope_limiting = False
+    self.control_active = False
     self._release(reset_state, self.dt if dt_s is None else dt_s)
     return v_cruise
 
@@ -378,6 +389,7 @@ class Ap1CurveSpeed:
     except (AttributeError, TypeError, ValueError):
       a_ego = 0.0
     a_ego = a_ego if math.isfinite(a_ego) else 0.0
+    self.a_ego_last = a_ego
 
     lat = self.csc.effective_lateral_acceleration()   # min(learned, CurveMaxLatAccel): the one cornering limit
 
@@ -422,6 +434,7 @@ class Ap1CurveSpeed:
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
     self.curve_ahead = bool(control and math.isfinite(v_limit) and v_limit < v_cruise)
+    # Provisional display state (the curve speed itself); resolved against the plan output in resolve_display().
     self.controlling = bool(control and (self.a_curve < 0.0 or self.planner.limiting or detected))
     if self.controlling:
       self.target = min(v_limit, v_cruise) if math.isfinite(v_limit) else v_cruise
@@ -439,7 +452,37 @@ class Ap1CurveSpeed:
         self.cruise_ceiling = math.inf
     self.training = bool(self.csc.enable_training)
     self.valid = True
+    # Cruise speed loop: track min(set speed, approach-speed envelope). The driver's stored set speed is not changed.
+    self.control_active = bool(control)
+    vt = self.planner.v_target if (self.planner is not None and control) else math.inf
+    self.v_envelope_target = vt
+    self.envelope_limiting = bool(control and math.isfinite(vt) and vt < v_ego - ENVELOPE_LIMIT_MARGIN)
+    if control and math.isfinite(vt) and vt < v_cruise:
+      return max(vt, 0.0)
     return v_cruise
+
+  def resolve_display(self, a_target: float, v_cruise: float, v_ego: float) -> None:
+    """Display / IC set digit (bogpilotPlan.vCruise -> vCruiseCluster -> hudControl.setSpeed -> 0x389 DAS_accSpeedLimit).
+
+    Shown only while the envelope target is below the set speed AND the curve is actually slowing the car: the plan is
+    braking (a_target < 0) or the car is already decelerating. While the plan is not braking the digit stays at the set
+    speed, so 0x389 (which the AP1 drive inverter enforces as an upper accel ceiling) is never lowered to a far curve
+    speed while the car should still be able to accelerate or hold speed. The shown value is the envelope target the
+    cruise loop tracks, never below the curve speed."""
+    self.plan_a_target = a_target
+    vt = self.v_envelope_target
+    slowing = a_target < DISPLAY_BRAKE_ACCEL or self.a_ego_last < DISPLAY_SLOWING_ACCEL
+    show = bool(self.control_active and math.isfinite(vt) and vt < v_cruise - 0.05 and vt < v_ego + 0.1 and slowing
+                and not bool(getattr(self, "show_set", False)))
+    if show:
+      self.controlling = True
+      v_limit = self.planner.v_limit if self.planner is not None else math.inf
+      self.target = min(max(vt, v_limit if math.isfinite(v_limit) else 0.0), v_cruise)
+      self.v_cruise_out = self.target
+    else:
+      self.controlling = False
+      self.target = v_cruise
+      self.v_cruise_out = v_cruise
 
   def fill(self, plan) -> None:
     """bogpilotPlan CSC fields (m/s, 1/m). cscActive is the CSC-specific validity (CSC available, on, fresh inputs).

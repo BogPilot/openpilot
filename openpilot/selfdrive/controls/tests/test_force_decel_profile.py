@@ -46,20 +46,20 @@ def _first(series, level):
   return next(((i + 1) * DT for i, a in enumerate(series) if a <= level + 1e-9), None)
 
 
-@pytest.mark.parametrize("v,t_0875,t12_lead", [(15.0, 2.10, 2.85), (25.0, 2.75, 3.75)])
+@pytest.mark.parametrize("v,t_0875,t12_lead", [(15.0, 0.85, 1.15), (25.0, 1.10, 1.50)])
 def test_force_decel_cruise_ramp_pinned(v, t_0875, t12_lead):
-  j = float(np.interp(v, A_CRUISE_MAX_BP, J_CRUISE_VALS)) * AP1_CRUISE_J_SCALE
+  j = float(np.interp(v, A_CRUISE_MAX_BP, J_CRUISE_VALS))
   CP, lim = _profile_limits(ECO_PLUS, v, tracking_lead=False)
   assert lim[0] == pytest.approx(ACCEL_MIN / 4) == pytest.approx(-0.875)
   ramp = _ramp(CP, v, lim)
   assert min(ramp) == pytest.approx(-0.875)
-  assert 0.875 / j == pytest.approx({15.0: 2.051, 25.0: 2.734}[v], abs=1e-3)   # continuous time
+  assert 0.875 / j == pytest.approx({15.0: 0.820, 25.0: 1.094}[v], abs=1e-3)   # continuous time
   assert _first(ramp, -0.875) == pytest.approx(t_0875)                            # on 20 Hz ticks
   assert _first(ramp, -1.2) is None                                              # Eco+ never reaches the stock -1.2
   CP, lim = _profile_limits(ECO_PLUS, v, tracking_lead=True)
   assert lim[0] == ACCEL_MIN
   ramp = _ramp(CP, v, lim)
-  assert 1.2 / j == pytest.approx({15.0: 2.813, 25.0: 3.750}[v], abs=1e-3)
+  assert 1.2 / j == pytest.approx({15.0: 1.125, 25.0: 1.500}[v], abs=1e-3)
   assert _first(ramp, -1.2) == pytest.approx(t12_lead)
   # registry default (Eco), the profile the step 0 goldens run with
   CP, lim = _profile_limits((), v, tracking_lead=False)
@@ -82,12 +82,12 @@ def _closed_loop(v, params=(), lead=False):
 
 # closed loop (speed falls while braking, so the AP1 jerk grows a little): measured on today's code
 CLOSED = {
-  (15.0, "eco_plus", False): {"final_875": 2.0, "final_12": None, "min_final": -0.875},
-  (25.0, "eco_plus", False): {"final_875": 2.5, "final_12": None, "min_final": -0.875},
-  (15.0, "eco_plus", True): {"final_12": 2.7},
-  (25.0, "eco_plus", True): {"final_12": 3.5},
-  (15.0, "eco", False): {"final_875": 2.0, "final_12": 2.7, "min_final": -1.75},
-  (25.0, "eco", False): {"final_875": 2.5, "final_12": 3.5, "min_final": -1.75},
+  (15.0, "eco_plus", False): {"final_875": 0.8, "final_12": None, "min_final": -0.875},
+  (25.0, "eco_plus", False): {"final_875": 1.0, "final_12": None, "min_final": -0.875},
+  (15.0, "eco_plus", True): {"final_12": 1.1},
+  (25.0, "eco_plus", True): {"final_12": 1.4},
+  (15.0, "eco", False): {"final_875": 0.8, "final_12": 1.1, "min_final": -1.75},
+  (25.0, "eco", False): {"final_875": 1.0, "final_12": 1.4, "min_final": -1.75},
 }
 
 
@@ -115,7 +115,7 @@ def test_force_decel_at_least_stock_authority(v):
   t_open = _first(_ramp(CP, v, lim), -1.2)
   CP, lim = _profile_limits(ECO_PLUS, v, tracking_lead=True)
   t_lead = _first(_ramp(CP, v, lim), -1.2)
-  assert t_open is None and t_lead == pytest.approx({15.0: 2.85, 25.0: 3.75}[v])
+  assert t_open is None and t_lead == pytest.approx({15.0: 1.15, 25.0: 1.50}[v])
   late = [(name, t) for name, t in (("no lead", t_open), ("lead", t_lead)) if t is None or t > STOCK[v] + 1e-9]
   if late:
     raise P.PropertyFailed(f"{v:g} m/s: -1.2 m/s^2 not reached within the stock {STOCK[v]} s: {late}")

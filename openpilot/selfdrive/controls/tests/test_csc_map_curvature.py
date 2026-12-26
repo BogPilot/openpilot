@@ -104,12 +104,13 @@ def test_toggle_off_never_reads_mapd_and_output_is_unchanged():
 
 def test_map_path_point_uses_the_one_lateral_limit_and_cruise_speed_is_unchanged():
   c = csc(Store(), Tick(live(), [(90.0, 0.02)]))
-  assert step(c) == pytest.approx(30.0)                     # the cruise speed is never lowered for curves
+  out = step(c)
+  assert out <= 30.0 + 1e-9 and out < 30.0                  # returns the internal approach-envelope target (never raises set)
   lat = min(c.csc.effective_lateral_acceleration(), A.TESLA_CSC_MAX_LAT_ACCEL)
   v = math.sqrt(lat / 0.02) * c.map_scale
   assert c.planner.v_limit == pytest.approx(v, rel=1e-6)
   assert c.planner.map_distance == pytest.approx(90.0 - 25.0 * DT_MDL)
-  assert c.controlling
+  assert c.envelope_limiting
 
 
 def test_floor_at_cruising_speed():
@@ -153,16 +154,11 @@ def test_map_path_cleared_releases_without_exit_hold():
   c = csc(Store(), tick)
   for _ in range(40):
     step(c)
-  assert c.a_curve < 0.0
+  assert c.envelope_limiting and c.v_envelope_target < 25.0
   tick.reader.set([])
-  released_at = None
-  for i in range(60):
-    step(c)
-    if c.a_curve == 0.0:
-      released_at = i
-      break
-  assert released_at is not None and released_at * DT_MDL < 1.5   # release jerk only, no 2 s hold
-  assert c.planner.v_limit == math.inf
+  out = step(c)
+  assert out == pytest.approx(30.0)                               # immediate release on clear: zero exit hold
+  assert not c.envelope_limiting and c.planner.v_limit == math.inf and c.planner.v_target == math.inf
 
 
 def test_faster_map_path_is_followed_immediately_no_raise_latch():

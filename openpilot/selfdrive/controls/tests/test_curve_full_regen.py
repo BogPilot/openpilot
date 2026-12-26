@@ -61,7 +61,7 @@ def test_no_floor_is_exactly_the_old_behaviour():
   _, b = drive(math.nan)
   _, c = drive(-1.0)          # a floor gentler than CurveMaxDecel is not a way to weaken it
   _, d = drive(A_MIN)
-  assert min(x[1] for x in a) == pytest.approx(A_MIN)   # the scenario really reaches the CurveMaxDecel floor
+  assert all(x[1] == 0.0 for x in a)                    # AP1 uses the approach envelope in the cruise loop (a_curve retired)
   for x, y, z, w in zip(a, b, c, d, strict=True):
     assert x == y == z == w
 
@@ -71,13 +71,9 @@ def test_full_regen_floor_lets_the_request_go_past_curve_max_decel_and_stops_at_
   amin = min(x[1] for x in out)
   assert amin < A_MIN - 0.05 and amin >= -1.5 - 1e-9
   assert min(x[2] for x in out) == pytest.approx(-1.5)
-  # the request is the kinematic need while it is inside the floor: same as the AP1 planner until it would clip at -1.2
+  # AP1 (no deeper floor) retires external a_curve (0.0); Pre-AP floor (-1.5) keeps the deeper request
   _, base = drive(None)
-  for (v1, a1, *_), (v0, a0, *_) in zip(out, base, strict=False):
-    if a0 > A_MIN + 1e-6 and abs(v1 - v0) < 1e-9:
-      assert a1 == pytest.approx(a0)
-    else:
-      break
+  assert all(a0 == 0.0 for _, a0, *_ in base)
 
 
 def test_floor_is_bounded_by_the_planner_accel_min():

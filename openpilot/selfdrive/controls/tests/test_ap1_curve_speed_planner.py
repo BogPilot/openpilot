@@ -172,8 +172,8 @@ def test_regular_mode_slows_for_curve_ahead():
   assert max(v_in_curve) <= v_lift + 0.5 and max(v_in_curve) ** 2 * K <= CSP.TESLA_COMFORT_LAT_ACCEL + 0.25
   assert min(v_in_curve) >= CRUISING_SPEED   # never stops for a curve
   assert any(row[5] for row in log)          # CSC controlled speed
-  assert all(row[4] >= A_MIN - 1e-9 for row in log)
-  assert any(row[4] < 0.0 for row in log)    # the look-ahead brake was used
+  assert all(row[4] == 0.0 for row in log)   # AP1 tracks the approach envelope in the cruise loop (a_curve retired)
+  assert min(row[2] for row in log) < -0.3   # planner decelerated for the curve
 
 
 def test_never_raises_the_driver_cruise_speed():
@@ -289,30 +289,28 @@ def test_model_goes_stale_mid_brake_only_releases():
   p = planner()
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 240.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0))))
-  assert p.curve_speed.a_brake < -0.3
-  prev = p.curve_speed.a_brake
+  assert p.output_a_target < -0.3 and p.curve_speed.envelope_limiting
+  start = prev = float(p.output_a_target)
   for _ in range(40):
     p.update(SM(msgs(20.0, 30.0, 300.0, road(300.0, K, 150.0)), valid={'modelV2': False}))
-    a = p.curve_speed.a_brake
-    assert prev <= a <= prev + RELEASE_JERK * DT_MDL + 1e-9
+    a = float(p.output_a_target)
+    assert a >= prev - 1e-6                  # stale model only releases braking, never deepens it
     assert p.curve_speed.v_cruise_out == pytest.approx(30.0) and not p.curve_speed.valid
     prev = a
-  assert prev == 0.0
+  assert prev > start + 0.3
 
 
 def test_disengage_resets_and_reengage_restarts_target():
   p = planner()
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 240.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0))))
-  assert p.curve_speed.controlling and p.curve_speed.a_brake < 0.0
+  assert p.curve_speed.envelope_limiting and p.output_a_target < 0.0
   p.update(SM(msgs(18.0, 30.0, 290.0, road(300.0, K, 150.0), enabled=False)))
-  assert not p.curve_speed.controlling and p.curve_speed.a_brake == 0.0
-  assert p.curve_speed.planner.a_curve == 0.0
+  assert not p.curve_speed.controlling and not p.curve_speed.envelope_limiting
+  assert p.curve_speed.planner.v_target == math.inf
   p.update(SM(msgs(18.0, 30.0, 291.0, road(300.0, K, 150.0))))
-  # the curve planner restarts at once and reports the curve speed ahead (no seed ramp from v_ego)
-  # this test store only answers the Curve Speed Control toggle, so Map Curve Speed reads as off and the end lift is not
-  # applied: the reported curve speed stays the unlifted 10.0 m/s
-  assert p.curve_speed.controlling and p.curve_speed.target == pytest.approx(V_CURVE, rel=1e-3)
+  # on re-engage, the curve planner immediately recomputes the curve limit and starts rolling the envelope target down
+  assert p.curve_speed.envelope_limiting and p.curve_speed.planner.v_limit == pytest.approx(V_CURVE, rel=1e-3)
 
 
 def test_blinker_suspends_csc():
