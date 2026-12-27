@@ -48,7 +48,7 @@ def park_only_panda(monkeypatch):
 def test_keys_titles_and_help():
   assert (KEY, PARK, DRIVE) == ("AutoHeight", "AutoHeightPark", "AutoHeightDrive")
   assert (KEY, PARK, DRIVE) == (rh.ENABLE_KEY, rh.HEIGHT_KEY, rh.DRIVE_HEIGHT_KEY)
-  assert pv.TITLES[KEY] == "Tesla AP1: Auto Height"
+  assert pv.TITLES[KEY] == "Tesla: Auto Height"
   assert pv.AUTO_HEIGHT_PARK_TITLE == "Auto Height: Park" and pv.AUTO_HEIGHT_DRIVE_TITLE == "Auto Height: Drive"
   text = pv.DESCRIPTIONS[KEY].lower()
   for word in ("park", "drive", "air suspension", "engaged", "tapping a height", "next time the car starts", "stopped"):

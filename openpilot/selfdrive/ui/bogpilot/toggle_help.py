@@ -150,37 +150,45 @@ _add("DisableOpenpilotLongitudinal", "Disable openpilot Longitudinal Control",
           "and restart the car to bring them back. Can only be changed while the car is off. On an AP1 Model X this is the only "
           "longitudinal setting: off (the default) is openpilot longitudinal control, on is the car's own cruise control.",
      default="Off", default_param="DisableOpenpilotLongitudinal")
-_add("EnableICIntegration", "Tesla AP1: Dash Cluster Integration",
-     "Shows openpilot information on the Tesla instrument cluster. Turning it off stops all cluster messages, so the cluster stays "
-     "completely stock.",
+_add("EnableICIntegration", "Tesla MCU2: Dash Cluster Integration",
+     "Shows openpilot information on the Tesla instrument cluster of MCU2 cars with the Gen3 instrument cluster. Turning it off "
+     "stops all cluster messages, so the cluster stays completely stock.",
      when="Turn it off if you want the dash to look exactly as Tesla made it.",
-     note="Takes effect immediately. On by default for both the AP1 Model S and the AP1 Model X. " + _OFFROAD,
+     note="Takes effect immediately. On by default for the AP1 and AP2 / AP2.5 Model S and Model X. Not shown on Pre-AP. " + _OFFROAD,
      default="On")
-_add("AP1LeadSideCheck", "Tesla AP1: Ignore Radar Cars to the Side (Experimental)",
+_add("CSCOnIC", "CSC on IC",
+     "While Curve Speed Control slows you for a curve, the set speed digit on the Tesla instrument cluster follows the curve "
+     "speed down and back up. Turn this off to keep your normal set speed on that digit through curves.",
+     when="If you prefer the instrument cluster to keep showing your set speed while Curve Speed Control slows for a curve.",
+     note="Display only: Curve Speed Control still slows the car the same way, and the comma screen is unchanged. Shown under "
+          "Tesla MCU2: Dash Cluster Integration while that is on; turning Dash Cluster Integration off hides this row and keeps "
+          "its saved value. Takes effect within a second. " + _OFFROAD,
+     default="On")
+_add("AP1LeadSideCheck", "Tesla: Ignore Radar Cars to the Side (Experimental)",
      "At 34 mph and up, a radar car more than about 8 ft (2.5 m) to the side of the car the camera sees ahead is not used as "
      "your lead. It is meant to stop slowdowns for a car in the next lane. If no radar car lines up, the camera's lead is used, "
      "so openpilot always keeps a lead.",
      when="If openpilot slows on the highway for cars in the next lane.",
-     note="AP1 Model S, and the AP1 Model X with openpilot longitudinal. Nothing changes below 34 mph. The camera's speed for a "
+     note="AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal. Nothing changes below 34 mph. The camera's speed for a "
           "car is less exact than the radar's, so a short slowdown can come a little earlier or later. Takes effect the next time "
           "the car starts.",
      default="Off")
-_add("AP1StoppedLeadGate", "Tesla AP1: Brake for Stopped Cars the Radar Sees",
+_add("AP1StoppedLeadGate", "Tesla: Brake for Stopped Cars the Radar Sees",
      "When the radar sees a stopped or nearly stopped car in your path and the camera sees something at the same distance, "
      "openpilot starts slowing before the camera is sure it is a car: gently, at up to about 3.4 mph per second, "
      "until the camera agrees, then normally. Meant for a stopped car the camera mistakes for a moving one.",
      when="Keep it on. Turn it off only if it slows you for overhead signs or bridges too often.",
-     note="AP1 Model S, and the AP1 Model X with openpilot longitudinal. Never Pre-AP. Only from 11 mph up, only adds braking and "
+     note="AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal. Never Pre-AP. Only from 11 mph up, only adds braking and "
           "never raises your set speed. A short slowdown for an overhead sign or bridge is possible. Takes effect the next time "
           "the car starts.",
      default="On")
-_add("RegenComfortBrake", "Tesla AP1: Earlier, Gentler Regen Stops",
+_add("RegenComfortBrake", "Tesla: Earlier, Gentler Regen Stops",
      "With this on, openpilot starts slowing gently for a slower car ahead that the radar sees, so it settles at the normal "
      "following distance using all the room available, at no more than about 2 mph per second. If more than that is needed, "
      "the normal openpilot braking takes over. It only ever adds braking, never removes it.",
      when="If approaches to a slower lead feel late or need friction brakes.",
-     note="The following distance, emergency braking and cut-in response are the same as stock. AP1 Model S, AP1 Model X "
-          "and Pre-AP. Needs openpilot longitudinal control (Disable openpilot Longitudinal Control off). Takes effect the next time the planner starts, normally the next drive.",
+     note="The following distance, emergency braking and cut-in response are the same as stock. AP1 and AP2 / AP2.5 Model S and "
+          "Model X, and Pre-AP. Needs openpilot longitudinal control (Disable openpilot Longitudinal Control off). Takes effect the next time the planner starts, normally the next drive.",
      default="On")
 _add("AP1XOpenpilotLong", "Tesla AP1 Model X: openpilot Longitudinal",
      "Not a row any more. On an AP1 Model X, openpilot controls speed and braking through the same chassis cruise messages the "
@@ -190,13 +198,13 @@ _add("AP1XOpenpilotLong", "Tesla AP1 Model X: openpilot Longitudinal",
           "Longitudinal Control (on). Engage from a stop works as on the Model S, and the car's own emergency "
           "braking is untouched. Be ready to take over.",
      default="On")
-_add("AutoHeight", "Tesla AP1: Auto Height",
+_add("AutoHeight", "Tesla: Auto Height",
      "Sets the air suspension height for you. When you shift into Park, BogPilot asks once for the Park height (Low by default); "
      "when you shift from Park into Drive, it asks once for the Drive height (Medium by default). Set either height to None to "
      "skip that shift; with both at None nothing is sent. The car's own location-based raise is left on, so it still lifts the "
      "car at a driveway or garage you saved.",
      when="If you like the car low when parked and want it raised again before you drive off, for example over a slanted driveway.",
-     note="Shown only for an AP1 Model S or Model X with air suspension. Each request is sent for about 2 seconds after the shift, "
+     note="Shown only for an AP1 or AP2 / AP2.5 Model S or Model X with air suspension. Each request is sent for about 2 seconds after the shift, "
           "only while the car is stopped and never while openpilot is engaged (in Drive also not while you press the accelerator). "
           "Leaving that gear, moving, engaging or tapping a height on the touchscreen stops it at once. This was Lower on Park; a "
           "saved Lower on Park setting and height carry over, and the Drive height then starts at None so nothing changes "

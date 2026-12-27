@@ -718,7 +718,15 @@ class TestClusterShowsCurveSpeed(unittest.TestCase):
     import pathlib
     src = (pathlib.Path(sc.__file__).parents[2] / "car" / "card.py").read_text()
     self.assertNotIn("CurveDisplayHold", src)
-    self.assertNotIn("plan_v_ms=", src)
+    # The published cluster set (CS.vCruiseCluster, comma screen) never takes a substituted plan set. The only plan_v_ms use
+    # is the separate Tesla IC digit value for "CSC on IC" off (ic_set_no_csc_kph), which CS.vCruiseCluster never reads.
+    uses = [line for line in src.splitlines() if "plan_v_ms=" in line]
+    self.assertEqual(len(uses), 1, uses)
+    self.assertIn("no_csc", uses[0])
+    published = src[src.index("CS.vCruiseCluster = float(cluster_set_kph("):]
+    published = published[:published.index(")))") + 3]
+    self.assertNotIn("plan_v_ms", published)
+    self.assertIn("ic_no_csc = float(cluster_set_kph(", src)
     self.assertFalse(hasattr(sc, "CurveDisplayHold"))
 
 

@@ -1,7 +1,7 @@
 # AP1 lead side check (phantom brake Option C)
 
 Setting: `AP1LeadSideCheck` (file `/data/params_bogpilot/AP1LeadSideCheck`), **default off**. Vehicle Controls row
-"Tesla AP1: Ignore Radar Cars to the Side (Experimental)". Read once when radard starts (next car start).
+"Tesla: Ignore Radar Cars to the Side (Experimental)". Read once when radard starts (next car start).
 
 ## What changes
 `radard.match_vision_to_track` gains `side_check`. When on and ego speed is 34 mph (15.2 m/s) or more, a radar track can

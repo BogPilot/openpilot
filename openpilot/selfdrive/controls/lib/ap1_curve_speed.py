@@ -514,6 +514,7 @@ class Ap1CurveSpeed:
     speed while the car should still be able to accelerate or hold speed. The shown value is the envelope target the
     cruise loop tracks, never below the curve speed."""
     self.plan_a_target = a_target
+    self.v_set_display = v_cruise   # the display set speed without the CSC curve drop (published as bogpilotPlan.vCruiseNoCsc)
     vt = self.v_envelope_target
     slowing = a_target < DISPLAY_BRAKE_ACCEL or self.a_ego_last < DISPLAY_SLOWING_ACCEL
     show = bool(self.control_active and math.isfinite(vt) and vt < v_cruise - 0.05 and vt < v_ego + 0.1 and slowing
@@ -537,6 +538,10 @@ class Ap1CurveSpeed:
     plan.cscTraining = bool(self.training)
     plan.roadCurvature = float(self.road_curvature) if math.isfinite(self.road_curvature) else 0.0
     plan.vCruise = float(self.v_cruise_out) if math.isfinite(self.v_cruise_out) else 0.0
+    # The same display set without the CSC curve drop (CSC on IC off shows this on the Tesla IC digit only). v_set_display is
+    # the set speed resolve_display falls back to; before the first planner tick it is unset, then vCruise is used.
+    no_csc = float(getattr(self, "v_set_display", 0.0) or 0.0)
+    plan.vCruiseNoCsc = no_csc if math.isfinite(no_csc) and no_csc > 0.0 else float(plan.vCruise)
     plan.trackingLead = bool(self.tracking_lead.tracking)
     md = self.planner.map_distance if self.planner is not None else None
     plan.cscMapDistance = float(md) if md is not None and math.isfinite(md) else 0.0

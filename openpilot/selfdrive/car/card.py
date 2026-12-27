@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import os
 import time
 import threading
@@ -430,6 +431,19 @@ class Car:
                                                   v_ego_ms=float(CS.vEgo), engage_floor=engage_floor,
                                                   follow_plan=op_long,
                                                   cruise_unset=bool(not CS.cruiseState.enabled and CS.vCruise >= 254.5)))
+      # CSC on IC (off): the Tesla IC set digit shows the same lift computed from the display set without the CSC curve drop
+      # (bogpilotPlan.vCruiseNoCsc). Only the IC digit reads it (tesla_ap1 carcontroller cluster_frames); CS.vCruiseCluster,
+      # the comma screen and the planners are unchanged. None: no lift this step, the IC digit is CS.vCruiseCluster as today.
+      ic_no_csc = None
+      no_csc = float(getattr(plan, "vCruiseNoCsc", 0.0) or 0.0) if plan is not None else 0.0
+      if (fresh or engage_floor or (not CS.cruiseState.enabled and CS.vCruise >= 254.5)) and fresh and no_csc > 0.0 and no_csc < math.inf:
+        ic_no_csc = float(cluster_set_kph(float(self.v_cruise_helper.v_cruise_cluster_kph), plan, fresh,
+                                          v_ego_ms=float(CS.vEgo), engage_floor=engage_floor,
+                                          follow_plan=op_long,
+                                          cruise_unset=bool(not CS.cruiseState.enabled and CS.vCruise >= 254.5),
+                                          plan_v_ms=no_csc))
+      if self.CI.CC is not None:
+        self.CI.CC.ic_set_no_csc_kph = ic_no_csc
 
     return CS, RD
 

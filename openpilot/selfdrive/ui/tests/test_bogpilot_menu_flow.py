@@ -698,7 +698,7 @@ class TestLockNotesNative(NativeCase):
     visible = [i for i in layout.scroller._items if i.is_visible]
     self.assertEqual(visible[0].action_item.text, "Model X: steering only")
     self.assertEqual([i.title for i in visible[1:]], ["Detected", "Trim", "Disable openpilot Longitudinal Control",
-                                                      "Tesla AP1: Dash Cluster Integration"])
+                                                      "Tesla MCU2: Dash Cluster Integration"])
 
   def test_a_fully_available_page_shows_no_note(self):
     from openpilot.selfdrive.ui.bogpilot.phase3_stalk_controls import create_stalk_controls_layout

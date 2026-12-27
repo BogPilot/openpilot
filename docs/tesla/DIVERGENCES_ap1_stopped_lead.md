@@ -18,7 +18,7 @@ It is used only when stock has no radar match or matched a farther track. A stat
 moving lead can never be locked.
 
 ## 2. Stopped lead gate (`AP1StoppedLeadGate`, **default on**)
-Vehicle Controls row "Tesla AP1: Brake for Stopped Cars the Radar Sees"; file `/data/params_bogpilot/AP1StoppedLeadGate`
+Vehicle Controls row "Tesla: Brake for Stopped Cars the Radar Sees"; file `/data/params_bogpilot/AP1StoppedLeadGate`
 (`0` turns it off). Read once when radard starts (next car start).
 
 From 11 mph up, a radar track becomes leadOne when, for a full 0.5 s:

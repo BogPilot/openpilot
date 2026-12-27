@@ -4,6 +4,7 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus, structs
 from opendbc.car.can_definitions import CanData
 from opendbc.car.carlog import carlog
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.tesla_ap1.actuator_plan import (
   ap1_standby_allowed,
@@ -33,7 +34,7 @@ from opendbc.car.tesla_ap1.steer_resync import Ap1SteerResync
 from opendbc.car.tesla_ap1.teslacan import TeslaCAN
 from opendbc.car.tesla_ap1 import ride_height
 from opendbc.car.tesla_ap1.slc_raise import cruise_set_mph
-from opendbc.car.tesla_ap1.toggles import enable_ic_integration
+from opendbc.car.tesla_ap1.toggles import csc_on_ic, enable_ic_integration
 from opendbc.car.tesla_ap1.values import DBC, CANBUS, CAR, TeslaAp1SafetyFlags, is_ap1_family, is_ap2
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -72,6 +73,10 @@ class CarController(CarControllerBase):
     # not on every 100 Hz step. Turning the cluster off from Settings takes effect within a second.
     self.ic_on = False
     self.ic_poll_left = 0
+    # CSC on IC (file /data/params_bogpilot/CSCOnIC, default on), read on the same once-a-second poll. Off: the IC set digit
+    # shows the display set without the CSC curve drop (card.py ic_set_no_csc_kph). Display only.
+    self.csc_ic_on = True
+    self.ic_set_no_csc_kph = None   # set by card.py each step: the IC set without the CSC curve drop (kph), or None
     # Model-derived cluster inputs (planned path, ICLanes fit, lead distance). modelV2 arrives at 20 Hz while this runs at
     # 100 Hz, so they are worked out once per new modelV2 message and reused until the next one. The frames carry the same
     # values as before; only the repeated numpy work between model updates is gone.
@@ -402,6 +407,7 @@ class CarController(CarControllerBase):
     """EnableICIntegration, read at most once a second (the first call reads it)."""
     if self.ic_poll_left <= 0:
       self.ic_on = enable_ic_integration(self.CP.carFingerprint)
+      self.csc_ic_on = csc_on_ic()
       self.ic_poll_left = IC_TOGGLE_POLL_FRAMES
     self.ic_poll_left -= 1
     return self.ic_on
@@ -473,6 +479,18 @@ class CarController(CarControllerBase):
       self.ic_lanes = None
       return None
 
+  def _ic_set_speed_ms(self, hud):
+    """Set speed (m/s) packed on the IC set digit. hudControl.setSpeed, unless CSC on IC is off and the card computed the
+    display set without the CSC curve drop for this step (self.ic_set_no_csc_kph). Only this digit changes."""
+    if not self.csc_ic_on:
+      no_csc_kph = self.ic_set_no_csc_kph
+      if no_csc_kph is not None:
+        try:
+          return float(no_csc_kph) * CV.KPH_TO_MS
+        except (TypeError, ValueError):
+          pass
+    return float(hud.setSpeed)
+
   def cluster_frames(self, CC, CS, now_nanos):
     """Cluster frames for this step. A failure here turns them off for the
     rest of the drive (stock frames then flow through the panda). It must not
@@ -503,7 +521,7 @@ class CarController(CarControllerBase):
         # the AP1 SLC raise via controlsd's cluster_display_kph lift. Packed
         # with DBC factor 0.4 so IC dig matches (not 2× from legacy 0.2).
         # None keeps the stock digit: always on a Model X with stock TACC (cluster_set_overlay False).
-        cruise_set_mph=cruise_set_mph(float(hud.setSpeed)) if (enabled and self.cluster_set_overlay) else None,
+        cruise_set_mph=cruise_set_mph(self._ic_set_speed_ms(hud)) if (enabled and self.cluster_set_overlay) else None,
       )
       frames = self.cluster.update(h, CS.cluster_stock, now_nanos)
       return [CanData(addr, dat, CLUSTER_BUS) for addr, dat in frames]
