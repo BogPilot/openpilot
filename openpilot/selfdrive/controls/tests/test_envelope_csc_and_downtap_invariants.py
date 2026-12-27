@@ -115,3 +115,45 @@ def test_crisp_regular_mode_down_tap_above_set():
   # Reaches <= 0 quickly and reaches strong regen (< -0.8 m/s^2) within 1.25 s
   assert any(a <= 0.0 for a in a_seq[:8]), a_seq
   assert min(a_seq) < -0.8, a_seq
+
+
+def test_straight_road_then_curve_target_starts_at_or_below_car_speed():
+  """Straight-road ticks leave v_target at a far, high envelope value (well above 130 m/s). On the first tick a curve
+  puts the envelope below the car speed, v_target must already be at or below the car speed (no roll-down from that
+  high value, which delayed curve onset by many seconds)."""
+  from openpilot.selfdrive.controls.lib.curve_speed_planner import ENVELOPE_RATE_DOWN
+  p = CurveSpeedPlanner()
+  lat = 2.0
+  v = 20.0
+  for _ in range(40):
+    p.update(v, DT_MDL, lat, 0.35, vision=None, map_points=[(250.0, 1.1e-4)])
+  assert p.v_envelope > 130.0
+  assert p.v_target > 130.0
+  k_curve = lat / (12.0 ** 2)
+  p.update(v, DT_MDL, lat, 0.35, vision=None, map_points=[(40.0, k_curve)])
+  assert p.v_envelope < v - 0.1
+  assert p.v_target <= v
+  assert p.v_target >= v - ENVELOPE_RATE_DOWN * DT_MDL - 1e-9   # still rolls in, no step below v_ego - rate * dt
+  # and it keeps following the envelope down on the next ticks
+  prev = p.v_target
+  for _ in range(10):
+    p.update(v, DT_MDL, lat, 0.35, vision=None, map_points=[(40.0, k_curve)])
+    assert p.v_target <= prev + 1e-9
+    prev = p.v_target
+  assert p.v_target < v - 0.5
+
+
+def test_curve_entry_from_positive_accel_lifts_off_at_liftoff_jerk():
+  """Entering a curve while carrying positive accel lifts off at >= ABOVE_SET_LIFTOFF_JERK (2.0 m/s^3), like a down-tap."""
+  from types import SimpleNamespace as NS
+  CP = NS(steerRatio=15.0, wheelbase=2.96)
+  dt = 0.05
+  a_prev = 0.8
+  a = lp.get_cruise_accel(False, 15.0, 20.0, a_prev, 0.0, CP, dt, -0.4, True, (-0.875, 1.5), None,
+                          ap1_shape=True, above_set=False, curve_tracking=True)
+  assert a_prev - a == pytest.approx(lp.ABOVE_SET_LIFTOFF_JERK * dt, abs=1e-9)
+  # once at or below zero the normal curve tracking jerk shapes the regen ramp
+  a2 = lp.get_cruise_accel(False, 10.0, 20.0, -0.1, 0.0, CP, dt, -0.4, True, (-0.875, 1.5), None,
+                           ap1_shape=True, above_set=False, curve_tracking=True)
+  assert -0.1 - a2 == pytest.approx(lp.CURVE_TRACKING_JERK * dt, abs=1e-9)
+

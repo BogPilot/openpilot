@@ -43,7 +43,7 @@ def step(p, v, curvature_at, delay=0.35, lat=LAT, **kw):
 def test_one_lateral_limit_lower_value_wins():
   assert tesla_csc_lateral_accel(2.3) == pytest.approx(TESLA_CSC_MAX_LAT_ACCEL)
   assert tesla_csc_lateral_accel(1.7) == pytest.approx(1.7)
-  assert TESLA_CSC_MAX_LAT_ACCEL == 2.0 and CURVE_LEAD_S == 0.5 and MIN_DISTANCE == 5.0
+  assert TESLA_CSC_MAX_LAT_ACCEL == 2.0 and CURVE_LEAD_S == 1.2 and MIN_DISTANCE == 5.0
 
 
 def test_factory_same_platforms_as_before():

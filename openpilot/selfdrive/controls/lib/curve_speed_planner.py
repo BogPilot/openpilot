@@ -75,7 +75,7 @@ A_MIN = _tt.get("CurveMaxDecel", -1.2)                        # m/s^2, stays in 
 A_MIN_SHIPPED = -1.2                                          # m/s^2, the shipped CurveMaxDecel (the setting only goes gentler)
 ONSET_JERK = _tt.get("CurveOnsetJerk", 1.5)                   # m/s^3
 RELEASE_JERK = _tt.get("CurveReleaseJerk", 1.2)               # m/s^3
-CURVE_LEAD_S = 0.5             # s, reach the curve speed this long (plus the actuator delay) before the point
+CURVE_LEAD_S = 1.2             # s, reach the curve speed this long (plus the actuator delay) before the point; covers the cruise loop tracking lag
 START_DECEL = 0.15             # m/s^2, braking starts once the request is stronger than this (no debounce)
 HOLD_LEAK = 0.3                # m/s^3, how fast held braking may ease while the car is still above the curve speed
 MIN_NODE_SPEED = 5.0           # m/s, skip nodes the model plans to drive slower than this
@@ -392,14 +392,15 @@ class CurveSpeedPlanner:
     env = self.v_envelope
     if not active or not math.isfinite(env):
       self.v_target = math.inf
-    elif not math.isfinite(self.v_target):
-      self.v_target = env if env >= v_ego else max(v_ego, env)
-      if env < v_ego:
-        self.v_target = max(env, self.v_target - ENVELOPE_RATE_DOWN * dt)
-    elif env >= self.v_target:
+    elif env >= v_ego or (math.isfinite(self.v_target) and env >= self.v_target):
+      # Not limiting, or the envelope rose: follow it at once (zero exit hold, zero no-raise latch).
       self.v_target = env
     else:
-      self.v_target = max(env, self.v_target - ENVELOPE_RATE_DOWN * dt)
+      # Envelope below the car speed: roll down no faster than ENVELOPE_RATE_DOWN, starting from at most v_ego. A
+      # straight road leaves v_target at a far, high envelope value; rolling down from there would keep the target
+      # above the car speed for many seconds after a curve appears (late curve onset).
+      base = min(self.v_target, v_ego) if math.isfinite(self.v_target) else v_ego
+      self.v_target = max(env, base - ENVELOPE_RATE_DOWN * dt)
 
     # The envelope target is tracked by the cruise speed loop (Ap1CurveSpeed returns it as the cruise target), so the
     # curve request is no longer a separate min() candidate. Only a Pre-AP pedal whose own regen limit is deeper than

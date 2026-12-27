@@ -72,7 +72,7 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
   # once a_cruise_prev is <= 0 the normal cruise jerk shapes the regen ramp. above_set is kept in the signature so callers
   # and record_cruise_limits agree.
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
-  j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if (above_set and a_cruise_prev > 0.0) else j_cruise
+  j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if ((above_set or curve_tracking) and a_cruise_prev > 0.0) else j_cruise
   if curve_tracking:
     j_down = max(j_down, CURVE_TRACKING_JERK)
   target_accel = float(np.clip(target_accel, a_cruise_prev - j_down * dt, a_cruise_prev + j_cruise * dt))
@@ -115,7 +115,7 @@ def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_
   # once a_cruise_prev is <= 0 the normal cruise jerk shapes the regen ramp. above_set is kept in the signature so callers
   # and record_cruise_limits agree.
   j_cruise = np.interp(v_ego, A_CRUISE_MAX_BP, J_CRUISE_VALS) * j_scale
-  j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if (above_set and a_cruise_prev > 0.0) else j_cruise
+  j_down = max(j_cruise, ABOVE_SET_LIFTOFF_JERK) if ((above_set or curve_tracking) and a_cruise_prev > 0.0) else j_cruise
   if curve_tracking:
     j_down = max(j_down, CURVE_TRACKING_JERK)
   c["jerk_low"] = a_cruise_prev - j_down * dt
