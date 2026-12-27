@@ -40,8 +40,11 @@ FRESH_S = 0.5                                   # mapdOut is published at 20 Hz
 EXT_SERVICE = "mapdExtendedOut"                 # mapd v2 path ahead, published at 1 Hz (not logged)
 EXT_FRESH_S = 2.5                               # s, no usable mapdExtendedOut for this long: drop the map path (vision only)
 MAX_PATH_OFFSET_M = 25.0                        # m, ego farther than this from the path: reject it (vision only)
+MAX_WAY_OFFSET_M = 15.0                         # m, distanceFromWayCenter above this drops the map path (vision only)
+GPS_FIX_LAG_S = 1.0                             # s, inherent receiver/pipeline lag of gpsLocation fixes
+MAX_GPS_AGE_S = 1.5                             # s, cap on monotonic GPS age for forward path compensation
 MIN_PATH_CURVATURE = 1e-4                       # 1/m, straighter path nodes never limit speed
-POLYLINE_MIN_CHORD_M = 10.0                     # m, min arc length on each side for local 3-point Menger curvature
+POLYLINE_MIN_CHORD_M = 14.0                     # m, min arc length on each side for local 3-point Menger curvature
 POLYLINE_HEADING_GUARD_MAX_M = 30.0             # m, cap for stepping past chord endpoints in heading-change guard
 EARTH_RADIUS_M = 6371000.0
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
@@ -127,6 +130,8 @@ class MapdV2Data:
   way_selection: str = ""         # mapd waySelectionType: current, predicted, possible, extended, fail ("" = unknown)
   way_center_distance: float = 0.0  # m, mapd distanceFromWayCenter
   tile_loaded: bool = False       # mapdOut.tileLoaded
+  highway_class: str = ""         # mapd highwayClass ("" = unknown)
+  is_forward: bool | None = None  # mapd isForward (None = unknown)
 
 
 NO_V2 = MapdV2Data()
@@ -148,7 +153,18 @@ def parse(msg) -> MapdV2Data:
       way_center = way_center if math.isfinite(way_center) else 0.0
     except Exception:
       way_id, way_selection, way_center = 0, "", 0.0   # older mapdOut without the way fields: no way tracking
-    return MapdV2Data(True, sl, nsl, nd, cv, str(msg.roadName or "")[:64], way_id, way_selection, way_center, True)
+    try:
+      highway_class = str(getattr(msg, "highwayClass", "") or "")
+      if highway_class == "unknown":
+        highway_class = ""
+    except Exception:
+      highway_class = ""
+    try:
+      is_forward = bool(msg.isForward) if (way_id != 0 and hasattr(msg, "isForward")) else None
+    except Exception:
+      is_forward = None
+    return MapdV2Data(True, sl, nsl, nd, cv, str(msg.roadName or "")[:64], way_id, way_selection, way_center, True,
+                      highway_class, is_forward)
   except Exception:
     return NO_V2
 
@@ -174,6 +190,8 @@ class MapdOutReader:
     self._failed = False
     self._mono = mono
     self._gps_ok_t = None
+    self._gps_pos: tuple[float, float] | None = None
+    self._gps_pos_t: float | None = None
     self._car_gps_ok_t = None
     self._last_t = None
     self._last = NO_V2
@@ -206,12 +224,21 @@ class MapdOutReader:
         if sm.updated.get(svc):
           if sm.valid.get(svc) and gps_fix_usable(sm[svc]):
             any_gps_good = True
+            try:
+              lat, lon = float(sm[svc].latitude), float(sm[svc].longitude)
+              if math.isfinite(lat) and math.isfinite(lon) and not (lat == 0.0 and lon == 0.0):
+                self._gps_pos = (lat, lon)
+                self._gps_pos_t = now
+            except Exception:
+              pass
           else:
             any_gps_bad = True
       if any_gps_good:
         self._gps_ok_t = now
       elif any_gps_bad:
         self._gps_ok_t = None
+        self._gps_pos = None
+        self._gps_pos_t = None
 
       if sm.updated.get(CAR_STATE_SERVICE):
         if sm.valid.get(CAR_STATE_SERVICE) and bool(sm[CAR_STATE_SERVICE].carGpsOk):
@@ -231,6 +258,8 @@ class MapdOutReader:
           self._last, self._last_t = NO_V2, None
     except Exception:
       self._gps_ok_t = None
+      self._gps_pos = None
+      self._gps_pos_t = None
       self._car_gps_ok_t = None
       self._last, self._last_t = NO_V2, None
     self.data = self._last if (self._last_t is not None and 0.0 <= now - self._last_t <= FRESH_S) else NO_V2
@@ -243,7 +272,10 @@ class MapdOutReader:
   def _update_path(self, sm, now) -> None:
     """Take a new mapdExtendedOut sample (1 Hz) when mapdOut is fresh, its tile is loaded and GPS is fresh."""
     d = self.data
-    if not (d.fresh and d.tile_loaded):
+    bad_way = (d.way_selection == "fail"
+               or (d.way_id == 0 and d.way_selection != "")
+               or d.way_center_distance > MAX_WAY_OFFSET_M)
+    if not (d.fresh and d.tile_loaded) or bad_way:
       self.path.gate_ok = False
       return
     self.path.gate_ok = True
@@ -252,11 +284,18 @@ class MapdOutReader:
     if not sm.valid.get(EXT_SERVICE):
       self.path.drop_candidate()
       return
-    pts = extract_path_ahead(sm[EXT_SERVICE])
+    gps_pos = None
+    lag_s = 0.0
+    if self._gps_pos is not None and self._gps_pos_t is not None:
+      age = now - self._gps_pos_t
+      if 0.0 <= age <= GPS_FRESH_S:
+        gps_pos = self._gps_pos
+        lag_s = min(age, MAX_GPS_AGE_S) + GPS_FIX_LAG_S
+    pts = extract_path_ahead(sm[EXT_SERVICE], pos_override=gps_pos)
     if pts is None:
       self.path.drop_candidate()
       return
-    self.path.new_candidate(pts, now)
+    self.path.new_candidate(pts, now, lag_s=lag_s)
 
 
 _SHARED: dict = {}
@@ -426,14 +465,18 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
   return out
 
 
-def extract_path_ahead(ext) -> list[tuple[float, float]] | None:
+def extract_path_ahead(ext, pos_override: tuple[float, float] | None = None) -> list[tuple[float, float]] | None:
   """mapdExtendedOut -> [(s, |curvature|)] ahead of ego, or None when unusable."""
   try:
-    pos = ext.position
+    if pos_override is not None:
+      lat0, lon0 = pos_override
+    else:
+      pos = ext.position
+      lat0, lon0 = pos.latitude, pos.longitude
     nodes = [(p.latitude, p.longitude, p.curvature) for p in ext.path]
   except Exception:
     return None
-  return project_path(pos.latitude, pos.longitude, nodes)
+  return project_path(lat0, lon0, nodes)
 
 
 class MapPathTracker:
@@ -446,20 +489,28 @@ class MapPathTracker:
     self.candidate_t = None      # monotonic time of the latest sample
     self.points: list[tuple[float, float]] = []
     self.s_driven = 0.0
+    self.accepted_lag_s = 0.0
     self.accepted_t = None
     self.have = False
     self.candidate_driven = 0.0  # m driven since the latest candidate arrived (held candidates are adopted later)
+    self.candidate_lag_s = 0.0   # s of GPS age + receiver lag to advance once on first ahead() call
 
-  def new_candidate(self, pts, now) -> None:
+  def new_candidate(self, pts, now, lag_s: float = 0.0) -> None:
     self.candidate = pts
     self.candidate_seq += 1
     self.candidate_t = now
     self.candidate_driven = 0.0
+    try:
+      lag = float(lag_s)
+    except (TypeError, ValueError):
+      lag = 0.0
+    self.candidate_lag_s = lag if math.isfinite(lag) and lag > 0.0 else 0.0
 
   def drop_candidate(self) -> None:
     self.candidate = None
     self.candidate_seq += 1
     self.candidate_t = None
+    self.candidate_lag_s = 0.0
 
   def accept(self, now) -> None:
     if self.candidate is None:
@@ -467,12 +518,14 @@ class MapPathTracker:
       return
     self.points = list(self.candidate)
     self.s_driven = self.candidate_driven
+    self.accepted_lag_s = self.candidate_lag_s
     self.accepted_t = self.candidate_t if self.candidate_t is not None else now
     self.have = True
 
   def clear(self) -> None:
     self.points = []
     self.s_driven = 0.0
+    self.accepted_lag_s = 0.0
     self.accepted_t = None
     self.have = False
 
@@ -485,11 +538,17 @@ class MapPathTracker:
       v, step = 0.0, 0.0
     if not (math.isfinite(v) and math.isfinite(step)):
       v, step = 0.0, 0.0
+    if self.candidate_lag_s > 0.0:
+      self.candidate_driven += v * self.candidate_lag_s
+      self.candidate_lag_s = 0.0
     self.candidate_driven += v * step
     if not self.have:
       return []
     if not self.gate_ok or self.accepted_t is None or not (0.0 <= now - self.accepted_t <= EXT_FRESH_S):
       self.clear()
       return []
+    if self.accepted_lag_s > 0.0:
+      self.s_driven += v * self.accepted_lag_s
+      self.accepted_lag_s = 0.0
     self.s_driven += v * step
     return [(s - self.s_driven, k) for s, k in self.points if s - self.s_driven > 0.0]

@@ -95,11 +95,12 @@ def test_reader_extracts_path_and_counts_down_at_20hz():
   tr = r.path
   assert tr.candidate is not None and tr.candidate[0][0] == pytest.approx(120.0)
   tr.accept(clock[0])
+  lag_m = 20.0 * M.GPS_FIX_LAG_S
   pts = tr.ahead(20.0, 0.05, clock[0])
-  assert pts[0][0] == pytest.approx(119.0)
+  assert pts[0][0] == pytest.approx(119.0 - lag_m)
   for _ in range(19):
     pts = tr.ahead(20.0, 0.05, clock[0])
-  assert pts[0][0] == pytest.approx(100.0)
+  assert pts[0][0] == pytest.approx(100.0 - lag_m)
 
 
 def test_path_goes_stale_after_2_5s():
@@ -189,3 +190,99 @@ def test_polyline_duplicate_collinear_and_short_paths_safe():
   out_fold = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in fold_xy])
   assert out_fold is not None
   assert all(math.isfinite(k) for _, k in out_fold)
+
+
+def test_reader_projects_with_freshest_gps_and_applies_bounded_lag():
+  # Stale ext.position at x=0, fresher gpsLocation at x=+25 m arriving 0.4 s before mapdExtendedOut.
+  clock[0] = 200.0
+  sm, r = _reader()
+  sm.updated = {"mapdOut": True, "gpsLocation": True, "gpsLocationExternal": False,
+                M.CAR_STATE_SERVICE: False, M.EXT_SERVICE: False}
+  sm.valid = {k: True for k in sm.updated}
+  sm.msgs["mapdOut"] = SimpleNamespace(tileLoaded=True, speedLimit=20.0, nextSpeedLimit=0.0, nextSpeedLimitDistance=0.0,
+                                       mapCurveSpeed=0.0, roadName="", wayId=7, waySelectionType="current",
+                                       distanceFromWayCenter=2.0)
+  gps_lat, gps_lon = ll(25.0, 0.0)
+  sm.msgs["gpsLocation"] = SimpleNamespace(hasFix=True, latitude=gps_lat, longitude=gps_lon, horizontalAccuracy=3.0,
+                                           source="qcom")
+  r.update()
+
+  clock[0] = 200.4
+  sm.updated = {"mapdOut": True, "gpsLocation": False, "gpsLocationExternal": False,
+                M.CAR_STATE_SERVICE: False, M.EXT_SERVICE: True}
+  sm.msgs[M.EXT_SERVICE] = _ext([(*ll(-100.0, 0.0), 0.0), (*ll(120.0, 0.0), 0.02), (*ll(300.0, 0.0), 0.0)],
+                                pos=(LAT0, LON0))
+  r.update()
+  tr = r.path
+  assert tr.candidate is not None
+  assert tr.candidate[0][0] == pytest.approx(95.0, abs=0.05)   # projected from gps (+25 m), not ext.position (0 m)
+  tr.accept(clock[0])
+  pts1 = tr.ahead(20.0, 0.05, clock[0])
+  expected_lag = 20.0 * (0.4 + M.GPS_FIX_LAG_S)
+  assert pts1[0][0] == pytest.approx(95.0 - expected_lag - 1.0, abs=0.05)
+  # Next tick advances only by v * dt (no double-counting of lag_s)
+  pts2 = tr.ahead(20.0, 0.05, clock[0] + 0.05)
+  assert pts2[0][0] == pytest.approx(pts1[0][0] - 1.0, abs=1e-6)
+
+  # Stale gps_age above MAX_GPS_AGE_S is clamped to MAX_GPS_AGE_S so it cannot overshoot wildly.
+  clock[0] = 200.0 + M.MAX_GPS_AGE_S + 0.8
+  r.update()
+  assert tr.candidate_lag_s == pytest.approx(M.MAX_GPS_AGE_S + M.GPS_FIX_LAG_S)
+
+
+def test_reader_drops_path_on_wsel_fail_or_high_way_offset():
+  clock[0] = 300.0
+  sm, r = _reader()
+  _feed(sm, r)
+  r.path.accept(clock[0])
+  assert r.path.ahead(10.0, 0.05, clock[0])
+
+  # High distanceFromWayCenter (> MAX_WAY_OFFSET_M) clears immediately
+  sm.msgs["mapdOut"].distanceFromWayCenter = M.MAX_WAY_OFFSET_M + 5.0
+  sm.updated[M.EXT_SERVICE] = False
+  r.update()
+  assert not r.path.gate_ok
+  assert r.path.ahead(10.0, 0.05, clock[0] + 0.05) == []
+
+  # Restore and verify waySelectionType == "fail" clears immediately
+  _feed(sm, r)
+  r.path.accept(clock[0] + 0.1)
+  assert r.path.ahead(10.0, 0.05, clock[0] + 0.1)
+  sm.msgs["mapdOut"].waySelectionType = "fail"
+  sm.msgs["mapdOut"].wayId = 0
+  sm.updated[M.EXT_SERVICE] = False
+  r.update()
+  assert not r.path.gate_ok
+  assert r.path.ahead(10.0, 0.05, clock[0] + 0.15) == []
+
+
+def test_polyline_single_node_kink_suppressed_while_sharp_corner_preserved():
+  # Gentle sweep with an isolated 12 m segment kink (12.7 deg turn followed by a 0 deg continuation)
+  # must be smoothed across the 14 m chord window instead of spiking sharply.
+  th_kink = math.radians(12.7)
+  kink_xy = [
+    (-20.0, 0.0),
+    (0.0, 0.0),
+    (20.8, 0.0),
+    (20.8 + 12.1 * math.cos(th_kink), 12.1 * math.sin(th_kink)),
+    (20.8 + 23.1 * math.cos(th_kink), 23.1 * math.sin(th_kink)),
+    (20.8 + 44.0 * math.cos(th_kink), 44.0 * math.sin(th_kink)),
+  ]
+  out_kink = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in kink_xy])
+  assert out_kink is not None
+  k_kink = max((k for _, k in out_kink), default=0.0)
+  assert k_kink < 0.0105   # suppressed below 0.0135 spike (raises target speed > 31 mph at 2.0 m/s^2)
+
+  # Genuine sharp corner (22 deg turn with 22.8 m in / 17.8 m out followed by 150 m straight) stays un-diluted.
+  th_sharp = math.radians(22.0)
+  sharp_xy = [
+    (-20.0, 0.0),
+    (0.0, 0.0),
+    (22.8, 0.0),
+    (22.8 + 17.8 * math.cos(th_sharp), 17.8 * math.sin(th_sharp)),
+    (22.8 + 167.8 * math.cos(th_sharp), 167.8 * math.sin(th_sharp)),
+  ]
+  out_sharp = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in sharp_xy])
+  assert out_sharp is not None
+  k_sharp = max(k for _, k in out_sharp)
+  assert k_sharp > 0.017   # preserves sharp ~23 mph corner without 150 m straight dilution

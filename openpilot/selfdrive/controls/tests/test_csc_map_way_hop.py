@@ -83,3 +83,64 @@ def test_parse_carries_way_fields_and_tile_loaded():
   assert d.way_id == 42 and d.way_selection == "possible" and d.tile_loaded
   msg.tileLoaded = False
   assert not parse(msg).tile_loaded
+
+
+def test_wsel_fail_way_id_zero_and_high_dw_clear_immediately():
+  g, tr = MapWayHopGuard(), MapPathTracker()
+  confirmed(g, tr, [(100.0, 0.02)], 0.0, way=1)
+  assert tr.ahead(10.0, DT, 0.0)
+
+  # waySelectionType == "fail" clears immediately
+  g.update(tr, 0, "fail", DT, 0.05)
+  assert tr.ahead(10.0, DT, 0.05) == []
+
+  # Restore and test wayId == 0 with non-empty selection
+  confirmed(g, tr, [(100.0, 0.02)], 0.1, way=1)
+  g.update(tr, 0, "possible", DT, 0.15)
+  assert tr.ahead(10.0, DT, 0.15) == []
+
+  # Restore and test distanceFromWayCenter > MAX_WAY_OFFSET_M
+  confirmed(g, tr, [(100.0, 0.02)], 0.2, way=1)
+  g.update(tr, 1, "extended", DT, 0.25, way_center_distance=22.0)
+  assert tr.ahead(10.0, DT, 0.25) == []
+
+
+def test_arterial_to_local_downgrade_not_accepted_on_first_current():
+  g, tr = MapWayHopGuard(), MapPathTracker()
+  sample(tr, [(150.0, 0.005)], 0.0)
+  g.update(tr, 10, "current", DT, 0.0, way_center_distance=2.0, highway_class="tertiary", is_forward=True)
+  assert tr.ahead(15.0, DT, 0.0)[0][1] == 0.005
+
+  # Side-road hop onto residential with high dW (7.8 m) and flipped isForward, even on "current"
+  sample(tr, [(12.0, 0.032)], 0.5)
+  g.update(tr, 20, "current", DT, 0.5, way_center_distance=7.8, highway_class="residential", is_forward=False)
+  out = tr.ahead(15.0, DT, 0.5)
+  assert out and out[0][1] == 0.005   # held confirmed road, side-road sharp curve NOT accepted
+
+  # Next tick dW jumps to 22 m -> clears tracker immediately (side-road curve never fed)
+  g.update(tr, 20, "extended", DT, 0.55, way_center_distance=22.0, highway_class="residential", is_forward=False)
+  assert tr.ahead(15.0, DT, 0.55) == []
+
+
+def test_legitimate_arterial_to_local_turn_confirms_after_timeout():
+  g, tr = MapWayHopGuard(), MapPathTracker()
+  sample(tr, [(150.0, 0.005)], 0.0)
+  g.update(tr, 10, "current", DT, 0.0, way_center_distance=2.0, highway_class="primary", is_forward=True)
+  sample(tr, [(80.0, 0.02)], 0.1)
+  t = 0.1
+  adopted = False
+  for _ in range(int(WAY_HOP_CONFIRM_S / DT) + 3):
+    g.update(tr, 20, "current", DT, t, way_center_distance=7.2, highway_class="residential", is_forward=False)
+    t += DT
+    if tr.points and tr.points[0][1] == 0.02:
+      adopted = True
+      break
+  assert adopted and g.confirmed_way == 20
+
+
+def test_parse_carries_highway_class_and_is_forward():
+  msg = SimpleNamespace(tileLoaded=True, speedLimit=20.0, nextSpeedLimit=0.0, nextSpeedLimitDistance=0.0,
+                        mapCurveSpeed=12.0, roadName="Main", wayId=42, waySelectionType="current",
+                        distanceFromWayCenter=3.5, highwayClass="tertiary", isForward=True)
+  d = parse(msg)
+  assert d.highway_class == "tertiary" and d.is_forward is True and d.way_center_distance == 3.5

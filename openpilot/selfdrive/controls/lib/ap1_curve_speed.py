@@ -66,6 +66,14 @@ DISPLAY_BRAKE_ACCEL = -0.05     # m/s^2, plan output below this = braking
 DISPLAY_SLOWING_ACCEL = -0.15   # m/s^2, aEgo below this = the car is decelerating
 WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
 WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
+WAY_HOP_DOWNGRADE_OFFSET_M = 6.0  # m, dW above this on an arterial->local hop requires confirmation even on current
+MAX_WAY_OFFSET_M = 15.0         # m, distanceFromWayCenter above this clears the map path immediately
+ARTERIAL_HIGHWAY_CLASSES = frozenset({
+  "motorway", "motorwayLink", "trunk", "trunkLink",
+  "primary", "primaryLink", "secondary", "secondaryLink",
+  "tertiary", "tertiaryLink",
+})
+LOCAL_HIGHWAY_CLASSES = frozenset({"unclassified", "residential", "livingStreet", "service"})
 MAP_TOGGLE = "CSCMapCurvature"
 # Disable in Experimental Mode (Gas / Brake, default OFF): a BogPilot file toggle under /data/params_bogpilot, not a
 # Params key, so the committed params library needs no rebuild. ON: Curve Speed Control is skipped while the resolved
@@ -121,27 +129,50 @@ class MapWayHopGuard:
 
   def reset(self) -> None:
     self.confirmed_way = None
+    self.confirmed_hw = ""
+    self.confirmed_fwd: bool | None = None
     self.hopping = False
     self.hop_s = 0.0
     self.seen_seq = 0
 
-  def update(self, tracker, way_id, selection, dt: float, now: float) -> None:
+  def update(self, tracker, way_id, selection, dt: float, now: float,
+             way_center_distance: float = 0.0, highway_class: str = "", is_forward: bool | None = None) -> None:
     selection = str(selection or "")
+    hw = str(highway_class or "")
     try:
       way_id = int(way_id)
     except (TypeError, ValueError):
       way_id = 0
+    try:
+      d_w = float(way_center_distance)
+      d_w = d_w if math.isfinite(d_w) else 0.0
+    except (TypeError, ValueError):
+      d_w = 0.0
     dt = dt if isinstance(dt, (int, float)) and math.isfinite(dt) and dt > 0.0 else 0.0
     new = tracker.candidate_seq != self.seen_seq
     self.seen_seq = tracker.candidate_seq
-    if not tracker.gate_ok:
+    bad_way = (selection == "fail"
+               or (way_id == 0 and selection != "")
+               or d_w > MAX_WAY_OFFSET_M)
+    if not tracker.gate_ok or bad_way:
       self.hopping = False
       self.hop_s = 0.0
       tracker.clear()
       return
-    if selection == "" or way_id == 0 or self.confirmed_way is None or selection == "current" or way_id == self.confirmed_way:
+    same_or_untracked = (selection == "" or way_id == 0 or self.confirmed_way is None or way_id == self.confirmed_way)
+    is_downgrade = (self.confirmed_hw in ARTERIAL_HIGHWAY_CLASSES and hw in LOCAL_HIGHWAY_CLASSES)
+    fwd_flip = (self.confirmed_fwd is not None and is_forward is not None and bool(is_forward) != self.confirmed_fwd)
+    suspicious_current = (
+      selection == "current" and not same_or_untracked
+      and is_downgrade and (d_w > WAY_HOP_DOWNGRADE_OFFSET_M or fwd_flip)
+    )
+    if same_or_untracked or (selection == "current" and not suspicious_current):
       if selection == "current" and way_id != 0:
         self.confirmed_way = way_id
+        if hw:
+          self.confirmed_hw = hw
+        if is_forward is not None:
+          self.confirmed_fwd = bool(is_forward)
       elif self.confirmed_way is None and selection not in ("", "current") and way_id != 0:
         pass
       self.hopping = False
@@ -149,7 +180,7 @@ class MapWayHopGuard:
       if new:
         tracker.accept(now)   # after a hold, wait for the next 1 Hz path sample (it is from the confirmed road)
       return
-    # different, unconfirmed way
+    # different, unconfirmed way (or suspicious arterial->local hop)
     if not self.hopping:
       self.hopping = True
       self.hop_s = 0.0
@@ -159,6 +190,10 @@ class MapWayHopGuard:
       self.hopping = False
       self.hop_s = 0.0
       self.confirmed_way = way_id
+      if hw:
+        self.confirmed_hw = hw
+      if is_forward is not None:
+        self.confirmed_fwd = bool(is_forward)
       tracker.accept(now)
     # else hold the accepted path (its countdown continues in tracker.ahead)
 
@@ -243,7 +278,16 @@ class Ap1CurveSpeed:
       d, reader = self._map_reader()
       tracker = reader.path
       now = reader._mono()
-      self._way_guard.update(tracker, getattr(d, "way_id", 0), getattr(d, "way_selection", ""), dt_s, now)
+      self._way_guard.update(
+        tracker,
+        getattr(d, "way_id", 0),
+        getattr(d, "way_selection", ""),
+        dt_s,
+        now,
+        way_center_distance=getattr(d, "way_center_distance", 0.0),
+        highway_class=getattr(d, "highway_class", ""),
+        is_forward=getattr(d, "is_forward", None),
+      )
       self.map_points = tracker.ahead(v_ego, dt_s, now)
     except Exception:
       self.map_points = []
