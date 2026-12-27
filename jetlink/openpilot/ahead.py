@@ -80,6 +80,18 @@ COLUMNS = (0.25, 0.5, 0.75)
 CALIBRATION_FRAMES = 48
 CALIBRATION_MIN_POINTS = 24
 CALIBRATION_MAX_RESIDUAL_NS = 600_000
+# The probes start spread over 3 to 36 ms after the start of frame, what a
+# sensor may take, and the window narrows as frames show where the readout is
+# not: a frame with no sampled row changed was looked at before its first row,
+# one with every sampled row changed after its last. A bound moves only on the
+# second frame that says so, and never past a frame that showed the readout at
+# a row, so one frame that reads wrong does not shut the window on the readout
+CALIBRATION_PROBE_LO_NS = 3_000_000
+CALIBRATION_PROBE_HI_NS = 36_000_000
+CALIBRATION_PROBE_MIN_SPAN_NS = 500_000
+CALIBRATION_BOUND_CONFIRMATIONS = 2
+# golden ratio conjugate: successive probes fall in the largest gap left
+PROBE_SPREAD = 0.6180339887498949
 # measured: (width, height) -> (ns to row 0, ns a row). A calibration that
 # disagrees with a sensor known here by more than TABLE_TOLERANCE is refused
 ROW_TIMING = {(1344, 760): (1_010_000, 42_295)}
@@ -338,19 +350,49 @@ class Calibration:
   height: int
   points: list[tuple[int, int]] = field(default_factory=list)   # (ns after sof, frontier row)
   frames: int = 0
+  lo_ns: int = CALIBRATION_PROBE_LO_NS
+  hi_ns: int = CALIBRATION_PROBE_HI_NS
+  # when frames showed no sampled row changed, and when every one had
+  _before_first: list[int] = field(default_factory=list)
+  _after_last: list[int] = field(default_factory=list)
 
   def offset(self) -> int:
-    """How far into this frame's readout to look: spread over what a sensor
-    may take, 3 to 36 ms."""
-    return 3_000_000 + (self.frames * 7 % 34) * 1_000_000
+    """How far into this frame's readout to look: spread over the window the
+    frames so far have left open, 3 to 36 ms to begin with."""
+    frac = ((self.frames + 1) * PROBE_SPREAD) % 1.0
+    return int(self.lo_ns + frac * (self.hi_ns - self.lo_ns))
 
   def add(self, after_sof: int, before: np.ndarray, at: np.ndarray, sample_rows: np.ndarray) -> None:
     self.frames += 1
     changed = (before != at).any(axis=1)
-    if not changed.any() or changed.all():
-      return   # before the first row or after the last: no edge in this one
+    if not changed.any():
+      self._before_first.append(after_sof)
+      self._narrow()
+      return   # before the first row: no edge in this one
+    if changed.all():
+      self._after_last.append(after_sof)
+      self._narrow()
+      return   # after the last: no edge in this one
     frontier = int(sample_rows[np.flatnonzero(changed)[-1]])
     self.points.append((after_sof, frontier))
+    # the readout was under way at this time, so a window a wrong frame drew
+    # inside it opens again
+    self.lo_ns = min(self.lo_ns, after_sof)
+    self.hi_ns = max(self.hi_ns, after_sof)
+
+  def _narrow(self) -> None:
+    """Draw the probe window in to where frames agree the readout is not."""
+    seen = [t for t, _ in self.points]
+    if len(self._before_first) >= CALIBRATION_BOUND_CONFIRMATIONS:
+      # the latest but one: a single frame that saw nothing change late is left out
+      lo = sorted(self._before_first)[-CALIBRATION_BOUND_CONFIRMATIONS]
+      if (not seen or lo < min(seen)) and self.lo_ns < lo < self.hi_ns - CALIBRATION_PROBE_MIN_SPAN_NS:
+        self.lo_ns = lo
+    if len(self._after_last) >= CALIBRATION_BOUND_CONFIRMATIONS:
+      # the earliest but one: a single frame that saw every row changed early is left out
+      hi = sorted(self._after_last)[CALIBRATION_BOUND_CONFIRMATIONS - 1]
+      if (not seen or hi > max(seen)) and self.lo_ns + CALIBRATION_PROBE_MIN_SPAN_NS < hi < self.hi_ns:
+        self.hi_ns = hi
 
   @property
   def done(self) -> bool:
