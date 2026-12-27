@@ -125,3 +125,67 @@ def test_unloaded_tile_drops_path():
 def test_extract_path_ahead_reads_message():
   out = M.extract_path_ahead(_ext([(*ll(-200.0, 0.0), 0.0), (*ll(80.0, 0.0), 0.02)]))
   assert out[0][0] == pytest.approx(80.0)
+
+
+def test_polyline_sharp_corner_adjacent_to_long_straight_not_diluted():
+  # Sharp corner (~30 deg turn with ~20 m local legs) followed by a 150 m straight; mapd reports diluted k=0.005.
+  # Local ENU polyline curvature must preserve the exact 3-point Menger curvature (~0.0259 1/m) without dilution.
+  th = math.radians(30.0)
+  xy = [
+    (-20.0, 0.0),
+    (0.0, 0.0),
+    (20.0, 0.0),
+    (40.0, 0.0),
+    (40.0 + 20.0 * math.cos(th), 20.0 * math.sin(th)),
+    (40.0 + 170.0 * math.cos(th), 170.0 * math.sin(th)),
+  ]
+  nodes = [(*ll(x, y), 0.005 if idx == 3 else 0.0) for idx, (x, y) in enumerate(xy)]
+  out = M.project_path(LAT0, LON0, nodes)
+  assert out is not None and len(out) >= 1
+  apex_k = max(k for _, k in out)
+  expected_k = 2.0 * math.sin(th) / (2.0 * 20.0 * math.cos(th / 2.0))
+  assert apex_k == pytest.approx(expected_k, rel=1e-3)
+  assert apex_k > 2.5 * 0.005
+
+
+def test_polyline_constant_radius_arc_recovers_true_curvature():
+  # Synthetic R=50 m circular arc (k=0.02 1/m) with 15 m node spacing and zero mapd curvature.
+  r = 50.0
+  xy = [(-20.0, 0.0)] + [(r * math.sin(i * 15.0 / r), r * (1.0 - math.cos(i * 15.0 / r))) for i in range(10)]
+  nodes = [(*ll(x, y), 0.0) for x, y in xy]
+  out = M.project_path(LAT0, LON0, nodes)
+  assert out is not None
+  interior_ks = [k for s, k in out if 25.0 <= s <= 105.0]
+  assert len(interior_ks) >= 4
+  for k in interior_ks:
+    assert k == pytest.approx(1.0 / r, abs=5e-4)
+
+
+def test_polyline_micro_node_jog_and_single_node_kink_on_straight_stay_flat():
+  # 1-2 m micro-node lateral jog (0.5 m) on a straight road must not produce a false curve spike.
+  jog_xy = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0), (40.0, 0.0), (41.0, 0.5), (42.0, 0.0), (62.0, 0.0), (82.0, 0.0)]
+  out_jog = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in jog_xy])
+  assert out_jog == []
+
+  # Single-node 0.4 m lateral digitization error on a 15 m-spaced straight highway must also stay flat.
+  kink_xy = [(-15.0, 0.0), (0.0, 0.0), (15.0, 0.0), (30.0, 0.0), (45.0, 0.4), (60.0, 0.0), (75.0, 0.0), (90.0, 0.0)]
+  out_kink = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in kink_xy])
+  assert out_kink == []
+
+
+def test_polyline_duplicate_collinear_and_short_paths_safe():
+  # Duplicate points and collinear vertices must never produce NaN/inf or division by zero.
+  dup_xy = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0), (20.0, 0.0), (40.0, 0.0), (40.0, 0.0), (60.0, 0.0)]
+  out_dup = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in dup_xy])
+  assert out_dup == []
+
+  # 2-point path (<3 nodes) still preserves mapd's unsigned curvature.
+  out_two = M.project_path(LAT0, LON0, [(*ll(-10.0, 0.0), 0.0), (*ll(50.0, 0.0), -0.015)])
+  assert len(out_two) == 1
+  assert out_two[0][1] == pytest.approx(0.015)
+
+  # Foldback spike (180 deg reversal) must be rejected cleanly.
+  fold_xy = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0), (0.0, 0.1), (20.0, 0.0), (40.0, 0.0)]
+  out_fold = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in fold_xy])
+  assert out_fold is not None
+  assert all(math.isfinite(k) for _, k in out_fold)

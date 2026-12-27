@@ -41,6 +41,8 @@ EXT_SERVICE = "mapdExtendedOut"                 # mapd v2 path ahead, published 
 EXT_FRESH_S = 2.5                               # s, no usable mapdExtendedOut for this long: drop the map path (vision only)
 MAX_PATH_OFFSET_M = 25.0                        # m, ego farther than this from the path: reject it (vision only)
 MIN_PATH_CURVATURE = 1e-4                       # 1/m, straighter path nodes never limit speed
+POLYLINE_MIN_CHORD_M = 10.0                     # m, min arc length on each side for local 3-point Menger curvature
+POLYLINE_HEADING_GUARD_MAX_M = 30.0             # m, cap for stepping past chord endpoints in heading-change guard
 EARTH_RADIUS_M = 6371000.0
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
 CAR_STATE_SERVICE = "bogpilotCarState"          # legacy Model S / X car GPS fix health (carGpsOk)
@@ -290,6 +292,81 @@ def _enu(lat, lon, lat0, lon0):
   return (lon - lon0) * math.cos(math.radians(lat0)) * k, (lat - lat0) * k
 
 
+def _signed_angle(v1: tuple[float, float], v2: tuple[float, float]) -> float:
+  m1 = math.hypot(v1[0], v1[1])
+  m2 = math.hypot(v2[0], v2[1])
+  if m1 <= 1e-6 or m2 <= 1e-6:
+    return 0.0
+  return math.atan2(v1[0] * v2[1] - v1[1] * v2[0], v1[0] * v2[0] + v1[1] * v2[1])
+
+
+def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
+  """Local 3-point Menger curvature (1/m, unsigned) on an ENU polyline without long-straight arc-length dilution.
+
+  Spans at least POLYLINE_MIN_CHORD_M of arc length on each side of each interior vertex to ignore closely-spaced
+  micro-nodes, and caps curvature by the net heading change across the window so isolated lateral digitization jogs
+  on straight roads cannot spike."""
+  n = len(xy)
+  ks = [0.0] * n
+  if n < 3:
+    return ks
+  segs = [math.hypot(xy[i + 1][0] - xy[i][0], xy[i + 1][1] - xy[i][1]) for i in range(n - 1)]
+  d_min = POLYLINE_MIN_CHORD_M
+  d_half = d_min * 0.5
+  d_guard = POLYLINE_HEADING_GUARD_MAX_M
+  for j in range(1, n - 1):
+    ib, sb = j, 0.0
+    while ib > 0 and sb < d_min:
+      ib -= 1
+      sb += segs[ib]
+    ifw, sf = j, 0.0
+    while ifw < n - 1 and sf < d_min:
+      sf += segs[ifw]
+      ifw += 1
+    if sb < d_min or sf < d_min:
+      continue
+    p1x, p1y = xy[ib]
+    p2x, p2y = xy[j]
+    p3x, p3y = xy[ifw]
+    v_a = (p2x - p1x, p2y - p1y)
+    v_b = (p3x - p2x, p3y - p2y)
+    a = math.hypot(v_a[0], v_a[1])
+    b = math.hypot(v_b[0], v_b[1])
+    c = math.hypot(p3x - p1x, p3y - p1y)
+    denom = a * b * c
+    if c < d_half or denom <= 1e-6:
+      continue
+    area2 = abs(v_a[0] * (p3y - p1y) - v_a[1] * (p3x - p1x))
+    k_m = 2.0 * area2 / denom
+    has_in = (sb >= d_guard) or (ib > 0)
+    has_out = (sf >= d_guard) or (ifw < n - 1)
+    if has_in and has_out:
+      if sb >= d_guard:
+        v_in = v_a
+      else:
+        ib0, sb0 = ib, 0.0
+        while ib0 > 0 and sb0 < d_half:
+          ib0 -= 1
+          sb0 += segs[ib0]
+        v_in = (p1x - xy[ib0][0], p1y - xy[ib0][1])
+      if sf >= d_guard:
+        v_out = v_b
+      else:
+        ifw1, sf1 = ifw, 0.0
+        while ifw1 < n - 1 and sf1 < d_half:
+          sf1 += segs[ifw1]
+          ifw1 += 1
+        v_out = (xy[ifw1][0] - p3x, xy[ifw1][1] - p3y)
+      th_local = _signed_angle(v_a, v_b)
+      th_net = _signed_angle(v_in, v_out)
+      if th_local * th_net <= 0.0:
+        k_m = 0.0
+      else:
+        k_m = min(k_m, 2.0 * abs(th_net) / c)
+    ks[j] = k_m if math.isfinite(k_m) else 0.0
+  return ks
+
+
 def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] | None:
   """nodes: iterable of (lat, lon, curvature). Returns [(s, |curvature|)] for nodes ahead of ego within
   MAP_HORIZON_M, s measured along the path from the projection of ego onto it. None = unusable path.
@@ -327,6 +404,8 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
   d_perp, i, t = best
   if d_perp > MAX_PATH_OFFSET_M:
     return None
+  # local ENU polyline curvature avoids mapd's long-straight arc-length dilution; keep max with mapd's value
+  k_local = _polyline_curvatures([xy for xy, _ in pts])
   # arc length from the projected point forward
   (ax, ay), _ = pts[i]
   (bx, by), _ = pts[i + 1]
@@ -336,8 +415,9 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
   while j < len(pts):
     if s > MAP_HORIZON_M:
       break
-    if s > 0.0 and pts[j][1] > MIN_PATH_CURVATURE:
-      out.append((s, pts[j][1]))
+    k_eff = max(pts[j][1], k_local[j])
+    if s > 0.0 and k_eff > MIN_PATH_CURVATURE:
+      out.append((s, k_eff))
     if j + 1 < len(pts):
       (x0, y0), _ = pts[j]
       (x1, y1), _ = pts[j + 1]
