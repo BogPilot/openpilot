@@ -156,7 +156,8 @@ class TestTeslaAp1Cluster(unittest.TestCase):
 
   def test_rejected_das_object_does_not_start_substitution(self):
     self.init(AP1)
-    self.assertFalse(self.tx(0x309, das_obj(4)))
+    self.assertFalse(self.tx(0x309, das_obj(4)))  # mux 4 road sign, no gear frame seen: not Park
+    self.assertFalse(self.tx(0x309, das_obj(6)))
     self.assertFalse(self.tx(0x309, das_obj(0, 4, 40)))
     self.assertEqual(l.safety_fwd_hook(2, 0x309), 0)
 
@@ -185,6 +186,106 @@ class TestTeslaAp1Cluster(unittest.TestCase):
   def test_das_object_headings_frame_allowed(self):
     self.init(AP1)
     self.assertTrue(self.tx(0x309, bytes([5, 128, 128, 128, 128, 128, 128, 128])))
+
+GEAR = {"P": 1, "R": 2, "N": 3, "D": 4, "SNA": 7, "INVALID": 0}
+
+
+def di_torque2(gear, mph=0.0):
+  raw_speed = int(round((mph + 25) / 0.05))
+  b = bytearray(6)
+  b[1] = (GEAR[gear] & 0x7) << 4
+  b[2] = raw_speed & 0xFF
+  b[3] = (raw_speed >> 8) & 0x0F
+  return bytes(b)
+
+
+def road_sign(sign_id=255, color=0, dist=1023, active=0, source=0, arrow=0, orientation=0, tail=0):
+  """0x309 mux 4 ROAD_SIGN, bit positions from the Tesla DBCs."""
+  word = 4 | (color & 0x7) << 3 | (sign_id & 0xFF) << 6 | (dist & 0x3FF) << 14 | (active & 1) << 24
+  word |= (source & 0x3) << 25 | (arrow & 0x7) << 27 | (orientation & 0x3) << 30 | tail << 32
+  return word.to_bytes(8, "little")
+
+
+class TestTeslaAp1RoadSign(unittest.TestCase):
+  def init(self):
+    self.assertEqual(l.set_safety_hooks(SAFETY_TESLA, AP1), 0)
+    l.init_tests()
+    l.set_controls_allowed(False)
+    self.t = 1_000_000
+    l.set_timer(self.t)
+
+  def tick(self, us):
+    self.t += us
+    l.set_timer(self.t)
+
+  def gear(self, g="P", mph=0.0):
+    l.safety_rx_hook(pkt(0x118, di_torque2(g, mph)))
+
+  def tx(self, dat):
+    return bool(l.safety_tx_hook(pkt(0x309, dat)))
+
+  def test_mux_4_allowed_only_in_park_standing_still(self):
+    self.init()
+    self.assertFalse(self.tx(road_sign()))            # gear never seen
+    self.gear("P")
+    self.assertTrue(self.tx(road_sign()))
+    for g in ("R", "N", "D", "SNA", "INVALID"):
+      self.gear(g)
+      self.assertFalse(self.tx(road_sign()), g)
+    self.gear("P", mph=5.0)
+    self.assertFalse(self.tx(road_sign()))            # Park reported but moving
+    self.gear("P")
+    self.assertTrue(self.tx(road_sign()))
+    self.tick(150_000)                                # gear frame older than 100 ms
+    self.assertFalse(self.tx(road_sign()))
+
+  def test_mux_4_documented_values(self):
+    self.init()
+    self.gear("P")
+    for sid in (0, 1, 255):
+      self.assertTrue(self.tx(road_sign(sign_id=sid)), sid)
+    for sid in (2, 3, 100, 254):
+      self.assertFalse(self.tx(road_sign(sign_id=sid)), sid)
+    for c in range(5):
+      self.assertTrue(self.tx(road_sign(1, color=c)), c)
+    for c in (5, 6, 7):
+      self.assertFalse(self.tx(road_sign(1, color=c)), c)
+    for src in range(3):
+      self.assertTrue(self.tx(road_sign(1, source=src)), src)
+    self.assertFalse(self.tx(road_sign(1, source=3)))
+    for a in range(5):
+      self.assertTrue(self.tx(road_sign(1, arrow=a)), a)
+    for a in (5, 6, 7):
+      self.assertFalse(self.tx(road_sign(1, arrow=a)), a)
+    for o in range(3):
+      self.assertTrue(self.tx(road_sign(1, orientation=o)), o)
+    self.assertFalse(self.tx(road_sign(1, orientation=3)))
+    self.assertFalse(self.tx(road_sign(tail=1)))
+    self.assertFalse(self.tx(road_sign(0, tail=0x80000000)))
+
+  def test_mux_4_every_builder_step_passes_in_park(self):
+    from opendbc.car.tesla_ap1 import ic_objects as ic
+    self.init()
+    self.gear("P")
+    for name, _, frame in ic.SIGN_TEST_STEPS:
+      self.assertTrue(self.tx(frame), name)
+
+  def test_rejected_mux_4_does_not_start_substitution(self):
+    self.init()
+    self.gear("D")
+    self.assertFalse(self.tx(road_sign(0)))
+    self.assertEqual(l.safety_fwd_hook(2, 0x309), 0)
+    self.gear("P")
+    self.assertTrue(self.tx(road_sign(0)))
+    self.assertNotEqual(l.safety_fwd_hook(2, 0x309), 0)
+
+  def test_other_muxes_unchanged_in_park(self):
+    self.init()
+    self.gear("P")
+    for mux in range(8):
+      if mux != 4:
+        self.assertEqual(self.tx(das_obj(mux)), mux in (0, 1, 2, 3, 5), mux)
+
 
 if __name__ == "__main__":
   unittest.main()

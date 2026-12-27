@@ -159,3 +159,139 @@ def test_empty_slots_are_no_object_value():
   assert slots[0]["Type"] == ic.TYPE_CAR and slots[1]["Dx"] == 255 and slots[1]["Type"] == 0
   # a real object never uses the no-object distance
   assert ic.slot_raws(ic.IcObject("k", ic.TYPE_CAR, 500.0, 0.0), 4)["Dx"] == 254
+
+
+# ---- mux 4 ROAD_SIGN parked test ----
+# Bit positions and values copied from the Tesla DBCs (zim Model 3 BO_ 777, zim Model S BO_ 1027,
+# Model3CAN, tesla_preap, Tinkla tesla_can_pre1916), decoded here independently of ic_objects.
+DBC_SIGN = {"Color": (3, 3), "Id": (6, 8), "StopLineDist": (14, 10), "ControlActive": (24, 1),
+            "Source": (25, 2), "Arrow": (27, 3), "Orientation": (30, 2)}
+
+
+def dbc_decode_sign(dat):
+  w = int.from_bytes(bytes(dat), "little")
+  out = {k: (w >> st) & ((1 << n) - 1) for k, (st, n) in DBC_SIGN.items()}
+  out["mux"] = w & 0x7
+  out["unused"] = w >> 32
+  return out
+
+
+def test_mux4_packing_matches_dbc():
+  cases = [
+    dict(sign_id=0, color=0, dist_m=20.0, control_active=0, source=2, arrow=0, orientation=0),
+    dict(sign_id=1, color=4, dist_m=5.0, control_active=1, source=1, arrow=3, orientation=2),
+    dict(sign_id=1, color=2, dist_m=-20.0, control_active=0, source=0, arrow=4, orientation=1),
+    dict(sign_id=255),
+  ]
+  for c in cases:
+    d = dbc_decode_sign(ic.build_sign_frame(**c))
+    assert d["mux"] == 4 and d["unused"] == 0
+    assert d["Id"] == c["sign_id"] and d["Color"] == c.get("color", 0)
+    assert d["ControlActive"] == c.get("control_active", 0) and d["Source"] == c.get("source", 0)
+    assert d["Arrow"] == c.get("arrow", 0) and d["Orientation"] == c.get("orientation", 0)
+    if "dist_m" in c:
+      assert abs(d["StopLineDist"] * 0.2 - 20.0 - c["dist_m"]) < 1e-9
+    else:
+      assert d["StopLineDist"] == 1023
+    back = ic.decode_frame(ic.build_sign_frame(**c))
+    assert back["mux"] == 4 and back["sign"]["Id"] == c["sign_id"]
+
+
+def test_mux4_empty_frame_is_no_sign():
+  f = ic.build_sign_frame()
+  d = dbc_decode_sign(f)
+  assert d == {"mux": 4, "Color": 0, "Id": 255, "StopLineDist": 1023, "ControlActive": 0,
+               "Source": 0, "Arrow": 0, "Orientation": 0, "unused": 0}
+  assert f.hex() == ic.SIGN_TEST_STEPS[0][2].hex()
+  # the normal builder still refuses mux 4, so driving frames never carry it by accident
+  import pytest
+  with pytest.raises(ValueError):
+    ic.build_frame(4)
+
+
+def test_mux4_rejects_undocumented_values():
+  import pytest
+  for kw in (dict(sign_id=2), dict(color=5), dict(source=3), dict(arrow=5), dict(orientation=3), dict(control_active=2)):
+    with pytest.raises(ValueError):
+      ic.build_sign_frame(**kw)
+
+
+def test_mux4_cycle_covers_every_documented_value():
+  seen = {k: set() for k in DBC_SIGN}
+  for _, _, f in ic.SIGN_TEST_STEPS:
+    d = dbc_decode_sign(f)
+    for k in seen:
+      seen[k].add(d[k])
+  assert seen["Id"] == {0, 1, 255}
+  assert seen["Color"] == {0, 1, 2, 3, 4}
+  assert seen["ControlActive"] == {0, 1}
+  assert seen["Source"] == {0, 1, 2}
+  assert seen["Arrow"] == {0, 1, 2, 3, 4}
+  assert seen["Orientation"] == {0, 1, 2}
+  assert 2.0 <= ic.SIGN_STEP_S <= 3.0
+
+
+def sign_env(tmp_path, monkeypatch):
+  monkeypatch.setattr(ic, "_icsigntest_path", tmp_path / "ICSignTest")
+  monkeypatch.setattr(ic, "_icsigntest_log_path", tmp_path / "ICSignTest.log")
+  return tmp_path / "ICSignTest", tmp_path / "ICSignTest.log"
+
+
+def test_sign_test_off_by_default(tmp_path, monkeypatch):
+  f, _ = sign_env(tmp_path, monkeypatch)
+  assert not ic.ic_sign_test_enabled()
+  for w in ("0", "off", "", "yes"):
+    f.write_text(w)
+    assert not ic.ic_sign_test_enabled(), w
+  for w in ("1", "true", "ON\n"):
+    f.write_text(w)
+    assert ic.ic_sign_test_enabled(), w
+  f.unlink()
+  t = ic.IcSignTest()
+  assert t.update(10.0, True) is None
+
+
+def run_sign(t, start, seconds, parked=True):
+  out = []
+  n = int(round(seconds * 100))
+  for i in range(n):
+    r = t.update(start + i * 0.01, parked)
+    if r:
+      out += [(start + i * 0.01, d) for _, d in r]
+  return out
+
+
+def test_sign_test_parked_cycle_steps_and_logs(tmp_path, monkeypatch):
+  f, log = sign_env(tmp_path, monkeypatch)
+  f.write_text("1")
+  t = ic.IcSignTest()
+  frames = run_sign(t, 100.0, ic.SIGN_STEP_S * len(ic.SIGN_TEST_STEPS))
+  assert all(dbc_decode_sign(d)["mux"] == 4 for _, d in frames)
+  order = []
+  for _, d in frames:
+    if not order or order[-1] != d:
+      order.append(d)
+  assert order == [s[2] for s in ic.SIGN_TEST_STEPS]
+  # about 33 Hz
+  assert abs(len(frames) - ic.SIGN_STEP_S * len(ic.SIGN_TEST_STEPS) * 100 / 3) <= 2
+  lines = log.read_text().splitlines()
+  assert "started" in lines[0]
+  steps = [ln for ln in lines if " raw_hex=" in ln]
+  assert len(steps) == len(ic.SIGN_TEST_STEPS)
+  assert "mux4_type=0:STOP_SIGN" in steps[1] and "raw_hex=" in steps[1]
+
+
+def test_sign_test_only_in_park_and_stops_when_file_removed(tmp_path, monkeypatch):
+  f, log = sign_env(tmp_path, monkeypatch)
+  f.write_text("1")
+  t = ic.IcSignTest()
+  assert run_sign(t, 10.0, 1.0, parked=False) == []
+  assert t.update(11.0, False) is None
+  assert run_sign(t, 12.0, 1.0, parked=True)
+  # leaving Park hands back to the normal object frames
+  assert t.update(13.1, False) is None
+  assert "not in Park" in log.read_text()
+  assert run_sign(t, 14.0, 1.0, parked=True)
+  f.unlink()
+  res = [t.update(15.0 + i * 0.01, True) for i in range(ic.IcSignTest.POLL_FRAMES + 1)]
+  assert res[-1] is None

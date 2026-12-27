@@ -28,9 +28,29 @@ sent as 3 (motorcycle, the other two-wheeler icon), and an empty slot is always
 the "no object" value (Dx raw 255, VxRel 15, Id 127; object 2 Id 0), never
 type 0 with a real distance. The panda checks the same rule.
 No counter and no checksum. Stock rate is about 33 Hz, one mux per frame.
+
+Mux 4 ROAD_SIGN (parked test only, bogpilot-IC-discovery). Layout from the
+Tesla DBCs (zim Model 3 BO_ 777, zim Model S BO_ 1027, Model3CAN, Tinkla
+tesla_can_pre1916 and tesla_preap all agree; little-endian bit positions):
+  DAS_objectId 0|3 = 4, DAS_roadSignColor 3|3, DAS_roadSignId 6|8,
+  DAS_roadSignStopLineDist 14|10 x0.2 -20 m, DAS_roadSignControlActive 24|1,
+  DAS_roadSignSource 25|2, DAS_roadSignArrow 27|3, DAS_roadSignOrientation 30|2;
+  bits 32-63 unused (sent as 0).
+  Color 0 NONE, 1 RED, 2 YELLOW, 3 GREEN, 4 RED_YELLOW. Id 0 STOP_SIGN,
+  1 TRAFFIC_LIGHT, 255 SNA (no sign). StopLineDist 1023 SNA. Source 0 NONE,
+  1 NAV, 2 VISION. Arrow 0 CIRCLE, 1 LEFT, 2 RIGHT, 3 STRAIGHT, 4 UNKNOWN.
+  Orientation 0 UNKNOWN, 1 VERTICAL_3_LIGHT, 2 HORIZONTAL_3_LIGHT.
+Test switch: file /data/params_bogpilot/ICSignTest. Missing file or anything
+other than 1/true/on means OFF. On, and only while the car is in Park and
+standing still, the normal object frames are replaced by mux 4 frames that step
+through SIGN_TEST_STEPS (SIGN_STEP_S each, looping). Each step is logged with a
+timestamp to /data/params_bogpilot/ICSignTest.log. Out of Park, moving, file
+removed or unreadable: normal object frames again. The panda accepts mux 4 only
+in Park, standing still, with a fresh gear frame.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 DAS_OBJECT = 0x309
@@ -55,6 +75,14 @@ ID_MAX = 63               # object 2 Id is 6 bits, so keep every id within it
 ICOBJECTS_PATH = Path("/data/params_bogpilot/ICObjects")
 _icobjects_path = ICOBJECTS_PATH
 
+MUX_SIGN = 4
+ICSIGNTEST_PATH = Path("/data/params_bogpilot/ICSignTest")
+ICSIGNTEST_LOG_PATH = Path("/data/params_bogpilot/ICSignTest.log")
+_icsigntest_path = ICSIGNTEST_PATH
+_icsigntest_log_path = ICSIGNTEST_LOG_PATH
+SIGN_STEP_S = 2.5         # seconds per road-sign step, easy to film
+SIGN_PARK_MAX_SPEED_MS = 0.1
+
 
 @dataclass(frozen=True)
 class Field:
@@ -70,6 +98,18 @@ OBJ1 = {"Type": Field(3, 3, 1, 0), "Relevant": Field(7, 1, 1, 0), "Dx": Field(8,
 OBJ2 = {"Type": Field(34, 3, 1, 0), "Relevant": Field(38, 1, 1, 0), "Dx": Field(39, 8, 0.5, 0),
         "VxRel": Field(47, 4, 4, -30), "Dy": Field(51, 7, 0.35, -22.05), "Id": Field(58, 6, 1, 0)}
 HEADING_STARTS = (8, 16, 24, 32, 40, 48, 56)
+
+SIGN = {"Color": Field(3, 3, 1, 0), "Id": Field(6, 8, 1, 0), "StopLineDist": Field(14, 10, 0.2, -20),
+        "ControlActive": Field(24, 1, 1, 0), "Source": Field(25, 2, 1, 0), "Arrow": Field(27, 3, 1, 0),
+        "Orientation": Field(30, 2, 1, 0)}
+SIGN_COLOR_NAMES = ("NONE", "RED", "YELLOW", "GREEN", "RED_YELLOW")
+SIGN_ID_STOP, SIGN_ID_TRAFFIC_LIGHT, SIGN_ID_SNA = 0, 1, 255
+SIGN_ID_NAMES = {0: "STOP_SIGN", 1: "TRAFFIC_LIGHT", 255: "SNA"}
+SIGN_SOURCE_NAMES = ("NONE", "NAV", "VISION")
+SIGN_ARROW_NAMES = ("CIRCLE", "LEFT", "RIGHT", "STRAIGHT", "UNKNOWN")
+SIGN_ORIENTATION_NAMES = ("UNKNOWN", "VERTICAL_3_LIGHT", "HORIZONTAL_3_LIGHT")
+SIGN_DIST_SNA = 1023
+# The "no sign" frame (build_sign_frame() defaults): Id SNA, stop line distance SNA, everything else 0.
 HEADING_ZERO_RAW = 128
 EMPTY1 = {"Type": 0, "Relevant": 0, "Dx": 255, "VxRel": 15, "Dy": 0, "Id": 127}
 EMPTY2 = {"Type": 0, "Relevant": 0, "Dx": 255, "VxRel": 15, "Dy": 0, "Id": 0}
@@ -140,6 +180,10 @@ def decode_frame(dat: bytes) -> dict:
     out["obj1"] = {k: from_raw(f, _get(word, f)) for k, f in OBJ1.items()}
     if out["mux"] != MUX_CUTIN:
       out["obj2"] = {k: from_raw(f, _get(word, f)) for k, f in OBJ2.items()}
+  elif out["mux"] == MUX_SIGN:
+    out["sign"] = {k: (_get(word, f) if k in ("Color", "Id", "ControlActive", "Source", "Arrow", "Orientation")
+                      else from_raw(f, _get(word, f))) for k, f in SIGN.items()}
+    out["sign_dist_raw"] = _get(word, SIGN["StopLineDist"])
   return out
 
 
@@ -266,3 +310,136 @@ class IcObjects:
     raws = [slot_raws(o, self.ids.get(o.key)) for o in objs]
     return [(DAS_OBJECT, build_frame(mux, raws[0] if raws else None, raws[1] if len(raws) > 1 else None))]
 
+
+def build_sign_frame(sign_id: int = SIGN_ID_SNA, color: int = 0, dist_m: float | None = None,
+                    control_active: int = 0, source: int = 0, arrow: int = 0, orientation: int = 0) -> bytes:
+  """Mux 4 ROAD_SIGN frame. dist_m None = stop line distance SNA (1023)."""
+  raws = {"Color": int(color), "Id": int(sign_id),
+          "StopLineDist": SIGN_DIST_SNA if dist_m is None else min(to_raw(SIGN["StopLineDist"], dist_m), SIGN_DIST_SNA - 1),
+          "ControlActive": int(control_active), "Source": int(source), "Arrow": int(arrow),
+          "Orientation": int(orientation)}
+  limits = {"Color": 4, "Id": 255, "StopLineDist": 1023, "ControlActive": 1, "Source": 2, "Arrow": 4, "Orientation": 2}
+  for k, v in raws.items():
+    if not 0 <= v <= limits[k]:
+      raise ValueError(f"road sign {k}={v} outside 0..{limits[k]}")
+  if raws["Id"] not in SIGN_ID_NAMES:
+    raise ValueError(f"road sign Id={raws['Id']} is not STOP_SIGN, TRAFFIC_LIGHT or SNA")
+  word = _put(0, MUX_FIELD, MUX_SIGN)
+  for k, f in SIGN.items():
+    word = _put(word, f, raws[k])
+  return word.to_bytes(8, "little")
+
+
+def _step(name, **kw):
+  return (name, kw, build_sign_frame(**kw))
+
+
+# Parked cycle: every documented road-sign type and every documented value of each
+# state field appears at least once, 2.5 s each, then it loops.
+SIGN_TEST_STEPS = (
+  _step("no_sign"),
+  _step("stop_sign", sign_id=SIGN_ID_STOP, dist_m=20.0, source=2),
+  _step("stop_sign_close", sign_id=SIGN_ID_STOP, dist_m=5.0, source=2),
+  _step("stop_sign_control_active", sign_id=SIGN_ID_STOP, dist_m=10.0, source=2, control_active=1),
+  _step("stop_sign_nav", sign_id=SIGN_ID_STOP, dist_m=20.0, source=1),
+  _step("stop_sign_source_none", sign_id=SIGN_ID_STOP, dist_m=20.0, source=0),
+  _step("traffic_light_red", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=2, orientation=1),
+  _step("traffic_light_yellow", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=2, dist_m=20.0, source=2, orientation=1),
+  _step("traffic_light_green", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=3, dist_m=20.0, source=2, orientation=1),
+  _step("traffic_light_red_yellow", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=4, dist_m=20.0, source=2, orientation=1),
+  _step("traffic_light_color_none", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=0, dist_m=20.0, source=2, orientation=1),
+  _step("traffic_light_arrow_left", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=2, arrow=1, orientation=1),
+  _step("traffic_light_arrow_right", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=2, arrow=2, orientation=1),
+  _step("traffic_light_arrow_straight", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=3, dist_m=20.0, source=2, arrow=3, orientation=1),
+  _step("traffic_light_arrow_unknown", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=2, arrow=4, orientation=1),
+  _step("traffic_light_horizontal", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=2, orientation=2),
+  _step("traffic_light_orientation_unknown", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=2, orientation=0),
+  _step("traffic_light_control_active", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=10.0, source=2, control_active=1, orientation=1),
+  _step("traffic_light_nav", sign_id=SIGN_ID_TRAFFIC_LIGHT, color=1, dist_m=20.0, source=1, orientation=1),
+  _step("no_sign_end"),
+)
+
+
+def sign_step_text(idx: int) -> str:
+  name, kw, frame = SIGN_TEST_STEPS[idx]
+  sid = kw.get("sign_id", SIGN_ID_SNA)
+  d = decode_frame(frame)
+  dist = "SNA" if d["sign_dist_raw"] == SIGN_DIST_SNA else f"{d['sign']['StopLineDist']:.1f}m"
+  return " ".join([
+    f"step={idx + 1}/{len(SIGN_TEST_STEPS)} name={name} mux4_type={sid}:{SIGN_ID_NAMES[sid]}",
+    f"color={kw.get('color', 0)}:{SIGN_COLOR_NAMES[kw.get('color', 0)]}",
+    f"control_active={kw.get('control_active', 0)}",
+    f"source={kw.get('source', 0)}:{SIGN_SOURCE_NAMES[kw.get('source', 0)]}",
+    f"arrow={kw.get('arrow', 0)}:{SIGN_ARROW_NAMES[kw.get('arrow', 0)]}",
+    f"orientation={kw.get('orientation', 0)}:{SIGN_ORIENTATION_NAMES[kw.get('orientation', 0)]}",
+    f"stop_line={dist} raw_hex={frame.hex()}",
+  ])
+
+
+def ic_sign_test_enabled() -> bool:
+  """Missing file = OFF. Only 1/true/on turns the parked road-sign test on."""
+  try:
+    if not _icsigntest_path.is_file():
+      return False
+    stored = _icsigntest_path.read_text(encoding="utf-8", errors="replace")
+  except OSError:
+    return False
+  return stored.strip().lower() in ("1", "true", "on")
+
+
+def _sign_log(text: str) -> None:
+  try:
+    stamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    with open(_icsigntest_log_path, "a", encoding="utf-8") as f:
+      f.write(f"{stamp} {text}\n")
+  except OSError:
+    pass
+
+
+class IcSignTest:
+  """Parked mux 4 road-sign cycle, off unless /data/params_bogpilot/ICSignTest says 1/true/on."""
+
+  POLL_FRAMES = 100  # about once a second
+
+  def __init__(self):
+    self.enabled = False
+    self.active = False
+    self.polls = 0
+    self.frame = 0
+    self.start_s = 0.0
+    self.last_idx = -1
+
+  def poll(self) -> bool:
+    if self.polls % self.POLL_FRAMES == 0:
+      self.enabled = ic_sign_test_enabled()
+    self.polls += 1
+    return self.enabled
+
+  def stop(self, why: str) -> None:
+    if self.active:
+      _sign_log(f"road_sign_test stopped ({why})")
+    self.active = False
+    self.last_idx = -1
+
+  def update(self, now_s: float, parked: bool):
+    """Returns mux 4 frames while the test runs, or None when it is not running
+    (the caller then sends the normal object frames)."""
+    self.frame += 1
+    if not self.poll():
+      self.stop("ICSignTest off")
+      return None
+    if not parked:
+      self.stop("not in Park or moving")
+      return None
+    if not self.active:
+      self.active = True
+      self.start_s = now_s
+      self.last_idx = -1
+      _sign_log(f"road_sign_test started, {SIGN_STEP_S:.1f} s per step, {len(SIGN_TEST_STEPS)} steps, looping")
+    idx = int(max(0.0, now_s - self.start_s) / SIGN_STEP_S) % len(SIGN_TEST_STEPS)
+    if idx != self.last_idx:
+      self.last_idx = idx
+      _sign_log(sign_step_text(idx))
+    if (self.frame - 1) % SEND_EVERY_N_FRAMES != 0:
+      return []
+    return [(DAS_OBJECT, SIGN_TEST_STEPS[idx][2])]

@@ -286,6 +286,31 @@ static bool tesla_ap1_das_object_slot_ok(int obj_type, int dx_raw) {
   return ok;
 }
 
+// 0x309 DAS_object mux 4 ROAD_SIGN (parked road-sign display test, bogpilot-IC-discovery).
+// Accepted only in Park, standing still, with a fresh DI_torque2 gear frame, and only with
+// documented field values: Color 0-4, Id 0 STOP_SIGN / 1 TRAFFIC_LIGHT / 255 SNA, Source 0-2,
+// Arrow 0-4, Orientation 0-2, unused bits 32-63 zero. Display only.
+static bool tesla_ap1_road_sign_ok(const CANPacket_t *msg) {
+  const uint32_t TESLA_AP1_SIGN_GEAR_TIMEOUT_US = 100000U;  // DI_torque2 is 100 Hz
+  // Little-endian fields: Color bits 3-5, Id bits 6-13, Source bits 25-26, Arrow bits 27-29,
+  // Orientation bits 30-31.
+  const int color = (msg->data[0] >> 3) & 0x07;
+  const int sign_id = ((msg->data[0] >> 6) & 0x03) | ((msg->data[1] & 0x3F) << 2);
+  const int source = (msg->data[3] >> 1) & 0x03;
+  const int arrow = (msg->data[3] >> 3) & 0x07;
+  const int orientation = (msg->data[3] >> 6) & 0x03;
+  const bool unused_zero = (msg->data[4] | msg->data[5] | msg->data[6] | msg->data[7]) == 0U;
+  bool ok = tesla_ap1_in_park && !vehicle_moving &&
+            tesla_ap1_op_recently_sent(tesla_ap1_gear_ts, tesla_ap1_gear_seen, TESLA_AP1_SIGN_GEAR_TIMEOUT_US);
+  if ((color > 4) || (source > 2) || (arrow > 4) || (orientation > 2) || !unused_zero) {
+    ok = false;
+  }
+  if ((sign_id != 0) && (sign_id != 1) && (sign_id != 255)) {
+    ok = false;
+  }
+  return ok;
+}
+
 static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
   bool violation = false;
@@ -426,11 +451,16 @@ static bool tesla_ap1_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // DAS_object 0x309 (display only): mux 0..3 (object slots) or 5 (headings)
+  // DAS_object 0x309 (display only): mux 0..3 (object slots) or 5 (headings);
+  // mux 4 (road sign) only for the parked road-sign test, see tesla_ap1_road_sign_ok
   if (addr == 0x309) {
     int das_object_mux = msg->data[0] & 0x07U;
-    if ((das_object_mux == 4) || (das_object_mux > 5)) {
+    if (das_object_mux > 5) {
       violation = true;
+    } else if (das_object_mux == 4) {
+      if (!tesla_ap1_road_sign_ok(msg)) {
+        violation = true;
+      }
     } else if (das_object_mux <= 3) {
       // object 1: Type bits 3-5, Dx byte 1
       int obj1_type = (msg->data[0] >> 3) & 0x07U;
