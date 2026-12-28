@@ -179,6 +179,53 @@ def wait_for_modem():
     time.sleep(0.5)
 
 
+DIAG_RECV_TIMEOUT_S = 0.1
+
+
+class CarGpsFallback:
+  """Polls bogpilotCarGps on every qcomgpsd loop tick and publishes gpsLocation (source=car)
+  when the Qualcomm modem has not emitted a valid position report (cold boot, silent modem,
+  or measurement-only traffic past COMMA_MISSING_S)."""
+
+  def __init__(self, car_gps_sm, blender, pm, mono=time.monotonic):
+    from openpilot.system.bogpilot.gps_blend_msg import COMMA_MISSING_S, fill_car_gps_msg
+    self.car_gps_sm = car_gps_sm
+    self.blender = blender
+    self.pm = pm
+    self.mono = mono
+    self.comma_missing_s = COMMA_MISSING_S
+    self.fill_car_gps_msg = fill_car_gps_msg
+    self.last_pos_report_t: float | None = None
+
+  def poll_car(self) -> dict | None:
+    try:
+      self.car_gps_sm.update(0)
+      if self.car_gps_sm.updated['bogpilotCarGps'] and self.car_gps_sm.valid['bogpilotCarGps']:
+        return self.blender.feed_car(self.car_gps_sm['bogpilotCarGps'])
+    except Exception:
+      pass
+    return None
+
+  def apply_on_position_report(self, gps, fix_t: float) -> None:
+    try:
+      self.poll_car()
+      self.blender.apply(gps, fix_t)
+    except Exception:
+      pass
+    self.last_pos_report_t = self.mono()
+
+  def maybe_publish_fallback(self, car_pos: dict | None) -> bool:
+    if car_pos is None:
+      return False
+    now = self.mono()
+    if self.last_pos_report_t is not None and now - self.last_pos_report_t <= self.comma_missing_s:
+      return False
+    msg = messaging.new_message('gpsLocation', valid=True)
+    self.fill_car_gps_msg(msg.gpsLocation, car_pos)
+    self.pm.send('gpsLocation', msg)
+    return True
+
+
 def main() -> NoReturn:
   unpack_gps_meas, size_gps_meas = dict_unpacker(gps_measurement_report, True)
   unpack_gps_meas_sv, size_gps_meas_sv = dict_unpacker(gps_measurement_report_sv, True)
@@ -221,11 +268,17 @@ def main() -> NoReturn:
   pm = messaging.PubMaster(['qcomGnss', 'gpsLocation'])
   car_gps_sm = messaging.SubMaster(['bogpilotCarGps'])
   blender = GpsBlendMsg()
+  car_fallback = CarGpsFallback(car_gps_sm, blender, pm)
 
   while 1:
-    opcode, payload = diag.recv()
+    opcode, payload = diag.recv(timeout=DIAG_RECV_TIMEOUT_S)
+    car_pos = car_fallback.poll_car()
+    if opcode is None:
+      car_fallback.maybe_publish_fallback(car_pos)
+      continue
     if opcode != DIAG_LOG_F:
       cloudlog.error(f"Unhandled opcode: {opcode}")
+      car_fallback.maybe_publish_fallback(car_pos)
       continue
 
     (pending_msgs, log_outer_length), inner_log_packet = unpack_from('<BH', payload), payload[calcsize('<BH'):]
@@ -237,6 +290,7 @@ def main() -> NoReturn:
     assert log_inner_length == len(inner_log_packet)
 
     if log_type not in LOG_TYPES:
+      car_fallback.maybe_publish_fallback(car_pos)
       continue
 
     if DEBUG:
@@ -285,12 +339,15 @@ def main() -> NoReturn:
           else:
             setattr(sv, k, v)
       pm.send('qcomGnss', msg)
+      car_fallback.maybe_publish_fallback(car_pos)
     elif log_type == LOG_GNSS_POSITION_REPORT:
       report = unpack_position(log_payload)
       if report["u_PosSource"] != 2:
+        car_fallback.maybe_publish_fallback(car_pos)
         continue
       # uint16_t max is an invalid sentinel value from the modem
       if report['w_GpsWeekNumber'] >= 0xFFFF:
+        car_fallback.maybe_publish_fallback(car_pos)
         continue
       vNED = [report["q_FltVelEnuMps[1]"], report["q_FltVelEnuMps[0]"], -report["q_FltVelEnuMps[2]"]]
       vNEDsigma = [report["q_FltVelSigmaMps[1]"], report["q_FltVelSigmaMps[0]"], -report["q_FltVelSigmaMps[2]"]]
@@ -315,13 +372,7 @@ def main() -> NoReturn:
       gps.speedAccuracy = math.sqrt(sum([x**2 for x in vNEDsigma]))
       # quectel gps verticalAccuracy is clipped to 500, set invalid if so
       gps.hasFix = gps.verticalAccuracy != 500
-      try:
-        car_gps_sm.update(0)
-        if car_gps_sm.updated['bogpilotCarGps'] and car_gps_sm.valid['bogpilotCarGps']:
-          blender.feed_car(car_gps_sm['bogpilotCarGps'])
-        blender.apply(gps, msg.logMonoTime * 1e-9)
-      except Exception:
-        pass
+      car_fallback.apply_on_position_report(gps, msg.logMonoTime * 1e-9)
       pm.send('gpsLocation', msg)
 
     elif log_type == LOG_GNSS_OEMDRE_SVPOLY_REPORT:
@@ -360,6 +411,7 @@ def main() -> NoReturn:
       poly.gpsTow = epoch.tow
       '''
       pm.send('qcomGnss', msg)
+      car_fallback.maybe_publish_fallback(car_pos)
 
     elif log_type in [LOG_GNSS_GPS_MEASUREMENT_REPORT, LOG_GNSS_GLONASS_MEASUREMENT_REPORT]:
       msg = messaging.new_message('qcomGnss', valid=True)
@@ -419,6 +471,7 @@ def main() -> NoReturn:
               setattr(sv, k, v)
 
       pm.send('qcomGnss', msg)
+      car_fallback.maybe_publish_fallback(car_pos)
 
 if __name__ == "__main__":
   main()

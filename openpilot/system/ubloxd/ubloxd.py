@@ -516,8 +516,10 @@ def main():
   sock = messaging.sub_sock('ubloxRaw', timeout=100, conflate=False)
   car_gps_sm = messaging.SubMaster(['bogpilotCarGps'])
   blender = GpsBlendMsg()
+  from openpilot.system.bogpilot.gps_blend_msg import COMMA_MISSING_S
   params = Params()
   last_position_save = float('-inf')
+  last_pvt_t = None
 
   while True:
     msg = messaging.recv_one(sock)
@@ -529,7 +531,7 @@ def main():
     except Exception:
       pass
     if msg is None:
-      if car_pos is not None:
+      if car_pos is not None and (last_pvt_t is None or time.monotonic() - last_pvt_t > COMMA_MISSING_S):
         dat = messaging.new_message('gpsLocationExternal', valid=True)
         fill_car_gps_msg(dat.gpsLocationExternal, car_pos)
         pm.send('gpsLocationExternal', dat)
@@ -538,6 +540,7 @@ def main():
     data = bytes(msg.ubloxRaw)
     log_time = msg.logMonoTime * 1e-9
     frames = parser.framer.add_data(log_time, data)
+    sent_gps = False
     for frame in frames:
       try:
         res = parser.parse_frame(frame)
@@ -547,6 +550,8 @@ def main():
         continue
       service, dat = res
       if service == 'gpsLocationExternal':
+        sent_gps = True
+        last_pvt_t = time.monotonic()
         try:
           blender.apply(dat.gpsLocationExternal, log_time)
         except Exception:
@@ -556,6 +561,10 @@ def main():
       if service == 'gpsLocationExternal' and dat.gpsLocationExternal.hasFix and time.monotonic() - last_position_save > 60:
         params.put("LastGPSPosition", dat.to_bytes())
         last_position_save = time.monotonic()
+    if not sent_gps and car_pos is not None and (last_pvt_t is None or time.monotonic() - last_pvt_t > COMMA_MISSING_S):
+      dat = messaging.new_message('gpsLocationExternal', valid=True)
+      fill_car_gps_msg(dat.gpsLocationExternal, car_pos)
+      pm.send('gpsLocationExternal', dat)
 
 
 if __name__ == '__main__':

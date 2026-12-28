@@ -220,14 +220,12 @@ def _fresh(sm, name) -> bool:
 
 
 def update_no_gps(indicator, now=None, psm=None, since=0.0) -> bool:
-  """No-GPS icon state for this frame from the GPS message the UI already receives, or a good car GPS fix from
-  the bogpilotCarState the HUD already receives (psm = ClusterState._plan_sm(), since = drive start).
-  No reads of its own."""
+  """No-GPS icon state for this frame from the GPS message the UI already receives (gpsLocation / gpsLocationExternal),
+  matching the exact stream mapd v2 consumes. Never shortcuts on bogpilotCarState."""
   now = time.monotonic() if now is None else now
   service = getattr(ui_state, "gps_service", "gpsLocationExternal")
   onroad = bool(ui_state.started)
-  fix = onroad and (NOGPS.fix_usable(ui_state.sm, service, ui_state.started_frame, now) or
-                    NOGPS.car_fix_ok(psm, since, now))
+  fix = onroad and NOGPS.fix_usable(ui_state.sm, service, ui_state.started_frame, now)
   return indicator.update(now, onroad, fix)
 
 

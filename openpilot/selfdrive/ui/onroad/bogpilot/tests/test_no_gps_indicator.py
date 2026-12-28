@@ -312,52 +312,65 @@ class _PSM:
 
 
 class TestCarGpsFix(unittest.TestCase):
-  """Legacy Model S / X: a good car GPS fix (card's bogpilotCarState.carGpsOk) clears the icon while the comma GPS
-  has none."""
+  """Safety invariant: the no-GPS icon MUST only clear when gpsLocation / gpsLocationExternal (the exact stream
+  mapd v2 consumes) has a fresh, valid fix. bogpilotCarState.carGpsOk alone must NEVER hide the icon."""
 
-  def test_car_fix_ok(self):
-    self.assertTrue(NG.car_fix_ok(_PSM(), 90.0, 100.5))
+  def test_no_car_fix_ok_shortcut(self):
+    self.assertFalse(hasattr(NG, "car_fix_ok"))
 
-  def test_car_fix_not_ok(self):
-    cases = {
-      "flag off": _PSM(ok=False),
-      "stale": _PSM(recv_time=97.0),
-      "previous drive": _PSM(recv_time=80.0),
-      "invalid (CAN)": _PSM(valid=False),
-      "no plan socket": None,
-      "no bogpilotCarState": NS(data={}),
-    }
-    for name, psm in cases.items():
-      self.assertFalse(NG.car_fix_ok(psm, 90.0, 100.5), name)
-
-  def test_icon_clears_with_only_the_car_fix(self):
+  def test_car_gps_ok_alone_never_clears_icon(self):
     from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    # Even when bogpilotCarState.carGpsOk is True, silent or hasFix=False gpsLocation keeps the icon ON.
     no_comma = sm_with("gpsLocation", gps(has_fix=False), recv_time=100.0)
     fake = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=no_comma)
     with mock.patch.object(H, "ui_state", fake):
       ind = NG.NoGpsIndicator()
-      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(recv_time=100.0 + t / 10), 90.0) for t in range(100)]
-      self.assertFalse(any(vis))                         # car fix from the start: never shown
-      ind = NG.NoGpsIndicator()
-      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(ok=t >= 80, recv_time=100.0 + t / 10), 90.0) for t in range(130)]
-      self.assertTrue(vis[79])                           # comma never fixes: shown before the car fix is good
-      self.assertTrue(vis[98])                           # car fix good at 108.0 s: held under 2 s, still shown
-      self.assertFalse(any(vis[100:]))                   # held 2 s: gone, though the comma still has no fix
-      ind = NG.NoGpsIndicator()
-      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(ok=False, recv_time=100.0 + t / 10), 90.0) for t in range(100)]
-      self.assertTrue(vis[-1])                           # neither: shown, as before
+      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(ok=True, recv_time=100.0 + t / 10), 90.0) for t in range(100)]
+      self.assertTrue(vis[-1])                           # icon MUST show and stay ON while gpsLocation has no fix
 
-  def test_hud_passes_its_existing_plan_socket(self):
+    # Completely silent gpsLocation (recv_frame < started_frame) with carGpsOk=True -> icon MUST stay ON.
+    silent = sm_with("gpsLocation", gps(has_fix=True), recv_frame=0, recv_time=0.0)
+    fake_silent = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=silent)
+    with mock.patch.object(H, "ui_state", fake_silent):
+      ind = NG.NoGpsIndicator()
+      vis = [H.update_no_gps(ind, 100.0 + t / 10, _PSM(ok=True, recv_time=100.0 + t / 10), 90.0) for t in range(100)]
+      self.assertTrue(vis[-1])
+
+  def test_car_sourced_gps_location_clears_and_stale_restores_icon(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    silent = sm_with("gpsLocation", gps(has_fix=False), recv_frame=0, recv_time=0.0)
+    fake = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=silent)
+    with mock.patch.object(H, "ui_state", fake):
+      ind = NG.NoGpsIndicator()
+      # t = 100.0..107.9: gpsLocation silent, carGpsOk=True -> icon turns ON at 105.0
+      for i in range(80):
+        t = 100.0 + i / 10
+        v = H.update_no_gps(ind, t, _PSM(ok=True, recv_time=t), 90.0)
+      self.assertTrue(v)
+      # t = 108.0..111.0: qcomgpsd fallback publishes gpsLocation (source=car, hasFix=True, hAcc=2.2)
+      car_msg = NS(hasFix=True, latitude=10.0, longitude=20.0, horizontalAccuracy=2.2, speed=10.0, bearingDeg=90.0, source="car")
+      for i in range(31):
+        t = 108.0 + i / 10
+        fake.sm = sm_with("gpsLocation", car_msg, recv_frame=10, recv_time=t)
+        v = H.update_no_gps(ind, t, _PSM(ok=True, recv_time=t), 90.0)
+        if i == 19:
+          self.assertTrue(v)                             # under 2.0 s hide delay: still shown
+      self.assertFalse(v)                                # held >= 2.0 s: cleared
+      # t = 111.1..122.0: gpsLocation stops updating (frozen recv_time=111.0), carGpsOk stays True -> icon returns!
+      fake.sm = sm_with("gpsLocation", car_msg, recv_frame=10, recv_time=111.0)
+      for i in range(1, 110):
+        t = 111.0 + i / 10
+        v = H.update_no_gps(ind, t, _PSM(ok=True, recv_time=t), 90.0)
+      self.assertTrue(v)                                 # stale gpsLocation -> icon MUST come back ON
+
+  def test_hud_keeps_existing_submaster_count(self):
     hud = (HERE / "bogpilot_hud.py").read_text()
-    self.assertEqual(hud.count("update_no_gps(self._bp_nogps, now, self._plan_sm(), self._bp_drive_start)"), 1)
-    self.assertEqual(hud.count("update_no_gps(self._bp_c4_nogps_ind, None, self._plan_sm(), self._bp_drive_start)"), 1)
     self.assertEqual(hud.count("SubMaster("), HUD_SUBMASTERS)
-    self.assertIn('"bogpilotCarState"', hud)            # already on the plan socket before this change
 
   def test_ui_never_reads_the_car_gps_message(self):
     for name in ("no_gps_indicator.py", "bogpilot_hud.py"):
       src = (HERE / name).read_text()
-      for word in ("bogpilotCarGps", "car_gps_check", "CAR_GPS_SERVICE"):
+      for word in ("bogpilotCarGps", "car_gps_check", "CAR_GPS_SERVICE", "carGpsOk"):
         self.assertNotIn(word, src, (name, word))
 
 

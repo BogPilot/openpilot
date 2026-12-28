@@ -43,6 +43,7 @@ def fill_car_gps_msg(gps, car_pos: dict) -> None:
   gps.bearingDeg = float(car_pos["bearing"])
   gps.speed = float(car_pos["speed"])
   gps.horizontalAccuracy = float(car_pos["accuracy"])
+  gps.flags = 1
   gps.hasFix = True
   gps.source = log.GpsLocationData.SensorSource.car
   gps.unixTimestampMillis = 0

@@ -57,12 +57,21 @@ class ModemDiag:
     assert payload[-2:] == pack('<H', crc16_x25(payload[:-2]))
     return payload[:-2]
 
-  def recv(self):
+  def recv(self, timeout=None):
     # self.serial.read_until makes tons of syscalls!
     raw_payload = [self.pend]
     while self.TRAILER_CHAR not in raw_payload[-1]:
-      select.select([self.serial.fd], [], [])
+      if timeout is None:
+        select.select([self.serial.fd], [], [])
+      else:
+        ready, _, _ = select.select([self.serial.fd], [], [], timeout)
+        if not ready:
+          self.pend = b''.join(raw_payload)
+          return None, None
       raw = self.serial.read(0x10000)
+      if not raw and timeout is not None:
+        self.pend = b''.join(raw_payload)
+        return None, None
       raw_payload.append(raw)
     raw_payload = b''.join(raw_payload)
     raw_payload, self.pend = raw_payload.split(self.TRAILER_CHAR, 1)

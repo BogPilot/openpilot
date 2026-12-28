@@ -75,9 +75,9 @@ clock = [100.0]
 
 
 def _feed(sm, r, ext=True, tile=True, gps=True):
-  sm.updated = {"mapdOut": True, "gpsLocation": False, "gpsLocationExternal": gps, M.CAR_STATE_SERVICE: False,
+  sm.updated = {"mapdOut": True, "gpsLocation": False, "gpsLocationExternal": gps,
                 M.EXT_SERVICE: ext}
-  sm.valid = {"mapdOut": True, "gpsLocation": True, "gpsLocationExternal": True, M.CAR_STATE_SERVICE: True,
+  sm.valid = {"mapdOut": True, "gpsLocation": True, "gpsLocationExternal": True,
               M.EXT_SERVICE: True}
   sm.msgs["mapdOut"] = SimpleNamespace(tileLoaded=tile, speedLimit=20.0, nextSpeedLimit=0.0, nextSpeedLimitDistance=0.0,
                                        mapCurveSpeed=0.0, roadName="", wayId=7, waySelectionType="current",
@@ -197,7 +197,7 @@ def test_reader_projects_with_freshest_gps_and_applies_bounded_lag():
   clock[0] = 200.0
   sm, r = _reader()
   sm.updated = {"mapdOut": True, "gpsLocation": True, "gpsLocationExternal": False,
-                M.CAR_STATE_SERVICE: False, M.EXT_SERVICE: False}
+                M.EXT_SERVICE: False}
   sm.valid = {k: True for k in sm.updated}
   sm.msgs["mapdOut"] = SimpleNamespace(tileLoaded=True, speedLimit=20.0, nextSpeedLimit=0.0, nextSpeedLimitDistance=0.0,
                                        mapCurveSpeed=0.0, roadName="", wayId=7, waySelectionType="current",
@@ -209,7 +209,7 @@ def test_reader_projects_with_freshest_gps_and_applies_bounded_lag():
 
   clock[0] = 200.4
   sm.updated = {"mapdOut": True, "gpsLocation": False, "gpsLocationExternal": False,
-                M.CAR_STATE_SERVICE: False, M.EXT_SERVICE: True}
+                M.EXT_SERVICE: True}
   sm.msgs[M.EXT_SERVICE] = _ext([(*ll(-100.0, 0.0), 0.0), (*ll(120.0, 0.0), 0.02), (*ll(300.0, 0.0), 0.0)],
                                 pos=(LAT0, LON0))
   r.update()
