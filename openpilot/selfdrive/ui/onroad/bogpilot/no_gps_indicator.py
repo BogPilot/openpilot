@@ -12,14 +12,15 @@ ubloxd. The no-GPS icon intentionally checks ONLY gpsLocation / gpsLocationExter
 shortcut), so the icon stays visible whenever mapd v2 is not actually receiving a fresh, valid GPS fix.
 
 0.9.7 showed it after liveLocationKalman.gpsOK had been false for 5 s, with the red slash blinking 1 s on / 1 s off.
-liveLocationKalman is gone in 0.11, so the fix comes from the GPS message directly; the debounce and blink are kept.
+liveLocationKalman is gone in 0.11, so the fix comes from the GPS message directly. The show delay is now 1 s, so the
+driver learns sooner, before a turn, that mapd v2 has no position; the hide delay and the blink are kept.
 Pure logic (no pyray): the painters are redesign.paint_no_gps_indicator and c4_paint.paint_no_gps_indicator.
 """
 from __future__ import annotations
 
 from openpilot.system.bogpilot.gps_fix import GPS_STALE_S, MAX_HORIZONTAL_ACCURACY_M, position_usable  # noqa: F401
 
-SHOW_AFTER_S = 5.0     # no usable fix for this long before the icon shows (0.9.7 NOGPS_DEBOUNCE_MS)
+SHOW_AFTER_S = 1.0     # no usable fix for this long before the icon shows (0.9.7 used 5 s, NOGPS_DEBOUNCE_MS)
 HIDE_AFTER_S = 2.0     # a usable fix held this long before it hides, so a fix that comes and goes does not flicker
 STALE_S = GPS_STALE_S  # matches mapd_v2.GPS_FRESH_S and gps_feed.STALE_S so icon tracks what mapd v2 sees
 BLINK_S = 1.0          # red slash 1 s on / 1 s off

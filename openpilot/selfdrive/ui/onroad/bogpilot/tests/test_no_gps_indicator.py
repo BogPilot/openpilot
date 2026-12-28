@@ -26,8 +26,9 @@ class TestVisibility(unittest.TestCase):
   def test_no_fix_shows_after_debounce(self):
     ind = NG.NoGpsIndicator()
     vis = run(ind, [(t / 10, False) for t in range(0, 61)])
-    self.assertFalse(any(vis[:50]))        # 0 .. 4.9 s: still hidden
-    self.assertTrue(all(vis[50:]))         # 5.0 s on: shown
+    self.assertEqual(NG.SHOW_AFTER_S, 1.0)
+    self.assertFalse(any(vis[:10]))        # 0 .. 0.9 s: still hidden
+    self.assertTrue(all(vis[10:]))         # 1.0 s on: shown
 
   def test_fix_hides_after_hold(self):
     ind = NG.NoGpsIndicator()
@@ -42,8 +43,8 @@ class TestVisibility(unittest.TestCase):
     self.assertFalse(any(run(ind, [(t / 10, True) for t in range(0, 200)])))
 
   def test_flicker_does_not_flicker_the_icon(self):
-    # fix alternating every 0.5 s (and every 1.5 s): neither debounce completes, the icon keeps its state
-    for period in (0.5, 1.5):
+    # fix alternating every 0.5 s (and every 0.9 s): neither debounce completes, the icon keeps its state
+    for period in (0.5, 0.9):
       ind = NG.NoGpsIndicator()
       steps = [(t / 10, int(t / 10 / period) % 2 == 0) for t in range(0, 300)]
       self.assertFalse(any(run(ind, steps)), period)
@@ -54,8 +55,10 @@ class TestVisibility(unittest.TestCase):
 
   def test_short_dropout_does_not_show(self):
     ind = NG.NoGpsIndicator()
-    vis = run(ind, [(t / 10, not (100 <= t < 140)) for t in range(0, 300)])   # 4 s without a fix
+    vis = run(ind, [(t / 10, not (100 <= t < 109)) for t in range(0, 300)])   # 0.9 s without a fix
     self.assertFalse(any(vis))
+    vis = run(NG.NoGpsIndicator(), [(t / 10, not (100 <= t < 111)) for t in range(0, 300)])   # 1.1 s without a fix
+    self.assertTrue(any(vis))
 
   def test_offroad_hidden_and_reset(self):
     ind = NG.NoGpsIndicator()
@@ -65,8 +68,8 @@ class TestVisibility(unittest.TestCase):
     self.assertFalse(ind.visible)
     # next drive: the debounce starts again
     self.assertFalse(ind.update(8.0, True, False))
-    self.assertFalse(ind.update(12.9, True, False))
-    self.assertTrue(ind.update(13.0, True, False))
+    self.assertFalse(ind.update(8.9, True, False))
+    self.assertTrue(ind.update(9.0, True, False))
 
   def test_slash_blinks_1s(self):
     ind = NG.NoGpsIndicator()
@@ -295,8 +298,8 @@ class TestHudWiring(unittest.TestCase):
       self.assertTrue(ind._since is None)          # a usable fix: nothing pending
       fake.gps_service = "gpsLocationExternal"     # a service with no messages = no fix
       H.update_no_gps(ind, 100.5)
-      self.assertFalse(H.update_no_gps(ind, 105.4))
-      self.assertTrue(H.update_no_gps(ind, 105.5))
+      self.assertFalse(H.update_no_gps(ind, 101.4))   # under the 1.0 s show delay
+      self.assertTrue(H.update_no_gps(ind, 101.5))    # 1.0 s without a fix: shown
       fake.started = False
       self.assertFalse(H.update_no_gps(ind, 106.0))
 
@@ -342,7 +345,7 @@ class TestCarGpsFix(unittest.TestCase):
     fake = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=silent)
     with mock.patch.object(H, "ui_state", fake):
       ind = NG.NoGpsIndicator()
-      # t = 100.0..107.9: gpsLocation silent, carGpsOk=True -> icon turns ON at 105.0
+      # t = 100.0..107.9: gpsLocation silent, carGpsOk=True -> icon turns ON at 101.0
       for i in range(80):
         t = 100.0 + i / 10
         v = H.update_no_gps(ind, t, _PSM(ok=True, recv_time=t), 90.0)
