@@ -30,9 +30,10 @@ and a hardcoded 0.3 s lag) and the second Smooth Curve Braking envelope that ran
    START_DECEL (no debounce), ramps in at CurveOnsetJerk; while the car is still above the lowest curve speed ahead the
    held request may only ease at HOLD_LEAK (no brake / ease / brake); it releases at CurveReleaseJerk.
 4. One output. a_curve (<= 0) is a single candidate for CurveArbiter, whose min() means it can only ever add braking.
-   The cruise speed is NOT lowered for curves. Instead the positive cruise accel is capped at cruise_ceiling: the most
-   accel that still keeps every point ahead reachable (0 while any point is slower than the car), so cruise never
-   fights the curve braking and resumes on its own as the envelope clears. There is no exit hold: when the envelope
+   On AP1 the curve request is not a separate candidate: the cruise speed loop tracks min(set speed, approach-speed
+   envelope v_target) (see the approach-speed envelope below), so the cruise target itself comes down for a curve and
+   cruise never accelerates against the curve braking. Only a Pre-AP pedal whose own regen limit is deeper than the
+   cruise floor keeps a_curve, for the part below that floor. There is no exit hold: when the envelope
    ahead clears the request releases at CurveReleaseJerk, and an S-bend keeps limiting because its next curve is
    already in the envelope.
 
@@ -94,10 +95,6 @@ BLEND_MATCH_M = 80.0           # m, a vision node and a map node this close alon
 # request is stronger than START_DECEL. A far curve therefore no longer drags gently from hundreds of meters out, and the
 # lead time scales with speed through the kinematics alone.
 ONSET_DECEL = 0.62             # m/s^2
-# Launch protection: positive cruise accel is capped only for points that need at least COAST_DECEL, or that are near.
-COAST_DECEL = 0.35             # m/s^2
-NEAR_FIELD_S = 3.0             # s of travel ...
-NEAR_FIELD_M = 30.0            # ... plus this distance: near-field points always cap cruise accel
 
 # Continuous approach-speed envelope. For every point ahead the fastest speed now from which that point's curve speed is
 # still reachable with a steady APPROACH_DECEL: v_allowed = sqrt(v_curve^2 + 2 * APPROACH_DECEL * d_eff). The lowest one is
@@ -141,17 +138,28 @@ def _median3(a):
   return np.maximum(np.minimum(x, y), np.minimum(np.maximum(x, y), z)) + 0.0
 
 
-def vision_curve_points(x_path, v_path, yaw_rate_path, t_path, a_lat):
-  """(distance m, curve speed m/s) arrays for the model path nodes that limit speed (both empty when none do)."""
+class VisionCurvePoints(tuple):
+  """(distance m, curve speed m/s) pair returned by vision_curve_points(). Unpacks and indexes exactly like the plain
+  2-tuple it replaces; .signs carries the signed turn direction of each returned point (daily roadCurvature convention:
+  left turn negative), so the signs travel with the points instead of living on a function attribute."""
+  signs: np.ndarray
+
+  def __new__(cls, d, v, signs):
+    obj = super().__new__(cls, (d, v))
+    obj.signs = signs
+    return obj
+
+
+def vision_curve_points(x_path, v_path, yaw_rate_path, t_path, a_lat) -> VisionCurvePoints:
+  """(distance m, curve speed m/s) arrays for the model path nodes that limit speed (both empty when none do), as a
+  VisionCurvePoints pair whose .signs gives each point's turn direction."""
   try:
     x, v, yaw, t = (np.asarray(a, dtype=float) for a in (x_path, v_path, yaw_rate_path, t_path))
   except (TypeError, ValueError):
-    vision_curve_points.last_sign = np.zeros(0)
-    return np.zeros(0), np.zeros(0)
+    return VisionCurvePoints(np.zeros(0), np.zeros(0), np.zeros(0))
   n = min(len(x), len(v), len(yaw), len(t))
   if n == 0 or not (math.isfinite(a_lat) and a_lat > 0.0):
-    vision_curve_points.last_sign = np.zeros(0)
-    return np.zeros(0), np.zeros(0)
+    return VisionCurvePoints(np.zeros(0), np.zeros(0), np.zeros(0))
   x, v, yaw, t = x[:n], v[:n], yaw[:n], t[:n]
   usable = np.isfinite(x) & np.isfinite(v) & np.isfinite(yaw) & np.isfinite(t) & (v >= MIN_NODE_SPEED) & (t > 0.0)
   lat = np.where(usable, np.abs(np.where(usable, yaw * v, 0.0)), 0.0)
@@ -159,17 +167,7 @@ def vision_curve_points(x_path, v_path, yaw_rate_path, t_path, a_lat):
   k = lat / np.clip(np.where(usable, v, MIN_NODE_SPEED), MIN_NODE_SPEED, None) ** 2
   limit = usable & (k > MIN_CURVATURE)
   v_curve = np.sqrt(a_lat / np.where(limit, k, 1.0))
-  vision_curve_points.last_sign = np.sign(np.where(usable, yaw * v, 0.0))[limit]
-  return x[limit], v_curve[limit]
-
-
-def vision_curve_signs(n: int):
-  """Signed vision curvature direction of the points returned by the last vision_curve_points() call (daily
-  roadCurvature convention: left turn negative), or zeros when unavailable."""
-  sg = getattr(vision_curve_points, "last_sign", None)
-  if sg is None or len(sg) != n:
-    return np.zeros(n)
-  return sg
+  return VisionCurvePoints(x[limit], v_curve[limit], np.sign(np.where(usable, yaw * v, 0.0))[limit])
 
 
 def _vision_dist_weight(d_vis: float) -> float:
@@ -250,8 +248,124 @@ def pedal_curve_floor(pedal_regen_max: float | None) -> float | None:
   return min(float(pedal_regen_max), A_MIN)
 
 
+def blend_curve_target_vec(v_vis, v_map, d_vis, a_lat: float, lift: float):
+  """Vectorized blend_curve_target(): same scalar math, element by element, over arrays of equal length."""
+  v_vis = np.asarray(v_vis, dtype=float)
+  v_map = np.asarray(v_map, dtype=float)
+  d_vis = np.asarray(d_vis, dtype=float)
+  with np.errstate(divide="ignore", invalid="ignore"):
+    vis_ok = np.isfinite(v_vis) & (v_vis > 0.0)
+    map_ok = np.isfinite(v_map) & (v_map > 0.0)
+    v_cons = np.minimum(np.where(vis_ok, v_vis, math.inf), np.where(map_ok, v_map, math.inf))
+    lift = lift if math.isfinite(lift) and lift >= 1.0 else 1.0
+    if lift <= 1.0:
+      return np.where(vis_ok | map_ok, v_cons, math.nan)
+    lift = min(lift, BLEND_MAX_OVERSHOOT)
+    a = a_lat if math.isfinite(a_lat) and a_lat > 0.0 else TESLA_CSC_MAX_LAT_ACCEL
+    both = vis_ok & map_ok
+    k_cons_single = a / (v_cons * v_cons)
+    k_vis = a / (np.where(both, v_vis, 1.0) ** 2)
+    k_map = a / (np.where(both, v_map, 1.0) ** 2)
+    k_cons_both = np.maximum(k_vis, k_map)
+    rel_k = np.abs(k_vis - k_map) / k_cons_both
+    agree = np.exp(-((rel_k / BLEND_SIGMA_K) ** 2))
+    w_vis = _vision_dist_weight_vec(d_vis)
+    w_map = 1.0 - 0.5 * w_vis
+    k_mean = (w_vis * k_vis + w_map * k_map) / (w_vis + w_map)
+    k_blend = agree * k_mean + (1.0 - agree) * k_cons_both
+    u = min(max((lift - 1.0) / 0.10, 0.0), 1.0)
+    k_eff_both = (1.0 - u) * k_cons_both + u * k_blend
+    k_cons = np.where(both, k_cons_both, k_cons_single)
+    k_eff = np.where(both, k_eff_both, k_cons_single)
+    v_blend = np.sqrt(a / k_eff)
+    v_lifted = v_blend * lift
+    v_comfort = np.sqrt(TESLA_COMFORT_LAT_ACCEL / k_cons)
+    res = np.maximum(np.minimum(np.minimum(v_lifted, v_comfort), v_cons * BLEND_MAX_OVERSHOOT), v_cons)
+    return np.where(vis_ok | map_ok, res, math.nan)
+
+
+def _vision_dist_weight_vec(d_vis):
+  """Vectorized _vision_dist_weight() for float distances."""
+  d_vis = np.asarray(d_vis, dtype=float)
+  far = ~np.isfinite(d_vis) | (d_vis >= BLEND_D_FAR)
+  near = ~far & (d_vis <= BLEND_D_NEAR)
+  t = (d_vis - BLEND_D_NEAR) / (BLEND_D_FAR - BLEND_D_NEAR)
+  sm = 1.0 - t * t * (3.0 - 2.0 * t)
+  w = BLEND_W_FAR + (BLEND_W_NEAR - BLEND_W_FAR) * sm
+  return np.where(far, BLEND_W_FAR, np.where(near, BLEND_W_NEAR, w))
+
+
+def _blend_matches(d, vc, is_map):
+  """Per point, the partner of the other source used by the blend, vectorized with np.searchsorted.
+
+  Map point: the tightest (lowest curve speed) vision node within BLEND_MATCH_M, ties to the lowest original index.
+  Vision point: the map point nearest in distance, ties to the lowest original index, used only if within BLEND_MATCH_M.
+  Returns (v_vis, d_vis, v_map) arrays, filled exactly as the former per-point loop filled its scalars.
+  Source distances need not be sorted."""
+  vis_idx = np.flatnonzero(~is_map)
+  map_idx = np.flatnonzero(is_map)
+  v_vis = np.where(is_map, math.inf, vc)
+  d_vis = np.where(is_map, math.inf, d)
+  v_map = np.where(is_map, vc, 0.0)
+  if len(map_idx) == 0 or len(vis_idx) == 0:
+    return v_vis, d_vis, v_map
+
+  # Map points -> tightest vision node inside [d - BLEND_MATCH_M, d + BLEND_MATCH_M].
+  mq = map_idx
+  order = np.lexsort((vis_idx, d[vis_idx]))          # by distance, then original index
+  vs_sorted = vis_idx[order]
+  ds = d[vs_sorted]
+  # bounds padded outward by 1e-6 m (far more than any rounding of d +/- BLEND_MATCH_M); the exact abs() test below
+  # trims the window back to the original scalar rule
+  lo = np.searchsorted(ds, d[mq] - BLEND_MATCH_M - 1e-6, side="left")
+  hi = np.searchsorted(ds, d[mq] + BLEND_MATCH_M + 1e-6, side="right")
+  width = int(np.max(hi - lo)) if len(mq) else 0
+  if width > 0:
+    cols = lo[:, None] + np.arange(width)[None, :]
+    inside = cols < hi[:, None]
+    cand = vs_sorted[np.minimum(cols, len(vs_sorted) - 1)]
+    # the original scalar test, so a searchsorted bound that rounding puts one off cannot change the window
+    inside &= np.abs(d[cand] - d[mq][:, None]) <= BLEND_MATCH_M
+    speeds = np.where(inside, vc[cand], math.inf)
+    best_speed = np.min(speeds, axis=1)
+    tied = inside & (speeds == best_speed[:, None])
+    pick = np.min(np.where(tied, cand, np.iinfo(np.intp).max), axis=1)   # tie: lowest original index
+    has = np.any(inside, axis=1)
+    v_vis[mq[has]] = vc[pick[has]]
+    d_vis[mq[has]] = d[pick[has]]
+
+  # Vision points -> nearest map point (ties: lowest original index), if within BLEND_MATCH_M.
+  vq = vis_idx
+  order = np.lexsort((map_idx, d[map_idx]))
+  ms_sorted = map_idx[order]
+  dm = d[ms_sorted]
+  nm = len(dm)
+  # run_first[p]: first sorted position of the run of equal distances containing p (its lowest original index)
+  run_start = np.concatenate([[0], np.flatnonzero(dm[1:] != dm[:-1]) + 1])
+  run_id = np.cumsum(np.concatenate([[True], dm[1:] != dm[:-1]])) - 1
+  run_first = run_start[run_id]
+  pos = np.searchsorted(dm, d[vq], side="left")
+  left = pos - 1
+  right = pos
+  left_ok = left >= 0
+  right_ok = right < nm
+  gl = np.where(left_ok, np.abs(dm[np.clip(left, 0, nm - 1)] - d[vq]), math.inf)
+  gr = np.where(right_ok, np.abs(dm[np.clip(right, 0, nm - 1)] - d[vq]), math.inf)
+  left_idx = ms_sorted[run_first[np.clip(left, 0, nm - 1)]]
+  right_idx = ms_sorted[run_first[np.clip(right, 0, nm - 1)]]
+  big = np.iinfo(np.intp).max
+  left_idx = np.where(left_ok, left_idx, big)
+  right_idx = np.where(right_ok, right_idx, big)
+  choose_left = (gl < gr) | ((gl == gr) & (left_idx <= right_idx))
+  best = np.where(choose_left, left_idx, right_idx)
+  gap = np.minimum(gl, gr)
+  use = (best < big) & (gap <= BLEND_MATCH_M)
+  v_map[vq[use]] = vc[best[use]]
+  return v_vis, d_vis, v_map
+
+
 class CurveSpeedPlanner:
-  """The curve candidate (a_curve <= 0) and the cruise accel ceiling, from the fused envelope."""
+  """The curve candidate (a_curve <= 0) and the approach-speed envelope target (v_target), from the fused envelope."""
 
   def __init__(self):
     self.reset()
@@ -263,7 +377,6 @@ class CurveSpeedPlanner:
     self.floor = A_MIN                 # strongest request allowed this tick (<= 0): CurveMaxDecel, or the pedal's limit on Pre-AP
     self.v_limit = math.inf            # lowest curve speed ahead (m/s)
     self.landing_cap = 0.0             # m/s^2 (>= 0)
-    self.cruise_ceiling = math.inf     # m/s^2, cap on positive cruise accel
     self.limiting = False              # the car is above the lowest curve speed ahead
     self.curve_braking = False         # hysteretic onset state
     self.map_distance = None           # m to the slowest map path point ahead, None = none
@@ -308,7 +421,9 @@ class CurveSpeedPlanner:
       vd, vv = vision if vision is not None else (np.zeros(0), np.zeros(0))
       vd, vv = np.asarray(vd, dtype=float), np.asarray(vv, dtype=float)
       ok = np.isfinite(vd) & np.isfinite(vv) & (vv > 0.0) & (vd >= 0.0)
-      vs = vision_curve_signs(len(vd))
+      # Turn signs come with the points from vision_curve_points(); a plain (d, v) pair carries none (sign 0).
+      vs = getattr(vision, "signs", None)
+      vs = np.asarray(vs, dtype=float) if vs is not None and len(vs) == len(vd) else np.zeros(len(vd))
       vd, vv, vs = vd[ok], vv[ok], vs[ok]
       if math.isfinite(a) and a > 0.0 and len(vv):
         vk = a / (vv * vv)
@@ -379,14 +494,11 @@ class CurveSpeedPlanner:
       margin = (vc ** 2 - v_ego ** 2) / (2.0 * d_eff)    # < 0: decel needed, > 0: accel still allowed
       self.v_limit = float(np.min(vc))
       self.raw = float(min(np.min(margin), 0.0))
-      near = d <= v_ego * NEAR_FIELD_S + NEAR_FIELD_M
-      zone = near | (margin <= -COAST_DECEL)
-      self.cruise_ceiling = float(max(np.min(margin[zone]), 0.0)) if np.any(zone) else math.inf
       if np.any(is_map):
         j = int(np.argmin(np.where(is_map, vc, np.inf)))
         self.map_distance, self.map_speed = float(d[j]), float(vc[j])
     else:
-      self.v_limit, self.raw, self.cruise_ceiling = math.inf, 0.0, math.inf
+      self.v_limit, self.raw = math.inf, 0.0
 
     gap = v_ego - self.v_limit if math.isfinite(self.v_limit) else -math.inf
     self.landing_cap = landing_decel(gap, delay)
@@ -439,7 +551,6 @@ class CurveSpeedPlanner:
     # the cruise floor keeps the request, and only for the part below that floor, so it can still brake as hard as before.
     if self.floor >= A_MIN:
       self.a_curve = 0.0
-    self.cruise_ceiling = math.inf
     return self.a_curve
 
   def approach_decel(self) -> float:
@@ -459,25 +570,10 @@ class CurveSpeedPlanner:
     lift = min(max(lift, 1.0), BLEND_MAX_OVERSHOOT)
     if CURVE_BLEND_LIFT and lift > 1.0 and active:
       out = vc.copy()
-      vis_idx = np.flatnonzero(~is_map)
-      map_idx = np.flatnonzero(is_map)
-      for i in range(len(k)):
-        if is_map[i]:
-          v_map, v_vis, d_vis = vc[i], math.inf, math.inf
-          if len(vis_idx):
-            near = vis_idx[np.abs(d[vis_idx] - d[i]) <= BLEND_MATCH_M]
-            if len(near):
-              j = near[int(np.argmin(vc[near]))]   # tightest vision curve node on this stretch, not a gentle bumper node
-              v_vis, d_vis = vc[j], d[j]
-        else:
-          v_vis, d_vis, v_map = vc[i], d[i], 0.0
-          if len(map_idx):
-            j = map_idx[int(np.argmin(np.abs(d[map_idx] - d[i])))]
-            if abs(d[j] - d[i]) <= BLEND_MATCH_M:
-              v_map = vc[j]
-        t = blend_curve_target(v_vis, v_map, d_vis, a_lat, lift)
-        if math.isfinite(t):
-          out[i] = t
+      v_vis, d_vis, v_map = _blend_matches(d, vc, is_map)
+      t = blend_curve_target_vec(v_vis, v_map, d_vis, a_lat, lift)
+      fin = np.isfinite(t)
+      out[fin] = t[fin]
       raw_target = float(np.min(out))
       if math.isfinite(self._prev_target):
         prev_down = self._prev_target

@@ -1,7 +1,7 @@
 """Increase Curve Target Speed (CurveTargetSpeedIncrease) moved from Tesla Tuning to Gas / Brake, right below
 Map Curve Speed, on the comma 3X list and the comma 4 cards (same 3X rows through row_model).
 
-Same store, default 10 %, 0..15 % range and 1 % step. Shown at every Tuning Level wherever Curve Speed Control is shown;
+Same store, default 0 %, 0..15 % range and 1 % step. Shown at every Tuning Level wherever Curve Speed Control is shown;
 disabled unless Curve Speed Control and Map Curve Speed are both on; same onroad policy as the other curve rows.
 """
 import pyray as rl

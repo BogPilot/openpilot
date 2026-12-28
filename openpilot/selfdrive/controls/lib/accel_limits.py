@@ -4,7 +4,7 @@ Three pieces, each at the position it had before the extraction (no reordering, 
 
 2a cruise_limits()     a_min = the profile floor (or A_CRUISE_MIN); a_max = min(stock or profile max, turn limit a_x_allowed,
                        throttle cut). Called inside get_cruise_accel, before the gain, the above_set cut and the jerk clip.
-2b cruise_post_caps()  the CSC curve ceiling and rise limit (stateful; rises from the previous FINAL output), then the
+2b cruise_post_caps()  the CSC curve rise limit (stateful; rises from the previous FINAL output), then the
                        radar-priority cruise inhibit. Called by the planner right after get_cruise_accel; the result is
                        stored as the planner's a_cruise (next tick's a_cruise_prev).
 2c lead_accel_cap      positive accel cap near a lead (add-only), after arbitration (LongitudinalPlanner._apply_lead_accel_cap).
@@ -60,9 +60,8 @@ def cruise_limits(e2e, v_ego, angle_steers, CP, accel_coast, allow_throttle, pro
 
 
 def cruise_post_caps(curve_speed, a_cruise, a_prev, lead_one):
-  """2b: the curve ceiling (stateful), then the radar-priority inhibit. Returns (after the curve cap, after the inhibit)."""
-  # Curve ahead: positive cruise accel may not exceed what keeps every curve point reachable, and rises gently from the
-  # previous plan output (braking untouched).
+  """2b: the curve rise limit (stateful), then the radar-priority inhibit. Returns (after the curve cap, after the inhibit)."""
+  # Curve ahead: positive cruise accel rises gently from the previous plan output (braking untouched).
   a_cruise_curve = curve_speed.cap_cruise_accel(a_cruise, a_prev)
   # Radar priority lead closing fast inside 100 m: no positive cruise accel (a lower cruise candidate only removes acceleration).
   return a_cruise_curve, inhibit_cruise_accel(a_cruise_curve, lead_one)

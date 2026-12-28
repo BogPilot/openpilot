@@ -7,8 +7,9 @@ cluster's CSC MAX slot and the IC set digit read.
 Authority (can only slow the car down, only for curves):
   * the curve request a_curve (<= 0, CurveMaxDecel floor, on Pre-AP the Pedal Regen Limit, jerk limited) is one more min() candidate in CurveArbiter;
     the lead MPC, cruise and Experimental (e2e) candidates are untouched, so lead following is never weakened
-  * the cruise speed is not lowered for curves; cap_cruise_accel() only limits POSITIVE cruise accel to the planner's
-    cruise_ceiling while a curve is ahead, so cruise never accelerates against the curve braking
+  * the cruise speed loop tracks min(set speed, approach-speed envelope), so the cruise target itself comes down for a
+    curve; cap_cruise_accel() only limits how fast POSITIVE cruise accel may rise while a curve slower than the set
+    speed is in the envelope, so a candidate switch never steps the plan up
   * the existing reactive turn limit in get_cruise_accel and the ACCEL_MIN/MAX clip stay as they are
   * no exit hold and no no-raise latch: when the envelope ahead clears the request releases at CurveReleaseJerk
 
@@ -24,7 +25,7 @@ Map Curve Speed (CSCMapCurvature, mapd v2 only): mapd v2's mapCurveSpeed, rescal
 lateral limit (never up) and floored at CRUISING_SPEED, is a point of the same envelope as the vision nodes, so a curve
 only the map knows about brakes the same way (no vision gate). With the curve blend on (curve_speed_planner.
 CURVE_BLEND_LIFT) the map speed enters unraised, and Increase Curve Target Speed (CurveTargetSpeedIncrease, 0..15 %,
-shipped 10 %) is applied once at the end of the vision + map blend. With the blend off it is raised by that percentage
+shipped 0 %) is applied once at the end of the vision + map blend. With the blend off it is raised by that percentage
 here, after the lateral limit so that limit cannot undo it. mapd's
 own value (its trigger distance) is not raised. Only with a fresh mapdOut (<= 0.5 s). Toggle off (or
 mapd v1): nothing is read.
@@ -47,7 +48,7 @@ from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
 from openpilot.selfdrive.controls.lib import curve_speed_planner as _csp
 DIR_MIN_CURVATURE = 0.0015     # 1/m, opposite governing curvature must be at least this to count toward a direction switch
 DIR_HOLD_S = 0.45              # s, opposite governing direction must dominate this long before the HUD direction switches
-from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, ONSET_JERK, RELEASE_JERK,
+from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, RELEASE_JERK,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
                                                                   curve_target_speed_scale, pedal_curve_floor,
                                                                   vision_curve_points)
@@ -225,8 +226,6 @@ class Ap1CurveSpeed:
     self.road_curvature = 0.0     # bogpilotPlan.roadCurvature (1/m)
     self.v_cruise_out = 0.0       # bogpilotPlan.vCruise (m/s): display set speed (cruise, or the curve speed while controlling)
     self.a_curve = 0.0            # curve request (<= 0, m/s^2), the planner candidate
-    self.cruise_ceiling = math.inf  # m/s^2, cap on positive cruise accel while controlling
-    self._cap_prev = 0.0            # last cruise accel handed back (the cap eases accel off, never steps it down)
     self.curve_ahead = False        # a curve slower than the set speed is in the envelope (positive accel rises gently)
     self._rising = False            # the rise limit is still catching up after the curve left the envelope
     self._dt_s = dt
@@ -331,7 +330,6 @@ class Ap1CurveSpeed:
     else:
       # No new braking without fresh inputs: the request only releases (release jerk) to 0.
       self.a_curve = self.planner.update(0.0, dt_s, 0.0, active=False)
-    self.cruise_ceiling = math.inf
     self.curve_ahead = False
     if reset_state:
       self._rising = False
@@ -357,11 +355,9 @@ class Ap1CurveSpeed:
     return v_cruise
 
   def cap_cruise_accel(self, a_cruise: float, a_prev: float | None = None) -> float:
-    """Positive cruise accel capped for a curve ahead. Braking is never touched.
+    """Rise limit on positive cruise accel for a curve ahead. Braking is never touched.
 
-    * Kinematic ceiling: no more accel than keeps every curve point reachable (planner cruise_ceiling). When the ceiling
-      drops (a curve node comes into view) the cap eases accel off at CurveOnsetJerk instead of stepping it down.
-    * Rise limit: while a curve slower than the set speed is in the envelope, positive accel may only rise above the
+    Rise limit: while a curve slower than the set speed is in the envelope, positive accel may only rise above the
       previous plan output (a_prev, from 0 when it was braking) at CurveReleaseJerk. Without it a candidate switch in a
       curve (Experimental mode off, a lead MPC plan giving way to cruise) steps the plan from a gentle e2e / lead accel
       straight to a saturated cruise accel. Once the curve leaves the envelope the limit keeps ramping until it has
@@ -370,8 +366,6 @@ class Ap1CurveSpeed:
     out = a_cruise
     if a_cruise > 0.0:
       limit = math.inf
-      if math.isfinite(self.cruise_ceiling) and a_cruise > self.cruise_ceiling:
-        limit = max(self.cruise_ceiling, 0.0, self._cap_prev - ONSET_JERK * self._dt_s)
       try:
         prev = float(a_prev) if a_prev is not None else math.nan
       except (TypeError, ValueError):
@@ -380,7 +374,6 @@ class Ap1CurveSpeed:
         limit = min(limit, max(prev, 0.0) + RELEASE_JERK * self._dt_s)
       out = min(a_cruise, limit)
     self._rising = bool(a_cruise > 0.0 and out < a_cruise - 1e-9 and (self.curve_ahead or self._rising))
-    self._cap_prev = out
     return out
 
   def _flush_on_park(self, sm) -> None:
@@ -530,7 +523,6 @@ class Ap1CurveSpeed:
                                          map_points=map_points, active=True, floor=floor,
                                          target_scale=self._live_map_scale() if self._map_on() else 1.0,
                                          pitch=pitch)
-      self.cruise_ceiling = self.planner.cruise_ceiling
       self.map_cap = self.planner.map_speed
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
@@ -549,8 +541,6 @@ class Ap1CurveSpeed:
         self.detector.reset()   # not engaged / state reset: the next curve is a fresh activation
       self.target = v_cruise
       self.v_cruise_out = v_cruise
-      if not control:
-        self.cruise_ceiling = math.inf
     self.training = bool(self.csc.enable_training)
     self.valid = True
     # Cruise speed loop: track min(set speed, approach-speed envelope). The driver's stored set speed is not changed.

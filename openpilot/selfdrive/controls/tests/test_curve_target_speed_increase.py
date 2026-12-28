@@ -1,4 +1,4 @@
-"""Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..15 %, shipped 10 %).
+"""Increase Curve Target Speed (Tesla Tuning CurveTargetSpeedIncrease, 0..15 %, shipped 0 %).
 
 Map (mapd v2) curve points are raised by this percentage AFTER the one lateral limit (min(learned, Curve Speed Lateral Cap)),
 so the cap cannot silently undo it. Vision points, mapd's own value (its trigger distance), the curve braking limits and the

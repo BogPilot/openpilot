@@ -402,13 +402,12 @@ def test_no_hold_when_the_curve_opens_cruise_accel_stays_bounded():
     a = p.curve_speed.a_curve
     assert prev <= a <= min(prev + RELEASE_JERK * DT_MDL, 0.0) + 1e-9   # below the curve speed: only releases, no hold
     prev = a
-    assert p.a_cruise <= max(p.curve_speed.cruise_ceiling, 0.0) + 1.5 + 1e-9   # eased toward the ceiling, never above it by more
     assert p.curve_speed.v_cruise_out <= slc + 1e-9
   for i in range(2):
     p.update(SM(msgs(v, slc, 500.0 + 20.0 * i * DT_MDL, road(0.0, 0.0, 1e9))))
   assert not p.curve_speed.controlling                # straight road: released on the next frames, no 2 s hold
   assert p.curve_speed.v_cruise_out == pytest.approx(slc)
-  assert p.curve_speed.cruise_ceiling == math.inf
+  assert not hasattr(p.curve_speed, "cruise_ceiling")
 
 
 def test_hold_cap_on_mid_curve_reengage():

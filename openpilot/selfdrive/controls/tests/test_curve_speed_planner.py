@@ -90,7 +90,7 @@ def test_straight_and_gentle_roads_never_brake():
 
 def test_request_matches_kinematics_with_action_delay():
   v, start, k = 13.4, 60.0, 0.0161
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 0 %)
   v_curve = (LAT / k) ** 0.5 * LIFT   # vision-only curve: lifted by the end-of-blend lift (was the unlifted speed)
   for delay in (0.0, 0.35, 0.4, 0.6):
     p = CurveSpeedPlanner()
@@ -197,7 +197,7 @@ def _closed_loop(curvature_of_s, v0, seconds, delay=0.35, lat=LAT, map_fn=None, 
 @pytest.mark.parametrize("delay", [0.35, 0.4])
 def test_closed_loop_approach_entry_exit(delay):
   k, x0, length = 0.02, 250.0, 120.0      # 10 m/s curve
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 0 %)
   v_curve = (LAT / k) ** 0.5 * LIFT   # lifted curve speed (about 11.0 m/s, was 10.0)
   rows = _closed_loop(lambda s: k if x0 <= s < x0 + length else 0.0, 25.0, 30.0, delay=delay)
   v_entry = next(v for s, v, *_ in rows if s >= x0)
@@ -220,7 +220,6 @@ def test_exit_release_has_no_two_second_hold():
   assert p.v_target < v_curve + 2.0
   step(p, v_curve, lambda s: 0.0)    # curve gone from the envelope
   assert p.v_target == math.inf
-  assert p.cruise_ceiling == math.inf
 
 
 def test_s_bend_keeps_limiting_through_the_straight_between():
@@ -233,20 +232,21 @@ def test_s_bend_keeps_limiting_through_the_straight_between():
     return 0.0
   rows = _closed_loop(road, 25.0, 30.0)
   v_between = [v for s, v, *_ in rows if 260.0 <= s < 290.0]
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 10 %)
+  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 0 %)
   v2 = (LAT / k2) ** 0.5 * LIFT                      # lifted curve speed (about 9.0 m/s, was 8.2)
   assert max(v_between) <= (LAT / k1) ** 0.5 * LIFT + 0.5    # never speeds up between the bends
   assert next(v for s, v, *_ in rows if s >= 290.0) <= v2 + 0.5
   assert min(v for s, v, *_ in rows if 200.0 <= s < 350.0) >= v2 - 0.5
 
 
-def test_cruise_ceiling():
-  # External cruise_ceiling is retired (always inf); the continuous approach envelope v_target bounds speed smoothly.
+def test_no_cruise_ceiling_envelope_bounds_speed():
+  # The cruise accel ceiling is removed; the continuous approach envelope v_target bounds speed smoothly.
   p = CurveSpeedPlanner()
+  assert not hasattr(p, "cruise_ceiling")
   step(p, 20.0, lambda s: 0.0)
-  assert p.cruise_ceiling == math.inf and p.v_target == math.inf
+  assert p.v_target == math.inf
   step(p, 20.0, curve_ahead(150.0, 0.02))
-  assert p.cruise_ceiling == math.inf and math.isfinite(p.v_target) and p.v_target < 20.0
+  assert math.isfinite(p.v_target) and p.v_target < 20.0
 
 
 def test_inactive_releases_at_release_jerk_and_reset_drops():
@@ -255,7 +255,7 @@ def test_inactive_releases_at_release_jerk_and_reset_drops():
     step(p, 20.0, curve_ahead(60.0, 0.03))
   assert p.v_target < 20.0
   p.update(20.0, DT, LAT, 0.35, active=False)
-  assert p.v_target == math.inf and p.cruise_ceiling == math.inf
+  assert p.v_target == math.inf
   p.reset()
   assert p.a_curve == 0.0 and p.v_target == math.inf
 
@@ -321,11 +321,11 @@ def test_onset_threshold_is_0_62():
   assert C.START_DECEL == pytest.approx(0.15)
 
 
-def test_launch_cruise_ceiling_ignores_far_gentle_curve():
+def test_launch_envelope_ignores_far_gentle_curve():
   p = CurveSpeedPlanner()
   # far curve: approach envelope stays well above v_ego so launch accel is never blocked
   p.update(8.0, DT, LAT, 0.35, vision=None, map_points=map_curve(450.0, 7.5))
-  assert p.v_target > 20.0 and p.cruise_ceiling == math.inf
+  assert p.v_target > 20.0
   q = CurveSpeedPlanner()
   q.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(60.0, 0.02)))
   assert q.v_target < 20.0

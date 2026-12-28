@@ -78,7 +78,7 @@ def test_map_only_curve_brakes_in_the_planner(monkeypatch):
     rows.append((s, v, a, cs.controlling, cs.map_cap))
   assert any(r[4] > 0 for r in rows) and any(r[3] for r in rows)
   assert min(r[2] for r in rows) < -0.3
-  # mapd's 12 m/s raised by Increase Curve Target Speed (shipped 10 %): the car reaches the raised map speed
+  # mapd's 12 m/s raised by Increase Curve Target Speed (shipped 0 %): the car reaches the raised map speed
   assert next(v for s, v, *_ in rows if s >= 445.0) <= 12.0 * cs.map_scale + 1.0
 
 
@@ -119,18 +119,12 @@ def test_no_hold_constant_removed():
   assert not hasattr(ACS.Ap1CurveSpeed(ap1_cp(), DT_MDL, store=None), "_hold_s")
 
 
-def test_cruise_cap_eases_accel_off_and_never_touches_braking():
-  from openpilot.selfdrive.controls.lib.curve_speed_planner import ONSET_JERK
+def test_cruise_cap_without_curve_ahead_passes_accel_and_never_touches_braking():
   cs = planner().curve_speed
   cs._dt_s = DT_MDL
-  assert cs.cap_cruise_accel(1.0) == 1.0                      # no curve: untouched
-  cs.cruise_ceiling = 0.1                                     # a curve node comes into view
-  out = [cs.cap_cruise_accel(1.0) for _ in range(40)]
-  steps = [a - b for a, b in zip([1.0] + out[:-1], out, strict=True)]
-  assert all(s <= ONSET_JERK * DT_MDL + 1e-9 for s in steps)  # eased off, never stepped down
-  assert out[-1] == pytest.approx(0.1) and all(o >= 0.1 - 1e-9 for o in out)
-  assert cs.cap_cruise_accel(0.05) == 0.05                    # below the ceiling: untouched
-  cs.cruise_ceiling = 0.0
+  assert not hasattr(cs, "cruise_ceiling") and not hasattr(cs, "_cap_prev")   # kinematic ceiling removed
+  assert cs.cap_cruise_accel(1.0) == 1.0                      # no curve ahead: untouched
+  assert cs.cap_cruise_accel(1.0, 0.1) == 1.0                 # no curve ahead: no rise limit either
   assert cs.cap_cruise_accel(-0.8) == -0.8                    # braking never touched
 
 

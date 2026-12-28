@@ -438,7 +438,7 @@ class LongitudinalPlanner:
                                      ap1_shape=self.ap1_plan.active, above_set=above_set, curve_tracking=curve_tracking,
                                      curve_entry_jerk=entry_jerk)
     a_cruise_jerk = self.a_cruise
-    # Stage 2b (accel_limits.py): the curve ceiling, then the radar-priority inhibit; the result is the next a_cruise_prev.
+    # Stage 2b (accel_limits.py): the curve rise limit, then the radar-priority inhibit; the result is the next a_cruise_prev.
     a_cruise_curve, self.a_cruise = cruise_post_caps(self.curve_speed, self.a_cruise, a_prev, sm['radarState'].leadOne)
     # Stage 3 (arbitration.py): candidates, the min, StopHold and the add-only transforms; then the clip.
     output_a_target, candidates, a_arb, a_lead_cap, a_shape = self._arbitrate(

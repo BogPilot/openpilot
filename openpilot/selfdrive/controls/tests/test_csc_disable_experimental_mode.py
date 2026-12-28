@@ -36,7 +36,7 @@ def approach(p, experimental, n=60, e2e_accel=0.0, s0=220.0):
 
 def snapshot(p):
   c = p.curve_speed
-  return (p.output_a_target, p.a_cruise, c.a_curve, c.cruise_ceiling, c.valid, c.controlling, c.target, c.v_cruise_out)
+  return (p.output_a_target, p.a_cruise, c.a_curve, c.valid, c.controlling, c.target, c.v_cruise_out)
 
 
 def test_key_is_a_file_toggle_default_off_and_backed_up(prefs):
@@ -101,7 +101,6 @@ def test_toggle_on_in_experimental_mode_skips_csc(prefs):
   p = approach(planner(), True, n=80, e2e_accel=0.5)
   c = p.curve_speed
   assert c.a_curve == 0.0 and not c.valid and not c.controlling
-  assert c.cruise_ceiling == math.inf
   import openpilot.cereal.messaging as messaging
   m = messaging.new_message('bogpilotPlan')
   c.fill(m.bogpilotPlan)

@@ -214,7 +214,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - **Driving Model page:** extra models, including comma.ai's Cheddar, can be downloaded while the car is off or in Park. Each is
   checked before use and falls back to the stock model, which stays the default. Cheddar has not yet been driven.
 - **Increase Curve Target Speed** (Gas / Brake, right below Map Curve Speed, at every tuning level): raises the curve
-  speed by 0 to 15 %. It ships at 10 %. It needs Curve Speed Control and Map Curve Speed. The camera and map curvatures
+  speed by 0 to 15 %. It ships at 0 %. It needs Curve Speed Control and Map Curve Speed. The camera and map curvatures
   are combined continuously (with no sudden switch at 120 m or disagreement threshold), and this setting is applied once
   to the combined target speed. At 0 % it matches the conservative curve speed. The result is never more than 15 % above
   the conservative curve speed and stays within about 0.255 g of sideways force (about 11.8 % at the default 0.20 g
