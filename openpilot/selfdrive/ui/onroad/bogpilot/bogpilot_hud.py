@@ -29,6 +29,7 @@ from openpilot.selfdrive.ui.onroad.bogpilot import fps_counter as FPS
 from openpilot.selfdrive.ui.onroad.bogpilot import overlay_gate as OVG
 from openpilot.selfdrive.ui.onroad.bogpilot import upload_stats_paint as USP
 from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NOGPS
+from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_chime as NOGPS_CHIME
 from openpilot.selfdrive.ui.onroad.bogpilot import jetlink_icon as JETLINK
 from openpilot.selfdrive.ui.bogpilot import upload_stats as US
 from openpilot.selfdrive.ui.onroad.bogpilot.style import record_hit_rect, nogps_center
@@ -229,6 +230,15 @@ def update_no_gps(indicator, now=None, psm=None, since=0.0) -> bool:
   return indicator.update(now, onroad, fix)
 
 
+def _bp_no_gps_chime(chime, shown, now, drive_start) -> None:
+  """Ask soundd for one pre_alert chime when the no-GPS icon appears more than 60 s into the drive. Never raises."""
+  try:
+    if chime.update(shown, bool(ui_state.started), now, drive_start):
+      NOGPS_CHIME.request_chime()
+  except Exception:
+    cloudlog.exception("no-GPS chime failed")
+
+
 class ArcTapButton(ExpButton):
   """Daily redesign: the steering arc (+ its surroundings) is the Experimental Mode button. Same toggle rules as the
   stock ExpButton (ExperimentalModeConfirmed and longitudinal control); paints nothing, the arc shows the state."""
@@ -333,6 +343,7 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
     self._bp_upload = US.UploadStatsReader()   # Custom Log Upload Stats; reads nothing while the toggle is off
     self._bp_nogps = NOGPS.NoGpsIndicator()
     self.bp_nogps = False             # no-GPS icon shown this frame (onroad, no usable fix for NOGPS.SHOW_AFTER_S)
+    self._bp_nogps_chime = NOGPS_CHIME.NoGpsChime()
 
   def _update_state(self):
     super()._update_state()
@@ -365,6 +376,7 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
     except Exception:  # display-only icon must never break the onroad HUD
       cloudlog.exception("no-GPS icon inputs failed")
       self.bp_nogps = False
+    _bp_no_gps_chime(self._bp_nogps_chime, self.bp_nogps, now, self._bp_drive_start)
     live = bool(toggles.get("RedesignUI")) and all(_fresh(sm, n) for n in ("controlsState", "carState", "carControl"))
     if not live:
       self.bp_arc_live = False
@@ -552,6 +564,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self.bp_c4_rec = False           # record button shown (ScreenRecorder toggle, same rule as the wide layout)
     self._bp_c4_nogps_ind = NOGPS.NoGpsIndicator()
     self.bp_c4_nogps = False         # no-GPS icon shown (same source and rule as the wide layout)
+    self._bp_c4_nogps_chime = NOGPS_CHIME.NoGpsChime()
     self.bp_c4_jetlink = JETLINK.HIDDEN   # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / LINKED / READY / DRIVING)
     self._bp_c4_leads = None         # c4_leads.Comma4Leads, made on the first comma 4 frame
     self._bp_c4_lead_policy = None   # hud_compose.PolicyToggles (HideLeadMarker, AdjacentLeadsUI)
@@ -573,6 +586,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       except Exception:  # display-only icon must never break the onroad HUD
         cloudlog.exception("comma 4 no-GPS icon inputs failed")
         self.bp_c4_nogps = False
+      _bp_no_gps_chime(self._bp_c4_nogps_chime, self.bp_c4_nogps, time.monotonic(), self._bp_drive_start)
       self.bp_c4_jetlink = JETLINK.read_state(ui_state)   # never raises: any problem reads as hidden
       try:
         self._bp_c4_update()

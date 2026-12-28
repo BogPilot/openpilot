@@ -12,6 +12,7 @@ from openpilot.common.utils import retry
 from openpilot.common.swaglog import cloudlog
 
 from openpilot.system import micd
+from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_chime as _bp_nogps_chime
 from openpilot.common.hardware import HARDWARE
 
 # --- BogPilot alert volumes (alert volumes) ---
@@ -117,6 +118,7 @@ AMBIENT_DB = 22 # DB where MIN_VOLUME is applied
 DB_SCALE = 30 # AMBIENT_DB + DB_SCALE is where MAX_VOLUME is applied
 
 VOLUME_BASE = 20
+NOGPS_CHIME_VOLUME_KEY = "NoGpsChimeVolume"   # Alert Volume row for the no-GPS chime only (the regular preAlert is unchanged)
 if HARDWARE.get_device_type() == "tizi":
   AMBIENT_DB = 30
   VOLUME_BASE = 10
@@ -189,6 +191,12 @@ class Soundd:
     self._bp_ambient_volume = MIN_VOLUME
     self._bp_next_reload = 0.0
     self._bp_reload_volumes()
+    # No-GPS chime: its own playback slot, used only while no driving alert plays.
+    self._bp_chime_active = False
+    self._bp_chime_frame = 0
+    self._bp_chime_pending = False
+    self._bp_chime_seen = _bp_nogps_chime.read_request()   # a request left from before soundd started is not replayed
+    self._bp_chime_next_poll = 0.0
 
   def _bp_reload_volumes(self):
     """Live consumer: re-read file-first store; clamp percents to 0..101.
@@ -224,6 +232,9 @@ class Soundd:
 
     ret = np.zeros(frames, dtype=np.float32)
 
+    if self.current_alert == AudibleAlert.none and self._bp_chime_active:
+      return self._bp_chime_data(frames)
+
     if self.current_alert != AudibleAlert.none:
       num_loops = sound_list[self.current_alert][1]
       sound_data = self.loaded_sounds[self.current_sound]
@@ -247,6 +258,41 @@ class Soundd:
 
     return ret * self.current_volume
 
+  def _bp_chime_data(self, frames):
+    """pre_alert.wav once, at the No-GPS Chime Volume. Only called while no driving alert plays."""
+    ret = np.zeros(frames, dtype=np.float32)
+    data = self.loaded_sounds[AudibleAlert.preAlert]
+    n = min(frames, len(data) - self._bp_chime_frame)
+    if n > 0:
+      ret[:n] = data[self._bp_chime_frame:self._bp_chime_frame + n]
+      self._bp_chime_frame += n
+    if self._bp_chime_frame >= len(data):
+      self._bp_chime_active = False
+    return ret * self._bp_chime_volume()
+
+  def _bp_chime_volume(self) -> float:
+    """NoGpsChimeVolume: controller off or 101 (Auto) -> ambient, 0 -> mute, else percent / 100. No floor."""
+    pct = self._bp_volume_percents.get(NOGPS_CHIME_VOLUME_KEY, 101)
+    return resolve_alert_gain(alert_volume_control=self._bp_alert_volume_control, percent=pct,
+                              ambient=self._bp_ambient_volume, key=NOGPS_CHIME_VOLUME_KEY)
+
+  def _bp_update_chime(self, now: float) -> None:
+    """Poll the UI's chime counter (~10 Hz). Start the chime only when no driving alert is playing; otherwise keep it
+    pending until the alert is done. Never changes current_alert, so driving alerts are untouched."""
+    if now >= self._bp_chime_next_poll:
+      self._bp_chime_next_poll = now + 0.1
+      req = _bp_nogps_chime.read_request()
+      if req != self._bp_chime_seen:
+        self._bp_chime_seen = req
+        self._bp_chime_pending = True
+    if self._bp_chime_pending and self.current_alert == AudibleAlert.none and not self.pending_stop:
+      self._bp_chime_pending = False
+      if self._bp_chime_volume() > 0.0:
+        self._bp_chime_frame = 0
+        self._bp_chime_active = True
+      else:
+        self._bp_chime_active = False   # muted: drop it
+
   def callback(self, data_out: np.ndarray, frames: int, time, status) -> None:
     if status:
       cloudlog.warning(f"soundd stream over/underflow: {status}")
@@ -263,6 +309,8 @@ class Soundd:
         self.current_sound_frame = 0
       return
     self.pending_stop = False
+    if new_alert != AudibleAlert.none:
+      self._bp_chime_active = False   # a driving alert always takes over from the no-GPS chime
     if self.current_alert != new_alert and (new_alert != AudibleAlert.none or current_alert_played_once):
       if new_alert in (AudibleAlert.warningSoft, AudibleAlert.warningImmediate):
         self.ramp_start_volume = self.current_volume
@@ -322,6 +370,7 @@ class Soundd:
             self.current_volume = self._bp_ambient_volume
 
         self.get_audible_alert(sm)
+        self._bp_update_chime(time.monotonic())
 
         # BogPilot: per-alert volumes (BogPilot defaults — engage/disengage audible)
         if self.current_alert != AudibleAlert.none:

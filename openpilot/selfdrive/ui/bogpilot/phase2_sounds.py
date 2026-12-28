@@ -58,6 +58,7 @@ VOLUME_ROWS: tuple[tuple[str, str, int, int], ...] = (
   ("PromptDistractedVolume", "Prompt Distracted Volume", 25, AUTO),
   ("RefuseVolume", "Refuse Volume", 0, AUTO),
   ("RegenLimitVolume", "Regen Limit Volume", 0, AUTO),   # Pre-AP "Brake if needed" only; Auto = Prompt Volume, can be muted
+  ("NoGpsChimeVolume", "No-GPS Chime Volume", 0, AUTO),  # pre_alert chime when the no-GPS icon appears > 60 s into the drive
   ("WarningSoftVolume", "Warning Soft Volume", 25, AUTO),
   ("WarningImmediateVolume", "Warning Immediate Volume", 25, AUTO),
 )

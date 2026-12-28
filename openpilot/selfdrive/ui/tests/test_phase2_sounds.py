@@ -24,7 +24,9 @@ def store(tmp_path, monkeypatch):
 def test_every_row_has_soundd_consumer():
   from openpilot.selfdrive.ui import soundd
   # RegenLimitVolume has no sound of its own: soundd picks it for the regen-limit alert's promptRepeat (alert_volume_key)
-  assert set(ps.VOLUME_KEYS) == set(soundd._VOLUME_ALERT_KEYS.values()) | {"RegenLimitVolume"} == set(soundd.VOLUME_PARAM_KEYS)
+  # NoGpsChimeVolume is read by soundd for the no-GPS chime only (soundd.NOGPS_CHIME_VOLUME_KEY)
+  extra = {"RegenLimitVolume", soundd.NOGPS_CHIME_VOLUME_KEY}
+  assert set(ps.VOLUME_KEYS) == set(soundd._VOLUME_ALERT_KEYS.values()) | extra == set(soundd.VOLUME_PARAM_KEYS)
 
 
 def test_fresh_defaults_owner_audible(store):

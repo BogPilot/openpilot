@@ -95,11 +95,14 @@ class TestReset(unittest.TestCase):
     self.assertFalse(p["NudgelessLaneChange"])
     self.assertFalse(p["AlertVolumeControl"])
     for k in reset_defaults():
-      if k.endswith("Volume") and k != "RegenLimitVolume":
+      if k.endswith("Volume") and k not in ("RegenLimitVolume", "NoGpsChimeVolume"):
         self.assertEqual(p[k], 101)
     # RegenLimitVolume is a file-only Alert Volume row: the reset writes Auto to the file store, never Params
     self.assertNotIn("RegenLimitVolume", p)
     self.assertEqual((self.files / "RegenLimitVolume").read_text(), "101")
+    # NoGpsChimeVolume is file-only too: Auto in the file store, never Params
+    self.assertNotIn("NoGpsChimeVolume", p)
+    self.assertEqual((self.files / "NoGpsChimeVolume").read_text(), "101")
     for k in UNSET_KEYS:
       self.assertNotIn(k, p)
       self.assertFalse((self.files / k).exists())

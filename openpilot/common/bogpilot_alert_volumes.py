@@ -21,6 +21,7 @@ BOGPILOT_VOLUME_DEFAULTS: dict[str, str] = {
   "WarningSoftVolume": "101",
   "WarningImmediateVolume": "101",
   "RegenLimitVolume": "101",
+  "NoGpsChimeVolume": "101",
 }
 
 # One-time AP1 shipping profile for alert volumes ONLY.
@@ -52,6 +53,7 @@ VOLUME_PARAM_KEYS: tuple[str, ...] = (
   "WarningSoftVolume",
   "WarningImmediateVolume",
   "RegenLimitVolume",
+  "NoGpsChimeVolume",
 )
 
 # Pre-AP regen-limit alert ("Brake if needed", selfdrived/events.py preapRegenLimit). It plays promptRepeat, so by default it uses

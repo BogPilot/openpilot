@@ -46,7 +46,8 @@
     "TeslaRadarIgnoreHwFail",
     "TeslaHasIBooster",
     "TeslaPreApAutoSpeed",
-    "RegenLimitVolume"
+    "RegenLimitVolume",
+    "NoGpsChimeVolume"
   ],
   "setting_keys": [
     "AccelerationPath",
