@@ -67,6 +67,7 @@ TOGGLE_CACHE_S = 1.0
 ENVELOPE_LIMIT_MARGIN = 0.1    # m/s, envelope target this far below v_ego = the curve is limiting
 DISPLAY_BRAKE_ACCEL = -0.05     # m/s^2, plan output below this = braking
 DISPLAY_SLOWING_ACCEL = -0.15   # m/s^2, aEgo below this = the car is decelerating
+DISPLAY_ONSET_S = 0.15          # s, the display must ask to turn on this long (3 ticks at 20 Hz) before the HUD / IC digit shows it
 WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
 WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
 WAY_HOP_DOWNGRADE_OFFSET_M = 6.0  # m, dW above this on an arterial->local hop requires confirmation even on current
@@ -248,6 +249,8 @@ class Ap1CurveSpeed:
     self.envelope_limiting = False    # the envelope target is below the car speed (the curve is slowing the car)
     self.control_active = False       # CSC is allowed to control speed this tick
     self.plan_a_target = 0.0          # last planner output accel (m/s^2), set by LongitudinalPlanner before publishing
+    self._display_showing = False     # resolve_display() showed the curve speed on the previous tick (not the provisional self.controlling)
+    self._display_onset_s = 0.0       # s the display onset condition has held while not showing
 
   @property
   def a_brake(self) -> float:
@@ -334,6 +337,8 @@ class Ap1CurveSpeed:
     if reset_state:
       self._rising = False
     self.map_cap = 0.0
+    self._display_showing = False
+    self._display_onset_s = 0.0
 
   def _inactive(self, v_cruise, reset_state, dt_s=None):
     self.curvature_filter.reset()
@@ -563,9 +568,24 @@ class Ap1CurveSpeed:
     self.plan_a_target = a_target
     self.v_set_display = v_cruise   # the display set speed without the CSC curve drop (published as bogpilotPlan.vCruiseNoCsc)
     vt = self.v_envelope_target
-    slowing = a_target < DISPLAY_BRAKE_ACCEL or self.a_ego_last < DISPLAY_SLOWING_ACCEL
-    show = bool(self.control_active and math.isfinite(vt) and vt < v_cruise - 0.05 and vt < v_ego + 0.1 and slowing
-                and not bool(getattr(self, "show_set", False)))
+    braking = a_target < DISPLAY_BRAKE_ACCEL
+    slowing = braking or self.a_ego_last < DISPLAY_SLOWING_ACCEL
+    eligible = bool(self.control_active and math.isfinite(vt) and vt < v_cruise - 0.05 and vt < v_ego + 0.1
+                    and not bool(getattr(self, "show_set", False)))
+    # Display only. Turning on needs the plan itself to brake (a_target), held for DISPLAY_ONSET_S, so a 1-2 tick wiggle
+    # of v_ego or aEgo at the approach-envelope edge no longer blinks the HUD icon / IC digit. Once showing, the previous
+    # condition (plan braking or car decelerating) keeps it on. Turning off is immediate on the first tick it no longer holds.
+    if self._display_showing:
+      show = eligible and slowing
+      self._display_onset_s = 0.0
+    elif eligible and braking:
+      dt = self._dt_s if math.isfinite(self._dt_s) and self._dt_s > 0.0 else self.dt
+      self._display_onset_s += max(dt, 0.0) if math.isfinite(dt) else 0.0
+      show = self._display_onset_s >= DISPLAY_ONSET_S - 1e-9
+    else:
+      self._display_onset_s = 0.0
+      show = False
+    self._display_showing = show
     if show:
       self.controlling = True
       v_limit = self.planner.v_limit if self.planner is not None else math.inf
