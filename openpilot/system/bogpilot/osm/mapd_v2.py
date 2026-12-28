@@ -340,11 +340,14 @@ def _signed_angle(v1: tuple[float, float], v2: tuple[float, float]) -> float:
 
 
 def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
-  """Local 3-point Menger curvature (1/m, unsigned) on an ENU polyline without long-straight arc-length dilution.
+  """Local 3-point Menger curvature (1/m, signed) on an ENU polyline without long-straight arc-length dilution.
 
   Spans at least POLYLINE_MIN_CHORD_M of arc length on each side of each interior vertex to ignore closely-spaced
   micro-nodes, and caps curvature by the net heading change across the window so isolated lateral digitization jogs
-  on straight roads cannot spike."""
+  on straight roads cannot spike.
+
+  Sign is the daily roadCurvature convention the curve icon reads (cluster_layout: left = roadCurvature < 0): a left turn
+  (counter-clockwise heading change, positive _signed_angle in ENU) is negative, a right turn positive."""
   n = len(xy)
   ks = [0.0] * n
   if n < 3:
@@ -377,6 +380,7 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
       continue
     area2 = abs(v_a[0] * (p3y - p1y) - v_a[1] * (p3x - p1x))
     k_m = 2.0 * area2 / denom
+    th_local = _signed_angle(v_a, v_b)
     has_in = (sb >= d_guard) or (ib > 0)
     has_out = (sf >= d_guard) or (ifw < n - 1)
     if has_in and has_out:
@@ -396,18 +400,19 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
           sf1 += segs[ifw1]
           ifw1 += 1
         v_out = (xy[ifw1][0] - p3x, xy[ifw1][1] - p3y)
-      th_local = _signed_angle(v_a, v_b)
       th_net = _signed_angle(v_in, v_out)
       if th_local * th_net <= 0.0:
         k_m = 0.0
       else:
         k_m = min(k_m, 2.0 * abs(th_net) / c)
-    ks[j] = k_m if math.isfinite(k_m) else 0.0
+    if math.isfinite(k_m) and k_m > 0.0:
+      # left turn (counter-clockwise, th_local > 0) is negative, the daily roadCurvature convention
+      ks[j] = -k_m if th_local > 0.0 else k_m
   return ks
 
 
 def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] | None:
-  """nodes: iterable of (lat, lon, curvature). Returns [(s, |curvature|)] for nodes ahead of ego within
+  """nodes: iterable of (lat, lon, curvature). Returns [(s, signed curvature)] for nodes ahead of ego within
   MAP_HORIZON_M, s measured along the path from the projection of ego onto it. None = unusable path.
 
   mapdExtendedOut.path[0] is the start of the current OSM way, often far behind ego, so ego (the origin of the local
@@ -454,8 +459,12 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
   while j < len(pts):
     if s > MAP_HORIZON_M:
       break
-    k_eff = max(pts[j][1], k_local[j])
-    if s > 0.0 and k_eff > MIN_PATH_CURVATURE:
+    # magnitude: the larger of mapd's own curvature and the local polyline curvature; sign: the local polyline turn
+    # direction (mapd's curvature is unsigned). No local direction (straight / guarded node): positive.
+    k_eff = max(pts[j][1], abs(k_local[j]))
+    if k_local[j] < 0.0:
+      k_eff = -k_eff
+    if s > 0.0 and abs(k_eff) > MIN_PATH_CURVATURE:
       out.append((s, k_eff))
     if j + 1 < len(pts):
       (x0, y0), _ = pts[j]
@@ -466,7 +475,7 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
 
 
 def extract_path_ahead(ext, pos_override: tuple[float, float] | None = None) -> list[tuple[float, float]] | None:
-  """mapdExtendedOut -> [(s, |curvature|)] ahead of ego, or None when unusable."""
+  """mapdExtendedOut -> [(s, signed curvature)] ahead of ego, or None when unusable (left turn negative)."""
   try:
     if pos_override is not None:
       lat0, lon0 = pos_override

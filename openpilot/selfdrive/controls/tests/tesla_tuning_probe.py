@@ -62,6 +62,8 @@ def values():
   out["CurveMaxLatAccel"] = inspect.signature(cb.tesla_csc_lateral_accel).parameters["cap"].default
   out["CurveMaxDecel"] = cb.A_MIN
   out["CurveTargetSpeedIncrease"] = cb.CURVE_TARGET_SPEED_INCREASE
+  from openpilot.selfdrive.controls.lib.stop_hold import StopHoldSetting
+  out["StopHold"] = StopHoldSetting(cache_s=0.0).get()
   out["CurveOnsetJerk"] = cb.ONSET_JERK
   out["CurveReleaseJerk"] = cb.RELEASE_JERK
   out["PreApPedalAccelMax"] = vc.ACCEL_MAX

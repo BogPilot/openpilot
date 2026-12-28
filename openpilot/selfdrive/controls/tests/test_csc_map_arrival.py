@@ -143,7 +143,7 @@ def test_polyline_sharp_corner_adjacent_to_long_straight_not_diluted():
   nodes = [(*ll(x, y), 0.005 if idx == 3 else 0.0) for idx, (x, y) in enumerate(xy)]
   out = M.project_path(LAT0, LON0, nodes)
   assert out is not None and len(out) >= 1
-  apex_k = max(k for _, k in out)
+  apex_k = max(abs(k) for _, k in out)
   expected_k = 2.0 * math.sin(th) / (2.0 * 20.0 * math.cos(th / 2.0))
   assert apex_k == pytest.approx(expected_k, rel=1e-3)
   assert apex_k > 2.5 * 0.005
@@ -159,7 +159,7 @@ def test_polyline_constant_radius_arc_recovers_true_curvature():
   interior_ks = [k for s, k in out if 25.0 <= s <= 105.0]
   assert len(interior_ks) >= 4
   for k in interior_ks:
-    assert k == pytest.approx(1.0 / r, abs=5e-4)
+    assert abs(k) == pytest.approx(1.0 / r, abs=5e-4)
 
 
 def test_polyline_micro_node_jog_and_single_node_kink_on_straight_stay_flat():
@@ -270,7 +270,7 @@ def test_polyline_single_node_kink_suppressed_while_sharp_corner_preserved():
   ]
   out_kink = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in kink_xy])
   assert out_kink is not None
-  k_kink = max((k for _, k in out_kink), default=0.0)
+  k_kink = max((abs(k) for _, k in out_kink), default=0.0)
   assert k_kink < 0.0105   # suppressed below 0.0135 spike (raises target speed > 31 mph at 2.0 m/s^2)
 
   # Genuine sharp corner (22 deg turn with 22.8 m in / 17.8 m out followed by 150 m straight) stays un-diluted.
@@ -284,5 +284,5 @@ def test_polyline_single_node_kink_suppressed_while_sharp_corner_preserved():
   ]
   out_sharp = M.project_path(LAT0, LON0, [(*ll(x, y), 0.0) for x, y in sharp_xy])
   assert out_sharp is not None
-  k_sharp = max(k for _, k in out_sharp)
+  k_sharp = max(abs(k) for _, k in out_sharp)
   assert k_sharp > 0.017   # preserves sharp ~23 mph corner without 150 m straight dilution

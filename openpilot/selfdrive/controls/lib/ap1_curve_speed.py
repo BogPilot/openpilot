@@ -45,6 +45,8 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
 from openpilot.selfdrive.controls.lib import curve_speed_planner as _csp
+DIR_MIN_CURVATURE = 0.0015     # 1/m, opposite governing curvature must be at least this to count toward a direction switch
+DIR_HOLD_S = 0.45              # s, opposite governing direction must dominate this long before the HUD direction switches
 from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, ONSET_JERK, RELEASE_JERK,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
                                                                   curve_target_speed_scale, pedal_curve_floor,
@@ -229,7 +231,12 @@ class Ap1CurveSpeed:
     self._rising = False            # the rise limit is still catching up after the curve left the envelope
     self._dt_s = dt
     self.map_cap = 0.0            # Map Curve Speed point speed used this tick (m/s), 0 = none
-    self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed, read at start (the end-of-blend lift)
+    self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed (the end-of-blend lift), re-read every TOGGLE_CACHE_S
+    self._map_scale_next = -1.0
+    self._map_scale_seen = None
+    self._map_scale_seen_init = False
+    self._dir_sign = 0            # HUD turn direction latch: committed sign of roadCurvature (left < 0)
+    self._dir_opp_s = 0.0         # s the opposite governing direction has dominated
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._way_guard = MapWayHopGuard()   # holds the last accepted map path while mapd is on an unconfirmed other way
     self.map_points = []          # map path points ahead this tick
@@ -389,7 +396,56 @@ class Ap1CurveSpeed:
       self.csc.flush()
     self._parked = bool(parked)
 
-  def update(self, sm, v_ego, v_cruise, reset_state, action_delay=None, experimental: bool = False) -> float:
+  def _live_map_scale(self) -> float:
+    """Increase Curve Target Speed, re-read from the Tesla Tuning file store at most every TOGGLE_CACHE_S, so a change
+    applies within a second while driving (it used to be read once at start)."""
+    now = time.monotonic()
+    if now >= self._map_scale_next:
+      self._map_scale_next = now + TOGGLE_CACHE_S
+      try:
+        from opendbc.car.tesla_ap1 import tesla_tuning
+        tesla_tuning.reload()
+        raw = tesla_tuning.stored("CurveTargetSpeedIncrease")
+        if not self._map_scale_seen_init:
+          self._map_scale_seen = raw
+          self._map_scale_seen_init = True
+        elif raw != self._map_scale_seen:
+          self._map_scale_seen = raw
+          self.map_scale = curve_target_speed_scale(0.0 if raw is None else raw)
+      except Exception:
+        pass
+    return self.map_scale
+
+  def _latch_direction(self, k_gov: float, controlling: bool, dt_s: float) -> float:
+    """HUD roadCurvature with a turn-direction latch while CSC controls speed.
+
+    Far from a map curve the camera still sees a straight road, so the vision sign is noise around zero and the icon
+    flipped back and forth. While controlling, the committed sign is held unless the governing envelope point (map sign
+    when the map governs, vision sign when vision governs) has the opposite sign with |k| >= DIR_MIN_CURVATURE for
+    DIR_HOLD_S (an S-curve then switches once). Not controlling: follow the input.
+    """
+    k = float(k_gov) if math.isfinite(k_gov) else 0.0
+    sign = 0 if k == 0.0 else (1 if k > 0.0 else -1)
+    if not controlling:
+      self._dir_sign = sign
+      self._dir_opp_s = 0.0
+      return k
+    if self._dir_sign == 0:
+      self._dir_sign = sign
+      self._dir_opp_s = 0.0
+    elif sign != 0 and sign != self._dir_sign and abs(k) >= DIR_MIN_CURVATURE:
+      self._dir_opp_s += max(dt_s, 0.0)
+      if self._dir_opp_s >= DIR_HOLD_S:
+        self._dir_sign = sign
+        self._dir_opp_s = 0.0
+    else:
+      self._dir_opp_s = 0.0
+    if self._dir_sign == 0:
+      return k
+    # magnitude stays the vision magnitude (0 stays 0: hud limiting / detection unchanged), only the sign is latched
+    return math.copysign(abs(k), self._dir_sign)
+
+  def update(self, sm, v_ego, v_cruise, reset_state, action_delay=None, experimental: bool = False, pitch: float = 0.0) -> float:
     """Returns the cruise speed for the cruise candidate: always v_cruise (curves no longer lower it).
 
     experimental: the planner's resolved Experimental Mode (manual Experimental Mode or Conditional Experimental Mode).
@@ -472,7 +528,8 @@ class Ap1CurveSpeed:
       floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
       self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vision_curve_points(x, v, yaw, yaw_t, lat),
                                          map_points=map_points, active=True, floor=floor,
-                                         target_scale=self.map_scale if self._map_on() else 1.0)
+                                         target_scale=self._live_map_scale() if self._map_on() else 1.0,
+                                         pitch=pitch)
       self.cruise_ceiling = self.planner.cruise_ceiling
       self.map_cap = self.planner.map_speed
 
@@ -536,7 +593,23 @@ class Ap1CurveSpeed:
     plan.cscControllingSpeed = bool(self.controlling)
     plan.cscSpeed = float(self.target) if math.isfinite(self.target) else 0.0
     plan.cscTraining = bool(self.training)
-    plan.roadCurvature = float(self.road_curvature) if math.isfinite(self.road_curvature) else 0.0
+    k_hud = float(self.road_curvature) if math.isfinite(self.road_curvature) else 0.0
+    if self.planner is not None:
+      # Direction from the governing envelope point (map sign when the map governs, vision sign when vision governs).
+      k_gov = float(getattr(self.planner, "envelope_curvature", 0.0) or 0.0)
+      k_gov = k_gov if math.isfinite(k_gov) else 0.0
+      controlling = bool(self.controlling)
+      if controlling and k_gov != 0.0:
+        k_in = k_gov
+      else:
+        k_in = k_hud
+      k_latched = self._latch_direction(k_in, controlling, self._dt_s)
+      if controlling and k_latched != 0.0:
+        # keep a signed value so the icon direction is defined even when the vision magnitude is ~0 (far map approach)
+        k_hud = math.copysign(max(abs(k_hud), abs(k_gov), DIR_MIN_CURVATURE), k_latched)
+      elif not controlling:
+        k_hud = k_latched
+    plan.roadCurvature = float(k_hud) if math.isfinite(k_hud) else 0.0
     plan.vCruise = float(self.v_cruise_out) if math.isfinite(self.v_cruise_out) else 0.0
     # The same display set without the CSC curve drop (CSC on IC off shows this on the Tesla IC digit only). v_set_display is
     # the set speed resolve_display falls back to; before the first planner tick it is unset, then vCruise is used.

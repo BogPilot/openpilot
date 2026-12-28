@@ -98,7 +98,8 @@ def test_detector_not_twitchy_on_sna_and_still_detects_a_real_override():
   fired = set()
   for i in range(30):    # driver turns the wheel away from the command at 60 deg/s with 1.5 Nm
     a = 2.0 - 0.6 * i
-    fired.add(d.update(True, 0, 1.5, f.update(-SNA, a, (350 + i) % 16), a, command_deg=2.0))
+    # negative torque pushes the wheel toward negative angles, the way it is moving (away from the command)
+    fired.add(d.update(True, 0, -1.5, f.update(-SNA, a, (350 + i) % 16), a, command_deg=2.0))
   assert fired & {SIGNAL_RATE, SIGNAL_ANGLE_ERROR}
 
 

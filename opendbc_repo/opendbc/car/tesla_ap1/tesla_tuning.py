@@ -30,7 +30,7 @@ AP1 = (S, X, S2, X2)
 
 FILE_PREFIX = "TeslaTuning"
 MIN_LEVEL = 2   # Advanced (tuning_level.ADVANCED)
-LEVEL_FREE_KEYS = ("CurveTargetSpeedIncrease",)   # offered under Gas / Brake at every Tuning Level
+LEVEL_FREE_KEYS = ("CurveTargetSpeedIncrease", "StopHold")   # offered under Gas / Brake at every Tuning Level
 
 GROUP_ACCEL = "accel_braking"
 GROUP_STOP = "stop_start"
@@ -98,6 +98,8 @@ ROWS: tuple[Row, ...] = (
   _row("AP1LaunchJerkMax", GROUP_STOP, "Launch Jerk", 1.5, 0.5, 4.0, 0.1, 1, "m/s^3", AP1,
        "The rising jerk limit sent at low speed while pulling away."),
   # ---- 3. Curves and Pre-AP
+  _row("StopHold", GROUP_STOP, "Stop Hold", 0.0, 0.0, 0.6, 0.05, 2, "s", ALL,
+       "How long a stop behind a close lead is held after the plan asks to move off. 0.00 s is off."),
   _row("CurveMaxLatAccel", GROUP_CURVE, "Curve Speed Lateral Cap", 2.0, 1.0, 2.0, 0.1, 1, "m/s^2", ALL,
        "The most cornering accel the curve slowdown plans for. Lower slows more for curves."),
   _row("CurveTargetSpeedIncrease", GROUP_CURVE, "Increase Curve Target Speed", 0.0, 0.0, 15.0, 1.0, 0, "%", ALL,

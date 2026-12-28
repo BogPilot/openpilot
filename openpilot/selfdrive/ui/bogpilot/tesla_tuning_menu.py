@@ -24,7 +24,7 @@ PLUS = "+"
 GROUP_TITLES = (("accel_braking", "Acceleration and Braking"), ("stop_start", "Stopping and Starting"), ("curves_preap", "Curves and Pre-AP"))
 # Moved to Driving Controls > Gas / Brake, right below Map Curve Speed, as a driver preference shown at every Tuning
 # Level. Same file store, default (10 %), bounds (0..20 %) and 1 % step; only where it is offered changed.
-MOVED_TO_GAS_BRAKE = ("CurveTargetSpeedIncrease",)
+MOVED_TO_GAS_BRAKE = ("CurveTargetSpeedIncrease", "StopHold")
 
 
 def menu_rows(rows=None):

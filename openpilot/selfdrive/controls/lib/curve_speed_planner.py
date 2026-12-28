@@ -104,7 +104,10 @@ NEAR_FIELD_M = 30.0            # ... plus this distance: near-field points alway
 # the envelope. It equals the curve speed at the point and rises with distance, so the cruise target glides down as the
 # curve gets closer instead of dropping to the curve speed when the curve is first seen, and it rises again on its own
 # once the curve is passed (no exit hold, no no-raise latch).
-APPROACH_DECEL = 0.5           # m/s^2, comfortable approach decel of the envelope
+APPROACH_DECEL = 0.5           # m/s^2, comfortable approach decel of the envelope (flat and downhill)
+GRADE_DECEL_GAIN = 0.6         # share of the uphill gravity decel (g * sin(pitch)) added to the approach decel
+APPROACH_DECEL_MAX = 0.95      # m/s^2, cap on the grade-aware approach decel
+G_MPS2 = 9.81
 ENVELOPE_RATE_DOWN = 3.0       # m/s^2, fastest drop of the filtered envelope target (a newly seen close curve rolls in)
 
 
@@ -143,9 +146,11 @@ def vision_curve_points(x_path, v_path, yaw_rate_path, t_path, a_lat):
   try:
     x, v, yaw, t = (np.asarray(a, dtype=float) for a in (x_path, v_path, yaw_rate_path, t_path))
   except (TypeError, ValueError):
+    vision_curve_points.last_sign = np.zeros(0)
     return np.zeros(0), np.zeros(0)
   n = min(len(x), len(v), len(yaw), len(t))
   if n == 0 or not (math.isfinite(a_lat) and a_lat > 0.0):
+    vision_curve_points.last_sign = np.zeros(0)
     return np.zeros(0), np.zeros(0)
   x, v, yaw, t = x[:n], v[:n], yaw[:n], t[:n]
   usable = np.isfinite(x) & np.isfinite(v) & np.isfinite(yaw) & np.isfinite(t) & (v >= MIN_NODE_SPEED) & (t > 0.0)
@@ -154,7 +159,17 @@ def vision_curve_points(x_path, v_path, yaw_rate_path, t_path, a_lat):
   k = lat / np.clip(np.where(usable, v, MIN_NODE_SPEED), MIN_NODE_SPEED, None) ** 2
   limit = usable & (k > MIN_CURVATURE)
   v_curve = np.sqrt(a_lat / np.where(limit, k, 1.0))
+  vision_curve_points.last_sign = np.sign(np.where(usable, yaw * v, 0.0))[limit]
   return x[limit], v_curve[limit]
+
+
+def vision_curve_signs(n: int):
+  """Signed vision curvature direction of the points returned by the last vision_curve_points() call (daily
+  roadCurvature convention: left turn negative), or zeros when unavailable."""
+  sg = getattr(vision_curve_points, "last_sign", None)
+  if sg is None or len(sg) != n:
+    return np.zeros(n)
+  return sg
 
 
 def _vision_dist_weight(d_vis: float) -> float:
@@ -260,13 +275,16 @@ class CurveSpeedPlanner:
     self.v_envelope = math.inf         # raw approach-speed envelope this tick (m/s), inf = nothing ahead limits
     self.v_target = math.inf           # filtered envelope target (m/s), inf = no curve target
     self.envelope_distance = None      # m to the point that sets the envelope, None = none
+    self.envelope_curvature = 0.0      # signed curvature (1/m) of the point that sets the envelope, daily sign (left < 0)
+    self.envelope_is_map = False       # that point is a map point
+    self.pitch = 0.0                   # rad, road pitch (orientationNED[1], positive = uphill)
 
   @property
   def braking(self) -> bool:
     return self.a_curve < 0.0
 
   def update(self, v_ego, dt, a_lat, action_delay=DEFAULT_ACTION_DELAY, vision=None, map_points=None,
-             active=True, floor=None, target_scale=None) -> float:
+             active=True, floor=None, target_scale=None, pitch=0.0) -> float:
     """vision: (distance array, curve speed array) from vision_curve_points. map_points: iterable of (distance m,
     curvature 1/m) ahead from mapdExtendedOut.path (None / empty = no map path). floor: the strongest request allowed
     (pedal_curve_floor on Pre-AP; None = CurveMaxDecel, as on AP1). target_scale: the Increase Curve Target Speed factor
@@ -275,9 +293,13 @@ class CurveSpeedPlanner:
     delay = float(np.clip(_finite(action_delay, DEFAULT_ACTION_DELAY), 0.0, MAX_ACTION_DELAY))
     v_ego = _finite(v_ego, math.nan)
     self.map_distance, self.map_speed = None, 0.0
+    self.envelope_curvature, self.envelope_is_map = 0.0, False
+    pitch = _finite(pitch, 0.0)
+    self.pitch = pitch
     if not active or not math.isfinite(v_ego):
       d = np.zeros(0)
       k = np.zeros(0)
+      k_signed = np.zeros(0)
       is_map = np.zeros(0, dtype=bool)
       v_ego = max(_finite(v_ego, 0.0), 0.0)
     else:
@@ -286,11 +308,12 @@ class CurveSpeedPlanner:
       vd, vv = vision if vision is not None else (np.zeros(0), np.zeros(0))
       vd, vv = np.asarray(vd, dtype=float), np.asarray(vv, dtype=float)
       ok = np.isfinite(vd) & np.isfinite(vv) & (vv > 0.0) & (vd >= 0.0)
-      vd, vv = vd[ok], vv[ok]
+      vs = vision_curve_signs(len(vd))
+      vd, vv, vs = vd[ok], vv[ok], vs[ok]
       if math.isfinite(a) and a > 0.0 and len(vv):
         vk = a / (vv * vv)
       else:
-        vd, vk = np.zeros(0), np.zeros(0)
+        vd, vk, vs = np.zeros(0), np.zeros(0), np.zeros(0)
       vis_pts = (vd.copy(), vv.copy())
       map_in = list(map_points or ())
       # Brief single-source dropout hold (BLEND_SOURCE_HOLD_S) while the other source stays active.
@@ -298,36 +321,42 @@ class CurveSpeedPlanner:
       if len(vv) and not map_in and self._last_map is not None and self._last_map[1] + dt <= BLEND_SOURCE_HOLD_S:
         held, age = self._last_map
         step_m = v_ego * dt
-        map_in = [(d0 - step_m, k0) for d0, k0 in held if d0 - step_m > 0.0]
+        map_in = [(p0[0] - step_m, p0[1]) for p0 in held if p0[0] - step_m > 0.0]
         self._last_map = (map_in, age + dt)
       elif map_in:
-        self._last_map = ([(float(pt[0]), abs(float(pt[1]))) for pt in map_in if len(pt) >= 2], 0.0)
+        self._last_map = ([(float(pt[0]), float(pt[1])) for pt in map_in if len(pt) >= 2], 0.0)
       elif not len(vv):
         self._last_map = None
       if map_in and not len(vv) and self._last_vis is not None and self._last_vis[1] + dt <= BLEND_SOURCE_HOLD_S:
-        (hd, hv), age = self._last_vis
+        held_vis, age = self._last_vis
+        hd, hv = held_vis[0], held_vis[1]
+        vs = held_vis[2] if len(held_vis) > 2 else np.zeros(len(hd))
         vd, vv = hd, hv
-        self._last_vis = ((hd, hv), age + dt)
+        self._last_vis = ((hd, hv, vs), age + dt)
       elif len(vv):
-        self._last_vis = ((vd.copy(), vv.copy()), 0.0)
+        self._last_vis = ((vd.copy(), vv.copy(), vs.copy()), 0.0)
       elif not map_in:
         self._last_vis = None
       if len(vv) and math.isfinite(a) and a > 0.0:
         vk = a / (vv * vv)
       else:
-        vd, vv, vk = np.zeros(0), np.zeros(0), np.zeros(0)
-      md, mk = [], []
+        vd, vv, vk, vs = np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0)
+      if len(vs) != len(vd):
+        vs = np.zeros(len(vd))
+      md, mk, ms = [], [], []
       for pt in map_in:
         try:
-          dm, km = float(pt[0]), abs(float(pt[1]))
+          dm, km = float(pt[0]), float(pt[1])
         except (TypeError, ValueError, IndexError):
           continue
-        if math.isfinite(dm) and math.isfinite(km) and dm > 0.0 and km > MIN_CURVATURE and dm <= MAP_HORIZON_M:
+        if math.isfinite(dm) and math.isfinite(km) and dm > 0.0 and abs(km) > MIN_CURVATURE and dm <= MAP_HORIZON_M:
           md.append(dm)
-          mk.append(km)
+          mk.append(abs(km))
+          ms.append(km)
       md, mk = np.asarray(md, dtype=float), np.asarray(mk, dtype=float)
       d = np.concatenate([vd, md])
       k = np.concatenate([vk, mk])
+      k_signed = np.concatenate([vk * np.sign(vs), np.asarray(ms, dtype=float)])
       is_map = np.concatenate([np.zeros(len(vd), dtype=bool), np.ones(len(md), dtype=bool)])
 
     self.blend_target = math.nan
@@ -340,9 +369,12 @@ class CurveSpeedPlanner:
     self.v_envelope, self.envelope_distance = math.inf, None
     if len(vc) and active:
       d_env = np.clip(d - v_ego * (CURVE_LEAD_S + delay), 0.0, None)
-      allowed = np.sqrt(vc ** 2 + 2.0 * APPROACH_DECEL * d_env)
+      allowed = np.sqrt(vc ** 2 + 2.0 * self.approach_decel() * d_env)
       j_env = int(np.argmin(allowed))
       self.v_envelope, self.envelope_distance = float(allowed[j_env]), float(d[j_env])
+      if j_env < len(k_signed):
+        self.envelope_curvature = float(k_signed[j_env]) if math.isfinite(float(k_signed[j_env])) else 0.0
+        self.envelope_is_map = bool(is_map[j_env])
       d_eff = np.clip(d - v_ego * (CURVE_LEAD_S + delay), MIN_DISTANCE, None)
       margin = (vc ** 2 - v_ego ** 2) / (2.0 * d_eff)    # < 0: decel needed, > 0: accel still allowed
       self.v_limit = float(np.min(vc))
@@ -409,6 +441,13 @@ class CurveSpeedPlanner:
       self.a_curve = 0.0
     self.cruise_ceiling = math.inf
     return self.a_curve
+
+  def approach_decel(self) -> float:
+    """Approach decel of the envelope (m/s^2). On an uphill the road itself slows the car, so the envelope may assume
+    more decel and starts slowing later: APPROACH_DECEL + GRADE_DECEL_GAIN * g * sin(pitch) for pitch > 0 (uphill),
+    capped at APPROACH_DECEL_MAX. Flat and downhill keep APPROACH_DECEL."""
+    up = math.sin(self.pitch) if self.pitch > 0.0 else 0.0
+    return min(APPROACH_DECEL + GRADE_DECEL_GAIN * G_MPS2 * max(up, 0.0), APPROACH_DECEL_MAX)
 
   def _targets(self, d, k, is_map, a_lat, target_scale, dt, v_ego, active):
     """Curvature -> target speed, once per point. At 0 % increase the conservative speed sqrt(a_lat / k). Above 0 % the

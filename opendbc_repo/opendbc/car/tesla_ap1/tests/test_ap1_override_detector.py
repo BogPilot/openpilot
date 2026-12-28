@@ -71,7 +71,8 @@ def test_rate_ignores_wheel_motion_that_follows_the_command():
 def test_rate_still_counts_when_the_wheel_moves_away_from_or_past_the_command():
   for level in (1, 2, 3, 4, 5):
     th = ov.override_thresholds(level)
-    rate, tq = th.rate_dps + 1.0, th.rate_torque_nm + 0.1
+    # while a command is active, RATE also needs the driver torque pushing the wheel away (>= 1.25 Nm)
+    rate, tq = th.rate_dps + 1.0, max(th.rate_torque_nm + 0.1, ov.OVERRIDE_RATE_AWAY_TORQUE_NM + 0.1)
     det = ov.DriverOverrideDetector(level)
     # command 2 deg ahead (above the follow margin, below the angle error one), wheel moving away from it
     assert run(det, 2, angle=0.0, cmd=2.0, rate=-rate, torque=-tq) == [ov.SIGNAL_NONE, ov.SIGNAL_RATE], level
@@ -145,9 +146,10 @@ def test_controller_still_yields_to_a_hard_push_while_following(platform):
 
 def test_angle_error_needs_a_command_and_motion_away_from_it():
   det = ov.DriverOverrideDetector(ov.SENSITIVITY_BASE_LEVEL)   # the module constants (level 3), not the default
-  # command ahead by 6 deg, wheel moving away from it
-  sig = run(det, 2, angle=0.0, cmd=6.0, rate=-ov.OVERRIDE_ERROR_RATE_DPS)
-  assert sig == [ov.SIGNAL_NONE, ov.SIGNAL_ANGLE_ERROR]
+  # command ahead by 6 deg, wheel moving away from it, driver torque pushing it that way
+  n = ov.OVERRIDE_ERROR_FRAMES
+  sig = run(det, n, angle=0.0, cmd=6.0, rate=-ov.OVERRIDE_ERROR_RATE_DPS, torque=-ov.OVERRIDE_ERROR_TORQUE_NM)
+  assert sig == [ov.SIGNAL_NONE] * (n - 1) + [ov.SIGNAL_ANGLE_ERROR]
   det.reset()
   assert set(run(det, 20, angle=0.0, cmd=6.0, rate=+40.0)) == {ov.SIGNAL_NONE}, "wheel catching up to the command"
   det.reset()
@@ -303,10 +305,11 @@ def test_commanded_angle_opposing_a_swerve_stops_at_once(platform):
   car.angle = 6.0
   car.settle(100)
   car.rate = -40.0
-  car.angle = 0.0                          # wheel dragged away from the 6 deg command, no torque reading
-  sent = [x for x in car.run(8) if x is not None]
+  car.torque = -2.0                        # driver pulls the wheel away from the 6 deg command
+  car.angle = 0.0
+  sent = [x for x in car.run(12) if x is not None]
   assert frames_until_none(sent) is not None
-  assert car.ctl.ap1_yield.signal == ov.SIGNAL_ANGLE_ERROR
+  assert car.ctl.ap1_yield.signal in (ov.SIGNAL_RATE, ov.SIGNAL_ANGLE_ERROR, ov.SIGNAL_TORQUE)
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)

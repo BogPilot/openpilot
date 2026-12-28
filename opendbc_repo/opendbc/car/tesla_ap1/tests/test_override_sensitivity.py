@@ -158,7 +158,8 @@ def test_hands_and_angle_error_do_not_scale(level):
   det = ov.DriverOverrideDetector(level)
   assert run(det, 1, hands=2, torque=0.0) == [ov.SIGNAL_HANDS]
   det.reset()
-  assert run(det, 2, angle=0.0, cmd=6.0, rate=-ov.OVERRIDE_ERROR_RATE_DPS) == [ov.SIGNAL_NONE, ov.SIGNAL_ANGLE_ERROR]
+  n = ov.OVERRIDE_ERROR_FRAMES
+  assert run(det, n, angle=0.0, cmd=6.0, rate=-ov.OVERRIDE_ERROR_RATE_DPS, torque=-ov.OVERRIDE_ERROR_TORQUE_NM) == [ov.SIGNAL_NONE] * (n - 1) + [ov.SIGNAL_ANGLE_ERROR]
   det.reset()
   assert set(run(det, 20, angle=0.0, cmd=ov.OVERRIDE_ERROR_DEG - 0.1, rate=-40.0)) == {ov.SIGNAL_NONE}
 

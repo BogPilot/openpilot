@@ -7,6 +7,8 @@ from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, 
 def launch(hold_s, lead_go=(8.0, 6.0), v_cruise=20.0):
   p = LongitudinalPlanner(ap1_cp(), init_v=0.0)
   p.stop_hold = StopHold(p.dt, hold_s)
+  # the planner re-reads the live Stop Hold setting (default 0.00 s); pin the value this case asks for
+  p.stop_hold_setting = type("S", (), {"get": lambda self, v=hold_s: v})()
   from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
   p.speed_control = Ap1SpeedControl(p.CP, adopted=False)
   stops, acc = [], []

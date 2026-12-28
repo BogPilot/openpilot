@@ -53,7 +53,7 @@ def set_level(root, level, confirmed=True):
 
 # ---------------------------------------------------------------- table
 def test_table_shape():
-  assert len(tt.KEYS) == len(set(tt.KEYS)) == 24
+  assert len(tt.KEYS) == len(set(tt.KEYS)) == 25
   for r in tt.ROWS:
     assert r.lo <= r.shipped <= r.hi, r.key
     assert r.step > 0 and r.cars and set(r.cars) <= set(tt.ALL)
@@ -133,7 +133,7 @@ def test_reset_table_restores_everything(pdir):
     menu.set_value(key, value)
   # Increase Curve Target Speed moved to Gas / Brake: the Tesla Tuning reset no longer touches it
   assert all(menu.is_default(r.key) for r in menu.menu_rows()) and not menu.is_default("CurveTargetSpeedIncrease")
-  assert [f.name for f in pdir.glob("TeslaTuning*")] == ["TeslaTuningCurveTargetSpeedIncrease"]
+  assert sorted(f.name for f in pdir.glob("TeslaTuning*")) == ["TeslaTuningCurveTargetSpeedIncrease", "TeslaTuningStopHold"]
 
 
 # ---------------------------------------------------------------- consumers use the edited values
@@ -171,7 +171,7 @@ def test_edits_below_advanced_are_ignored_by_the_consumers(pdir, tmp_path):
   v = run_probe("values", pdir, tmp_path / "params")
   edits = edited_values()
   for r in tt.ROWS:
-    if r.key == "CurveTargetSpeedIncrease":   # Gas / Brake driver preference: used at every Tuning Level
+    if r.key in ("CurveTargetSpeedIncrease", "StopHold"):   # Gas / Brake driver preference: used at every Tuning Level
       assert v[r.key] == pytest.approx(edits[r.key], abs=1e-9)
     else:
       assert v[r.key] == pytest.approx(r.shipped, abs=1e-9), r.key

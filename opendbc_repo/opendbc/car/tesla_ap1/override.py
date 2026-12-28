@@ -16,7 +16,9 @@ reported trigger (carState.bogpilot.ap1OverrideSignal):
                 unless the wheel is following openpilot's own request (see below).
   ANGLE_ERROR   openpilot is commanding ANGLE, the wheel is at least
                 OVERRIDE_ERROR_DEG away from that command, and it is moving away
-                from it at OVERRIDE_ERROR_RATE_DPS or more, for
+                from it at OVERRIDE_ERROR_RATE_DPS or more, while the driver
+                torque pushes the wheel that same way (away from the command)
+                with at least OVERRIDE_ERROR_TORQUE_NM, for
                 OVERRIDE_ERROR_FRAMES.
 
 The RATE signal ignores wheel motion that follows openpilot's own request. While openpilot is commanding ANGLE, a fast wheel
@@ -25,7 +27,18 @@ wheel rate), or when it is already within OVERRIDE_RATE_FOLLOW_DEG of the comman
 that openpilot's own fast steering puts on the column then does not read as a hand (logged: a hands-free straight road trip at
 17.9 m/s on 1.3 deg of wheel jitter, and a curve ramp at 40 dps). A wheel moving away from the command, or past it, is the
 driver's and still counts, exactly as before. With no active command (command_deg None) nothing is ignored. TORQUE, HANDS and
-ANGLE_ERROR are unchanged.
+ANGLE_ERROR are unchanged by the follow rule.
+
+Hands-free curve apex (mid-curve drop). In a curve the wheel carries inertia and the torsion bar reads the motor and
+self-aligning torque, well under a driver's push, while handsOnLevel stays 0. When the commanded angle briefly dips at the
+apex, or unwinds ahead of the wheel, the wheel keeps turning into the curve for a moment: it moves away from the command at
+20 deg/s or more with 4 deg or more of error (ANGLE_ERROR), or fast with about 1.1-1.3 Nm on the bar (RATE). Logged hands-free
+apex drops had 0.0-1.0 Nm pushing away from the command. ANGLE_ERROR therefore also needs the driver torque to push the wheel
+away from the command with OVERRIDE_ERROR_TORQUE_NM or more, and holds OVERRIDE_ERROR_FRAMES (60 ms) so a single-tick command
+dip cannot trip it. While a command is active, RATE also needs OVERRIDE_RATE_AWAY_TORQUE_NM pushing away from the command, and
+neither signal counts while the command itself moved away from the wheel by OVERRIDE_CMD_AWAY_DEG or more over the last
+OVERRIDE_CMD_WINDOW_FRAMES (the command opened the gap, not the wheel). With no active command RATE is unchanged, and TORQUE
+and HANDS are unchanged everywhere, so a driver push of OVERRIDE torque or the hands flag still releases at once.
 
 Debounce is counted in control frames. steeringTorque and the EPAS angle arrive
 at about 25 Hz and are held between samples, so a 3 frame debounce needs at most
@@ -77,7 +90,16 @@ OVERRIDE_RATE_FOLLOW_DEG = 1.0
 
 OVERRIDE_ERROR_DEG = 4.0
 OVERRIDE_ERROR_RATE_DPS = 20.0
-OVERRIDE_ERROR_FRAMES = 2         # 20 ms
+OVERRIDE_ERROR_FRAMES = 6         # 60 ms (was 2 = 20 ms): a single-tick command dip at a curve apex cannot trip it
+# ANGLE_ERROR also needs the driver torque pushing the wheel away from the command (same sign as the wheel rate) with at least
+# this much. Not scaled by Override Sensitivity, like the angle error degrees and rate.
+OVERRIDE_ERROR_TORQUE_NM = 1.25
+# RATE while a command is active needs the driver torque pushing the wheel away from the command with at least this much.
+OVERRIDE_RATE_AWAY_TORQUE_NM = 1.25
+# Command-opened gap: over the last OVERRIDE_CMD_WINDOW_FRAMES the command moved away from the wheel by at least
+# OVERRIDE_CMD_AWAY_DEG while the wheel did not move toward the command.
+OVERRIDE_CMD_WINDOW_FRAMES = 10    # 100 ms
+OVERRIDE_CMD_AWAY_DEG = 3.0
 
 # Release: below all of these, with the hands flag at QUIET_HANDS_MAX_LEVEL or below.
 QUIET_TORQUE_NM = 1.0
@@ -179,6 +201,7 @@ class DriverOverrideDetector:
     self._torque_frames = 0
     self._rate_frames = 0
     self._error_frames = 0
+    self._cmd_hist = []           # (command, wheel angle) of the last frames with an active command
 
   def reset(self):
     self.signal = SIGNAL_NONE
@@ -186,6 +209,7 @@ class DriverOverrideDetector:
     self._torque_frames = 0
     self._rate_frames = 0
     self._error_frames = 0
+    self._cmd_hist = []
 
   def update(self, engaged, hands_on_level, torque_nm, rate_dps, angle_deg, command_deg=None):
     """Return the signal that holds this frame (SIGNAL_NONE when none does).
@@ -204,19 +228,42 @@ class DriverOverrideDetector:
     self.quiet = hands <= QUIET_HANDS_MAX_LEVEL and abs_torque < th.quiet_torque_nm and abs_rate < th.quiet_rate_dps
     if not engaged:
       self._torque_frames = self._rate_frames = self._error_frames = 0
+      self._cmd_hist = []
       self.signal = SIGNAL_NONE
       return self.signal
 
     self._torque_frames = self._torque_frames + 1 if abs_torque >= th.torque_nm else 0
     following = False
     away = False
+    cmd_opened = False
     if command_deg is not None:
-      error = float(command_deg) - float(angle_deg)
+      cmd = float(command_deg)
+      meas = float(angle_deg)
+      error = cmd - meas
       away = abs(error) >= OVERRIDE_ERROR_DEG and error * rate < 0.0 and abs_rate >= OVERRIDE_ERROR_RATE_DPS
       following = abs(error) < OVERRIDE_RATE_FOLLOW_DEG or error * rate > 0.0
-    self._rate_frames = (self._rate_frames + 1
-                         if (abs_rate >= th.rate_dps and abs_torque >= th.rate_torque_nm and not following) else 0)
-    self._error_frames = self._error_frames + 1 if away else 0
+      # Driver torque pushing the wheel away from the command: the torque has the sign of the wheel rate while the wheel
+      # moves away (positive torque turns the wheel toward positive angles, as positive rate does).
+      if len(self._cmd_hist) >= OVERRIDE_CMD_WINDOW_FRAMES:
+        cmd_then, meas_then = self._cmd_hist[0]
+        gap_then = cmd_then - meas_then
+        if gap_then != 0.0:
+          # motion of the command relative to the wheel, positive = opening the gap on the side it is on now
+          side = 1.0 if gap_then > 0.0 else -1.0
+          cmd_move = (cmd - cmd_then) * side      # command moved away from the wheel's earlier position
+          wheel_away = -(meas - meas_then) * side  # wheel moved away from the command's earlier position
+          cmd_opened = cmd_move >= OVERRIDE_CMD_AWAY_DEG and cmd_move > max(wheel_away, 0.0)
+      self._cmd_hist.append((cmd, meas))
+      if len(self._cmd_hist) > OVERRIDE_CMD_WINDOW_FRAMES:
+        del self._cmd_hist[0]
+    else:
+      self._cmd_hist = []
+    rate_hit = abs_rate >= th.rate_dps and abs_torque >= th.rate_torque_nm and not following
+    if command_deg is not None:
+      rate_hit = rate_hit and torque * rate > 0.0 and abs_torque >= OVERRIDE_RATE_AWAY_TORQUE_NM and not cmd_opened
+    self._rate_frames = self._rate_frames + 1 if rate_hit else 0
+    driver_push = torque * rate > 0.0 and abs_torque >= OVERRIDE_ERROR_TORQUE_NM
+    self._error_frames = self._error_frames + 1 if (away and driver_push and not cmd_opened) else 0
 
     if hands >= OVERRIDE_HANDS_LEVEL:
       self.signal = SIGNAL_HANDS

@@ -50,7 +50,7 @@ CURVE_ROWS = ((CSC_KEY, CSC_TITLE, CSC_DESC), (MAP_CURVE_KEY, MAP_CURVE_TITLE, M
 # Consumer-backed control IDs (feeds Page.controls so an empty page is omitted by the navigation).
 CONTROLS = ("LongitudinalActuatorDelay", "MaxDesiredAcceleration", "StopAccel", "StoppingDecelRate",
             "AccelerationProfile", "DecelerationProfile", "HumanAcceleration", "AdaptiveAccelLead",
-            CSC_KEY, MAP_CURVE_KEY,
+            CSC_KEY, MAP_CURVE_KEY, "StopHold",
             "CustomPersonalities", "HumanFollowing", "HumanLaneChanges",
             "LeadDetectionThreshold", "ForceStops", "IncreasedStoppedDistance", "WeatherPresets", "SpeedLimitController")
 
@@ -201,6 +201,51 @@ def set_exp_disable(store, on, can_edit=None, long_on=None) -> bool:
   if not write_text(EXP_DISABLE_KEY, "1" if on else "0"):
     return False
   return exp_disable_on(store) == bool(on)
+
+
+
+STOP_HOLD_KEY = "StopHold"   # Tesla Tuning file store (TeslaTuningStopHold), seconds, read live by the planner (1 s cache)
+STOP_HOLD_TITLE = "Stop Hold"
+STOP_HOLD_DESC = ("How long a stop behind a close lead (closer than 15 m) is held after the plan asks to move off, so the "
+                  "brake does not hunt at a standstill behind a stopped car. 0.00 s (Off) to 0.60 s in 0.05 s steps. "
+                  "Off by default. With no lead, or a lead farther away, the stop is released as soon as the plan asks.")
+
+
+def stop_hold_visible(store, cp=None) -> bool:
+  """Stop Hold sits on Gas / Brake at every Tuning Level, shown when openpilot longitudinal is on."""
+  if cp is None:
+    return True
+  return bool(getattr(cp, "openpilotLongitudinalControl", True))
+
+
+def _stop_hold_row():
+  from opendbc.car.tesla_ap1 import tesla_tuning
+  return tesla_tuning.BY_KEY[STOP_HOLD_KEY]
+
+
+def stop_hold_value_text() -> str:
+  from opendbc.car.tesla_ap1 import tesla_tuning
+  v = tesla_tuning.stored(STOP_HOLD_KEY)
+  v = 0.0 if v is None else v
+  return "Off" if v <= 0.0 else f"{v:.2f} s"
+
+
+def stop_hold_default_text() -> str:
+  return "Off"
+
+
+def stop_hold_is_default() -> bool:
+  from opendbc.car.tesla_ap1 import tesla_tuning
+  v = tesla_tuning.stored(STOP_HOLD_KEY)
+  return v is None or v <= 0.0
+
+
+def nudge_stop_hold(direction: int, can_edit=None, long_on=None) -> float:
+  """Step by 0.05 s within 0.00..0.60 s. Refused unless editable now and openpilot longitudinal is on."""
+  from openpilot.selfdrive.ui.bogpilot import tesla_tuning_menu
+  if (can_edit is not None and not can_edit()) or (long_on is not None and not long_on()):
+    return tesla_tuning_menu.read_value(STOP_HOLD_KEY)
+  return tesla_tuning_menu.nudge(STOP_HOLD_KEY, int(direction))
 
 
 INCREASE_KEY = "CurveTargetSpeedIncrease"   # Tesla Tuning file store (TeslaTuningCurveTargetSpeedIncrease), read at start
@@ -516,6 +561,20 @@ def create_gas_brake_layout(store=None, cp_source=None, can_edit=None):
                              icon=resolve_icon(EXP_DISABLE_KEY))
           self.curve_toggles[EXP_DISABLE_KEY] = erow
           items.append(attach_help(erow, EXP_DISABLE_KEY))
+        if stop_hold_visible(self.store, self.cp):
+          # Stop Hold: 0.00 s (Off, default) to 0.60 s in 0.05 s steps, after the curve rows. Read live by the planner.
+          def stop_hold_enabled():
+            return bool(self.can_edit() and self.cp.openpilotLongitudinalControl)
+
+          def sh_long_on():
+            return bool(self.cp.openpilotLongitudinalControl)
+          sh = gated_value_step_item(STOP_HOLD_TITLE, STOP_HOLD_DESC, stop_hold_value_text,
+                                     on_minus=lambda: nudge_stop_hold(-1, self.can_edit, sh_long_on),
+                                     on_plus=lambda: nudge_stop_hold(1, self.can_edit, sh_long_on),
+                                     button_width=200, enabled=stop_hold_enabled,
+                                     default_text=stop_hold_default_text, is_default=stop_hold_is_default, translate=tr)
+          sh.set_level_gate(None)
+          items.append(sh)
 
 
       def sync_map_curve():
