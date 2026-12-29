@@ -40,8 +40,8 @@ def line_ok(m):
 
 # measured (today's code): speeds where each side fails
 EXPECTED = {
-  "S": {"line_fail": [5.0] + [v for v in L.SPEEDS if v >= 8.5], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0]},
-  "X": {"line_fail": [5.0] + [v for v in L.SPEEDS if v >= 8.5], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0]},
+  "S": {"line_fail": [5.0] + [v for v in L.SPEEDS if v >= 9.0], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0]},
+  "X": {"line_fail": [5.0] + [v for v in L.SPEEDS if v >= 9.0], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0]},
   "PREAP": {"line_fail": [v for v in L.SPEEDS if v >= 10.0], "open_fired": [0.0, 1.0, 2.0, 3.0, 4.0, 4.5]},
 }
 
@@ -49,7 +49,8 @@ EXPECTED = {
 @pytest.mark.parametrize("car", [pytest.param(c, marks=pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
   "gate not met on today's code: " + {
     "S": ("the AP1 Model S fails both sides. Line 400 m (1312 ft) ahead: it stops before the line at 5.5-8 m/s (12-18 mph) only; " +
-          "5 m/s (11 mph) is force-stopped 348 m (1142 ft) short, and from 8.5 m/s (19 mph) up it stops past the line or not at all. " +
+          "5 m/s (11 mph) is force-stopped 348 m (1142 ft) short, and from 9.0 m/s (20 mph) up it stops past the line or not at all " +
+          "(8.5 m/s now stops 0.03 m past the line, inside the 0.5 m tolerance). " +
           "Open road: force stop fires from a standstill and at 1, 2, 3, 4, 4.5 and 5 m/s (0 to 11 mph) and stops the car"),
     "X": "the AP1 Model X gives exactly the Model S numbers",
     "PREAP": ("Pre-AP fails both sides. Line 400 m (1312 ft) ahead: it stops before the line up to 9.5 m/s (21 mph) and not from " +

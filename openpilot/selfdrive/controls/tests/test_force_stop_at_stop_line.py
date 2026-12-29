@@ -95,12 +95,12 @@ def test_force_stop_stops_before_line_5_5_to_8ms(car):
 
 @pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
   "HEADLINE finding on today's code (AP1 Model S, Force Stops on, red light 400 m ahead, no lead): the car does not stop at the " +
-  "line from 8.5 m/s up. The synthetic model reports the stop about 10 s ahead (98 m at 10 m/s, 151 m at 15, 250 m at 25, 349 m " +
+  "line from 9.0 m/s up (8.5 m/s now stops 0.03 m past the line at 0.17 m/s, inside the 0.5 m tolerance). The synthetic model reports the stop about 10 s ahead (98 m at 10 m/s, 151 m at 15, 250 m at 25, 348 m " +
   "at 35; stopping from there needs v/20 = 0.49 / 0.76 / 1.25 / 1.75 m/s^2, so the 10 s horizon alone is too short for 1.2 " +
   "m/s^2 from 24 m/s), but force stop only engages once the model path is under 50 m and has been confirmed for 1 s: 43 m before " +
   "the line at 8.5 m/s, 40.5 m at 10, 35.1 m at 15, 25.9 m at 25, 16.0 m at 35 (needs 0.83 / 1.19 / 3.29 / 12.1 / 38.0 m/s^2) " +
-  "while its braking is cruise-path braking (Eco floor -1.75, AP1 jerk). Stopped past the line: 8.5 m/s +2.7 m (1.3 m/s at the " +
-  "line), 9.0 +6.4 m (2.7 m/s), 9.5 +10.9 m (4.4 m/s), 10.0 +33.5 m (5.9 m/s, flag drops once), 10.5 +42.5 m (7.1 m/s). From " +
+  "while its braking is cruise-path braking (Eco floor -1.75, AP1 jerk). Stopped past the line: " +
+  "9.0 +6.6 m (2.8 m/s), 9.5 +11.1 m (4.5 m/s), 10.0 +33.6 m (5.9 m/s, flag drops once), 10.5 +34.0 m (5.7 m/s). From " +
   "11 m/s the flag drops and the car never stops; it crosses the line at 8.9 m/s (11), 14.5 m/s (15), 25.0 m/s (25), 34.9 m/s " +
   "(35), i.e. at almost full speed above 15 m/s"))
 @pytest.mark.parametrize("car", ["S", "X"])
@@ -111,14 +111,15 @@ def test_force_stop_stops_before_line_5_to_35ms(car):
   bad = [m for m in ms if not _ok(m)]
   if bad:
     by_v = {m["v"]: m for m in ms}
-    assert bad[0]["v"] == 8.5 and all(not _ok(m) for m in ms if m["v"] >= 8.5), [m["v"] for m in bad]
-    for v, overrun, v_line in ((8.5, 2.72, 1.28), (9.0, 6.40, 2.72), (9.5, 10.89, 4.43), (10.0, 33.54, 5.87), (10.5, 42.52, 7.06)):
+    assert bad[0]["v"] == 9.0 and all(not _ok(m) for m in ms if m["v"] >= 9.0), [m["v"] for m in bad]
+    assert by_v[8.5]["stopped"] and _ok(by_v[8.5]) and by_v[8.5]["overrun"] == pytest.approx(0.03, abs=0.3), _line(by_v[8.5])
+    for v, overrun, v_line in ((9.0, 6.63, 2.80), (9.5, 11.06, 4.50), (10.0, 33.59, 5.88), (10.5, 33.99, 5.65)):
       assert by_v[v]["stopped"] and by_v[v]["overrun"] == pytest.approx(overrun, abs=0.3), _line(by_v[v])
       assert by_v[v]["v_at_line"] == pytest.approx(v_line, abs=0.15), _line(by_v[v])
     assert not by_v[9.5]["drop_ticks"] and by_v[10.0]["drop_ticks"]
     assert all(not by_v[v]["stopped"] and by_v[v]["drop_ticks"] for v in SPEEDS if v >= 11.0)
     for v, v_line, seen_d, fs_d in ((11.0, 8.91, 111.7, 39.0), (15.0, 14.55, 151.4, 35.1), (25.0, 24.99, 249.9, 25.9),
-                                    (35.0, 34.87, 349.3, 16.0)):
+                                    (35.0, 34.87, 347.5, 16.3)):
       m = by_v[v]
       assert m["v_at_line"] == pytest.approx(v_line, abs=0.15), _line(m)
       assert m["seen_d"] == pytest.approx(seen_d, abs=1.5) and m["fs_d"] == pytest.approx(fs_d, abs=0.8), _line(m)
@@ -133,7 +134,7 @@ def test_force_stop_stops_before_line_5_to_35ms(car):
     raise P.PropertyFailed(f"{len(bad)}/{len(ms)} speeds do not stop before the line; first {_line(bad[0])}")
 
 
-PEAK_S_X = {10.0: (1.75, 1.75), 15.0: (1.00, 0.91), 25.0: (0.34, 0.27), 35.0: (0.13, 0.09)}   # m/s^2: planner aTarget, plant accel
+PEAK_S_X = {10.0: (1.75, 1.75), 15.0: (1.00, 0.91), 25.0: (0.34, 0.27), 35.0: (0.13, 0.11)}   # m/s^2: planner aTarget, plant accel
 OPEN_ROAD_SPEEDS = (3.0, 4.0, 4.5, 5.0, 5.5, 6.0)
 
 
@@ -151,7 +152,7 @@ def test_force_stop_never_stops_on_an_open_road(car):
   bad = [m for m in ms if m["stopped"] or m["fs_tick"] is not None]
   if bad:
     assert [(m["v"], m["fs_tick"]) for m in bad] == [(3.0, 30), (4.0, 30), (4.5, 30), (5.0, 37)], bad
-    for m, s_stop in zip(bad, (28.2, 39.5, 45.2, 52.5), strict=True):
+    for m, s_stop in zip(bad, (28.2, 39.5, 45.0, 51.9), strict=True):
       assert m["stop_s"] == pytest.approx(s_stop, abs=0.5), (m["v"], m["stop_s"])
     raise P.PropertyFailed(f"Force Stops acted on an open road: {[(m['v'], m['fs_tick'], m['stop_s']) for m in bad]}")
 

@@ -23,7 +23,7 @@ SUFFIX = {"S": "", "X": "_x", "PREAP": "_preap"}
 # name -> (artifact, flag ticks today on AP1 (S and X, identical), flag ticks today on Pre-AP)
 FIRES = {
   "nostop_crest_20ms": ("crest, 30 m for 1.5 s", 1, 1),
-  "nostop_curve_20ms": ("bend with a real curve, 35 m for 1.8 s", 17, 17),   # CSC path redesign (hysteretic onset): 12 before
+  "nostop_curve_20ms": ("bend with a real curve, 35 m for 1.8 s", 16, 16),   # CSC path redesign (hysteretic onset): 12 before, then 17
   "nostop_crest_long_20ms": ("crest, 80 m for 4 s", 51, 52),
   "nostop_gantry_long_15ms": ("overhead gantry, 45 m for 3 s", 30, 32),
   "nostop_rail_crossing_long_10ms": ("rail crossing, 40 m for 4 s", 54, 54),
@@ -65,7 +65,7 @@ def test_short_artifacts_do_not_fire(name, car):
 
 @pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
   "finding on today's code: with Force Stops on, nothing ahead and no line, a camera plan that ends short for 1.5 s or longer " +
-  "raises the force stop flag: a 30 m crest at 45 mph (20 m/s) for 1 tick, a bend for 16-17 ticks, an 80 m crest for 51-52 ticks " +
+  "raises the force stop flag: a 30 m crest at 45 mph (20 m/s) for 1 tick, a bend for 16 ticks, an 80 m crest for 51-52 ticks " +
   "(the car slows from 45 to 40 mph on AP1, to 35 mph on Pre-AP), a 45 m gantry at 34 mph for 30-32 ticks, a 40 m rail crossing at " +
   "22 mph for 54 ticks (the car slows to 14 mph on AP1, 12 mph on Pre-AP). None of these stops the car outright, because the " +
   "artifact ends first; AP1 Model S and Model X are identical"))

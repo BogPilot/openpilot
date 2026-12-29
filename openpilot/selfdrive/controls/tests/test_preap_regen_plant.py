@@ -203,7 +203,7 @@ def _ok(m):
 @pytest.mark.xfail(strict=True, raises=P.PropertyFailed, reason=(
   "finding (Pre-AP, measured regen plant, Force Stops on, red light 400 m ahead): no speed from 5 to 35 m/s stops before the line. " +
   "Below about 3 m/s there is no regen, so even the slow approaches crawl over the line: 5 m/s stops 22.0 m past it (2.1 m/s at the " +
-  "line), 8 m/s 27.3 m, 10 m/s 47.8 m, 11 m/s 70.6 m; from 11.5 m/s the car never stops (crosses at 12.9 m/s from 15, 24.8 from 25, " +
+  "line), 8 m/s 27.3 m, 10 m/s 47.8 m, 11 m/s 69.7 m; from 11.5 m/s the car never stops (crosses at 12.9 m/s from 15, 24.8 from 25, " +
   "35.0 from 35). The pedal controller asks for up to 2.0 m/s^2; the car can deliver 1.40 at most"))
 def test_force_stop_line_on_regen_plant():
   ms = [line_run(v) for v in L.SPEEDS]
@@ -212,7 +212,7 @@ def test_force_stop_line_on_regen_plant():
   if bad:
     by = {m["v"]: m for m in ms}
     assert len(bad) == len(ms), [m["v"] for m in ms if _ok(m)]
-    for v, overrun, v_line in ((5.0, 22.02, 2.10), (8.0, 27.26, 2.34), (10.0, 47.79, 3.68), (11.0, 70.63, 6.23)):
+    for v, overrun, v_line in ((5.0, 22.02, 2.10), (8.0, 27.26, 2.34), (10.0, 47.79, 3.68), (11.0, 69.70, 6.23)):
       assert by[v]["stopped"] and by[v]["overrun"] == pytest.approx(overrun, abs=0.3), line_text(by[v])
       assert by[v]["v_at_line"] == pytest.approx(v_line, abs=0.15), line_text(by[v])
     assert all(not by[v]["stopped"] for v in L.SPEEDS if v >= 11.5)
@@ -297,7 +297,7 @@ def test_open_road_on_regen_plant():
 
 
 # name -> (flag ticks on the regen plant, hand-back distance m from the model's false stop point)
-NOSTOP_PINS = {"nostop_crest_20ms": (1, 45.0), "nostop_crest_short_20ms": (0, 45.0), "nostop_curve_20ms": (17, 40.0),   # CSC path redesign (hysteretic onset): 13 before
+NOSTOP_PINS = {"nostop_crest_20ms": (1, 45.0), "nostop_crest_short_20ms": (0, 45.0), "nostop_curve_20ms": (16, 40.0),   # CSC path redesign (hysteretic onset): 13 before, then 17
                "nostop_gantry_25ms": (0, 35.0), "nostop_gantry_slow_12ms": (0, 35.0), "nostop_rail_crossing_15ms": (0, 60.0),
                "nostop_crest_long_20ms": (52, 45.0), "nostop_gantry_long_15ms": (32, 40.0), "nostop_rail_crossing_long_10ms": (56, 40.0)}
 
