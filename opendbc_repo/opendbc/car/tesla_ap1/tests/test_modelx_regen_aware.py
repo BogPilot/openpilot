@@ -50,10 +50,12 @@ def test_model_s_estimator_and_shaper_defaults_unchanged():
   assert e.car is ra.MODEL_S and e.p_kw == 30.0 and e.ceiling(2.0) == 18.0 and e.ceiling(20.0) == 30.0
   assert ra.RegenPowerEstimator(25.0).p_kw == 25.0
   # the same S stop simulation with and without the explicit car argument gives the same trace
-  a, b = ra.RegenStopShaper(), ra.RegenStopShaper(car=ra.MODEL_S)
+  from types import SimpleNamespace as NS
+  a, b = ra.LeadRegenController(), ra.LeadRegenController(car=ra.MODEL_S)
   for i in range(200):
     v = 12.0 - 0.05 * i
-    assert a.update(v, -0.1, 80.0 - 0.6 * i, 30.0, DT) == b.update(v, -0.1, 80.0 - 0.6 * i, 30.0, DT)
+    ld = NS(present=True, radar=True, dRel=86.0 - 0.6 * i, vLead=0.0, radarTrackId=1)
+    assert a.update(v, 30.0, DT, lead=ld) == b.update(v, 30.0, DT, lead=ld)
 
 
 # ---- Model X values and their derivation -----------------------------------------------------------------------------
@@ -124,19 +126,23 @@ def test_model_x_estimator_uses_x_ceilings_and_x_limit_band():
 
 
 def test_model_x_shaper_is_add_only_and_lands_near_the_stop():
-  s = ra.RegenStopShaper(car=ra.MODEL_X)
+  from types import SimpleNamespace as NS
+  s = ra.LeadRegenController(car=ra.MODEL_X)
   rng = np.random.default_rng(1)
   for i in range(400):
     a_plan = float(rng.uniform(-3.5, 1.0))
-    d = None if i % 7 == 0 else float(rng.uniform(5, 120))
-    out, _ = s.update(12.0, a_plan, d, 35.0, DT)
+    ld = None if i % 7 == 0 else NS(present=True, radar=True, dRel=float(rng.uniform(5, 120)), vLead=0.0, radarTrackId=1)
+    a_reg = s.update(12.0, 35.0, DT, lead=ld)
+    out = a_plan if a_reg is None else min(a_plan, a_reg)
     assert out <= a_plan + 1e-9
-  assert ra.RegenStopShaper(car=ra.MODEL_X).update(15.0, -3.0, 200.0, 35.0, DT)[0] == -3.0
-  s = ra.RegenStopShaper(car=ra.MODEL_X)
+  a_reg = ra.LeadRegenController(car=ra.MODEL_X).update(15.0, 35.0, DT, lead=NS(present=True, radar=True, dRel=206.0, vLead=0.0, radarTrackId=1))
+  assert (min(-3.0, a_reg) if a_reg is not None else -3.0) == -3.0
+  s = ra.LeadRegenController(car=ra.MODEL_X)
   v, x, stop, t, started, peak = 9.8, 0.0, 90.0, 0.0, None, 0.0
   while v > ra.MIN_SPEED and t < 60:
-    a, early = s.update(v, -0.1, stop - x, 35.0, DT)
-    if early < 0 and started is None:
+    a_reg = s.update(v, 35.0, DT, lead=NS(present=True, radar=True, dRel=stop - x + ra.STOP_DISTANCE, vLead=0.0, radarTrackId=1))
+    a = -0.1 if a_reg is None else min(-0.1, a_reg)
+    if a_reg is not None and started is None:
       started = x
     peak = min(peak, a)
     v = max(0.0, v + a * DT)

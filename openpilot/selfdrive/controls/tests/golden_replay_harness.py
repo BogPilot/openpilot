@@ -550,7 +550,7 @@ def hermetic(params=(), files=()):
       (memparams, "MEM_ROOT", dirs["mem"]), (memparams, "PERSIST_ROOT", dirs["params"] / "d"),
       (lead_side_check, "_side_check_path", bp / lead_side_check.SIDE_CHECK_KEY),
       (lead_side_check, "SIDE_CHECK_PATH", bp / lead_side_check.SIDE_CHECK_KEY),
-      (regen_brake, "REGEN_COMFORT_DIR", bp), (regen_aware, "_TOGGLE_PATH", bp / "RegenAwareStop"),
+      (regen_brake, "REGEN_COMFORT_DIR", bp), (regen_brake, "_regen_comfort_path", bp / "RegenComfortBrake"), (regen_brake, "_legacy_regen_aware_path", bp / "RegenAwareStop"),
       (ic_lanes, "ICLANES_PATH", bp / "ICLanes"), (toggles, "IC_INTEGRATION_DIR", bp), (ride_height, "PARAMS_DIR", bp),
       (trims, "TRIM_PATH", bp / "TeslaTrim"), (trims, "DETECTED_PATH", bp / "TeslaTrimDetected"),
       (cruise_set, "CRUISE_SET_SCALE_FIX_PATH", bp / "TeslaCruiseSetScaleFix"),

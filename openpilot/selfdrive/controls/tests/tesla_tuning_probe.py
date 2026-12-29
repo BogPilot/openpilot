@@ -52,10 +52,6 @@ def values():
   out["ComfortRegenOnsetJerk"] = round(-first / c.dt, 6)
   out["ComfortRegenMaxDecel"] = cr.A_GENTLE_ON
   out["ComfortRegenReleaseJerk"] = cr.JERK_OFF
-  sh = ra.RegenStopShaper(car=ra.MODEL_S)
-  _, early = sh.update(15.0, 0.0, 20.0, 30.0, 0.05)
-  out["StopShaperOnsetJerk"] = round(-early / 0.05, 6)
-  out["StopShaperReleaseJerk"] = ra.RELEASE_JERK
   out["StopShaperOnsetFrac"] = ra.ONSET_FRAC
   out["StopShaperGentleFrac"] = ra.GENTLE_FRAC
   import inspect
@@ -88,8 +84,8 @@ def replay():
 
   smoother, jl = ls.Ap1AccelSmoother(), ls.Ap1JerkLimit()
   comfort = cr.ComfortRegen(enabled=True)
-  shaper = ra.RegenStopShaper(car=ra.MODEL_S)
-  shaper_x = ra.RegenStopShaper(car=ra.MODEL_X)
+  shaper = ra.LeadRegenController(car=ra.MODEL_S)
+  shaper_x = ra.LeadRegenController(car=ra.MODEL_X)
   target, v_ego, v_lead, d_rel = 0.0, 18.0, 15.0, 45.0
   for i in range(20000):
     target = max(-3.0, min(2.0, target + (rnd() - 0.5) * 0.4))
@@ -102,9 +98,9 @@ def replay():
     jmin, jmax = jl.update(out, active, v_ego, gas_neutral=(i % 1500) < 20, urgent=urgent)
     lead = types.SimpleNamespace(present=True, radar=True, vLead=v_lead, dRel=d_rel, radarTrackId=1 + i // 3000)
     c = comfort.update(target, engaged=active, gas_pressed=False, standstill=v_ego < 0.1, v_ego=v_ego, lead=lead, t_follow=1.45)
-    a1, e1 = shaper.update(v_ego, target, d_rel if v_lead < 2.0 else None, 30.0, 0.05)
-    a2, e2 = shaper_x.update(v_ego, target, d_rel, 51.1, 0.05)
-    feed(out, jmin, jmax, c, a1, e1, a2, e2)
+    e1 = shaper.update(v_ego, 30.0, 0.05, lead=lead, t_follow=1.45)
+    e2 = shaper_x.update(v_ego, 51.1, 0.05, lead=lead, t_follow=1.45)
+    feed(out, jmin, jmax, c, 0.0 if e1 is None else e1, 0.0 if e2 is None else e2)
   for v, lat in ((10.0, 0.5), (25.0, 2.5), (30.0, 1.0)):
     feed(ra.profile_distance(v, 30.0, car=ra.MODEL_S), cb.A_MIN, cb.tesla_csc_lateral_accel(lat))
   for sp in (0.0, 5.0, 20.0, 35.0):

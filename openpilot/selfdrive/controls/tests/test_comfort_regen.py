@@ -136,15 +136,14 @@ def test_strong_stock_braking_is_passed_through_immediately():
 
 def test_setting_mapping(monkeypatch):
   import opendbc.car.tesla_ap1.regen_brake as rb
-  monkeypatch.setattr(rb, "_read_regen_comfort_file", lambda: "")
-  assert comfort_regen_enabled(NS(carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True))
+  monkeypatch.setattr(rb, "_read_file", lambda _p: "")
+  # ComfortRegen v2 is pinned to Pre-AP only; AP1/AP2 use the merged LeadRegenController candidate.
   assert comfort_regen_enabled(NS(carFingerprint="TESLA_PREAP_MODELS", openpilotLongitudinalControl=True))
-  assert not comfort_regen_enabled(NS(carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=False))
-  assert not comfort_regen_enabled(NS(carFingerprint="TESLA_MODEL_3", openpilotLongitudinalControl=True))
-  assert comfort_regen_enabled(NS(carFingerprint="TESLA_AP1_MODELX", openpilotLongitudinalControl=True))
-  assert not comfort_regen_enabled(NS(carFingerprint="TESLA_AP1_MODELX", openpilotLongitudinalControl=False))
-  monkeypatch.setattr(rb, "_read_regen_comfort_file", lambda: "0")
-  assert not comfort_regen_enabled(NS(carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True))
+  assert not comfort_regen_enabled(NS(carFingerprint="TESLA_PREAP_MODELS", openpilotLongitudinalControl=False))
+  for fp in ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX", "TESLA_MODEL_3"):
+    assert not comfort_regen_enabled(NS(carFingerprint=fp, openpilotLongitudinalControl=True))
+  monkeypatch.setattr(rb, "_read_file", lambda _p: "0")
+  assert not comfort_regen_enabled(NS(carFingerprint="TESLA_PREAP_MODELS", openpilotLongitudinalControl=True))
   # v1 gap widening is retired in both states
   for txt in ("", "0", "1"):
     assert rb.ap1_comfort_brake("TESLA_AP1_MODELS", stored=txt) == rb.STOCK_COMFORT_BRAKE == 2.5

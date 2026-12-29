@@ -18,6 +18,7 @@ def new_planner(regen=True):
   p = LongitudinalPlanner(ap1_cp(), init_v=V)
   if not regen:
     p.comfort_regen.enabled = False
+    p.ap1_plan.regen_enabled = False
   from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
   p.speed_control = Ap1SpeedControl(p.CP, adopted=False)
   return p

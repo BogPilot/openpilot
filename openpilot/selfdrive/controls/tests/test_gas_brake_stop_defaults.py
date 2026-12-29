@@ -256,6 +256,10 @@ def planner_equivalence(prefs, name, prepare=None, frames=200):
   module = stock_class("BASELINE_LONG_PLANNER", "openpilot/selfdrive/controls/lib/longitudinal_planner.py", "stock_planner")
   old = module["LongitudinalPlanner"](p.CP)
   old.curve_speed = p.curve_speed
+  old.ap1_plan.comfort_brake = 2.5
+  old.ap1_plan.shape_stop = lambda sm, a, en: a
+  _orig_mpc_upd = old.mpc.update
+  old.mpc.update = lambda rs, personality=None, comfort_brake=2.5, t_follow_override=None: _orig_mpc_upd(rs, personality=personality, t_follow_override=t_follow_override)
   for tick in range(frames):
     sm = SM(msgs(10 + tick / 100, 20, model_v=1 if tick % 50 > 25 else 10 + tick / 100))
     p.update(sm)
@@ -282,6 +286,10 @@ def planner_ap1_cruise_shaping(prefs, name, prepare=None, frames=200):
   module = stock_class("BASELINE_LONG_PLANNER", "openpilot/selfdrive/controls/lib/longitudinal_planner.py", "stock_planner")
   old = module["LongitudinalPlanner"](p.CP)
   old.curve_speed = p.curve_speed
+  old.ap1_plan.comfort_brake = 2.5
+  old.ap1_plan.shape_stop = lambda sm, a, en: a
+  _orig_mpc_upd = old.mpc.update
+  old.mpc.update = lambda rs, personality=None, comfort_brake=2.5, t_follow_override=None: _orig_mpc_upd(rs, personality=personality, t_follow_override=t_follow_override)
   ramp, ramping = 0, True
   for tick in range(frames):
     v_ego = 10 + tick / 100

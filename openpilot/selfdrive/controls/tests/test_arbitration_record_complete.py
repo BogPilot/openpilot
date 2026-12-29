@@ -119,8 +119,8 @@ class Checker:
     assert x["final"] == float(planner.output_a_target) and np.float32(x["final"]) == np.float32(lp.aTarget)   # aTarget is float32
     assert x["should_stop"] == bool(lp.shouldStop)
     assert (x["final_by"] == rec.winner) == (x["final"] == rec.value)
-    # the add-only transforms never raise the request
-    assert x["lead_accel_cap"] <= rec.value and x["shape_stop"] <= x["lead_accel_cap"] and x["comfort_regen"] <= x["shape_stop"]
+    # the add-only transform (Pre-AP comfort_regen) never raises the request
+    assert x["comfort_regen"] <= rec.value
 
   @staticmethod
   def lead(rd):

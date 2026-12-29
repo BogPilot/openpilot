@@ -46,12 +46,14 @@ class Probe:
   def install(self):
     from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
     from openpilot.selfdrive.controls.lib import longitudinal_planner as LP
-    from openpilot.selfdrive.controls.lib.ap1_planning import Ap1Planning
     from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
+    from openpilot.selfdrive.controls.lib.radar_priority import StoppedGateSettle
     probe = self
     o_update, o_cap = LP.LongitudinalPlanner.update, LP.cap_lead_decel
-    o_lead = LP.LongitudinalPlanner._apply_lead_accel_cap
-    o_shape, o_regen = Ap1Planning.shape_stop, LP.LongitudinalPlanner._apply_comfort_regen
+    o_settle = StoppedGateSettle.update
+    o_regen_cand = LP.LongitudinalPlanner._regen_candidate
+    o_lead_cand = LP.LongitudinalPlanner._lead_accel_cap_candidate
+    o_regen = LP.LongitudinalPlanner._apply_comfort_regen
 
     def update(planner, sm):
       cs, car = sm['controlsState'], sm['carState']
@@ -59,6 +61,7 @@ class Probe:
       lead = sm['radarState'].leadOne
       t = {"tick": len(probe.ticks), "reset": bool(reset or car.vCruise == V_CRUISE_UNSET), "e2e": float(sm['modelV2'].action.desiredAcceleration),
            "v_ego": float(car.vEgo), "has_arbiter": False, "force_decel": bool(cs.forceDecel), "chain": [],
+           "a_regen": None, "a_lead_cap": None, "a_settle": None,
            "lead_present": bool(lead.present), "lead_dRel": float(lead.dRel), "lead_vRel": float(lead.vRel)}
       probe.cur = t
       try:
@@ -77,30 +80,37 @@ class Probe:
         probe.cur.update(mpc_raw=float(a), mpc=float(out))
       return out
 
-    def lead_cap(planner, sm, a_target, *a, **k):
-      out = o_lead(planner, sm, a_target, *a, **k)
+    def settle_spy(sgs, v_ego, lead, reset=False):
+      out = o_settle(sgs, v_ego, lead, reset=reset)
       if probe.cur is not None:
-        probe.cur["arb_out"] = float(a_target)
-        probe.cur["chain"].append(("lead_accel_cap", float(a_target), float(out)))
+        probe.cur["a_settle"] = float(out) if out < 0.0 else None
       return out
 
-    def shape(plan, sm, a_plan, enabled):
-      out = o_shape(plan, sm, a_plan, enabled)
+    def regen_cand(planner, sm, *a, **k):
+      out = o_regen_cand(planner, sm, *a, **k)
       if probe.cur is not None:
-        probe.cur["chain"].append(("shape_stop", float(a_plan), float(out)))
+        probe.cur["a_regen"] = None if out is None else float(out)
+      return out
+
+    def lead_cand(planner, sm, *a, **k):
+      out = o_lead_cand(planner, sm, *a, **k)
+      if probe.cur is not None:
+        probe.cur["a_lead_cap"] = None if out is None else float(out)
       return out
 
     def regen(planner, sm, a_target, *a, **k):
       out = o_regen(planner, sm, a_target, *a, **k)
       if probe.cur is not None:
+        probe.cur["arb_out"] = float(a_target)
         probe.cur["chain"].append(("comfort_regen", float(a_target), float(out)))
       return out
 
     with contextlib.ExitStack() as es:
       es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "update", update))
       es.enter_context(mock.patch.object(LP, "cap_lead_decel", cap))
-      es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "_apply_lead_accel_cap", lead_cap))
-      es.enter_context(mock.patch.object(Ap1Planning, "shape_stop", shape))
+      es.enter_context(mock.patch.object(StoppedGateSettle, "update", settle_spy))
+      es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "_regen_candidate", regen_cand))
+      es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "_lead_accel_cap_candidate", lead_cand))
       es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "_apply_comfort_regen", regen))
       yield self
 
@@ -118,12 +128,16 @@ def run_probed(sc: H.Scenario):
 
 
 def brake_bound(t):
-  """I1 brake-class bound for one tick: plain min(a_mpc after RP cap, e2e if experimental, a_curve if active)."""
+  """I1 brake-class bound for one tick: plain min(a_mpc after RP cap, a_settle, e2e if experimental, a_curve, a_regen)."""
   vals = [t["mpc"]]
+  if t.get("a_settle") is not None:
+    vals.append(t["a_settle"])
   if t["experimental"]:
     vals.append(t["e2e"])
   if t["a_curve"] is not None:
     vals.append(t["a_curve"])
+  if t.get("a_regen") is not None:
+    vals.append(t["a_regen"])
   return min(vals)
 
 

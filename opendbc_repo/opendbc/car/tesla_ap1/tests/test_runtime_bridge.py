@@ -2,7 +2,7 @@
 from types import SimpleNamespace as NS
 import numpy as np
 import pytest
-from openpilot.selfdrive.controls.lib.ap1_planning import Ap1Planning, comfort_distance_delta, lead_present
+from openpilot.selfdrive.controls.lib.ap1_planning import Ap1Planning, lead_present
 from openpilot.selfdrive.car import ap1_runtime as runtime
 
 AP1 = "TESLA_AP1_MODELS"
@@ -39,22 +39,11 @@ def test_default_regen_helpers_on_ap1_only(monkeypatch):
   monkeypatch.setattr(rb, "_read_regen_comfort_file", lambda: "")
   monkeypatch.setattr("openpilot.selfdrive.controls.lib.ap1_planning.regen_aware_enabled", lambda fp: fp == AP1)
   p = planner()
-  assert p.comfort_brake == 2.5   # comfort regen v2: the MPC lead gap stays stock
   assert p.regen_enabled
   for fp in ("TESLA_MODEL_3", "TESLA_MODEL_Y", "PREAP"):
     p = planner(fp)
-    assert not p.regen_enabled and p.comfort_brake == 2.5
+    assert not p.regen_enabled
   assert not planner(long=False).active
-
-
-def test_comfort_cost_preserves_steady_gap_and_adds_gap_to_stopped_lead():
-  v = np.array([0.0, 5.0, 10.0, 20.0])
-  delta = comfort_distance_delta(v, 1.0)
-  assert np.all(delta >= 0.0) and delta[0] == 0
-  # x_obstacle adjustment: stationary lead closer, steady lead cancels.
-  assert np.all(comfort_distance_delta(v, 1.0) - delta == 0)
-  assert np.all(comfort_distance_delta(np.zeros_like(v), 1.0) - delta <= 0)
-  assert np.all(comfort_distance_delta(v, 2.5) == 0)
 
 
 def test_follow_detents_are_ap1_only_and_require_enabled():
@@ -69,25 +58,26 @@ def test_follow_detents_are_ap1_only_and_require_enabled():
   assert planner().t_follow(cs, True) == 0.5
 
 
-def test_regen_stop_is_add_only_and_resets_on_driver_override():
+def test_regen_request_is_add_only_and_resets_on_driver_override():
   p, state = planner(), sm()
   for _ in range(40):
-    assert p.shape_stop(state, -0.1, True) <= -0.1
-  assert p.shape_stop(state, -3.0, True) == -3.0
+    a_reg = p.regen_request(state, 10.0, 1.45, -0.1, True)
+    assert a_reg is None or a_reg < 0.0
+  assert p.regen_request(state, 10.0, 1.45, -0.1, True) is not None
   state['carState'].gasPressed = True
-  assert p.shape_stop(state, 0.2, True) == 0.2
-  assert not p.stop.active and p.stop.a_added == 0.0
+  assert p.regen_request(state, 10.0, 1.45, 0.2, True) is None
+  assert not p.lead_regen.active and p.lead_regen.last_output is None
   state['carState'].gasPressed = False
-  assert p.shape_stop(state, 0.2, False) == 0.2
+  assert p.regen_request(state, 10.0, 1.45, 0.2, False) is None
 
 
 def test_regen_stop_ignores_model_without_experimental_mode():
   p, state = planner(), sm()
   state['radarState'].leadOne.present = False
   state['modelV2'] = NS(position=NS(x=[0, 10, 20]), velocity=NS(x=[10, 5, 0]))
-  assert p.shape_stop(state, 0.2, True) == 0.2
+  assert p.regen_request(state, 10.0, 1.45, 0.2, True) is None
   state['selfdriveState'].experimentalMode = True
-  assert p.shape_stop(state, 0.2, True) < 0.2
+  assert (p.regen_request(state, 10.0, 1.45, 0.2, True) or 0.0) < 0.0
 
 
 def test_both_radar_schema_spellings():

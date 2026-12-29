@@ -11,7 +11,7 @@ from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
 P.require_hypothesis()
 
 TOL = 1e-9
-LAYERS = ("lead_accel_cap", "shape_stop", "comfort_regen")
+LAYERS = ("comfort_regen",)
 
 
 def test_i2_post_arbiter_layers_never_raise_accel():

@@ -134,15 +134,35 @@ class TestPhase2Vehicle(unittest.TestCase):
     from openpilot.selfdrive.controls.lib.ap1_planning import Ap1Planning
     from openpilot.selfdrive.controls.lib.comfort_regen import ComfortRegen
     from unittest.mock import patch
-    self.assertEqual(Ap1Planning(self.cp, 0.05).comfort_brake, 2.5)
+    # AP1/AP2 use merged LeadRegenController via Ap1Planning; Pre-AP uses ComfortRegen v2
     with patch('opendbc.car.tesla_ap1.regen_brake.regen_comfort_brake_enabled', return_value=True) as read:
-      layer = ComfortRegen(self.cp, 0.05)
+      self.assertTrue(Ap1Planning(self.cp, 0.05).regen_enabled)
+      self.assertFalse(ComfortRegen(self.cp, 0.05).enabled)
+      preap_cp = SimpleNamespace(carFingerprint="TESLA_PREAP_MODELS", openpilotLongitudinalControl=True, dashcamOnly=False)
+      layer = ComfortRegen(preap_cp, 0.05)
       self.assertTrue(layer.enabled)
-      read.assert_called_once_with(AP1)
       read.return_value = False
       self.assertTrue(layer.enabled)          # sampled once at construction
-      self.assertFalse(ComfortRegen(self.cp, 0.05).enabled)
+      self.assertFalse(ComfortRegen(preap_cp, 0.05).enabled)
+      self.assertFalse(Ap1Planning(self.cp, 0.05).regen_enabled)
 
+  def test_ap2_regen_row_and_legacy_regen_aware_stop_honored(self):
+    for fp in ("TESLA_AP2_MODELS", "TESLA_AP2_MODELX"):
+      self.cp = SimpleNamespace(carFingerprint=fp, openpilotLongitudinalControl=True, dashcamOnly=False,
+                                alphaLongitudinalAvailable=False)
+      self.assertTrue(self.model.visible(REGEN))
+      self.assertTrue(self.model.read(REGEN))
+      # Retired RegenAwareStop=0 honored in UI read()
+      legacy = self.files / "RegenAwareStop"
+      legacy.write_text("0")
+      self.assertFalse(self.model.read(REGEN))
+      # Toggling back on writes RegenComfortBrake=1 and clears retired RegenAwareStop
+      self.assertTrue(self.model.write(REGEN, True))
+      self.assertTrue(self.model.read(REGEN))
+      self.assertFalse(legacy.exists())
+      rcb = self.files / REGEN
+      if rcb.exists():
+        rcb.unlink()
 
 if __name__ == '__main__':
   unittest.main()

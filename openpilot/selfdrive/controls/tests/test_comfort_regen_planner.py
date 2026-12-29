@@ -1,33 +1,32 @@
-"""Comfort regen v2 through the real LongitudinalPlanner (needs the native MPC, so it runs on AGNOS).
+"""Merged AP1/AP2 lead regen candidate + Pre-AP comfort regen v2 through the real LongitudinalPlanner.
 
-Each tick the final output is <= the stock plan the same planner computed on that tick; off, or with a camera-only lead, the
-output is bit-identical to a planner without the layer."""
+On AP1/AP2: a_regen competes in min() before arbitration; off, or with a camera-only moving lead, the output is
+bit-identical to a planner with regen off.
+On Pre-AP: ComfortRegen v2 stays active post-arbitration with unchanged behavior.
+"""
 import numpy as np
 
-import openpilot.selfdrive.controls.lib.longitudinal_planner as lp
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
 
 V = 20.0
 
 
-def new_planner(on):
-  p = LongitudinalPlanner(ap1_cp(), init_v=V)
+def new_planner(on, fp="TESLA_AP1_MODELS"):
+  cp = ap1_cp()
+  cp.carFingerprint = fp
+  p = LongitudinalPlanner(cp, init_v=V)
   from openpilot.selfdrive.controls.lib.phase3_speed_control import Ap1SpeedControl
   p.speed_control = Ap1SpeedControl(p.CP, adopted=False)
-  p.comfort_regen.enabled = on
+  if fp == "TESLA_PREAP_MODELS":
+    p.comfort_regen.enabled = on
+  else:
+    p.ap1_plan.regen_enabled = on
   return p
 
 
-def drive(p, lead_fn, radar=True, steps=120, record=None):
+def drive(p, lead_fn, radar=True, steps=120):
   out = []
-  orig = p._apply_comfort_regen
-  def spy(sm, a, *args):
-    r = orig(sm, a, *args)
-    if record is not None:
-      record.append((float(a), float(r)))
-    return r
-  p._apply_comfort_regen = spy
   for i in range(steps):
     m = msgs(V, 30.0, lead=lead_fn(i), a_ego=0.0)
     if lead_fn(i) is not None:
@@ -38,29 +37,39 @@ def drive(p, lead_fn, radar=True, steps=120, record=None):
   return np.array(out)
 
 
-def test_never_above_stock_on_any_tick_and_acts_on_far_slower_radar_lead():
-  rec = []
+def test_ap1_never_above_stock_and_acts_on_far_slower_radar_lead():
   far_slower = lambda i: (95.0 - 3.0 * i * 0.05, V - 3.0)
-  drive(new_planner(True), far_slower, record=rec)
-  stock = np.array([a for a, _ in rec]); final = np.array([b for _, b in rec])
+  stock = drive(new_planner(False), far_slower)
+  final = drive(new_planner(True), far_slower)
   assert np.all(final <= stock + 1e-12)
-  assert np.any(final < stock - 0.05), "comfort layer never acted on a far, slower radar lead"
-  assert final.min() >= min(stock.min(), -0.9) - 1e-9
+  assert np.any(final < stock - 0.05), "merged lead regen never acted on a far, slower radar lead"
+  assert final.min() >= min(stock.min(), -1.0) - 1e-9
 
 
-def test_off_and_camera_only_are_bit_identical_to_stock():
+def test_ap1_off_and_camera_only_moving_lead_are_bit_identical_to_stock():
   far_slower = lambda i: (95.0 - 3.0 * i * 0.05, V - 3.0)
   off = drive(new_planner(False), far_slower)
   cam = drive(new_planner(True), far_slower, radar=False)
   assert np.array_equal(off, cam)
 
 
-def test_no_lead_identical():
+def test_ap1_no_lead_identical():
   assert np.array_equal(drive(new_planner(False), lambda i: None), drive(new_planner(True), lambda i: None))
 
 
-def test_setting_default_on_for_ap1_and_mpc_gap_is_stock(monkeypatch):
+def test_ap2_and_preap_routing(monkeypatch):
   import opendbc.car.tesla_ap1.regen_brake as rb
-  monkeypatch.setattr(rb, "_read_regen_comfort_file", lambda: "")
-  p = LongitudinalPlanner(ap1_cp(), init_v=V)
-  assert p.comfort_regen.enabled and p.ap1_plan.comfort_brake == 2.5
+  monkeypatch.setattr(rb, "_read_file", lambda _p: "")
+  for fp in ("TESLA_AP1_MODELS", "TESLA_AP1_MODELX", "TESLA_AP2_MODELS", "TESLA_AP2_MODELX"):
+    cp = ap1_cp()
+    cp.carFingerprint = fp
+    p = LongitudinalPlanner(cp, init_v=V)
+    assert p.ap1_plan.regen_enabled is True
+    assert p.comfort_regen.enabled is False
+  cp_preap = ap1_cp()
+  cp_preap.carFingerprint = "TESLA_PREAP_MODELS"
+  p_preap = LongitudinalPlanner(cp_preap, init_v=V)
+  assert p_preap.ap1_plan.regen_enabled is False
+  assert p_preap.comfort_regen.enabled is True
+  from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import COMFORT_BRAKE
+  assert COMFORT_BRAKE == 2.5
