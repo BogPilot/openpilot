@@ -40,13 +40,13 @@ SPEED_TARGET = ("driver_set", "slc", "tap_latch", "force_decel", "force_stop")
 ACCEL_LIMITS = ("max_stock", "max_profile", "max_turn", "max_throttle", "floor", "speed_error", "jerk_low", "jerk_high",
                 "curve_cap", "rp_inhibit")
 ACCEL_LIMITS_EXTRA = ("limited",)   # get_cruise_accel's output (after the jerk clip, before the curve cap and the inhibit)
-ARBITRATION = ("mpc", "cruise", "e2e", "curve")
-ARBITRATION_EXTRA = ("comfort_raw", "comfort", "should_stop_raw", "should_stop", "lead_accel_cap", "shape_stop", "comfort_regen",
+ARBITRATION = ("mpc", "settle", "cruise", "e2e", "curve", "regen", "lead_cap")
+ARBITRATION_EXTRA = ("comfort_raw", "comfort", "should_stop_raw", "should_stop", "comfort_regen",
                      "final", "final_by")
 LEAD_SELECTION = ("stock", "human_lane_change", "radar_only", "glitch_filter", "far_hold", "radar_priority", "vision_restore",
                   "stopped_gate", "stopped_offset")
 LEAD_WINNERS = LEAD_SELECTION[:-1]
-POST_TRANSFORMS = ("lead_accel_cap", "shape_stop", "comfort_regen")
+POST_TRANSFORMS = ("comfort_regen",)
 
 
 def _num(v):
@@ -166,14 +166,18 @@ def record_speed_target(rec: StageRecord, *, v_driver, force_decel, v_sc_in, v_s
   rec.close(winner, value, mono_ns)
 
 
-def record_arbitration(rec: StageRecord, *, a_mpc, a_cruise, a_e2e, a_curve, arbiter_last, a_arb, should_stop_raw, should_stop,
-                       a_lead_cap, a_shape, a_regen, a_final, mono_ns):
+def record_arbitration(rec: StageRecord, *, a_mpc, a_settle=None, a_cruise, a_e2e, a_curve, a_regen_cand=None,
+                       a_lead_cap=None, arbiter_last=None, a_arb, should_stop_raw, should_stop,
+                       a_comfort_regen, a_final, mono_ns):
   c, x = rec.contributors, rec.extra
   rec.clear()
   c["mpc"] = a_mpc
+  c["settle"] = a_settle
   c["cruise"] = a_cruise
   c["e2e"] = a_e2e
   c["curve"] = a_curve
+  c["regen"] = a_regen_cand
+  c["lead_cap"] = a_lead_cap
   if arbiter_last is not None:
     winner = arbiter_last.get("winner")
     x["comfort_raw"] = arbiter_last.get("comfort_raw")
@@ -183,7 +187,7 @@ def record_arbitration(rec: StageRecord, *, a_mpc, a_cruise, a_e2e, a_curve, arb
   x["should_stop_raw"] = should_stop_raw
   x["should_stop"] = should_stop
   final_by, prev = winner, a_arb
-  for name, v in zip(POST_TRANSFORMS, (a_lead_cap, a_shape, a_regen), strict=True):
+  for name, v in zip(POST_TRANSFORMS, (a_comfort_regen,), strict=True):
     x[name] = v
     if v != prev:
       final_by = name

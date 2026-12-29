@@ -196,18 +196,22 @@ class LongitudinalPlanner:
       self.force_stop_result = None
     return v_cruise
 
-  def _arbitrate(self, sm, a_mpc, stop_mpc, a_e2e, stop_e2e, experimental, v_ego, reset_state, above_set, t_follow, profile_limits):
+  def _arbitrate(self, sm, a_mpc, stop_mpc, a_settle, stop_settle, a_e2e, stop_e2e, experimental, v_ego, reset_state,
+                 above_set, t_follow, profile_limits, a_prev):
     """Stage 3 (arbitration.py), before the clip. Sets self.mpc.source and self.output_should_stop.
 
-    Returns (output after the transforms, candidates, after the min, after lead_accel_cap, after the stop shape)."""
+    Returns (output after Pre-AP comfort_regen, candidates, after the min, a_regen candidate, a_lead_cap candidate)."""
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
     if cruise_should_stop and experimental and not stop_e2e and a_e2e > 0.0:
       # Experimental Mode launch: e2e is asking to move off (not stopping, positive accel). A cruise accel below the
       # 0.1 m/s^2 release threshold must not keep the stop latched.
       cruise_should_stop = False
     a_curve = self.curve_speed.a_curve
+    a_regen = self._regen_candidate(sm, v_ego, t_follow, a_prev, reset_state)
+    a_lead_cap = self._lead_accel_cap_candidate(sm, v_ego, t_follow, profile_limits)
     candidates = build_candidates(a_mpc, self.mpc.source, stop_mpc, self.a_cruise, cruise_should_stop, experimental, a_e2e,
-                                  stop_e2e, a_curve)
+                                  stop_e2e, a_curve, a_regen=a_regen, a_lead_cap=a_lead_cap, a_settle=a_settle,
+                                  stop_settle=stop_settle)
 
     self.arbiter_clock.step(sm)
     output_a_target, self.mpc.source = plain_min(candidates)
@@ -222,12 +226,8 @@ class LongitudinalPlanner:
     self.output_should_stop = self.stop_hold.update(v_ego, stop_requested(candidates),
                                                    hold_allowed=close_lead(lead_one) if lead_one is not None else False)
     a_arb = output_a_target
-    output_a_target = self._apply_lead_accel_cap(sm, output_a_target, v_ego, t_follow, profile_limits)
-    a_lead_cap = output_a_target
-    output_a_target = self.ap1_plan.shape_stop(sm, output_a_target, not reset_state)
-    a_shape = output_a_target
     output_a_target = self._apply_comfort_regen(sm, output_a_target, v_ego, t_follow, reset_state)
-    return output_a_target, candidates, a_arb, a_lead_cap, a_shape
+    return output_a_target, candidates, a_arb, a_regen, a_lead_cap
 
   def update(self, sm):
     if len(sm['carControl'].orientationNED) == 3:
@@ -321,8 +321,7 @@ class LongitudinalPlanner:
     self.mpc.set_weights(prev_accel_constraint, personality=personality,
                          cost_override=follow.mpc_weights() if follow is not None else None)
     self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-    self.mpc.update(sm['radarState'], personality=personality, comfort_brake=self.ap1_plan.comfort_brake,
-                    t_follow_override=t_follow_override)
+    self.mpc.update(sm['radarState'], personality=personality, t_follow_override=t_follow_override)
 
     self.v_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.v_solution)
     self.a_desired_trajectory = np.interp(CONTROL_N_T_IDX, T_IDXS_MPC, self.mpc.a_solution)
@@ -343,11 +342,10 @@ class LongitudinalPlanner:
     # raises a harder request; no mark, no change.
     output_a_target_mpc = cap_lead_decel(output_a_target_mpc, sm['radarState'].leadOne,
                                          self.urgent_cap.update(v_ego, sm['radarState'].leadOne, reset=reset_state))
-    # Stopped lead gate lead (AP1 radar stopped car, camera not sure yet): the MPC brakes for a far stopped car only late, so
-    # ask now for the gentle constant decel that stops behind it (at most the cap above, jerk limited). Only ever lowers the plan.
+    # Stopped lead gate lead (AP1 radar stopped car, camera not sure yet): independent candidate in min() under AP1StoppedLeadGate.
     settle = self.stopped_settle.update(v_ego, sm['radarState'].leadOne, reset=reset_state)
-    if settle < 0.0:
-      output_a_target_mpc = min(output_a_target_mpc, settle)
+    a_settle = settle if settle < 0.0 else None
+    stop_settle = should_stop(v_ego, a_settle) if a_settle is not None else False
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
@@ -361,10 +359,10 @@ class LongitudinalPlanner:
     # Stage 2b (accel_limits.py): radar-priority cruise inhibit; the result is the next a_cruise_prev.
     self.a_cruise = cruise_post_caps(self.a_cruise, sm['radarState'].leadOne)
     a_cruise_arb = self.a_cruise
-    # Stage 3 (arbitration.py): candidates, the min, StopHold and the add-only transforms; then the clip.
-    output_a_target, candidates, a_arb, a_lead_cap, a_shape = self._arbitrate(
-      sm, output_a_target_mpc, output_should_stop_mpc, output_a_target_e2e, output_should_stop_e2e, experimental, v_ego,
-      reset_state, above_set, t_follow, profile_limits)
+    # Stage 3 (arbitration.py): candidates, the min, StopHold and Pre-AP comfort_regen; then the clip.
+    output_a_target, candidates, a_arb, a_regen, a_lead_cap = self._arbitrate(
+      sm, output_a_target_mpc, output_should_stop_mpc, a_settle, stop_settle, output_a_target_e2e, output_should_stop_e2e,
+      experimental, v_ego, reset_state, above_set, t_follow, profile_limits, a_prev)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
     # Positive-only anti-windup: when another candidate (e2e, lead MPC) wins the min(), cap positive a_cruise at
     # max(0.0, output_a_target) so it never winds up above what the car is doing (crisp down-tap while e2e/lead holds
@@ -388,20 +386,32 @@ class LongitudinalPlanner:
           c["rp_inhibit"] = a_cruise_arb
           winner = "rp_inhibit"
         rec.accel_limits.close(winner, a_cruise_arb, mono_ns)
-        record_arbitration(rec.arbitration, a_mpc=output_a_target_mpc, a_cruise=a_cruise_arb,
+        record_arbitration(rec.arbitration, a_mpc=output_a_target_mpc, a_settle=a_settle, a_cruise=a_cruise_arb,
                            a_e2e=output_a_target_e2e if experimental else None,
-                           a_curve=self.curve_speed.a_curve,
+                           a_curve=self.curve_speed.a_curve, a_regen_cand=a_regen, a_lead_cap=a_lead_cap,
                            arbiter_last=None, a_arb=a_arb,
                            should_stop_raw=any(should_stop for _, _, should_stop in candidates),
-                           should_stop=self.output_should_stop, a_lead_cap=a_lead_cap, a_shape=a_shape,
-                           a_regen=output_a_target, a_final=float(self.output_a_target), mono_ns=mono_ns)
+                           should_stop=self.output_should_stop, a_comfort_regen=output_a_target,
+                           a_final=float(self.output_a_target), mono_ns=mono_ns)
       except Exception:
         self.stage_records.disable()
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
 
+  def _regen_candidate(self, sm, v_ego, t_follow, a_prev, reset_state):
+    """AP1/AP2 merged lead regen candidate (float <= 0) or None. Any error returns None."""
+    if not self.ap1_plan.regen_enabled:
+      return None
+    try:
+      return self.ap1_plan.regen_request(sm, v_ego, t_follow, a_prev, not reset_state)
+    except Exception:
+      cloudlog.exception("BogPilot lead regen failed; stock plan unchanged")
+      self.ap1_plan.lead_regen.reset()
+      self.ap1_plan.last_a_regen = None
+      return None
+
   def _apply_comfort_regen(self, sm, a_target, v_ego, t_follow, reset_state):
-    """Comfort regen v2: final = min(stock, comfort). Never raises a_target; any error returns a_target unchanged."""
+    """Pre-AP comfort regen v2: final = min(stock, comfort). No-op on AP1/AP2. Any error returns a_target unchanged."""
     cr = self.comfort_regen
     if not cr.enabled:
       return a_target
@@ -415,18 +425,18 @@ class LongitudinalPlanner:
       return a_target
     return min(a_target, out)
 
-  def _apply_lead_accel_cap(self, sm, a_target, v_ego, t_follow, profile_limits=None):
-    """AdaptiveAccelLead (legacy Teslas, default on): cap a positive request near a lead. Unchanged when off or on any error."""
+  def _lead_accel_cap_candidate(self, sm, v_ego, t_follow, profile_limits=None):
+    """AdaptiveAccelLead positive accel ceiling candidate (caps positive MPC and cruise in min()), or None."""
     la = self.long_accel
-    if la is None or a_target <= 0.0:
-      return a_target
+    if la is None:
+      return None
     try:
-      ceiling = profile_limits[1] if profile_limits is not None else get_max_accel(v_ego)   # what the cruise path may ask for now
+      ceiling = profile_limits[1] if profile_limits is not None else get_max_accel(v_ego)
       cap = la.lead_accel_cap(v_ego, float(ceiling), sm['radarState'].leadOne, t_follow)
     except Exception:
       cloudlog.exception("BogPilot adaptive accel cap unavailable; plan unchanged")
-      return a_target
-    return a_target if cap is None else min(a_target, cap)
+      return None
+    return float(cap) if cap is not None and cap >= 0.0 else None
 
   def publish(self, sm, pm):
     plan_send = messaging.new_message('longitudinalPlan')
