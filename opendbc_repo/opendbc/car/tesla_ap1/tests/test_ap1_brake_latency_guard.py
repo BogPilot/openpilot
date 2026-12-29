@@ -5,8 +5,8 @@ import pytest
 
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.tesla_ap1 import actuator_plan, long_smooth, tesla_tuning
-from opendbc.car.tesla_ap1.long_smooth import (AP1_BRAKE_LATENCY_MAX_S, AP1_STANDSTILL_ENGAGE_ACCEL, Ap1AccelSmoother,
-                                               Ap1BrakeLatencyGuard)
+from opendbc.car.tesla_ap1.long_smooth import (AP1_BRAKE_ALLOWANCE_SHALLOW_S, AP1_BRAKE_ALLOWANCE_STRONG_S, AP1_BRAKE_LATENCY_MAX_S,
+                                               AP1_STANDSTILL_ENGAGE_ACCEL, Ap1AccelSmoother, Ap1BrakeLatencyGuard, ap1_brake_allowance)
 
 V = 15.0
 LIMIT_FRAMES = round(AP1_BRAKE_LATENCY_MAX_S / DT_CTRL)
@@ -25,8 +25,14 @@ def _with_guard(s, g, target, active=True, **kw):
   return sent
 
 
-def test_limit_is_twelve_frames():
+def test_allowance_scales_from_shallow_to_strong():
+  assert AP1_BRAKE_ALLOWANCE_SHALLOW_S == pytest.approx(0.45)
+  assert AP1_BRAKE_ALLOWANCE_STRONG_S == pytest.approx(0.12)
   assert AP1_BRAKE_LATENCY_MAX_S == pytest.approx(0.12)
+  assert ap1_brake_allowance(0.0) == pytest.approx(0.45)
+  assert ap1_brake_allowance(-0.5) == pytest.approx(0.16125)
+  assert ap1_brake_allowance(-1.0) == pytest.approx(0.12)
+  assert ap1_brake_allowance(-1.5) == pytest.approx(0.12)
   assert LIMIT_FRAMES == 12
 
 
@@ -76,12 +82,12 @@ def test_deeper_request_is_never_reached_later_through_the_blend():
       assert b <= a + 0.02 + 1e-9, (start, times)
 
 
-def test_guard_passes_twelve_frames_then_holds_zero():
+def test_guard_passes_allowance_frames_then_holds_zero():
   g = Ap1BrakeLatencyGuard()
-  out = [g.update(-0.5, 0.8, True) for _ in range(20)]
+  out = [g.update(-1.0, 0.8, True) for _ in range(30)]
   assert out[:LIMIT_FRAMES] == [0.8] * LIMIT_FRAMES
-  assert out[LIMIT_FRAMES:] == [0.0] * (20 - LIMIT_FRAMES)
-  assert g.fire_count == 1 and g.clamped_frames == 20 - LIMIT_FRAMES
+  assert out[LIMIT_FRAMES:] == [0.0] * (30 - LIMIT_FRAMES)
+  assert g.fire_count == 1 and g.clamped_frames == 30 - LIMIT_FRAMES
 
 
 def test_guard_short_overlap_does_not_fire():
@@ -125,17 +131,27 @@ def test_guard_resets_on_inactive_and_reset():
   assert g.overlap_s == 0.0 and not g.engaged and not g.clamped
 
 
-def test_smoother_continues_from_the_guard_output():
+def test_smoother_exits_positive_within_deadline_without_guard_cutoff():
   s, g = Ap1AccelSmoother(), Ap1BrakeLatencyGuard()
   s.update(1.5, True, V)
-  sent = [_with_guard(s, g, -0.5) for _ in range(150)]
+  sent = [_with_guard(s, g, -1.0) for _ in range(150)]
   pos = sum(1 for a in sent if a > 0.0)
   assert pos <= LIMIT_FRAMES
-  assert g.fire_count == 1
+  assert g.fire_count == 0                                     # deadline built into rate: no abrupt cutoff
   after = sent[LIMIT_FRAMES:]
   assert max(after) <= 0.0                                     # no drive torque comes back
-  assert min(after) >= -0.5 - 1e-6 and after[-1] == pytest.approx(-0.5, abs=0.01)
+  assert min(after) >= -1.0 - 1e-6 and after[-1] == pytest.approx(-1.0, abs=0.01)
   assert after[1] - after[0] >= -0.05                          # regen still ramps in from 0, no regen step
+
+
+def test_guard_deepening_agrees_with_smoother():
+  s, g = Ap1AccelSmoother(), Ap1BrakeLatencyGuard()
+  s.update(1.5, True, V)
+  for _ in range(25):
+    _with_guard(s, g, -0.05)
+  for _ in range(50):
+    _with_guard(s, g, -1.5)
+  assert g.fire_count == 0
 
 
 def test_cap_last_only_lowers():
@@ -144,7 +160,7 @@ def test_cap_last_only_lowers():
   s.cap_last(2.0)
   assert s.last == 1.0
   s.cap_last(0.0)
-  assert s.last == 0.0 and s.release_j == 0.0
+  assert s.last == 0.0 and s.neg_frac == 0.0 and s.release_j == 0.0
   Ap1AccelSmoother().cap_last(0.0)                             # no state yet: nothing to cap
 
 
@@ -194,8 +210,14 @@ def _longest_overlap(rows):
 
 def test_controller_lift_from_strong_drive_into_braking_is_bounded():
   ctl, rows = _controller_run([1.5] * 150 + [-0.4] * 100)
-  assert _longest_overlap(rows) <= LIMIT_FRAMES
-  assert ctl.ap1_brake_guard.fire_count == 1
+  assert _longest_overlap(rows) <= round(ap1_brake_allowance(-0.4) / DT_CTRL)
+  assert ctl.ap1_brake_guard.fire_count == 0
+  ctl2, rows2 = _controller_run([1.5] * 150 + [-0.5] * 100)
+  assert _longest_overlap(rows2) <= round(ap1_brake_allowance(-0.5) / DT_CTRL)
+  assert ctl2.ap1_brake_guard.fire_count == 0
+  ctl3, rows3 = _controller_run([1.5] * 150 + [-1.0] * 100)
+  assert _longest_overlap(rows3) <= LIMIT_FRAMES
+  assert ctl3.ap1_brake_guard.fire_count == 0
 
 
 def test_controller_gas_release_into_braking_has_no_overlap():

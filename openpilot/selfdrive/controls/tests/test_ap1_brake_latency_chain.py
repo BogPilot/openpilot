@@ -11,7 +11,7 @@ import pytest
 
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.tesla_ap1.interface import CarInterface as Ap1Interface
-from opendbc.car.tesla_ap1.long_smooth import AP1_BRAKE_LATENCY_MAX_S
+from opendbc.car.tesla_ap1.long_smooth import AP1_BRAKE_ALLOWANCE_SHALLOW_S, AP1_BRAKE_ALLOWANCE_STRONG_S, AP1_BRAKE_LATENCY_MAX_S
 from opendbc.car.tesla_ap1.tests.ap1_harness import decode, make_controller
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
@@ -127,12 +127,29 @@ def overlap_runs(frames):
 SEEDS = list(range(16))
 
 
+def _strong_overlap_runs(frames):
+  runs, run = [], 0
+  for request, acc_max, _, active in frames:
+    if active and request <= -1.0 and acc_max > POS_EPS:
+      run += 1
+    elif run:
+      runs.append(run)
+      run = 0
+  if run:
+    runs.append(run)
+  return runs
+
+
 @pytest.mark.parametrize("seed", SEEDS)
 def test_random_plans_never_hold_drive_torque_into_braking(seed):
   frames, guard = run_chain(seed)
   runs = overlap_runs(frames)
-  assert max(runs, default=0) <= LIMIT_FRAMES, (seed, max(runs), guard.fire_count)
-  assert guard.clamped_frames == 0 or guard.fire_count > 0
+  strong_runs = _strong_overlap_runs(frames)
+  shallow_limit = round(AP1_BRAKE_ALLOWANCE_SHALLOW_S / DT_CTRL)
+  strong_limit = round(AP1_BRAKE_ALLOWANCE_STRONG_S / DT_CTRL)
+  assert max(runs, default=0) <= shallow_limit, (seed, max(runs), guard.fire_count)
+  assert max(strong_runs, default=0) <= strong_limit, (seed, max(strong_runs), guard.fire_count)
+  assert guard.fire_count == 0
 
 
 def test_random_chain_covers_braking_after_drive():

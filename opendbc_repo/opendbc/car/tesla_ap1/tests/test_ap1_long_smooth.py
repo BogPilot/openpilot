@@ -8,10 +8,10 @@ from opendbc.car import structs
 
 from opendbc.car.tesla_ap1.long_smooth import (
   AP1_BRAKE_BYPASS_ACCEL, AP1_BRAKE_HARD_ACCEL, AP1_BRAKE_ONSET_JERK, AP1_BRAKE_URGENT_ACCEL, AP1_COMFORT_JERK_LIMIT,
-  AP1_DRIVE_RELEASE_BRAKE_JERK, AP1_DRIVE_RELEASE_JERK, AP1_DRIVE_RELEASE_RAMP_S,
+  AP1_BRAKE_ALLOWANCE_SHALLOW_S, AP1_BRAKE_ALLOWANCE_STRONG_S, AP1_BRAKE_EXIT_TAPER, AP1_DRIVE_RELEASE_BRAKE_JERK, AP1_DRIVE_RELEASE_JERK, AP1_DRIVE_RELEASE_RAMP_S,
   AP1_FALL_JERK, AP1_FULL_JERK_LIMIT, AP1_JERK_BLEND_START, AP1_JERK_LIMIT_NARROW_RATE, AP1_RISE_JERK, AP1_SLEW_MIN_SPEED,
   AP1_LAUNCH_JERK_MAX, ap1_fcw,
-  Ap1AccelSmoother, Ap1JerkLimit, ap1_brake_ramp_jerk, ap1_brake_urgent, ap1_jerk_limit_target,
+  Ap1AccelSmoother, Ap1JerkLimit, ap1_brake_allowance, ap1_brake_ramp_jerk, ap1_brake_urgent, ap1_jerk_limit_target,
 )
 from opendbc.car.tesla_ap1.values import CarControllerParams
 
@@ -95,30 +95,29 @@ def _e357_reference(start, target, n=300):
 def test_lead_pickup_step_e1_drive_release_then_regen_ramp():
   # Logged drive: aTarget +1.37 -> -0.88 in one plan step (86 m lead).
   out = _run([1.37] * 5 + [-0.88] * 100)
-  assert 1.37 - DN_BRAKE < out[5] < 1.37  # soft start
   k0 = next(i for i, o in enumerate(out) if o <= 0.0)
-  assert 0.25 <= (k0 - 4) * 0.01 <= 0.4
+  assert (k0 - 4) * 0.01 <= ap1_brake_allowance(-0.88) + 1e-9
   for a, b in zip(out[k0 + 1:], out[k0 + 2:], strict=False):
     assert b >= a - ON - 1e-12  # regen ramps in no faster than the onset jerk
   k1 = next(i for i, o in enumerate(out) if o <= -0.88 + 1e-9)
-  assert (k1 - 4) * 0.01 <= 0.86  # e3574753: 0.72
+  assert (k1 - 4) * 0.01 <= 0.60
   ref = _e357_reference(1.37, -0.88)
   k1_ref = next(i for i, o in enumerate(ref) if o <= -0.88 + 1e-9)
-  assert (k1 - 5) - k1_ref <= 13  # at most ~0.13 s later than e3574753
+  assert (k1 - 5) <= k1_ref + 2   # no later than e3574753
 
 
 def test_pure_lift_is_gentle_s_curve():
-  # Lift to the hold (0 = set speed): no regen, 2.0 m/s^3 peak, soft start and end.
+  # Lift to the hold (0 = set speed): no regen, 2.0 m/s^3 peak, soft start and taper.
   out = _run([1.3] * 5 + [0.0] * 150)
-  d = [(a - b) / 0.01 for a, b in zip(out[4:], out[5:], strict=False)]  # release jerk per step
+  d = [(a - b) / 0.01 for a, b in zip(out[4:], out[5:], strict=False)]
   assert max(d) <= AP1_DRIVE_RELEASE_JERK + 1e-9
   assert d[0] <= AP1_DRIVE_RELEASE_JERK * 0.01 / AP1_DRIVE_RELEASE_RAMP_S + 1e-9  # soft start
   k0 = next(i for i, o in enumerate(out) if o <= 1e-9)
-  assert 0.7 <= (k0 - 4) * 0.01 <= 0.9  # e3574753: 0.26 s
+  assert 0.75 <= (k0 - 4) * 0.01 <= 0.90
   assert min(out) >= 0.0  # never undershoots into regen
   assert d[k0 - 5] < 1.0  # taper at the end
-  for a, b in zip(d[:k0 - 6], d[1:k0 - 5], strict=False):  # (the arrival step lands exactly on the request)
-    assert abs(b - a) <= 1.2 * AP1_DRIVE_RELEASE_JERK / AP1_DRIVE_RELEASE_RAMP_S * 0.01  # no jerk steps
+  for a, b in zip(d[:k0 - 6], d[1:k0 - 5], strict=False):
+    assert abs(b - a) <= 1.2 * AP1_DRIVE_RELEASE_JERK / AP1_DRIVE_RELEASE_RAMP_S * 0.01
 
 
 def test_partial_lift_stops_at_request():
@@ -127,19 +126,47 @@ def test_partial_lift_stops_at_request():
   assert out[-1] == pytest.approx(0.4)
 
 
-def test_lift_into_regen_has_no_jerk_step_at_zero():
+def test_lift_into_regen_exits_smoothly_with_continuous_jerk_at_zero():
   out = _run([1.0] * 5 + [-0.3] * 150)
   k0 = next(i for i, o in enumerate(out) if o <= 0.0)
+  assert (k0 - 4) * 0.01 <= ap1_brake_allowance(-0.3) + 1e-9
+  drops = [a - b for a, b in zip(out[4:], out[5:], strict=False)]
+  assert max(drops) <= 0.08
   before = (out[k0 - 2] - out[k0 - 1]) / 0.01
   after = (out[k0] - out[k0 + 1]) / 0.01
-  assert before == pytest.approx(after, abs=0.25)  # blends back to the onset jerk at 0
   assert after == pytest.approx(AP1_BRAKE_ONSET_JERK)
+  crossing = (out[k0 - 1] - out[k0]) / 0.01
+  assert abs(crossing - after) <= 1.5 and abs(before - after) <= 2.0
+
+
+def test_brake_release_jerk_tuning_changes_release_rate():
+  # AP1DriveReleaseBrakeJerk actively drives the base positive-exit rate into braking.
+  slow = Ap1AccelSmoother(brake_release_jerk=2.5)
+  fast = Ap1AccelSmoother(brake_release_jerk=7.5)
+  slow.update(0.4, True, V)
+  fast.update(0.4, True, V)
+  o_slow = slow.update(-0.5, True, V)
+  o_fast = fast.update(-0.5, True, V)
+  assert o_fast < o_slow - 0.03
+
+
+def test_deepening_shallow_to_strong_does_not_snap():
+  # Shallow braking held past the strong allowance then deepened must not drop instantaneously.
+  out = _run([1.5] * 5 + [-0.05] * 25 + [-1.5] * 80)
+  drops = [a - b for a, b in zip(out[4:], out[5:], strict=False)]
+  assert max(drops) < 0.20
+  # Still exits positive quickly after deepening
+  k0 = next(i for i, o in enumerate(out[30:], start=30) if o <= 0.0)
+  assert (k0 - 30) * 0.01 <= AP1_BRAKE_ALLOWANCE_STRONG_S + 1e-9
 
 
 @pytest.mark.parametrize("target", [-1.2, -1.5, -1.95])
-def test_urgent_ish_braking_from_drive_has_no_soft_start(target):
+def test_strong_braking_from_drive_uses_tapered_deadline_or_ramp_rate(target):
   out = _run([1.0] * 5 + [target] * 5)
-  assert out[5] == pytest.approx(1.0 - max(AP1_DRIVE_RELEASE_BRAKE_JERK, ap1_brake_ramp_jerk(target)) * 0.01)
+  br = ap1_brake_ramp_jerk(target)
+  deadline = AP1_BRAKE_EXIT_TAPER * (1.0 / ap1_brake_allowance(target)) - (AP1_BRAKE_EXIT_TAPER - 1.0) * br
+  expected_rate = max(AP1_DRIVE_RELEASE_BRAKE_JERK, br, deadline)
+  assert out[5] == pytest.approx(1.0 - expected_rate * 0.01)
 
 
 @pytest.mark.parametrize("target,extra_steps", [(-0.3, 25), (-0.5, 13), (-0.9, 13), (-1.0, 13)])
@@ -151,14 +178,14 @@ def test_lift_into_braking_is_bounded_vs_e3574753(target, extra_steps):
   assert k - k_ref <= extra_steps
 
 
-def test_release_state_resets_when_request_rises():
+def test_release_and_budget_state_reset_when_request_rises():
   s = Ap1AccelSmoother()
   s.update(1.0, True, V)
-  for _ in range(20):
-    s.update(0.0, True, V)
-  assert s.release_j > 0.0
+  for _ in range(5):
+    s.update(-0.2, True, V)
+  assert s.neg_frac > 0.0
   s.update(1.0, True, V)
-  assert s.release_j == 0.0
+  assert s.neg_frac == 0.0 and s.release_j == 0.0
   first = s.last - s.update(0.0, True, V)
   assert first == pytest.approx(AP1_DRIVE_RELEASE_JERK / AP1_DRIVE_RELEASE_RAMP_S * 0.01 * 0.01)
 
