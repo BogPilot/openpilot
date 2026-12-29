@@ -65,6 +65,10 @@ AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
 WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
+MAP_DROPOUT_BRIDGE_S = 2.5      # s, max dead-reckoned bridge across transient map path dropout
+MAP_DROPOUT_MIN_DIST_M = 15.0   # m, only bridge while approaching (never inside/past curve -> zero exit hold)
+A_CTRL_ON = 0.15                # m/s^2, HUD/learning controlling turns ON once a_curve eases down to this
+A_CTRL_OFF = 0.35               # m/s^2, HUD/learning controlling turns OFF once a_curve rises above this (hysteresis)
 WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
 WAY_HOP_DOWNGRADE_OFFSET_M = 6.0  # m, dW above this on an arterial->local hop requires confirmation even on current
 MAX_WAY_OFFSET_M = 15.0         # m, distanceFromWayCenter above this clears the map path immediately
@@ -153,6 +157,7 @@ class MapWayHopGuard:
     self.confirmed_fwd: bool | None = None
     self.hopping = False
     self.hop_s = 0.0
+    self.bad_way = False
     self.seen_seq = 0
 
   def update(self, tracker, way_id, selection, dt: float, now: float,
@@ -174,6 +179,7 @@ class MapWayHopGuard:
     bad_way = (selection == "fail"
                or (way_id == 0 and selection != "")
                or d_w > MAX_WAY_OFFSET_M)
+    self.bad_way = bad_way
     if not tracker.gate_ok or bad_way:
       self.hopping = False
       self.hop_s = 0.0
@@ -255,6 +261,9 @@ class Ap1CurveSpeed:
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._way_guard = MapWayHopGuard()   # holds the last accepted map path while mapd is on an unconfirmed other way
     self.map_points = []          # map path points ahead this tick
+    self._bridge_pts = []
+    self._bridge_age = 0.0
+    self._map_bridge_ok = False
     self.map_expected = False     # bogpilotPlan.cscMapExpected: CSC + Map Curve Speed enabled on a CSC-supported car
     self.map_ready = False        # bogpilotPlan.cscMapReady: live, accepted mapd v2 path reaching CurveSpeedPlanner
     self._map_log_div = 0         # tick divider for 5 Hz cscMapPath emission in rlog
@@ -298,6 +307,9 @@ class Ap1CurveSpeed:
     if not self.map_expected:
       self._way_guard.reset()
       self.map_ready = False
+      self._map_bridge_ok = False
+      self._bridge_pts = []
+      self._bridge_age = 0.0
       return []
     try:
       d, reader = self._map_reader()
@@ -315,9 +327,16 @@ class Ap1CurveSpeed:
       )
       self.map_points = tracker.ahead(v_ego, dt_s, now)
       self.map_ready = bool(tracker.have)
+      self._map_bridge_ok = bool(tracker.gate_ok and not self._way_guard.bad_way)
+      if not self._map_bridge_ok:
+        self._bridge_pts = []
+        self._bridge_age = 0.0
     except Exception:
       self.map_points = []
       self.map_ready = False
+      self._map_bridge_ok = False
+      self._bridge_pts = []
+      self._bridge_age = 0.0
     return self.map_points
 
   def _toggle_on(self) -> bool:
@@ -345,6 +364,8 @@ class Ap1CurveSpeed:
   def _release(self, reset_state: bool, dt_s: float, reason: str = 'released') -> None:
     if self.planner is not None:
       self.planner.reset()
+    self._bridge_pts = []
+    self._bridge_age = 0.0
     self.a_curve = None
     self.map_cap = 0.0
     self.inactive_reason = reason
@@ -511,21 +532,50 @@ class Ap1CurveSpeed:
       except (TypeError, ValueError):
         delay = self.default_delay
       delay = delay if math.isfinite(delay) else self.default_delay
+      map_bridged = False
       map_points = self.map_points
+      d_gov = self.planner.governing_distance
+      if not self._map_bridge_ok:
+        self._bridge_pts = []
+        self._bridge_age = 0.0
+      elif map_points:
+        self._bridge_pts = list(map_points)
+        self._bridge_age = 0.0
+      elif (self.planner.engaged and not blinker and self._bridge_pts and
+            d_gov is not None and d_gov > MAP_DROPOUT_MIN_DIST_M and
+            self._bridge_age + self._dt_s <= MAP_DROPOUT_BRIDGE_S):
+        step_m = v_ego * self._dt_s
+        self._bridge_pts = [(d - step_m, k) for d, k in self._bridge_pts if d - step_m > 0.0]
+        self._bridge_age += self._dt_s
+        map_points = self._bridge_pts
+        map_bridged = bool(map_points)
+      else:
+        self._bridge_pts = []
+        self._bridge_age = 0.0
       floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
       vis_pts = None if blinker else vision_curve_points(x, v, yaw, yaw_t, lat)
       self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vis_pts,
                                          map_points=map_points, active=True, floor=floor,
                                          target_scale=self._live_map_scale() if self._map_on() else 1.0,
                                          pitch=pitch, a_ego=a_ego, v_cruise=v_cruise,
-                                         urgent_ok=not self.preap, blinker=blinker)
+                                         urgent_ok=not self.preap, blinker=blinker,
+                                         map_bridged=map_bridged)
       self.map_cap = self.planner.map_speed
       self.inactive_reason = self.planner.inactive_reason
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
     # Comma HUD CSC display state (cscControllingSpeed / cscSpeed): reflects that the curve request is actively limiting.
     # bogpilotPlan.vCruise always carries the undropped set speed (never lowered for CSC).
-    self.controlling = bool(control and self.a_curve is not None and math.isfinite(v_limit) and v_limit < v_cruise)
+    in_curve = bool(self.planner is not None and self.planner.in_curve)
+    can_ctrl = bool(control and self.a_curve is not None and math.isfinite(v_limit) and v_limit < v_cruise)
+    if not can_ctrl:
+      self.controlling = False
+    elif in_curve:
+      self.controlling = True
+    elif self.controlling:
+      self.controlling = self.a_curve <= A_CTRL_OFF
+    else:
+      self.controlling = self.a_curve <= A_CTRL_ON
     self.v_cruise_out = v_cruise
     if self.controlling:
       self.target = min(v_limit, v_cruise)

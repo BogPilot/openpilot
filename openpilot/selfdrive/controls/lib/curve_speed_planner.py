@@ -69,9 +69,9 @@ A_START_MAX = 0.85                        # m/s^2, cap on uphill engagement thre
 G_MPS2 = 9.81
 T_HOLD = 0.6                              # s, continuous kinematic-to-hold horizon (exact C^0 at 2*d/(v_c+v_p)==T_HOLD)
 K_HOLD = 1.0 / T_HOLD                     # 1/s (~1.67), proportional speed-hold gain inside/near curve
-FAR_RELEASE_DIST_M = 60.0                 # m, only allow early disengage when governing point is farther than this
-FAR_RELEASE_ACCEL = 0.50                  # m/s^2, disengage far from curve only when well below braking curve (no chatter)
-NEAR_HOLD_ACCEL_MAX = 0.50                # m/s^2, only engage inside-curve hold when ceiling actually constrains cruise
+A_COMF_APPROACH = 0.55                    # m/s^2, comfortable decel defining approach envelope v_allow(d)
+T_PRE = 2.0                               # s, smooth lift-off preview horizon before meeting v_allow(d)
+A_ENGAGE_CEIL = 1.60                      # m/s^2, above this cruise is unconstrained -> disengage (zero chatter)
 BLINKER_HOLD_MAX_S = 6.0                  # s, max time to hold an in-progress vision slowdown during blinker without map
 VISION_URGENT_MIN_PTS = 3                 # minimum vision curve points demanding < normal_floor to confirm urgent braking
 VISION_URGENT_CONFIRM_S = 0.20            # s, consecutive vision confirmation before exceeding CurveMaxDecel
@@ -335,6 +335,7 @@ class CurveSpeedPlanner:
     self.floor = A_MIN                 # effective braking floor this tick (<= 0)
     self.v_limit = math.inf            # lowest limiting curve speed ahead (m/s)
     self.limiting = False              # alias for engaged
+    self.in_curve = False              # True when a limiting curve point is within T_HOLD
     self.map_distance: float | None = None   # m to the slowest map path point ahead, None = none
     self.map_speed = 0.0               # m/s, target speed of that map point (after increase), 0 = none
     self.blend_target = math.nan       # blended and lifted curve target this tick (m/s), NaN = blend not applied
@@ -368,6 +369,7 @@ class CurveSpeedPlanner:
     self.urgent = False
     self.raw = 0.0
     self.limiting = False
+    self.in_curve = False
     self.blinker_hold = False
     self._blinker_hold_s = 0.0
     self._vis_urgent_s = 0.0
@@ -376,7 +378,7 @@ class CurveSpeedPlanner:
 
   def update(self, v_ego, dt, a_lat, action_delay=DEFAULT_ACTION_DELAY, vision=None, map_points=None,
              active=True, floor=None, target_scale=None, pitch=0.0, a_ego=0.0, v_cruise=math.inf,
-             urgent_ok=True, blinker=False) -> float | None:
+             urgent_ok=True, blinker=False, map_bridged=False) -> float | None:
     """Compute a_curve (float | None) to compete in min(a_mpc, a_cruise, a_curve)."""
     dt = float(np.clip(_finite(dt, DT_MAX), DT_MIN, DT_MAX))
     delay = float(np.clip(_finite(action_delay, DEFAULT_ACTION_DELAY), 0.0, MAX_ACTION_DELAY))
@@ -540,13 +542,23 @@ class CurveSpeedPlanner:
     v_pred = max(v_ego_val + a_ego_val * delay, 0.1)
     d_pred = np.maximum(d_lim - v_ego_val * delay - 0.5 * a_ego_val * delay * delay, 0.0)
     t_eff = np.maximum(2.0 * d_pred / (vc_lim + v_pred), T_HOLD)
-    a_pts = (vc_lim - v_pred) / t_eff
+    a_kin = (vc_lim - v_pred) / t_eff
+
+    # First-principles C^0 smooth approach envelope:
+    # allow normal acceleration while below v_allow(d), easing smoothly into -a_comf before braking.
+    a_comf = min(A_COMF_APPROACH + max(self.engage_decel() - A_START_FLAT, 0.0), A_START_MAX)
+    if normal_floor < 0.0:
+      a_comf = min(a_comf, -normal_floor)
+    v_allow = np.sqrt(vc_lim * vc_lim + 2.0 * a_comf * d_pred)
+    a_approach = (v_allow - v_pred) / T_PRE - a_comf
+    in_hold = t_eff <= T_HOLD + 1e-9
+    in_curve = bool(np.any(in_hold))
+    a_pts = np.where(in_hold | (a_kin <= -a_comf), a_kin, np.maximum(a_kin, a_approach))
 
     j = int(np.argmin(a_pts))
     a_req = float(a_pts[j])
     d_gov = float(d_lim[j])
     vc_gov = float(vc_lim[j])
-    t_gov = float(t_eff[j])
     is_map_gov = bool(map_lim[j])
     k_gov = float(k_lim[j]) if math.isfinite(float(k_lim[j])) else 0.0
 
@@ -556,28 +568,19 @@ class CurveSpeedPlanner:
     self.governing_curvature = k_gov
     self.governing_is_map = is_map_gov
 
-    # Engagement & release (zero exit hold, zero no-raise latch, no gap or chatter near entry).
-    a_start = self.engage_decel()
-    if self.engaged:
-      # Only disengage early if governing point is far away AND we are well below the braking curve.
-      if d_gov > FAR_RELEASE_DIST_M and a_req > FAR_RELEASE_ACCEL:
-        self._disengage("disengaged_far")
-        return None
-    else:
-      near_hold = bool(np.any(t_eff <= T_HOLD + 1e-9)) and a_req <= NEAR_HOLD_ACCEL_MAX
-      if a_req <= -a_start or near_hold:
-        self.engaged = True
-      else:
-        self._disengage("below_threshold")
-        return None
+    # Engagement & release (zero exit hold, zero no-raise latch, no distant-curve pin, no chatter).
+    if a_req > A_ENGAGE_CEIL:
+      self._disengage("below_threshold")
+      return None
+    self.engaged = True
 
     # Confirmed-curve check for AP1 urgent braking past CurveMaxDecel (down to A_URGENT_MIN = -2.5).
     # Vision confirmation requires >= VISION_URGENT_MIN_PTS vision points that themselves demand < normal_floor
     # sustained for VISION_URGENT_CONFIRM_S, so a single noisy vision node cannot trigger urgent braking.
     n_vis_urgent = int(np.sum((~map_lim) & (a_pts < normal_floor)))
-    map_confirms = is_map_gov or bool(
+    map_confirms = (not map_bridged) and (is_map_gov or bool(
       np.any(map_lim & (np.abs(d_lim - d_gov) <= BLEND_MATCH_M) & (a_pts <= normal_floor))
-    )
+    ))
     if not map_confirms and a_req < normal_floor and n_vis_urgent >= VISION_URGENT_MIN_PTS:
       self._vis_urgent_s += dt
     else:
@@ -594,6 +597,7 @@ class CurveSpeedPlanner:
     self.floor = eff_floor
     self.a_curve = float(max(a_req, eff_floor))
     self.limiting = True
+    self.in_curve = in_curve
     self._hold_v_limit = self.v_limit
     self.inactive_reason = ""
     return self.a_curve

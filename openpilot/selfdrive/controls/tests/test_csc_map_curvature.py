@@ -217,3 +217,148 @@ def test_saved_mapd_v2_off_is_ignored():
     assert step(c_off) == step(c_on)
   assert c_off.map_cap > 0.0 and c_off.map_cap == pytest.approx(c_on.map_cap)
   assert "MapdV2" not in c_off.store.reads
+
+
+def test_map_dropout_bridge_holds_approach_but_not_exit_or_blinker():
+  # 1. While engaged and approaching a curve (d_gov > 15 m), a brief map dropout (empty map_points)
+  #    must dead-reckon the curve so CSC does not release and surge.
+  tick = Tick(live(), [(80.0, 0.015)])
+  c = csc(Store(), tick)
+  for _ in range(5):
+    step(c, v_ego=22.0, v_cruise=25.0)
+  assert c.controlling and c.a_curve is not None and c.a_curve < 0.0
+  # Map drops out for 1.0 s (20 ticks)
+  tick.reader.set([])
+  for _ in range(20):
+    step(c, v_ego=22.0, v_cruise=25.0)
+    assert c.controlling and c.a_curve is not None and c.a_curve < 0.0
+  # After MAP_DROPOUT_BRIDGE_S (2.5 s) total dropout, bridge expires cleanly
+  for _ in range(35):
+    step(c, v_ego=22.0, v_cruise=25.0)
+  assert not c.controlling and c.a_curve is None
+
+  # 2. Once inside/near exit (d_gov <= 15 m), empty map_points must release immediately (zero exit hold).
+  tick2 = Tick(live(), [(8.0, 0.015)])
+  c2 = csc(Store(), tick2)
+  for _ in range(3):
+    step(c2, v_ego=12.0, v_cruise=25.0)
+  assert c2.controlling
+  tick2.reader.set([])
+  step(c2, v_ego=12.0, v_cruise=25.0)
+  assert not c2.controlling and c2.a_curve is None
+
+  # 3. With blinker on (turning away from the curve), map-dropout bridge must clear (not bridge).
+  tick3 = Tick(live(), [(80.0, 0.015)])
+  c3 = csc(Store(), tick3)
+  for _ in range(5):
+    step(c3, v_ego=22.0, v_cruise=25.0)
+  assert c3.controlling and c3._bridge_pts
+  tick3.reader.set([])
+  step(c3, v_ego=22.0, v_cruise=25.0, blinker=True)
+  assert c3._bridge_pts == [] and c3._bridge_age == 0.0
+
+
+def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
+  # Map Curve Speed toggled off: bridge must not hold stale points.
+  store = Store(map_curve=True)
+  tick = Tick(live(way_id=10, selection="current"), [(80.0, 0.015)])
+  c = csc(store, tick)
+  for _ in range(5):
+    step(c, v_ego=22.0, v_cruise=25.0)
+  assert c.controlling and c._bridge_pts
+  store.vals["CSCMapCurvature"] = False
+  step(c, v_ego=22.0, v_cruise=25.0)
+  assert not c.controlling and c.a_curve is None and c._bridge_pts == []
+
+  # Stale GPS / no tile (gate_ok=False): bridge must not hold.
+  tick2 = Tick(live(way_id=10, selection="current"), [(80.0, 0.015)])
+  c2 = csc(Store(), tick2)
+  for _ in range(5):
+    step(c2, v_ego=22.0, v_cruise=25.0)
+  assert c2.controlling and c2._bridge_pts
+  tick2.reader.path.gate_ok = False
+  tick2.reader.path.have = False
+  tick2.reader.path.points = []
+  step(c2, v_ego=22.0, v_cruise=25.0)
+  assert not c2.controlling and c2.a_curve is None and c2._bridge_pts == []
+
+  # bad_way clears (fail, way_id=0 with selection, d_w > 15 m): bridge must clear immediately.
+  for bad_data in (
+    MapdV2Data(True, 25.0, 0, 0, 0.0, "", 10, "fail", 0.0, True),
+    MapdV2Data(True, 25.0, 0, 0, 0.0, "", 0, "predicted", 0.0, True),
+    MapdV2Data(True, 25.0, 0, 0, 0.0, "", 10, "current", 16.0, True),
+  ):
+    tick3 = Tick(live(way_id=10, selection="current"), [(80.0, 0.015)])
+    c3 = csc(Store(), tick3)
+    for _ in range(5):
+      step(c3, v_ego=22.0, v_cruise=25.0)
+    assert c3.controlling and c3._bridge_pts
+    tick3.data = bad_data
+    step(c3, v_ego=22.0, v_cruise=25.0)
+    assert not c3.controlling and c3.a_curve is None and c3._bridge_pts == []
+
+  # Exception in map reader: bridge must clear immediately.
+  tick4 = Tick(live(way_id=10, selection="current"), [(80.0, 0.015)])
+  c4 = csc(Store(), tick4)
+  for _ in range(5):
+    step(c4, v_ego=22.0, v_cruise=25.0)
+  assert c4.controlling and c4._bridge_pts
+  def boom():
+    raise RuntimeError("mapd down")
+  tick4.get = boom
+  step(c4, v_ego=22.0, v_cruise=25.0)
+  assert not c4.controlling and c4.a_curve is None and c4._bridge_pts == []
+
+
+def test_map_dropout_bridge_never_triggers_urgent_braking_alone():
+  # Live map points demanding < -1.2 m/s^2 trigger urgent braking; bridged points must stay capped at normal_floor.
+  tick = Tick(live(way_id=10, selection="current"), [(55.0, 0.025)])
+  c = csc(Store(), tick)
+  for _ in range(3):
+    step(c, v_ego=24.0, v_cruise=28.0)
+  assert c.planner.urgent and c.a_curve < -1.2
+  # Drop map -> bridge holds normal braking, but must NOT confirm urgent braking on its own.
+  tick.reader.set([])
+  step(c, v_ego=24.0, v_cruise=28.0)
+  assert c.controlling and not c.planner.urgent and c.a_curve == pytest.approx(c.planner.floor)
+
+
+def test_controlling_hysteresis_and_learning_during_high_ceiling():
+  # High positive a_curve ceiling (between A_CTRL_ON and A_ENGAGE_CEIL) must keep controlling=False
+  # so HUD stays off and csc.log_data learning is not skipped.
+  lat = 2.0
+  vc = 12.0
+  k = lat / (vc * vc)
+  # At v=17.5, vc=12.0, delay=0.35, a_comf=0.55, T_PRE=2.0:
+  # d=260 -> a_approach ~ +0.72 (> A_CTRL_OFF=0.35); d=208 -> ~ +0.26 (in hysteresis); d=180 -> ~ -0.16 (<= A_CTRL_ON=0.15)
+  tick = Tick(live(), [(260.0, k)])
+  c = csc(Store(), tick)
+  calls = []
+  orig_log = c.csc.log_data
+  def spy(*args, **kwargs):
+    calls.append(args)
+    return orig_log(*args, **kwargs)
+  c.csc.log_data = spy
+
+  # Far enough that a_curve is positive > A_CTRL_OFF (0.35): engaged, but NOT controlling, learning runs.
+  step(c, v_ego=17.5, v_cruise=25.0)
+  assert c.a_curve is not None and c.a_curve > A.A_CTRL_OFF
+  assert not c.controlling and len(calls) == 1
+
+  # Closer: a_curve <= A_CTRL_ON -> controlling turns ON, learning pauses.
+  tick.reader.set([(180.0, k)])
+  step(c, v_ego=17.5, v_cruise=25.0)
+  assert c.a_curve is not None and c.a_curve <= A.A_CTRL_ON
+  assert c.controlling and len(calls) == 1
+
+  # Hysteresis band (A_CTRL_ON < a_curve <= A_CTRL_OFF): stays ON without flickering.
+  tick.reader.set([(208.0, k)])
+  step(c, v_ego=17.5, v_cruise=25.0)
+  assert c.a_curve is not None and A.A_CTRL_ON < c.a_curve <= A.A_CTRL_OFF
+  assert c.controlling
+
+  # Above A_CTRL_OFF: controlling turns OFF cleanly and learning resumes.
+  tick.reader.set([(260.0, k)])
+  step(c, v_ego=17.5, v_cruise=25.0)
+  assert c.a_curve is not None and c.a_curve > A.A_CTRL_OFF
+  assert not c.controlling and len(calls) == 2

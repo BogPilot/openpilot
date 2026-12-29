@@ -59,15 +59,19 @@ def test_kinematic_law_and_engagement_threshold():
   v = 13.86          # 31 mph
   vc = 9.34          # 20.9 mph
   k = 2.0 / (vc * vc)
-  # Far away (250 m): |a_req| ~ 0.21 < 0.35 -> not engaged (None)
+  # Far away (250 m): well below approach envelope -> not engaged (None)
   a_far = p.update(v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(250.0, k)], v_cruise=v)
   assert a_far is None and not p.engaged
-  # Close enough that a_req <= -0.35 (e.g. 140 m): engages at exact kinematic a_req
-  d = 140.0
+  # Mid-approach (140 m): eases in smoothly via C^0 approach envelope (no step to -0.39 m/s^2)
+  d_mid = 140.0
+  a_mid = p.update(v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(d_mid, k)], v_cruise=v, a_ego=0.0)
+  assert a_mid is not None and -C.A_COMF_APPROACH < a_mid < C.A_ENGAGE_CEIL and p.engaged
+  # Close enough that kinematic a_req <= -A_COMF_APPROACH (e.g. 95 m): exact kinematic a_req
+  d = 95.0
   a_on = p.update(v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(d, k)], v_cruise=v, a_ego=0.0)
   d_pred = d - v * DEFAULT_ACTION_DELAY
   expected = (vc * vc - v * v) / (2.0 * d_pred)
-  assert expected <= -A_START_FLAT
+  assert expected <= -C.A_COMF_APPROACH
   assert a_on == pytest.approx(expected, rel=1e-6)
   assert p.engaged and p.limiting and p.v_limit == pytest.approx(vc, rel=1e-5)
 
@@ -323,3 +327,67 @@ def test_gentler_curve_max_decel_disables_urgent_braking(monkeypatch):
   k_sharp = LAT / (10.0 * 10.0)
   a = p.update(24.0, DT, LAT, 0.35, map_points=[(45.0, k_sharp)], v_cruise=25.0, urgent_ok=True)
   assert a == pytest.approx(-0.9) and not p.urgent
+
+
+def test_smooth_c0_approach_and_distant_curve_release():
+  # Approaching a 15 m/s curve from 24 m/s: a_curve must ease smoothly from positive to negative
+  # with exact C^0 continuity at v_pred == v_allow(d), and must stay disengaged far away.
+  p = C.CurveSpeedPlanner()
+  vc = 15.0
+  k = LAT / (vc * vc)
+  v = 24.0
+  # 600 m out (v_allow > v + 4.3 m/s): completely unconstrained (None)
+  assert p.update(v, DT, LAT, 0.35, map_points=[(600.0, k)], v_cruise=28.0) is None
+  assert not p.engaged
+  # Sweep distance inward from 350 m down to 120 m: transition across 0 and -A_COMF_APPROACH is continuous
+  prev_a = None
+  saw_pos = False
+  saw_neg = False
+  for d in np.linspace(550.0, 120.0, 431):
+    a = p.update(v, DT, LAT, 0.35, map_points=[(float(d), k)], v_cruise=28.0)
+    if a is not None:
+      if a > 0.0:
+        saw_pos = True
+      if a < -C.A_COMF_APPROACH:
+        saw_neg = True
+      if prev_a is not None:
+        assert abs(a - prev_a) < 0.08, f"step jump at d={d}: {prev_a} -> {a}"
+      prev_a = a
+  assert saw_pos and saw_neg
+
+
+def test_distant_next_curve_does_not_pin_exit_acceleration():
+  # After exiting a curve at 14 m/s with v_cruise = 25 m/s and another 15 m/s curve 250 m ahead:
+  # the car has plenty of room to accelerate normally before braking -> must release (None).
+  p = C.CurveSpeedPlanner()
+  k_next = LAT / (15.0 * 15.0)
+  # First engage on a close curve
+  a1 = p.update(14.0, DT, LAT, 0.35, map_points=[(5.0, LAT / (13.0 ** 2))], v_cruise=25.0)
+  assert a1 is not None and p.engaged
+  # Curve passes; only a distant curve 250 m ahead remains -> immediate release, no positive pin
+  a2 = p.update(14.0, DT, LAT, 0.35, map_points=[(250.0, k_next)], v_cruise=25.0)
+  assert a2 is None and not p.engaged
+
+
+def test_in_hold_continuity_and_shallow_floor_clamp():
+  # C^0 continuity across both the t_eff == T_HOLD boundary and the a_kin == -a_comf boundary.
+  p = C.CurveSpeedPlanner()
+  vc = 12.0
+  k = LAT / (vc * vc)
+  v = 12.2   # slightly above vc so a_kin = (12 - 12.2)/0.6 = -0.333 > -A_COMF_APPROACH at T_HOLD
+  prev = None
+  for d in np.linspace(30.0, 2.0, 281):
+    a = p.update(v, DT, LAT, 0.0, map_points=[(float(d), k)], v_cruise=25.0)
+    assert a is not None
+    if prev is not None:
+      assert abs(a - prev) < 0.02, f"discontinuity at d={d}: {prev} -> {a}"
+    prev = a
+
+  # Shallow braking floor (e.g. floor=-0.4, or CurveMaxDecel=-0.8 uphill): a_comf must never exceed |normal_floor|.
+  p_shallow = C.CurveSpeedPlanner()
+  v2, vc2 = 20.0, 12.0
+  k2 = LAT / (vc2 * vc2)
+  # Kinematic braking at -0.4 m/s^2 needs d = (20^2 - 12^2) / (2 * 0.4) = 320 m.
+  # At d = 300 m, a_kin = -0.427 < -0.40 -> with a_comf clamped to 0.40, planner must already demand full -0.40 floor.
+  a_sh = p_shallow.update(v2, DT, LAT, 0.0, map_points=[(300.0, k2)], v_cruise=25.0, floor=-0.4, pitch=0.1)
+  assert a_sh == pytest.approx(-0.4, abs=1e-6)
