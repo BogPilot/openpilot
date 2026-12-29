@@ -105,7 +105,7 @@ def test_toggle_off_never_reads_mapd_and_output_is_unchanged():
 def test_map_path_point_uses_the_one_lateral_limit_and_cruise_speed_is_unchanged():
   c = csc(Store(), Tick(live(), [(90.0, 0.02)]))
   out = step(c)
-  assert out <= 30.0 + 1e-9 and out < 30.0                  # returns the internal approach-envelope target (never raises set)
+  assert out == pytest.approx(30.0)                         # cruise set speed is untouched; CSC acts via a_curve
   lat = min(c.csc.effective_lateral_acceleration(), A.TESLA_CSC_MAX_LAT_ACCEL)
   v = math.sqrt(lat / 0.02) * c.map_scale
   assert c.planner.v_limit == pytest.approx(v, rel=1e-6)

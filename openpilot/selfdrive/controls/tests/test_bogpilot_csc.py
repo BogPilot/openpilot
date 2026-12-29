@@ -110,7 +110,7 @@ def test_planner_ignores_non_finite_nodes():
   assert np.all(np.isfinite(d)) and np.all(np.isfinite(vc)) and len(vc)
   p = CurveSpeedPlanner()
   assert math.isfinite(p.update(v, DT_MDL, TESLA_CSC_MAX_LAT_ACCEL, 0.35, vision=(d, vc)))
-  assert CurveSpeedPlanner().update(float('nan'), DT_MDL, TESLA_CSC_MAX_LAT_ACCEL, 0.35, vision=(d, vc)) == 0.0
+  assert CurveSpeedPlanner().update(float('nan'), DT_MDL, TESLA_CSC_MAX_LAT_ACCEL, 0.35, vision=(d, vc)) is None
 
 
 # --- learning ---

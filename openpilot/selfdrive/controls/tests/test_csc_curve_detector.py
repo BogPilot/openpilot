@@ -82,8 +82,14 @@ def test_planner_debounces_a_curve_that_does_not_limit_the_car():
   # v^2 k = 1.2 (> 1) but the curve speed (sqrt(2/k) = 1.29 v) is above v_ego
   v = 25.0
   p = planner()
-  seen = [p.update(csc_sm(v, k=1.2 / v ** 2), v, 31.0, False) and p.controlling for _ in range(8)]
-  assert not seen[0] and seen[-1]
+  seen_det = []
+  seen_ctrl = []
+  for _ in range(8):
+    p.update(csc_sm(v, k=1.2 / v ** 2), v, 31.0, False)
+    seen_det.append(p.detector.active)
+    seen_ctrl.append(p.controlling)
+  assert not seen_det[0] and seen_det[-1]
+  assert not any(seen_ctrl)  # HUD indicator stays off when curve speed does not limit the car
 
 
 def test_planner_not_enabled_resets_the_detector():

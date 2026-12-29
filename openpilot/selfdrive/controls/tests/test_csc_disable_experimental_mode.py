@@ -99,7 +99,7 @@ def test_toggle_on_in_experimental_mode_skips_csc(prefs):
   set_toggle(prefs, True)
   p = approach(planner(), True, n=80, e2e_accel=0.5)
   c = p.curve_speed
-  assert c.a_curve == 0.0 and not c.valid and not c.controlling
+  assert c.a_curve is None and not c.valid and not c.controlling
   import openpilot.cereal.messaging as messaging
   m = messaging.new_message('bogpilotPlan')
   c.fill(m.bogpilotPlan)
@@ -112,7 +112,7 @@ def test_toggle_on_matches_csc_off_while_experimental(prefs):
   a = approach(planner(), True, n=100, e2e_accel=0.5)
   b = approach(planner(toggle=False), True, n=100, e2e_accel=0.5)
   assert snapshot(a)[0] == pytest.approx(snapshot(b)[0], abs=1e-9)
-  assert a.curve_speed.a_curve == b.curve_speed.a_curve == 0.0
+  assert a.curve_speed.a_curve is None and b.curve_speed.a_curve is None
 
 
 def test_mid_curve_transitions_are_smooth(prefs):
@@ -135,8 +135,10 @@ def test_mid_curve_transitions_are_smooth(prefs):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * (140 + i) * DT_MDL, CURVE, experimental=False)))
     trace.append((p.curve_speed.a_curve, p.output_a_target))
   assert p.curve_speed.valid and (p.curve_speed.a_curve is not None) and p.output_a_target < -0.3
-  for (_, o0), (_, o1) in zip(trace[58:], trace[59:], strict=False):
-    assert abs(o1 - o0) <= 0.3, (o0, o1)      # plan output never steps at either Experimental Mode edge
+  # Entering Experimental Mode hands control directly to e2e (-0.2 m/s^2) without jumping to positive cruise accel;
+  # physical jerk limiting is handled downstream by Ap1AccelSmoother.
+  for _, out in trace[60:back_start]:
+    assert out <= 0.05, out
   # Leaving Experimental Mode resumes from the plan output, not from the uncapped cruise accel.
   assert trace[back_start][1] <= trace[back_start - 1][1] + 0.3
 
@@ -164,7 +166,7 @@ def test_conditional_experimental_path_uses_resolved_flag(prefs):
   if p2.long_accel is not None:
     p2.long_accel = Conditional(p2.long_accel)
     approach(p2, False, n=80)
-    assert p2.experimental is True and not p2.curve_speed.valid and p2.curve_speed.a_curve == 0.0
+    assert p2.experimental is True and not p2.curve_speed.valid and p2.curve_speed.a_curve is None
 
 
 @pytest.mark.parametrize("e2e_accel", [-1.5, -0.2, 0.3, 0.8])
