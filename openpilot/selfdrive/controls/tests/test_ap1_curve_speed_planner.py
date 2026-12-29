@@ -349,7 +349,7 @@ def test_bogpilot_plan_units_and_ui_slot():
   plan = msg.bogpilotPlan
   assert plan.roadCurvature == pytest.approx(K, rel=1e-5)                 # 1/m; positive = RIGHT curve (model frame)
   assert V_CURVE - 0.01 <= plan.cscSpeed <= 20.0 + 1e-6                   # m/s, ramping from v_ego to the curve speed
-  assert plan.vCruise == pytest.approx(min(plan.cscSpeed, 30.0), rel=1e-6)
+  assert plan.vCruise == pytest.approx(30.0, rel=1e-6)
   status = L.csc_status_from_plan(plan)
   assert status.valid and status.controlling
   slot = L.csc_slot(status, L.CscContext(cruise_set=True, set_speed_display=30.0 * 2.23694, display_conv=2.23694))

@@ -65,9 +65,6 @@ AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
 ENVELOPE_LIMIT_MARGIN = 0.1    # m/s, envelope target this far below v_ego = the curve is limiting
-DISPLAY_BRAKE_ACCEL = -0.05     # m/s^2, plan output below this = braking
-DISPLAY_SLOWING_ACCEL = -0.15   # m/s^2, aEgo below this = the car is decelerating
-DISPLAY_ONSET_S = 0.15          # s, the display must ask to turn on this long (3 ticks at 20 Hz) before the HUD / IC digit shows it
 WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
 WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
 WAY_HOP_DOWNGRADE_OFFSET_M = 6.0  # m, dW above this on an arterial->local hop requires confirmation even on current
@@ -272,8 +269,6 @@ class Ap1CurveSpeed:
     self.envelope_limiting = False    # the envelope target is below the car speed (the curve is slowing the car)
     self.control_active = False       # CSC is allowed to control speed this tick
     self.plan_a_target = 0.0          # last planner output accel (m/s^2), set by LongitudinalPlanner before publishing
-    self._display_showing = False     # resolve_display() showed the curve speed on the previous tick (not the provisional self.controlling)
-    self._display_onset_s = 0.0       # s the display onset condition has held while not showing
 
   @property
   def a_brake(self) -> float:
@@ -364,8 +359,6 @@ class Ap1CurveSpeed:
     if reset_state:
       self._rising = False
     self.map_cap = 0.0
-    self._display_showing = False
-    self._display_onset_s = 0.0
 
   def _inactive(self, v_cruise, reset_state, dt_s=None):
     self.curvature_filter.reset()
@@ -563,20 +556,19 @@ class Ap1CurveSpeed:
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
     self.curve_ahead = bool(control and math.isfinite(v_limit) and v_limit < v_cruise)
-    # Provisional display state (the curve speed itself); resolved against the plan output in resolve_display().
+    # Comma HUD CSC display state (cscControllingSpeed / cscSpeed); never drops bogpilotPlan.vCruise or 0x389.
     self.controlling = bool(control and (self.a_curve < 0.0 or self.planner.limiting or detected))
+    # bogpilotPlan.vCruise always carries the undropped set speed (driver set / SLC / tap latch, forceDecel);
+    # the Tesla IC digit (0x389) and comma speed pill show this without any CSC curve drop.
+    self.v_cruise_out = v_cruise
     if self.controlling:
       self.target = min(v_limit, v_cruise) if math.isfinite(v_limit) else v_cruise
-      # IC set digit follows the curve speed (display only), except right after a stalk tap: then it shows the stored set
-      # (set_flash, SET_FLASH_S) so the tap is never invisible.
-      self.v_cruise_out = v_cruise if bool(getattr(self, "show_set", False)) else min(self.target, v_cruise)
     else:
       self.csc.log_data(v_ego, tracking_lead, bool(sm['carControl'].longActive), driving_in_curve, blinker,
                         lateral_acceleration, self.road_curvature)
       if not (enabled and not reset_state):
         self.detector.reset()   # not engaged / state reset: the next curve is a fresh activation
       self.target = v_cruise
-      self.v_cruise_out = v_cruise
     self.training = bool(self.csc.enable_training)
     self.valid = True
     # Cruise speed loop: track min(set speed, approach-speed envelope). The driver's stored set speed is not changed.
@@ -587,45 +579,6 @@ class Ap1CurveSpeed:
     if control and math.isfinite(vt) and vt < v_cruise:
       return max(vt, 0.0)
     return v_cruise
-
-  def resolve_display(self, a_target: float, v_cruise: float, v_ego: float) -> None:
-    """Display / IC set digit (bogpilotPlan.vCruise -> vCruiseCluster -> hudControl.setSpeed -> 0x389 DAS_accSpeedLimit).
-
-    Shown only while the envelope target is below the set speed AND the curve is actually slowing the car: the plan is
-    braking (a_target < 0) or the car is already decelerating. While the plan is not braking the digit stays at the set
-    speed, so 0x389 (which the AP1 drive inverter enforces as an upper accel ceiling) is never lowered to a far curve
-    speed while the car should still be able to accelerate or hold speed. The shown value is the envelope target the
-    cruise loop tracks, never below the curve speed."""
-    self.plan_a_target = a_target
-    self.v_set_display = v_cruise   # the display set speed without the CSC curve drop (published as bogpilotPlan.vCruiseNoCsc)
-    vt = self.v_envelope_target
-    braking = a_target < DISPLAY_BRAKE_ACCEL
-    slowing = braking or self.a_ego_last < DISPLAY_SLOWING_ACCEL
-    eligible = bool(self.control_active and math.isfinite(vt) and vt < v_cruise - 0.05 and vt < v_ego + 0.1
-                    and not bool(getattr(self, "show_set", False)))
-    # Display only. Turning on needs the plan itself to brake (a_target), held for DISPLAY_ONSET_S, so a 1-2 tick wiggle
-    # of v_ego or aEgo at the approach-envelope edge no longer blinks the HUD icon / IC digit. Once showing, the previous
-    # condition (plan braking or car decelerating) keeps it on. Turning off is immediate on the first tick it no longer holds.
-    if self._display_showing:
-      show = eligible and slowing
-      self._display_onset_s = 0.0
-    elif eligible and braking:
-      dt = self._dt_s if math.isfinite(self._dt_s) and self._dt_s > 0.0 else self.dt
-      self._display_onset_s += max(dt, 0.0) if math.isfinite(dt) else 0.0
-      show = self._display_onset_s >= DISPLAY_ONSET_S - 1e-9
-    else:
-      self._display_onset_s = 0.0
-      show = False
-    self._display_showing = show
-    if show:
-      self.controlling = True
-      v_limit = self.planner.v_limit if self.planner is not None else math.inf
-      self.target = min(max(vt, v_limit if math.isfinite(v_limit) else 0.0), v_cruise)
-      self.v_cruise_out = self.target
-    else:
-      self.controlling = False
-      self.target = v_cruise
-      self.v_cruise_out = v_cruise
 
   def fill(self, plan) -> None:
     """bogpilotPlan CSC fields (m/s, 1/m). cscActive is the CSC-specific validity (CSC available, on, fresh inputs).
@@ -652,10 +605,6 @@ class Ap1CurveSpeed:
         k_hud = k_latched
     plan.roadCurvature = float(k_hud) if math.isfinite(k_hud) else 0.0
     plan.vCruise = float(self.v_cruise_out) if math.isfinite(self.v_cruise_out) else 0.0
-    # The same display set without the CSC curve drop (CSC on IC off shows this on the Tesla IC digit only). v_set_display is
-    # the set speed resolve_display falls back to; before the first planner tick it is unset, then vCruise is used.
-    no_csc = float(getattr(self, "v_set_display", 0.0) or 0.0)
-    plan.vCruiseNoCsc = no_csc if math.isfinite(no_csc) and no_csc > 0.0 else float(plan.vCruise)
     plan.trackingLead = bool(self.tracking_lead.tracking)
     md = self.planner.map_distance if self.planner is not None else None
     plan.cscMapDistance = float(md) if md is not None and math.isfinite(md) else 0.0

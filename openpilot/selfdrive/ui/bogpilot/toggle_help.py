@@ -161,14 +161,6 @@ _add("EnableICIntegration", "Tesla MCU2: Dash Cluster Integration",
      when="Turn it off if you want the dash to look exactly as Tesla made it.",
      note="Takes effect immediately. On by default for the AP1 and AP2 / AP2.5 Model S and Model X. Not shown on Pre-AP. " + _OFFROAD,
      default="On")
-_add("CSCOnIC", "CSC on IC",
-     "While Curve Speed Control slows you for a curve, the set speed digit on the Tesla instrument cluster follows the curve "
-     "speed down and back up. Turn this off to keep your normal set speed on that digit through curves.",
-     when="If you prefer the instrument cluster to keep showing your set speed while Curve Speed Control slows for a curve.",
-     note="Display only: Curve Speed Control still slows the car the same way, and the comma screen is unchanged. Shown under "
-          "Tesla MCU2: Dash Cluster Integration while that is on; turning Dash Cluster Integration off hides this row and keeps "
-          "its saved value. Takes effect within a second. " + _OFFROAD,
-     default="On")
 _add("AP1LeadSideCheck", "Tesla: Ignore Radar Cars to the Side (Experimental)",
      "At 34 mph and up, a radar car more than about 8 ft (2.5 m) to the side of the car the camera sees ahead is not used as "
      "your lead. It is meant to stop slowdowns for a car in the next lane. If no radar car lines up, the camera's lead is used, "

@@ -16,7 +16,6 @@ BUILD_INFO = "PreApBuild"
 PANDA_FIRMWARE = "PreApPandaFirmware"
 LONG = "DisableOpenpilotLongitudinal"
 CLUSTER = "EnableICIntegration"
-CSC_ON_IC = "CSCOnIC"   # nested under Dash Cluster Integration, default on: CSC curve speed on the Tesla IC set digit
 REGEN = "RegenComfortBrake"
 X_LONG = "AP1XOpenpilotLong"
 SIDE_CHECK = "AP1LeadSideCheck"
@@ -131,7 +130,6 @@ RADAR_DONOR_VIN_PROMPT = "Donor VIN"
 RADAR_DONOR_VIN_BAD = "A VIN is 17 letters or digits. Clear the box instead to use this car's own VIN."
 TITLES = {LONG: "Disable openpilot Longitudinal Control",
           CLUSTER: "Tesla MCU2: Dash Cluster Integration",
-          CSC_ON_IC: "CSC on IC",
           REGEN: "Tesla: Earlier, Gentler Regen Stops",
           SIDE_CHECK: "Tesla: Ignore Radar Cars to the Side (Experimental)",
           STOPPED_GATE: "Tesla: Brake for Stopped Cars the Radar Sees",
@@ -166,10 +164,6 @@ DESCRIPTIONS = {
   LONG: AP1_DISABLE_LONG_DESCRIPTION,
   CLUSTER: ("Show openpilot information on the Tesla dash cluster (MCU2 cars with the Gen3 instrument cluster: AP1 and AP2 / AP2.5 "
            "Model S and Model X). Off leaves the cluster stock. Takes effect immediately."),
-  CSC_ON_IC: ("On by default. While Curve Speed Control slows you for a curve, the set speed digit on the Tesla instrument cluster "
-              "follows the curve speed down and back up. Turn this off to keep your normal set speed on that digit through curves. "
-              "Display only: Curve Speed Control still slows the car the same way. Shown while Dash Cluster Integration is on. "
-              "Takes effect within a second."),
   X_LONG: ("Not shown. On an AP1 Model X, Disable openpilot Longitudinal Control is the only longitudinal setting, as on the "
            "Model S; the car no longer reads this file."),
   AUTO_HEIGHT: ("Sets the air suspension height for you: once when you shift into Park, and once when you shift from Park into "
@@ -258,7 +252,6 @@ class VehicleSettings:
     self.file_dir = Path(file_dir) if file_dir is not None else toggles.IC_INTEGRATION_DIR
     self.params_file = Path(params_file) if params_file is not None else toggles.DISABLE_OP_LONG_PATHS[1]
     self.cluster_path = self.file_dir / CLUSTER if file_dir is not None else toggles._ic_integration_path
-    self.csc_on_ic_path = self.file_dir / CSC_ON_IC if file_dir is not None else toggles._csc_on_ic_path
     self.regen_path = self.file_dir / REGEN if file_dir is not None else regen_brake._regen_comfort_path
     self.x_long_path = self.file_dir / X_LONG if file_dir is not None else toggles._ap1x_op_long_path
     from opendbc.car.tesla_ap1 import ride_height
@@ -292,12 +285,6 @@ class VehicleSettings:
       ap1_car = is_x(cp) or ap2 or (supported(cp) and not is_preap(cp))
       return (ap1_car and self.ride_height.PANDA_TX_SUPPORTED
               and self.ride_height.air_suspension_detected(path=self.air_detected_path))
-    if key == CSC_ON_IC:
-      # Nested under Dash Cluster Integration: offered only where that row is shown and switched on, and only while
-      # openpilot longitudinal is on (CP.openpilotLongitudinalControl). Hidden when Disable openpilot Longitudinal Control
-      # is on. Hiding it never writes it.
-      op_long = cp is not None and bool(getattr(cp, "openpilotLongitudinalControl", False))
-      return op_long and self.visible(CLUSTER) and self.read(CLUSTER)
     if key == AUTO_HEIGHT_PARK:
       return self.visible(AUTO_HEIGHT) and self.read(AUTO_HEIGHT)
     if key == AUTO_HEIGHT_DRIVE:
@@ -735,8 +722,6 @@ class VehicleSettings:
       return self.ride_height.enabled(path=self.ah_path)           # default off; a saved LowerOnPark carries over
     if key == SIDE_CHECK:
       return self.side_check.side_check_enabled(path=self.side_check_path)    # default off
-    if key == CSC_ON_IC:
-      return self.toggles.csc_on_ic(path=self.csc_on_ic_path)                 # default on
     if key == STOPPED_GATE:
       # default on; the row is only shown for the AP1 Model S / X with openpilot longitudinal, so read it as that car
       return self.stopped_gate.stopped_lead_gate_enabled("TESLA_AP1_MODELS", True, path=self.stopped_gate_path)
@@ -788,8 +773,6 @@ class VehicleSettings:
       self.toggles.set_ap1x_op_long(state, path=self.x_long_path)
     elif key == CLUSTER:
       self.toggles.set_enable_ic_integration(state, path=self.cluster_path)
-    elif key == CSC_ON_IC:
-      self.toggles.set_csc_on_ic(state, path=self.csc_on_ic_path)
     elif key == REGEN:
       self.regen.set_regen_comfort_brake(state, path=self.regen_path)
     elif key == SIDE_CHECK:
@@ -999,10 +982,6 @@ def create_vehicle_settings_layout(params=None):
                                           lambda: tr(self.model.drive_description()),
                                           callback=self.model.next_drive_height, enabled=lambda: self.model.enabled(AUTO_HEIGHT_DRIVE))
       attach_help(self.drive_height_row, AUTO_HEIGHT_DRIVE)
-      # CSC on IC sits right under Dash Cluster Integration, indented (nesting.py). Its visibility already follows the saved
-      # parent value (VehicleSettings.visible), so the helper only indents; turning the parent off hides it, never rewrites it.
-      from openpilot.selfdrive.ui.bogpilot.nesting import indent_under
-      indent_under(self.rows[CLUSTER], self.rows[CSC_ON_IC])
       ordered = {}
       for key, row in self.rows.items():
         ordered[key] = row

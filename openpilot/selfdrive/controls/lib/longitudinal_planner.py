@@ -356,8 +356,6 @@ class LongitudinalPlanner:
     # Curve speed control (AP1, Pre-AP pedal in FULL): one curve candidate (a_curve) plus a cap on positive cruise accel.
     # The cruise speed itself is not lowered for curves (returned unchanged).
     self.curve_speed.show_set = bool(getattr(self.speed_control, "set_flash", False))   # a stalk tap shows the stored set
-    self.v_ego_display = v_ego
-    self.v_set_display = v_cruise   # set speed before the curve envelope lowers the cruise target (display reference)
     try:
       pitch = float(sm['carControl'].orientationNED[1]) if len(sm['carControl'].orientationNED) == 3 else 0.0
     except (TypeError, ValueError, IndexError):
@@ -554,9 +552,6 @@ class LongitudinalPlanner:
     msg.valid = bool(self.curve_speed.valid or self.speed_control.active or getattr(self.speed_control, "tap_latched", False) or
                      (la is not None and la.conditions is not None) or
                      (self.force_stop_result is not None and self.force_stop_result.forcing_stop))
-    if hasattr(self.curve_speed, "resolve_display"):
-      self.curve_speed.resolve_display(float(self.output_a_target), float(getattr(self, "v_set_display", 0.0)),
-                                       float(getattr(self, "v_ego_display", 0.0)))
     self.curve_speed.fill(msg.bogpilotPlan)
     self.speed_control.fill(msg.bogpilotPlan)
     if la is not None:

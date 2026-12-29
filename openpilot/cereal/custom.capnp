@@ -257,7 +257,7 @@ struct BogPilotPlan @0xa1680744031fdb2d {
   cscActive @37 :Bool;
   cscMapDistance @38 :Float32;   # m, distance to the slowest map path point ahead used by Curve Speed Control (0 = none)
   cscMapSpeed @39 :Float32;      # m/s, target speed of that map path point (0 = none)
-  vCruiseNoCsc @40 :Float32;   # m/s, the display set speed before the Curve Speed Control curve drop (bogpilotPlan.vCruise without it); Tesla IC "CSC on IC" off
+  vCruiseNoCsc @40 :Float32;   # DEPRECATED: bogpilotPlan.vCruise is now always the undropped set speed (do not reuse ordinal)
   cscMapExpected @41 :Bool;    # Curve Speed Control + Map Curve Speed are enabled and expect live mapd v2 path data
   cscMapReady @42 :Bool;       # live, accepted mapd v2 path is reaching CurveSpeedPlanner (True on straight roads too)
   cscMapPath @43 :List(CscMapPoint);  # compact map path points fed into CurveSpeedPlanner (max 24 pts, emitted every 4th 20 Hz tick = 5 Hz in rlog, coprime with bogpilotPlan's qlog decimation of 5; ~1.0 KB/s uncompressed)

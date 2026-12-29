@@ -1255,7 +1255,7 @@ class EngageClusterFloor:
 
 def cluster_set_kph(v_cruise_cluster_kph: float, plan, plan_fresh: bool,
                     v_ego_ms: float | None = None, engage_floor: bool = False,
-                    plan_v_ms: float | None = None, follow_plan: bool = False, cruise_unset: bool = False) -> float:
+                    follow_plan: bool = False, cruise_unset: bool = False) -> float:
   """card.py consumer for slc_raise.cluster_display_kph (0.9.7 controlsd.py:536-543).
 
   0.9.7 lifted whenever frogpilotPlan had been received and plan.vCruise was a
@@ -1264,12 +1264,10 @@ def cluster_set_kph(v_cruise_cluster_kph: float, plan, plan_fresh: bool,
   appeared. An empty source is "active, no name yet", not "do not lift".
 
   engage_floor: the displayed set is at least vEgo (see EngageClusterFloor).
-  plan_v_ms: the plan set to display instead of plan.vCruise, when given.
   follow_plan: AP1 openpilot long. The cluster base is then openpilot's engage set (op_long_set_speed), not the
   low DI seed, so lifting with max(base, plan) would hide every down tip or SLC drop below the engage set.
-  Outside the engage floor, a fresh plan set is shown as is, including the curve-speed (CSC) cap: plan.vCruise is
-  published after that cap, so the IC digit follows the curve target down and back up, as the DI-based base did in
-  0.9.7 (DI_cruiseSet followed the CSC-reduced DAS_setSpeed). No hold or smoothing.
+  Outside the engage floor, a fresh plan set is shown as is (undropped set speed: driver set, SLC, tap latch).
+  Curve Speed Control does not lower plan.vCruise or the IC digit. No hold or smoothing.
   """
   from opendbc.car.tesla_ap1.slc_raise import cluster_display_kph
   cluster = float(v_cruise_cluster_kph)
@@ -1281,7 +1279,7 @@ def cluster_set_kph(v_cruise_cluster_kph: float, plan, plan_fresh: bool,
     cluster = max(cluster, float(v_ego_ms) * MS_TO_KPH)
   if not plan_fresh or plan is None:
     return cluster
-  v = _finite(plan.vCruise if plan_v_ms is None else plan_v_ms, -1.0)
+  v = _finite(plan.vCruise, -1.0)
   if not 0.0 < v <= V_CRUISE_MAX_MS + 1e-3:
     return cluster
   if follow_plan and not engage_floor:

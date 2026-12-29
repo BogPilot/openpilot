@@ -223,26 +223,3 @@ def set_ap1x_op_long(enabled: bool, path: Path | None = None) -> None:
   target.parent.mkdir(parents=True, exist_ok=True)
   target.write_text("1" if enabled else "0")
 
-
-# CSC on IC (nested under Dash Cluster Integration). File-backed like EnableICIntegration:
-# /data/params_bogpilot/CSCOnIC. Absent file => on. Explicit 0/false/off => off: the Tesla IC set digit
-# (0x389 DAS_accSpeedLimit) keeps the set speed without the Curve Speed Control curve drop. Display only.
-CSC_ON_IC_PATH = IC_INTEGRATION_DIR / "CSCOnIC"
-_csc_on_ic_path = CSC_ON_IC_PATH
-
-
-def csc_on_ic(path: Path | None = None) -> bool:
-  """Whether the Tesla IC set digit follows the CSC curve speed. On unless the file says 0/false/off."""
-  target = path if path is not None else _csc_on_ic_path
-  try:
-    text = target.read_text(encoding="utf-8", errors="replace").strip() if target.is_file() else ""
-  except OSError:
-    return True
-  return text not in ("0", "false", "off")
-
-
-def set_csc_on_ic(enabled: bool, path: Path | None = None) -> None:
-  """Write the file-backed CSCOnIC preference."""
-  target = path if path is not None else _csc_on_ic_path
-  target.parent.mkdir(parents=True, exist_ok=True)
-  target.write_text("1" if enabled else "0")
