@@ -213,14 +213,19 @@ def test_lead_and_model_stop_distance():
 
 
 def test_stop_onset_uses_measured_regen_capacity_and_closing_lead_label():
-  # Far stopped lead at 15 m/s (d_prof ~ 142 m): at 250 m (ratio ~ 0.58 < 0.85) warm does not engage
+  # Vision-only stopped lead (radar=False) keeps cautious ONSET_FRAC onset: at 250 m warm does not engage
   c_warm = ra.LeadRegenController()
   c_cold = ra.LeadRegenController()
-  assert c_warm.update(15.0, 30.0, DT, lead=_lead(250.0, 0.0)) is None
-  # At 210 m: cold 18 kW (longer profile_distance) engages earlier than warm 30 kW
-  assert c_warm.update(15.0, 30.0, DT, lead=_lead(210.0, 0.0)) is None
-  a_cold = c_cold.update(15.0, 18.0, DT, lead=_lead(210.0, 0.0))
+  assert c_warm.update(15.0, 30.0, DT, lead=_lead(250.0, 0.0, radar=False)) is None
+  # At 210 m: cold 18 kW (longer profile_distance) engages earlier than warm 30 kW on vision-only stop
+  assert c_warm.update(15.0, 30.0, DT, lead=_lead(210.0, 0.0, radar=False)) is None
+  a_cold = c_cold.update(15.0, 18.0, DT, lead=_lead(210.0, 0.0, radar=False))
   assert a_cold is not None and a_cold < 0.0
+  # Radar-confirmed stopped lead engages immediately with the unified full-space steady decel law
+  c_radar = ra.LeadRegenController()
+  a_rad = c_radar.update(15.0, 30.0, DT, lead=_lead(250.0, 0.0, radar=True))
+  assert a_rad is not None and a_rad < 0.0
+  assert c_radar.source == "stopped_lead"
   # Moving radar lead uses "closing_lead" label (no privacy-tripping substring) and holds at regen limit
   c_move = ra.LeadRegenController()
   for _ in range(40):
@@ -237,3 +242,39 @@ def test_regen_brake_preserves_preap_exact_text_parsing():
   # Preserves exact case matching (no lowercasing) as before step 3
   assert rb.regen_comfort_brake_enabled(CAR.TESLA_PREAP_MODELS, stored="OFF") is True
   assert rb.regen_comfort_brake_enabled(CAR.TESLA_PREAP_MODELS, stored="0") is False
+
+
+def test_radar_stopped_lead_immediate_full_space_pull_away_and_low_speed_taper():
+  # 22 mph (10 m/s) at 150 m: engages immediately and settles near v^2/(2*(150-6)) * MARGIN ~ -0.365 m/s^2
+  c = ra.LeadRegenController()
+  a = None
+  for _ in range(30):
+    a = c.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True))
+  assert a is not None and abs(a - (-10.0**2 / (2.0 * 144.0) * ra.MARGIN)) < 0.02
+  # Stopped car pulls away faster than ego -> immediate 0-linger release to None
+  assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 12.0, radar=True)) is None
+  assert not c.active
+  # Re-engage then stopped car disappears -> immediate 0-linger release to None
+  for _ in range(10):
+    assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True)) is not None
+  assert c.update(10.0, 30.0, DT, lead=None) is None
+  assert not c.active
+  # Low-speed taper to MIN_SPEED (1.0 m/s): eases smoothly toward 0 so there is no release notch
+  c2 = ra.LeadRegenController()
+  for _ in range(40):
+    a_above = c2.update(2.2, 30.0, DT, lead=_lead(12.0, 0.0, radar=True))
+  for _ in range(40):
+    a_near_min = c2.update(1.05, 30.0, DT, lead=_lead(7.0, 0.0, radar=True))
+  assert a_above is not None and a_near_min is not None
+  assert abs(a_near_min) < 0.15 and abs(a_near_min) < abs(a_above) * 0.25
+
+
+def test_cold_radar_stop_continues_evenly_past_regen_edge():
+  # Cold 34 mph (15 m/s) at 140 m: steady decel ~0.88 m/s^2 exceeds cold regen cap (~0.51 m/s^2)
+  # and is applied evenly from the start instead of holding back early and surging late.
+  c = ra.LeadRegenController()
+  a = None
+  for _ in range(40):
+    a = c.update(15.0, 18.0, DT, lead=_lead(140.0, 0.0, radar=True))
+  expected = -(15.0**2 / (2.0 * (140.0 - ra.STOP_DISTANCE)) * ra.MARGIN)
+  assert a is not None and abs(a - expected) < 0.02

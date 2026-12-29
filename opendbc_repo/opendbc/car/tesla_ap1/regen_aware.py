@@ -97,6 +97,7 @@ GENTLE_FRAC = _tt.get("StopShaperGentleFrac", 0.9)         # stay a bit below es
 ONSET_FRAC = _tt.get("StopShaperOnsetFrac", 0.85)          # start when profile_distance reaches this x stop distance
 RELEASE_FRAC = 0.4        # hysteresis for stop profile
 MIN_SPEED = 1.0           # m/s, below this the planner's stopping logic owns it
+MIN_SPEED_TAPER = 2.0     # m/s, ease stop request smoothly to 0 down to MIN_SPEED (no release notch)
 
 # Merged lead regen kinematics, hysteresis & gentle onset ramp.
 STOP_DISTANCE = 6.0       # m, matches long_mpc.STOP_DISTANCE
@@ -351,18 +352,21 @@ class LeadRegenController:
   """Merged AP1/AP2 lead regen candidate: returns a_regen (float <= 0) or None for min() arbitration.
 
   Kinematics:
-    * Stopped/slow lead (v_lead <= LEAD_STOPPED_SPEED) and Experimental Mode model-predicted
-      stop: measured-regen-capacity stop profile (profile_distance / ONSET_FRAC for onset,
-      profile_decel * (d_prof / d) for strength), scaled by profile_decel * (d_prof / d) up to the planner's -3.5 m/s^2 limit and reached
-      through the ONSET_JERK (0.6 m/s^3) ramp so stops stay even through the fade band. A brief STOP_LOST_HOLD_S (0.15 s) bridges 1-3 tick stop-target dropouts
-      without restarting the onset ramp.
-    * Moving lead (radar-confirmed only): constant decel to reach filtered v_lead at
-      d_target = t_follow * max(v_lead, 0) + STOP_DISTANCE, capped at -profile_decel(v_ego, p_kw)
-      so when demand exceeds regen capacity it holds at the regen limit rather than dropping out.
-      Releases immediately (0 s linger) when the moving lead clears or gap recovers.
+    * Radar-confirmed lead (stopped/slow or moving): one shared full-space steady-decel law
+      moving_lead_decel(v_ego, v_target, d_rel, t_follow), using v_target = 0 for stopped/slow leads
+      (v_lead <= LEAD_STOPPED_SPEED) and low-pass filtered v_lead for moving leads.
+      - Stopped/slow radar lead: engages immediately once required decel >= A_ONSET_MIN (no wait),
+        holds steady decel within regen, and continues evenly past the regen edge up to -3.5 m/s^2
+        when more is needed (friction brakes cover the steady excess instead of a late surge).
+        Tapers smoothly to 0 between MIN_SPEED_TAPER and MIN_SPEED (no release notch) and releases
+        immediately (0 s linger) when the lead pulls away or clears.
+      - Moving radar lead: capped at -profile_decel(v_ego, p_kw) so high demand holds at the regen
+        limit. Releases immediately (0 s linger) when the lead clears or gap recovers.
+    * Vision-only stopped lead or Experimental Mode model-predicted stop: cautious ONSET_FRAC
+      stop profile (profile_distance / d) with a brief STOP_LOST_HOLD_S (0.15 s) dropout bridge.
     * Gentle onset ramp at ONSET_JERK (StopShaperOnsetJerk, default 0.6 m/s^3) prevents abrupt
-      engagement or single-tick hard-brake steps. Release to None is immediate once inactive
-      (Ap1AccelSmoother shapes the car-side rise at 2.5 m/s^3; no multi-second planner linger).
+      engagement or single-tick hard-brake steps. Output competes in lowest-wins min() so stock
+      braking is never reduced.
   """
   def __init__(self, car: RegenCar = MODEL_S):
     self.car = car
@@ -371,6 +375,7 @@ class LeadRegenController:
   def reset(self):
     self.active = False
     self.stop_active = False
+    self.cautious_active = False
     self.move_active = False
     self.v_lead_f: float | None = None
     self.track_id: int | None = None
@@ -393,6 +398,11 @@ class LeadRegenController:
       self.v_lead_f += alpha * (v_raw - self.v_lead_f)
     return self.v_lead_f
 
+  def _hysteresis(self, req: float, active: bool) -> bool:
+    if req <= 0.0:
+      return False
+    return req >= A_RELEASE_MIN if active else req >= A_ONSET_MIN
+
   def update(self, v_ego: float, p_kw: float, dt: float, *, lead=None, t_follow: float = 1.45,
              model_stop_dist: float | None = None) -> float | None:
     if not math.isfinite(v_ego) or v_ego <= MIN_SPEED or not math.isfinite(p_kw):
@@ -402,40 +412,49 @@ class LeadRegenController:
     dt_eff = max(float(dt), 0.0)
     a_limit = profile_decel(v_ego, p_kw, self.car)
     self.a_limit = a_limit
+    taper = min(1.0, max(0.0, (v_ego - MIN_SPEED) / (MIN_SPEED_TAPER - MIN_SPEED)))
 
     lead_ok = lead is not None and bool(getattr(lead, "present", getattr(lead, "status", False)))
     lead_radar = lead_ok and bool(getattr(lead, "radar", False))
+    lead_v = float(lead.vLead) if lead_ok else 0.0
+    lead_stopped = lead_ok and lead_v <= LEAD_STOPPED_SPEED
 
-    # 1) Moving lead (radar-confirmed, above stopped threshold): hold at -a_limit when demand exceeds regen capacity
-    move_cmd: float | None = None
-    req_move = 0.0
-    if lead_radar and float(lead.vLead) > LEAD_STOPPED_SPEED:
+    # 1) Unified radar-confirmed lead (stopped/slow or moving): steady full-space decel law
+    radar_cmd: float | None = None
+    radar_src = ""
+    req_radar = 0.0
+    if lead_radar and lead_stopped:
+      self.v_lead_f = None
+      self.track_id = None
+      self.move_active = False
+      req_radar = moving_lead_decel(v_ego, 0.0, float(lead.dRel), float(t_follow))
+      self.stop_active = self._hysteresis(req_radar, self.stop_active)
+      if self.stop_active:
+        radar_cmd = -min(req_radar * MARGIN, 3.5) * taper
+        radar_src = "stopped_lead"
+    elif lead_radar:
+      self.stop_active = False
       v_lead_f = self._lead_speed(lead, dt_eff)
       closing_min = CLOSING_OFF if self.move_active else CLOSING_ON
       if v_ego - v_lead_f >= closing_min and math.isfinite(t_follow):
-        req_move = moving_lead_decel(v_ego, v_lead_f, float(lead.dRel), float(t_follow))
-        if req_move <= 0.0:
-          self.move_active = False
-        elif not self.move_active:
-          if req_move >= A_ONSET_MIN:
-            self.move_active = True
-        elif req_move < A_RELEASE_MIN:
-          self.move_active = False
+        req_radar = moving_lead_decel(v_ego, v_lead_f, float(lead.dRel), float(t_follow))
+        self.move_active = self._hysteresis(req_radar, self.move_active)
         if self.move_active:
-          move_cmd = -min(req_move * MARGIN, a_limit)
+          radar_cmd = -min(req_radar * MARGIN, a_limit)
+          radar_src = "closing_lead"
       else:
         self.move_active = False
     else:
       self.v_lead_f = None
       self.track_id = None
       self.move_active = False
+      self.stop_active = False
 
-    # 2) Stopped/slow lead or Experimental Mode model-predicted stop: measured regen capacity profile,
-    #    bounded to -a_limit (stock lead MPC supplies harder braking when more is needed).
+    # 2) Vision-only stopped lead or Experimental Mode model-predicted stop: cautious ONSET_FRAC profile
     stop_dist: float | None = None
     stop_src = ""
-    if lead_ok:
-      d_lead_stop = lead_stop_distance(True, float(lead.dRel), float(lead.vLead), STOP_DISTANCE)
+    if lead_ok and not lead_radar:
+      d_lead_stop = lead_stop_distance(True, float(lead.dRel), lead_v, STOP_DISTANCE)
       if d_lead_stop is not None:
         stop_dist = d_lead_stop
         stop_src = "stopped_lead"
@@ -445,47 +464,50 @@ class LeadRegenController:
         stop_dist = d_mod
         stop_src = "model_stop"
 
-    stop_cmd: float | None = None
-    req_stop = 0.0
+    cautious_cmd: float | None = None
+    req_cautious = 0.0
     if stop_dist is not None:
       self.stop_lost_t = 0.0
       d = max(stop_dist, STOP_EPS)
       d_prof = profile_distance(v_ego, p_kw, car=self.car)
       ratio = d_prof / d
-      req_stop = a_limit * ratio
-      if not self.stop_active and ratio >= ONSET_FRAC:
-        self.stop_active = True
-      elif self.stop_active and ratio < RELEASE_FRAC:
-        self.stop_active = False
-      if self.stop_active:
-        stop_cmd = -min(req_stop, 3.5)
+      req_cautious = a_limit * ratio
+      if not self.cautious_active and ratio >= ONSET_FRAC:
+        self.cautious_active = True
+      elif self.cautious_active and ratio < RELEASE_FRAC:
+        self.cautious_active = False
+      if self.cautious_active:
+        cautious_cmd = -min(req_cautious, 3.5) * taper
         self.stop_src = stop_src
       else:
         self.stop_src = ""
-    elif self.stop_active and self.a_out < 0.0:
+    elif self.cautious_active and self.a_out < 0.0 and not (lead_ok and not lead_stopped):
       self.stop_lost_t += dt_eff
       if self.stop_lost_t <= STOP_LOST_HOLD_S + 1e-9:
-        stop_cmd = self.a_out
+        cautious_cmd = self.a_out
         stop_src = self.stop_src
       else:
-        self.stop_active = False
+        self.cautious_active = False
         self.stop_src = ""
     else:
-      self.stop_active = False
+      self.cautious_active = False
+      self.stop_lost_t = 0.0
       self.stop_src = ""
+
+    self.stop_active = self.stop_active or self.cautious_active
 
     # Combine: strongest (most negative) active request wins
     raw_cmd: float | None = None
     src = ""
-    a_req = max(req_move, req_stop)
-    if move_cmd is not None and (stop_cmd is None or move_cmd <= stop_cmd):
-      raw_cmd = move_cmd
-      src = "closing_lead"
-      a_req = req_move
-    elif stop_cmd is not None:
-      raw_cmd = stop_cmd
+    a_req = max(req_radar, req_cautious)
+    if radar_cmd is not None and (cautious_cmd is None or radar_cmd <= cautious_cmd):
+      raw_cmd = radar_cmd
+      src = radar_src
+      a_req = req_radar
+    elif cautious_cmd is not None:
+      raw_cmd = cautious_cmd
       src = stop_src
-      a_req = req_stop
+      a_req = req_cautious
 
     self.a_req = a_req
     if raw_cmd is None or not math.isfinite(raw_cmd) or raw_cmd >= 0.0:
@@ -496,7 +518,6 @@ class LeadRegenController:
       return None
 
     # Gentle onset ramp (StopShaperOnsetJerk); prompt easing while active; immediate None when inactive.
-    # Moving-lead path stays bounded to -a_limit; stop path uses original stop-shaper strength (bounded only by planner -3.5).
     if raw_cmd < self.a_out:
       self.a_out = max(raw_cmd, self.a_out - ONSET_JERK * dt_eff)
     else:
