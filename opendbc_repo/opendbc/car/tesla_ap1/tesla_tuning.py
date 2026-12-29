@@ -87,6 +87,8 @@ ROWS: tuple[Row, ...] = (
   _row("ComfortRegenReleaseJerk", GROUP_ACCEL, "Comfort Regen Release", 1.0, 0.3, 2.0, 0.1, 1, "m/s^3", (P,),
        "Pre-AP: how fast Comfort Regen braking ramps out."),
   # ---- 2. Stopping and starting
+  _row("StopShaperOnsetJerk", GROUP_STOP, "Lead Regen Onset", 0.6, 0.2, 2.0, 0.1, 1, "m/s^3", AP1,
+       "How fast lead regen braking ramps in."),
   _row("StopShaperOnsetFrac", GROUP_STOP, "Lead Regen Stop Start", 0.85, 0.5, 1.0, 0.05, 2, "", AP1,
        "How early lead regen starts braking for a stop. Lower starts earlier."),
   _row("StopShaperGentleFrac", GROUP_STOP, "Lead Regen Share", 0.9, 0.5, 1.0, 0.05, 2, "", AP1,

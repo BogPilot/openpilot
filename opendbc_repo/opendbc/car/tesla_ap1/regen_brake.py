@@ -98,7 +98,7 @@ def set_regen_comfort_brake(enabled: bool, path: Path | None = None) -> None:
 def _read_file(path: Path) -> str:
   try:
     if path.is_file():
-      return _as_text(path.read_text(encoding="utf-8", errors="ignore"))
+      return path.read_text(encoding="utf-8", errors="replace").strip()
   except OSError:
     pass
   return ""
@@ -108,7 +108,9 @@ def _read_regen_comfort_file() -> str:
   return _read_file(_regen_comfort_path)
 
 
-def _as_text(raw: str | bytes) -> str:
-  if isinstance(raw, bytes):
-    raw = raw.decode("utf-8", errors="ignore")
-  return raw.strip().lower()
+def _as_text(stored: str | bytes | None) -> str:
+  if stored is None:
+    return ""
+  if isinstance(stored, bytes):
+    stored = stored.decode()
+  return stored.strip()

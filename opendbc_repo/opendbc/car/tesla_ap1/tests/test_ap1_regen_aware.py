@@ -81,27 +81,75 @@ def test_controller_is_always_non_positive_and_never_reduces_braking():
 
 def test_hard_plan_passes_immediately_while_regen_holds_at_limit():
   c = ra.LeadRegenController()
-  # Close moving radar lead: demand >> regen limit; controller holds at -a_limit (does not drop out)
-  a_regen = c.update(15.0, 30.0, DT, lead=_lead(22.0, 5.0, radar=True), t_follow=1.45)
+  # Close moving radar lead: demand >> regen limit; ramps gently at ONSET_JERK then holds at -a_limit
+  a_first = c.update(15.0, 30.0, DT, lead=_lead(22.0, 5.0, radar=True), t_follow=1.45)
+  assert a_first is not None
+  assert abs(a_first - (-ra.ONSET_JERK * DT)) < 1e-6
+  for _ in range(40):
+    a_regen = c.update(15.0, 30.0, DT, lead=_lead(22.0, 5.0, radar=True), t_follow=1.45)
   assert a_regen is not None
   assert abs(a_regen - (-ra.profile_decel(15.0, 30.0))) < 1e-6
   # Stock MPC hard brake (-3.0) wins through min()
   assert min(-3.0, a_regen) == -3.0
 
 
+def test_regen_cannot_step_into_hard_braking_in_one_tick():
+  """a_regen can never step into hard braking in one tick (bounded by ONSET_JERK * dt).
+  Moving-lead path stays bounded to -a_limit; stop path ramps smoothly up to planner -3.5."""
+  for name, is_move, kw in (
+    ("blip_stopped_lead", False, dict(lead=_lead(-1.5, 0.0))),
+    ("close_stopped_lead", False, dict(lead=_lead(6.0, 0.0))),
+    ("close_model_stop", False, dict(model_stop_dist=0.5)),
+    ("close_moving_lead", True, dict(lead=_lead(10.0, 4.0, radar=True), t_follow=1.45)),
+  ):
+    c = ra.LeadRegenController()
+    a1 = c.update(15.0, 30.0, DT, **kw)
+    assert a1 is not None, name
+    assert a1 >= -ra.ONSET_JERK * DT - 1e-6, (name, a1)
+    prev = a1
+    for _ in range(60):
+      a_cur = c.update(15.0, 30.0, DT, **kw)
+      assert a_cur is not None
+      assert prev - a_cur <= ra.ONSET_JERK * DT + 1e-6, (name, prev, a_cur)
+      assert a_cur >= -3.5 - 1e-6, (name, a_cur)
+      if is_move:
+        assert a_cur >= -ra.profile_decel(15.0, 30.0) - 1e-6, (name, a_cur)
+      prev = a_cur
+
+
 def test_zero_lingering_brake_when_lead_clears_or_gap_recovers():
   c = ra.LeadRegenController()
-  # Holding at regen limit behind a close stopped lead
-  a1 = c.update(15.0, 30.0, DT, lead=_lead(20.0, 0.0), t_follow=1.45)
-  assert a1 is not None and a1 < -0.5
-  # Lead clears on next tick -> immediate None (zero lingering brake)
-  assert c.update(15.0, 30.0, DT, lead=None, t_follow=1.45) is None
+  # Moving radar lead -> ramps in, then clears or speeds up past ego -> immediate None (0 s linger)
+  for _ in range(25):
+    a2 = c.update(20.0, 30.0, DT, lead=_lead(60.0, 14.0, radar=True, tid=2), t_follow=1.45)
+  assert a2 is not None and a2 < -0.5
+  assert c.update(20.0, 30.0, DT, lead=None, t_follow=1.45) is None
   assert not c.active
-  # Re-engage on moving radar lead, then lead speeds up past ego -> immediate None
-  a2 = c.update(20.0, 30.0, DT, lead=_lead(60.0, 14.0, radar=True, tid=2), t_follow=1.45)
-  assert a2 is not None and a2 < 0.0
-  # New track faster than ego
-  assert c.update(20.0, 30.0, DT, lead=_lead(60.0, 22.0, radar=True, tid=3), t_follow=1.45) is None
+  # Re-engage then lead speeds up past ego -> immediate None
+  for _ in range(10):
+    a3 = c.update(20.0, 30.0, DT, lead=_lead(60.0, 14.0, radar=True, tid=3), t_follow=1.45)
+  assert a3 is not None and a3 < 0.0
+  assert c.update(20.0, 30.0, DT, lead=_lead(60.0, 22.0, radar=True, tid=4), t_follow=1.45) is None
+
+
+def test_brief_stop_dropout_holds_without_chatter_then_releases_cleanly():
+  c = ra.LeadRegenController()
+  for _ in range(30):
+    a_steady = c.update(15.0, 30.0, DT, model_stop_dist=40.0)
+  assert a_steady is not None and a_steady < -0.5
+  # 2-tick dropout (0.10 s <= STOP_LOST_HOLD_S 0.15 s): holds smoothly without restarting onset ramp
+  a_drop1 = c.update(15.0, 30.0, DT, model_stop_dist=None)
+  a_drop2 = c.update(15.0, 30.0, DT, model_stop_dist=None)
+  assert abs(a_drop1 - a_steady) < 1e-9
+  assert abs(a_drop2 - a_steady) < 1e-9
+  # Target returns on tick 3: resumes at full level without re-ramping from 0
+  a_back = c.update(15.0, 30.0, DT, model_stop_dist=38.0)
+  assert a_steady - ra.ONSET_JERK * DT - 1e-9 <= a_back <= a_steady + 1e-9
+  # Permanent disappearance: holds <= STOP_LOST_HOLD_S (3 ticks) then releases cleanly to None (no multi-second linger)
+  for _ in range(3):
+    assert c.update(15.0, 30.0, DT, model_stop_dist=None) is not None
+  assert c.update(15.0, 30.0, DT, model_stop_dist=None) is None
+  assert not c.active
 
 
 def test_moving_lead_requires_radar_confirmation():
@@ -116,13 +164,20 @@ def test_moving_lead_requires_radar_confirmation():
 def test_cold_regen_reduces_pull_and_low_speed_fade_eases_off():
   c_warm = ra.LeadRegenController()
   c_cold = ra.LeadRegenController()
-  a_warm = c_warm.update(15.0, 30.0, DT, lead=_lead(35.0, 0.0))
-  a_cold = c_cold.update(15.0, 18.0, DT, lead=_lead(35.0, 0.0))
+  # Moving radar lead: cold 18 kW caps at lower -a_limit than warm 30 kW
+  for _ in range(40):
+    a_warm = c_warm.update(15.0, 30.0, DT, lead=_lead(35.0, 5.0, radar=True), t_follow=1.45)
+    a_cold = c_cold.update(15.0, 18.0, DT, lead=_lead(35.0, 5.0, radar=True), t_follow=1.45)
   assert a_warm is not None and a_cold is not None
   assert abs(a_cold) < abs(a_warm) - 0.1  # cold weather pulls less
-  # Low-speed fade: inside fade band (< 4.7 m/s) limit eases toward A_TAIL (0.5)
-  a_mid = c_warm.update(6.0, 30.0, DT, lead=_lead(12.0, 0.0))
-  a_low = c_warm.update(1.5, 30.0, DT, lead=_lead(7.0, 0.0))
+  # Low-speed fade: on stop profile at ratio=1.0, inside fade band (< 4.7 m/s) decel eases toward A_TAIL (0.5)
+  d_mid = ra.profile_distance(6.0, 30.0) + ra.STOP_DISTANCE
+  d_low = ra.profile_distance(1.5, 30.0) + ra.STOP_DISTANCE
+  c_fade = ra.LeadRegenController()
+  for _ in range(40):
+    a_mid = c_fade.update(6.0, 30.0, DT, lead=_lead(d_mid, 0.0))
+  for _ in range(40):
+    a_low = c_fade.update(1.5, 30.0, DT, lead=_lead(d_low, 0.0))
   assert a_mid is not None and a_low is not None
   assert abs(a_low) < abs(a_mid) - 0.2
   # Below MIN_SPEED returns None
@@ -168,8 +223,17 @@ def test_stop_onset_uses_measured_regen_capacity_and_closing_lead_label():
   assert a_cold is not None and a_cold < 0.0
   # Moving radar lead uses "closing_lead" label (no privacy-tripping substring) and holds at regen limit
   c_move = ra.LeadRegenController()
-  a_hold = c_move.update(25.0, 30.0, DT, lead=_lead(40.0, 10.0, radar=True), t_follow=1.45)
+  for _ in range(40):
+    a_hold = c_move.update(25.0, 30.0, DT, lead=_lead(40.0, 10.0, radar=True), t_follow=1.45)
   assert a_hold is not None
   assert c_move.source == "closing_lead"
   assert "vin" not in c_move.source
   assert abs(a_hold - (-ra.profile_decel(25.0, 30.0, ra.MODEL_S))) < 1e-6
+
+
+def test_regen_brake_preserves_preap_exact_text_parsing():
+  assert rb._as_text(None) == ""
+  assert rb._as_text(b" 0 \n") == "0"
+  # Preserves exact case matching (no lowercasing) as before step 3
+  assert rb.regen_comfort_brake_enabled(CAR.TESLA_PREAP_MODELS, stored="OFF") is True
+  assert rb.regen_comfort_brake_enabled(CAR.TESLA_PREAP_MODELS, stored="0") is False

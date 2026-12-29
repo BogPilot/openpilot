@@ -52,6 +52,9 @@ def values():
   out["ComfortRegenOnsetJerk"] = round(-first / c.dt, 6)
   out["ComfortRegenMaxDecel"] = cr.A_GENTLE_ON
   out["ComfortRegenReleaseJerk"] = cr.JERK_OFF
+  sh = ra.LeadRegenController(car=ra.MODEL_S)
+  early = sh.update(15.0, 30.0, 0.05, model_stop_dist=20.0)
+  out["StopShaperOnsetJerk"] = round(-early / 0.05, 6)
   out["StopShaperOnsetFrac"] = ra.ONSET_FRAC
   out["StopShaperGentleFrac"] = ra.GENTLE_FRAC
   import inspect
