@@ -221,8 +221,10 @@ def test_stop_onset_uses_measured_regen_capacity_and_closing_lead_label():
   assert c_warm.update(15.0, 30.0, DT, lead=_lead(210.0, 0.0, radar=False)) is None
   a_cold = c_cold.update(15.0, 18.0, DT, lead=_lead(210.0, 0.0, radar=False))
   assert a_cold is not None and a_cold < 0.0
-  # Radar-confirmed stopped lead engages immediately with the unified full-space steady decel law
+  # Distant radar-confirmed stopped lead waits RADAR_STOP_CONFIRM_S (0.20 s) then engages with full-space steady decel
   c_radar = ra.LeadRegenController()
+  for _ in range(3):
+    assert c_radar.update(15.0, 30.0, DT, lead=_lead(250.0, 0.0, radar=True)) is None
   a_rad = c_radar.update(15.0, 30.0, DT, lead=_lead(250.0, 0.0, radar=True))
   assert a_rad is not None and a_rad < 0.0
   assert c_radar.source == "stopped_lead"
@@ -254,9 +256,13 @@ def test_radar_stopped_lead_immediate_full_space_pull_away_and_low_speed_taper()
   # Stopped car pulls away faster than ego -> immediate 0-linger release to None
   assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 12.0, radar=True)) is None
   assert not c.active
-  # Re-engage then stopped car disappears -> immediate 0-linger release to None
+  # Re-engage after 0.20 s confirmation, then stopped car disappears -> holds <= STOP_LOST_HOLD_S (0.15 s) then releases
+  for _ in range(3):
+    assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True)) is None
   for _ in range(10):
     assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True)) is not None
+  for _ in range(3):
+    assert c.update(10.0, 30.0, DT, lead=None) is not None
   assert c.update(10.0, 30.0, DT, lead=None) is None
   assert not c.active
   # Low-speed taper to MIN_SPEED (1.0 m/s): eases smoothly toward 0 so there is no release notch
@@ -278,3 +284,94 @@ def test_cold_radar_stop_continues_evenly_past_regen_edge():
     a = c.update(15.0, 18.0, DT, lead=_lead(140.0, 0.0, radar=True))
   expected = -(15.0**2 / (2.0 * (140.0 - ra.STOP_DISTANCE)) * ra.MARGIN)
   assert a is not None and abs(a - expected) < 0.02
+
+
+def test_radar_stopped_lead_dropout_hold_and_vision_bridge():
+  # Engage on radar-confirmed stopped lead (27 mph / 12 m/s, 77 m)
+  c = ra.LeadRegenController()
+  a_prev = None
+  for _ in range(25):
+    a_prev = c.update(12.0, 30.0, DT, lead=_lead(77.0, 0.0, radar=True))
+  assert a_prev is not None and a_prev < -0.5
+
+  # 1) Brief 0.15 s status dropout (3 ticks at 20 Hz): holds steady without dropping to 0
+  for _ in range(3):
+    a_hold = c.update(12.0, 30.0, DT, lead=None)
+    assert a_hold is not None and abs(a_hold - a_prev) < 1e-6
+  # Lead returns -> continues smoothly without restarting onset ramp
+  a_back = c.update(12.0, 30.0, DT, lead=_lead(75.0, 0.0, radar=True))
+  assert a_back is not None and a_back <= a_prev + 0.05
+
+  # Permanent disappearance: releases cleanly right after STOP_LOST_HOLD_S (tick 4)
+  for _ in range(3):
+    assert c.update(12.0, 30.0, DT, lead=None) is not None
+  assert c.update(12.0, 30.0, DT, lead=None) is None
+  assert not c.active
+
+  # 2) Radar flag flicker (radar=False, vision still tracks closing lead with noisy vLead)
+  c2 = ra.LeadRegenController()
+  a_rad = None
+  for _ in range(25):
+    a_rad = c2.update(13.5, 30.0, DT, lead=_lead(77.5, 0.3, radar=True))
+  assert a_rad is not None and a_rad < -0.4
+  # 0.65 s (13 ticks <= RADAR_BRIDGE_HOLD_S 0.75 s) vision-only flicker with noisy vLead=10.5 < v_ego
+  for _ in range(13):
+    a_br = c2.update(13.5, 30.0, DT, lead=_lead(65.0, 10.5, radar=False))
+    assert a_br is not None and abs(a_br - a_rad) < 1e-6
+  # Radar returns -> continues smoothly
+  a_res = c2.update(13.5, 30.0, DT, lead=_lead(68.0, 0.4, radar=True))
+  assert a_res is not None and a_res <= a_rad + 0.05
+
+  # Vision bridge is bounded (expires past RADAR_BRIDGE_HOLD_S = 0.75 s = 15 ticks)
+  for _ in range(15):
+    assert c2.update(13.5, 30.0, DT, lead=_lead(68.0, 10.5, radar=False)) is not None
+  assert c2.update(13.5, 30.0, DT, lead=_lead(68.0, 10.5, radar=False)) is None
+
+  # Vision bridge releases immediately if vision sees lead receding (vLead >= v_ego) or far away
+  c3 = ra.LeadRegenController()
+  for _ in range(25):
+    c3.update(10.0, 30.0, DT, lead=_lead(30.0, 0.0, radar=True))
+  assert c3.active
+  assert c3.update(10.0, 30.0, DT, lead=_lead(32.0, 11.0, radar=False)) is None
+  assert not c3.active
+
+
+def test_stopped_to_moving_hysteresis_and_smooth_handoff():
+  # Cold/close stopped lead where steady decel (-1.36 m/s^2) exceeds -a_limit (~ -0.51 m/s^2)
+  c = ra.LeadRegenController()
+  a_stop = None
+  for _ in range(50):
+    a_stop = c.update(8.0, 18.0, DT, lead=_lead(26.0, 0.0, radar=True))
+  assert a_stop is not None and a_stop < -1.2
+  assert c.source == "stopped_lead"
+
+  # vLead hovering at 1.77 m/s (between LEAD_STOPPED_SPEED 1.5 and LEAD_MOVING_SPEED 2.0): stays stopped_lead
+  a_hyst = c.update(8.0, 18.0, DT, lead=_lead(25.7, 1.77, radar=True))
+  assert a_hyst is not None and c.source == "stopped_lead"
+  assert abs(a_hyst - a_stop) < 0.25
+
+  # vLead crosses >= LEAD_MOVING_SPEED (2.0 m/s): switches to closing_lead and eases at RELEASE_JERK (no 1-tick snap)
+  a_prev = a_hyst
+  a_next = c.update(8.0, 18.0, DT, lead=_lead(25.5, 2.1, radar=True))
+  assert a_next is not None and c.source == "closing_lead"
+  assert 0.0 < (a_next - a_prev) <= ra.RELEASE_JERK * DT + 1e-6
+
+
+def test_distant_stopped_lead_confirm_debounce_and_urgent_immediate():
+  # Distant stopped lead (10 m/s at 150 m, ratio < ONSET_FRAC): ignores brief 0.15 s (3-tick) glitch
+  c_far = ra.LeadRegenController()
+  for _ in range(3):
+    assert c_far.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True)) is None
+  # Glitch clears -> stays silent
+  assert c_far.update(10.0, 30.0, DT, lead=None) is None
+  assert not c_far.active
+  # Real distant stopped lead persisting >= 0.20 s (4 ticks) engages on tick 4
+  for _ in range(3):
+    assert c_far.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True)) is None
+  a_far = c_far.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True))
+  assert a_far is not None and a_far < 0.0
+
+  # Close/urgent stopped lead (15 m/s at 50 m, ratio >= ONSET_FRAC): engages immediately on tick 1 (0 s delay)
+  c_close = ra.LeadRegenController()
+  a_close = c_close.update(15.0, 30.0, DT, lead=_lead(50.0, 0.0, radar=True))
+  assert a_close is not None and a_close < 0.0

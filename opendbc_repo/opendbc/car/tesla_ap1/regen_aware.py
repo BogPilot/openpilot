@@ -112,12 +112,15 @@ LEAD_V_TAU = 1.0          # s, moving lead speed low-pass time constant
 ONSET_JERK = _tt.get("StopShaperOnsetJerk", 0.6)          # m/s^3, ramp lead regen braking in smoothly
 RELEASE_JERK = 2.0        # m/s^3, prompt easing while active; releasing to None is immediate
 STOP_LOST_HOLD_S = 0.15   # s, brief hold (3 ticks at 20 Hz) to bridge stop-target dropouts without chatter
+RADAR_BRIDGE_HOLD_S = 0.75  # s, bounded bridge when radar flickers off while vision still tracks stopped lead
+RADAR_STOP_CONFIRM_S = 0.20 # s, confirmation before starting early slowdown on a distant radar stopped lead
 
 LIMIT_MIN_SPEED = 4.7     # only judge limiting above the fade band
 LIMIT_MARGIN = 0.2        # m/s^2
 LIMIT_TIME_S = 0.5
 
-LEAD_STOPPED_SPEED = 1.5  # m/s, lead counts as a stop target below this
+LEAD_STOPPED_SPEED = 1.5  # m/s, enter stopped-lead state at or below this speed
+LEAD_MOVING_SPEED = 2.0   # m/s, exit stopped-lead state at or above this speed (hysteresis)
 MODEL_STOP_SPEED = 0.5
 
 
@@ -375,13 +378,19 @@ class LeadRegenController:
   def reset(self):
     self.active = False
     self.stop_active = False
+    self.radar_stop_active = False
     self.cautious_active = False
     self.move_active = False
+    self.lead_stopped_state = False
     self.v_lead_f: float | None = None
     self.track_id: int | None = None
     self.a_req = 0.0
     self.a_limit = 0.0
     self.a_out = 0.0
+    self.radar_confirm_t = 0.0
+    self.radar_stop_lost_t = 0.0
+    self.radar_bridge_t = 0.0
+    self.radar_stop_d_rel = 0.0
     self.stop_lost_t = 0.0
     self.stop_src = ""
     self.last_output: float | None = None
@@ -417,7 +426,12 @@ class LeadRegenController:
     lead_ok = lead is not None and bool(getattr(lead, "present", getattr(lead, "status", False)))
     lead_radar = lead_ok and bool(getattr(lead, "radar", False))
     lead_v = float(lead.vLead) if lead_ok else 0.0
-    lead_stopped = lead_ok and lead_v <= LEAD_STOPPED_SPEED
+    if lead_ok:
+      was_stopped = self.lead_stopped_state or self.radar_stop_active or self.cautious_active
+      self.lead_stopped_state = lead_v < LEAD_MOVING_SPEED if was_stopped else lead_v <= LEAD_STOPPED_SPEED
+    else:
+      self.lead_stopped_state = False
+    lead_stopped = self.lead_stopped_state
 
     # 1) Unified radar-confirmed lead (stopped/slow or moving): steady full-space decel law
     radar_cmd: float | None = None
@@ -426,14 +440,37 @@ class LeadRegenController:
     if lead_radar and lead_stopped:
       self.v_lead_f = None
       self.track_id = None
+      was_moving = self.move_active
       self.move_active = False
-      req_radar = moving_lead_decel(v_ego, 0.0, float(lead.dRel), float(t_follow))
-      self.stop_active = self._hysteresis(req_radar, self.stop_active)
-      if self.stop_active:
+      self.radar_stop_lost_t = 0.0
+      self.radar_bridge_t = 0.0
+      d_rel = float(lead.dRel)
+      req_radar = moving_lead_decel(v_ego, 0.0, d_rel, float(t_follow))
+      if self._hysteresis(req_radar, self.radar_stop_active):
+        if self.radar_stop_active or was_moving or self.cautious_active:
+          self.radar_stop_active = True
+          self.radar_confirm_t = RADAR_STOP_CONFIRM_S
+        else:
+          d_stop = max(d_rel - STOP_DISTANCE, STOP_EPS)
+          if (profile_distance(v_ego, p_kw, car=self.car) / d_stop) >= ONSET_FRAC:
+            self.radar_stop_active = True
+            self.radar_confirm_t = RADAR_STOP_CONFIRM_S
+          else:
+            self.radar_confirm_t += dt_eff
+            if self.radar_confirm_t >= RADAR_STOP_CONFIRM_S - 1e-9:
+              self.radar_stop_active = True
+      else:
+        self.radar_stop_active = False
+        self.radar_confirm_t = 0.0
+      if self.radar_stop_active:
+        self.radar_stop_d_rel = d_rel
         radar_cmd = -min(req_radar * MARGIN, 3.5) * taper
         radar_src = "stopped_lead"
     elif lead_radar:
-      self.stop_active = False
+      self.radar_stop_active = False
+      self.radar_confirm_t = 0.0
+      self.radar_stop_lost_t = 0.0
+      self.radar_bridge_t = 0.0
       v_lead_f = self._lead_speed(lead, dt_eff)
       closing_min = CLOSING_OFF if self.move_active else CLOSING_ON
       if v_ego - v_lead_f >= closing_min and math.isfinite(t_follow):
@@ -448,7 +485,34 @@ class LeadRegenController:
       self.v_lead_f = None
       self.track_id = None
       self.move_active = False
-      self.stop_active = False
+      self.radar_confirm_t = 0.0
+      if self.radar_stop_active and self.a_out < 0.0:
+        if lead_ok and lead_v < v_ego and float(lead.dRel) <= self.radar_stop_d_rel + 25.0:
+          self.radar_stop_lost_t = 0.0
+          self.radar_bridge_t += dt_eff
+          if self.radar_bridge_t <= RADAR_BRIDGE_HOLD_S + 1e-9:
+            radar_cmd = self.a_out
+            radar_src = "stopped_lead"
+          else:
+            self.radar_stop_active = False
+            self.radar_bridge_t = 0.0
+        elif not lead_ok:
+          self.radar_stop_lost_t += dt_eff
+          if self.radar_stop_lost_t <= STOP_LOST_HOLD_S + 1e-9:
+            radar_cmd = self.a_out
+            radar_src = "stopped_lead"
+          else:
+            self.radar_stop_active = False
+            self.radar_stop_lost_t = 0.0
+            self.radar_bridge_t = 0.0
+        else:
+          self.radar_stop_active = False
+          self.radar_stop_lost_t = 0.0
+          self.radar_bridge_t = 0.0
+      else:
+        self.radar_stop_active = False
+        self.radar_stop_lost_t = 0.0
+        self.radar_bridge_t = 0.0
 
     # 2) Vision-only stopped lead or Experimental Mode model-predicted stop: cautious ONSET_FRAC profile
     stop_dist: float | None = None
@@ -494,7 +558,7 @@ class LeadRegenController:
       self.stop_lost_t = 0.0
       self.stop_src = ""
 
-    self.stop_active = self.stop_active or self.cautious_active
+    self.stop_active = self.radar_stop_active or self.cautious_active
 
     # Combine: strongest (most negative) active request wins
     raw_cmd: float | None = None
@@ -522,8 +586,6 @@ class LeadRegenController:
       self.a_out = max(raw_cmd, self.a_out - ONSET_JERK * dt_eff)
     else:
       self.a_out = min(raw_cmd, self.a_out + RELEASE_JERK * dt_eff)
-    if src == "closing_lead":
-      self.a_out = max(self.a_out, -a_limit)
 
     if self.a_out >= 0.0:
       self.a_out = 0.0
