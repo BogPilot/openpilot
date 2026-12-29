@@ -180,10 +180,11 @@ _add("AP1StoppedLeadGate", "Tesla: Brake for Stopped Cars the Radar Sees",
           "the car starts.",
      default="On")
 _add("RegenComfortBrake", "Tesla: Earlier, Gentler Regen Stops",
-     "With this on, openpilot starts slowing gently for a slower car ahead that the radar sees, so it settles at the normal "
-     "following distance using all the room available, at no more than about 2 mph per second. If more than that is needed, "
-     "the normal openpilot braking takes over. It only ever adds braking, never removes it.",
-     when="If approaches to a slower lead feel late or need friction brakes.",
+     "With this on, AP1 and AP2 / AP2.5 Model S and Model X start slowing earlier for slower radar-confirmed moving leads and "
+     "stopped leads using the car's estimated regen capacity (accounting for speed, mass, cold weather and low-speed fade), "
+     "holding at the regen limit while normal openpilot braking adds more whenever needed. Pre-AP keeps fixed gentle regen for "
+     "radar-confirmed closing leads. It only ever adds braking, never removes it.",
+     when="If approaches to a slower or stopped lead feel late or use friction brakes unnecessarily.",
      note="The following distance, emergency braking and cut-in response are the same as stock. AP1 and AP2 / AP2.5 Model S and "
           "Model X, and Pre-AP. Needs openpilot longitudinal control (Disable openpilot Longitudinal Control off). Takes effect the next time the planner starts, normally the next drive.",
      default="On")

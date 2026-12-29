@@ -103,7 +103,7 @@ _TUNING_NOTES = {
   "AP1BrakeOnsetJerk": "Braking above 8.0 m/s^3 is never held back: the jerk limit sent to the car is always 8.0 for deep braking.",
   "AP1StandbyAccelMin": "Model S and Model X (with openpilot longitudinal on). The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
-  "StopShaperOnsetFrac": "Model S and Model X with openpilot longitudinal. The shaper can only add braking to the normal plan.",
+  "StopShaperGentleFrac": "AP1 and AP2 Model S/X with openpilot longitudinal. Lead regen can only add braking to the normal plan.",
   "CurveTargetSpeedIncrease": ("Needs Curve Speed Control and Map Curve Speed. The camera and map curvatures are combined "
                                "continuously, then this setting raises the curve speed once (0 % matches the conservative curve speed). "
                                "The result is never more than 15 % above the conservative curve speed and stays within about 0.255 g of "

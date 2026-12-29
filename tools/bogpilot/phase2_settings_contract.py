@@ -33,8 +33,7 @@ CONTRACT = {
   "DeveloperHUD": Setting("file", "0", None, gate="reserved; no live consumer in baseline; DO NOT expose"),
   "OffroadScreensaver": Setting("file", "0", None, gate="reserved; no C3X implementation; DO NOT expose"),
   "EnableICIntegration": Setting("car-file", None, AP1 + "toggles.py", "IC_INTEGRATION_PATH", "AP1 Model S and AP1 Model X default ON, otherwise OFF (Pre-AP never sends cluster frames)"),
-  "RegenComfortBrake": Setting("car-file", None, AP1 + "regen_brake.py", "REGEN_COMFORT_PATH", "AP1 fingerprint default ON, otherwise OFF"),
-  "RegenAwareStop": Setting("car-file", None, AP1 + "regen_aware.py", "_TOGGLE_PATH", "AP1 fingerprint default ON, otherwise OFF"),
+  "RegenComfortBrake": Setting("car-file", None, AP1 + "regen_brake.py", "REGEN_COMFORT_PATH", "AP1/AP2 S/X and Pre-AP default ON, otherwise OFF (honors retired RegenAwareStop=0)"),
   "DisableOpenpilotLongitudinal": Setting("typed+legacy-file", "0", AP1 + "toggles.py", "DISABLE_OP_LONG_PATHS", "legacy file precedence then typed path; restart required"),
 }
 # Registration alone does NOT make these usable. No new keys or selectors.

@@ -3,7 +3,7 @@
 Only rows with an active consumer in this tree are offered:
   DisableOpenpilotLongitudinal      -> tesla_ap1 interface disable_openpilot_long() (car init) and onroad toggles
   EnableICIntegration (AP1)         -> tesla_ap1.toggles.enable_ic_integration (cluster TX, live)
-  RegenComfortBrake (AP1)           -> tesla_ap1.regen_brake.regen_comfort_brake_enabled (lead MPC, live)
+  RegenComfortBrake (AP1/AP2/PreAP) -> tesla_ap1.regen_brake.regen_comfort_brake_enabled (merged AP1/AP2 lead regen, Pre-AP comfort regen)
   Vehicle Info (read-only)          -> CarParams of the detected car
 Not offered (no active consumer): Car Make/Model + ForceFingerprint (get_car only honours env FINGERPRINT),
 Pre-AP pedal/radar rows (na-preap only), GM/HKG/Honda/Subaru/Toyota rows, Wheel Controls, TeslaEarly.

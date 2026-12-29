@@ -1619,15 +1619,6 @@ FEATURE_SPECS = json.loads(r'''{
     "title": "Refuse Volume",
     "type": "INT"
   },
-  "RegenAwareStop": {
-    "declared_default": null,
-    "max": null,
-    "min": null,
-    "source": "FILE_TOGGLES",
-    "step": null,
-    "title": "RegenAwareStop",
-    "type": "BOOL"
-  },
   "RegenComfortBrake": {
     "declared_default": null,
     "max": null,

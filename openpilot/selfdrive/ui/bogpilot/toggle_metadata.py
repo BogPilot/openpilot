@@ -2848,7 +2848,7 @@ TESLA_EARLY_TOGGLES = (
   ToggleDefinition(
     title=("Regen comfort braking"),
     param="RegenComfortBrake",
-    description=("<b>Gentle early slowing for a radar lead.</b> Default on for AP1 Model S, AP1 Model X and Pre-AP, off otherwise; needs openpilot longitudinal. When on, an add-only layer after the stock planner asks for the constant decel that settles at the stock following gap (at most ~0.9 m/s²) for a radar-confirmed closing lead; final accel = min(stock, comfort). Stock gap, MPC, ACCEL_MIN, FCW and cut-in braking unchanged. July prebuilt params_pyx.so cannot store this key; it is file-backed at /data/params_bogpilot/RegenComfortBrake (echo 0 or 1). The on-device vehicle panel does not render this metadata. Not applied to CarParams or panda safety."),
+    description=("<b>Earlier, gentler regen lead and stop braking.</b> Default on for AP1 and AP2 Model S/X and Pre-AP, off otherwise; needs openpilot longitudinal. On AP1/AP2, a merged lead regen candidate competes in min() before arbitration using the measured regen capacity model (motor power, mass, temperature, low-speed fade) for radar-confirmed closing leads, stopped leads, and Experimental Mode predicted stops. On Pre-AP, comfort regen v2 remains unchanged. Stock gap, MPC, ACCEL_MIN, FCW and cut-in braking unchanged. File-backed at /data/params_bogpilot/RegenComfortBrake (echo 0 or 1; retired RegenAwareStop=0 also honored)."),
     parent_param="TeslaEarly",
     tuning_level=2,
   ),

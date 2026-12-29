@@ -52,8 +52,8 @@ FILE_TOGGLES: dict[str, tuple[bool | None, str]] = {
   "HevcStream": (False, "REMOVED/unsupported: hevc_streamd live route video stream"),
   # Car code (Tesla AP1); default decided by the car port
   "EnableICIntegration": (CAR_DEPENDENT, "AP1 instrument-cluster substitution"),
-  "RegenComfortBrake": (CAR_DEPENDENT, "AP1/Pre-AP gentle early slowing for a radar lead"),
-  "RegenAwareStop": (CAR_DEPENDENT, "AP1 regen-aware stopping"),
+  "RegenComfortBrake": (CAR_DEPENDENT, "AP1/AP2/Pre-AP earlier, gentler regen lead and stop braking"),
+  "RegenAwareStop": (CAR_DEPENDENT, "Retired AP1 regen-aware stop file; saved off still honored by RegenComfortBrake"),
   "AP1StandstillEngage": (CAR_DEPENDENT, "AP1 standstill engage"),
   # Retired AP1 Model X longitudinal file (tesla_ap1/toggles.py): no longer read by the car. Both AP1 cars use
   # DisableOpenpilotLongitudinal; a saved Off is carried over to it at start (bogpilot_ap1_profile.merge_ap1x_long_into_disable).

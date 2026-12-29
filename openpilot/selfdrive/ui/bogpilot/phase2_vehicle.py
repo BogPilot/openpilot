@@ -175,9 +175,10 @@ DESCRIPTIONS = {
                "instead; nothing changes below 34 mph. AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal control. "
                "Takes effect the next time the car starts."),
   STOPPED_GATE: ("On by default. When the radar sees a stopped or nearly stopped car in your path and the camera sees something at the same distance, openpilot starts slowing even before the camera is sure it is a car: gently, at up to about 3.4 mph per second, until the camera agrees, then normally. It can slow you briefly for an overhead sign or a bridge. It only adds braking and never raises your set speed. Turn it off to go back to the camera deciding alone. AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal control. Takes effect the next time the car starts."),
-  REGEN: "Start slowing gently (up to about 2 mph per second) for a slower car the radar sees. It only adds braking; following "
-         "distance, emergency braking and cut-in response are unchanged. AP1 and AP2 / AP2.5 Model S and Model X, and Pre-AP, "
-         "with openpilot longitudinal control. "
+  REGEN: "Start slowing earlier using the car's estimated regen capacity for slower moving leads the radar sees and for "
+         "stopped leads, easing off near a stop where regen fades (Pre-AP uses fixed gentle regen for radar leads). It only "
+         "adds braking; following distance, emergency braking and cut-in response are unchanged. AP1 and AP2 / AP2.5 Model S "
+         "and Model X, and Pre-AP, with openpilot longitudinal control. "
          "Takes effect the next time the planner starts (normally the next drive).",
   DOUBLE_PULL: "Hidden in this build: the saved setting is kept but not applied. A single pull engages steering only, and a "
                "double pull adds speed control. A pull or the brake while speed control is on goes back to steering only. "
@@ -748,7 +749,12 @@ class VehicleSettings:
     if key == REGEN:
       cp = self.cp()
       fp = str(cp.carFingerprint) if (supported(cp) or is_x(cp) or is_ap2_car(cp)) else ""
-      return self.regen.regen_comfort_brake_enabled(fp, stored=stored)
+      legacy_path = self.regen_path.with_name("RegenAwareStop")
+      try:
+        legacy_stored = legacy_path.read_text(encoding="utf-8", errors="ignore") if legacy_path.is_file() else ""
+      except OSError:
+        legacy_stored = ""
+      return self.regen.regen_comfort_brake_enabled(fp, stored=stored, legacy_stored=legacy_stored)
     raise KeyError(key)
 
   def write(self, key, state):
