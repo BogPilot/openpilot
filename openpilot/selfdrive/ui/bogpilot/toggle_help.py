@@ -560,9 +560,9 @@ _add("CSCMapCurvature", "Map Curve Speed",
      "see them. The map's curve speed for the bend ahead joins the camera's curve speeds in one braking plan, using the same "
      "cornering limit Curve Speed Control has learned.",
      when="If the car enters tight or blind curves too fast and only brakes once it is already turning.",
-     note="Needs maps downloaded for the area. Only ever lowers the speed, never below "
-          "the normal braking limits; lead car braking and stops are not affected. On by default. "
-          "Legacy Teslas only. " + _GB,
+     note="Needs Curve Speed Control on and maps downloaded for the area (Navigation / Maps); works even when Speed Limit "
+          "Controller is off. Only ever lowers the speed, never below the normal braking limits; lead car braking and stops "
+          "are not affected. On by default. Legacy Teslas only. " + _GB,
      default="On", default_param="CSCMapCurvature")
 _add("CSCDisableExperimentalMode", "Disable in Experimental Mode",
      "Skips Curve Speed Control while Experimental Mode is active, so the driving model handles curve speed on its own. "
@@ -621,8 +621,8 @@ _add("SpeedLimitController", "Speed Limit Controller",
      "Follows the speed limit shown on the car's dashboard: the speed the car drives to follows the limit plus the offset you set "
      "for that speed band. You choose what it does when no limit is known and after you drive faster than the limit.",
      when="If you want the set speed to follow the posted limit.",
-     note="AP1 Model S, AP1 Model X with openpilot longitudinal control, and Pre-AP Model S with the pedal. Needs a limit from the dashboard; "
-          "maps and navigation sources are not available. Takes effect on the next drive. " + _OFFROAD,
+     note="AP1 Model S, AP1 Model X with openpilot longitudinal control, and Pre-AP Model S with the pedal. Uses the dashboard "
+          "limit and downloaded OpenStreetMap map data when available. Takes effect on the next drive. " + _OFFROAD,
      default="On", default_param="SpeedLimitController")
 _add("ConditionalExperimental", "Conditional Experimental Mode",
      "Switches Experimental Mode on automatically when the conditions you choose below are met, and back off when they are "
@@ -1187,16 +1187,16 @@ _add("PreferredSchedule", "Automatically Update Maps",
      note="A scheduled update runs only while the car is off and the device is on unmetered Wi-Fi (not the phone hotspot or mobile "
           "data; Download Maps works on any connection), only for the countries and states you picked, "
           "and at most once a day. The first download of a new selection is due as soon as the map downloader is running. "
-          "Maps only download while the Speed Limit Controller is on: with it off this row is greyed out and nothing updates by itself.",
+          "Maps only download while Speed Limit Controller or Map Curve Speed is on: with both off this row is greyed out and nothing updates by itself.",
      default="Weekly", range="Manually, Weekly or Monthly")
 _add("map_data.download", "Download Maps",
-     "Downloads the map tiles for the countries and states you picked, so the Speed Limit Controller can read speed "
-     "limits from them. While it runs the button turns into CANCEL, and the page shows Progress, Time Elapsed and Time Remaining.",
+     "Downloads the map tiles for the countries and states you picked, so Speed Limit Controller and Map Curve Speed "
+     "can read speed limits and road curves from them. While it runs the button turns into CANCEL, and the page shows Progress, Time Elapsed and Time Remaining.",
      when="After you pick a region, or to refresh the maps before a trip.",
      note="Works while driving too: a download keeps going in the background at low priority over Wi-Fi, a hotspot or mobile data, "
           "and picks up where it left off after the connection drops. It stops by itself if free storage falls under 2 GB. "
           "During a download the map speed limit for where you are driving pauses (the next speed limit source is used). "
-          "Needs the Speed Limit Controller turned on, the device online and enough free storage. The first press also installs the map downloader (mapd), "
+          "Needs Speed Limit Controller or Map Curve Speed turned on, the device online and enough free storage. The first press also installs the map downloader (mapd), "
           "which is checked against a pinned fingerprint before it ever runs. Each 2 by 2 degree tile is about 25 MB. CANCEL asks "
           "you to confirm, stops the downloader and keeps the tiles that already finished.")
 _add("map_data.last_updated", "Last Updated",

@@ -470,8 +470,11 @@ def test_page_logic_has_no_raylib_and_no_writes_on_import():
 
 
 # ------------------------------------------------------------------------------------------------ Speed Limit Controller off
-def slc(env, on):
+def slc(env, on, csc_map=None):
   env.store.put("SpeedLimitController", "1" if on else "0")
+  if csc_map is None:
+    csc_map = on
+  env.store.put("CSCMapCurvature", "1" if csc_map else "0")
   env.clock.t += 2                                                   # the controller re-reads the toggle at most once a second
 
 
@@ -481,10 +484,25 @@ def test_slc_default_is_on_so_downloads_work_out_of_the_box(env):
   assert env.ctl.view(True, True).slc_on and env.ctl.can_download(True, True) == (True, "")
 
 
+def test_slc_off_with_csc_map_on_still_allows_downloads(env):
+  env.ctl.set_region("states", "OH", True)
+  env.store.put("SpeedLimitController", "0")
+  env.store.put("CurveSpeedController", "1")
+  env.store.put("CSCMapCurvature", "1")
+  env.clock.t += 2
+  assert M.downloads_allowed(env.store) and env.ctl.slc_on()
+  assert env.ctl.can_download(True, True) == (True, "")
+  # turning CSC off while CSCMapCurvature stays saved ON disables downloads without overwriting CSCMapCurvature
+  env.store.put("CurveSpeedController", "0")
+  env.clock.t += 2
+  assert not M.downloads_allowed(env.store) and not env.ctl.slc_on()
+  assert env.store.get_bool("CSCMapCurvature") is True
+
+
 def test_slc_off_disables_download_with_a_clear_message_first(env):
   slc(env, False)
-  assert M.SLC_OFF_TEXT == "Turn on Speed Limit Controller to download maps"
-  assert M.SLC_OFF_SHORT == "Speed Limit Controller is off"
+  assert M.SLC_OFF_TEXT == "Turn on Speed Limit Controller or Map Curve Speed to download maps"
+  assert M.SLC_OFF_SHORT == "Map features are off"
   assert env.ctl.can_download(True, True) == (False, M.SLC_OFF_TEXT)  # before "Select a region first" / offline / parked
   env.ctl.set_region("states", "OH", True)                           # picking regions still works
   assert env.ctl.selection().states == ("OH",)

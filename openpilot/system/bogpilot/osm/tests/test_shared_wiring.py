@@ -34,12 +34,13 @@ def test_default_on_runs_with_a_saved_region_and_slc_on(tmp_path):
   assert S.ACTIVATION_POLICY == "default_on"
   sel = b'{"states":["WY"]}'
 
-  def fake(slc):
-    vals = {"MapsSelected": sel, "SpeedLimitController": slc}
+  def fake(slc, csc_map=b"0"):
+    vals = {"MapsSelected": sel, "SpeedLimitController": slc, "CSCMapCurvature": csc_map}
     return SimpleNamespace(get=lambda k: vals.get(k), all_keys=lambda: list(vals))
-  on, off = fake(b"1"), fake(b"0")
-  assert S.manager_condition(True, on, None) is True     # supervisor installs/verifies the pinned binary itself
-  assert S.manager_condition(True, off, None) is False   # user switched the Speed Limit Controller off
+  on, csc_only, off = fake(b"1", b"0"), fake(b"0", b"1"), fake(b"0", b"0")
+  assert S.manager_condition(True, on, None) is True       # SLC on
+  assert S.manager_condition(True, csc_only, None) is True # CSC + Map Curve Speed on
+  assert S.manager_condition(True, off, None) is False     # all map consumers off
 
 
 def test_adoption_policy_still_requires_marker_and_binary(tmp_path, monkeypatch):
@@ -51,7 +52,11 @@ def test_adoption_policy_still_requires_marker_and_binary(tmp_path, monkeypatch)
 
 
 # the only UI file allowed to import the osm package: the Map Data page. The menu reaches it through a lazy factory.
-UI_ALLOWED = ["openpilot/selfdrive/ui/bogpilot/map_data_page.py"]
+UI_ALLOWED = [
+  "openpilot/selfdrive/ui/bogpilot/map_data_page.py",
+  "openpilot/selfdrive/ui/bogpilot/phase2_driver_alerts.py",
+  "openpilot/selfdrive/ui/bogpilot/phase3_gas_brake.py",
+]
 # CSC Map Curve Speed (CSCMapCurvature, mapd v2) reads mapdOut through osm.mapd_v2, lazily.
 CSC_ALLOWED = ["openpilot/selfdrive/controls/lib/ap1_curve_speed.py"]
 

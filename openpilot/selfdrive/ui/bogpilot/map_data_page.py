@@ -29,7 +29,7 @@ from openpilot.selfdrive.ui.bogpilot.gated_actions import gated_multiple_button_
 from openpilot.selfdrive.ui.bogpilot.toggle_help import attach_help
 from openpilot.system.bogpilot.osm import regions
 from openpilot.system.bogpilot.osm.downloads import SCHEDULE_LABELS
-from openpilot.system.bogpilot.osm.map_data_controller import SLC_OFF_TEXT, MapDataController
+from openpilot.system.bogpilot.osm.map_data_controller import MAPD_MISSING_TEXT, SLC_OFF_TEXT, MapDataController
 from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.widgets import DialogResult, Widget
 from openpilot.system.ui.widgets.list_view import button_item, text_item, toggle_item
@@ -45,10 +45,10 @@ ROW_DOWNLOAD, ROW_REMOVE, ROW_REPAIR = "maps:download", "maps:remove", "maps:rep
 # FrogPilot strings (maps_settings.cc), unchanged except for the plain-text help that the BogPilot help pattern shows on tap.
 SCHEDULE_DESC = tr_noop("How often maps update from \"OpenStreetMap (OSM)\" with the latest speed limit information. "
                         "Weekly updates run every Sunday; monthly updates run on the 1st, with the car off and on unmetered Wi-Fi.")
-DOWNLOAD_DESC = tr_noop("Manually update your selected map sources so \"Speed Limit Controller\" has the latest speed limit information. "
-                        "Works on any connection, also while driving. Needs \"Speed Limit Controller\" on.")
-COUNTRIES_DESC = tr_noop("Select the countries to use with \"Speed Limit Controller\".")
-STATES_DESC = tr_noop("Select the U.S. states to use with \"Speed Limit Controller\".")
+DOWNLOAD_DESC = tr_noop("Manually update your selected map sources for \"Speed Limit Controller\" and \"Map Curve Speed\". "
+                        "Works on any connection, also while driving. Needs \"Speed Limit Controller\" or \"Map Curve Speed\" on.")
+COUNTRIES_DESC = tr_noop("Select the countries to use with \"Speed Limit Controller\" and \"Map Curve Speed\".")
+STATES_DESC = tr_noop("Select the U.S. states to use with \"Speed Limit Controller\" and \"Map Curve Speed\".")
 REMOVE_DESC = tr_noop("Delete downloaded map data to free up storage space.")
 REPAIR_DESC = tr_noop("Fixes stuck or failing map downloads. Clears all map data and the downloader, then reboots.")
 
@@ -105,6 +105,15 @@ def device_keep_awake(on: bool) -> None:
     pass
 
 
+def device_cp():
+  """Current CarParams from ui_state when available, else None (offroad before fingerprinting or headless tests)."""
+  try:
+    from openpilot.selfdrive.ui.ui_state import ui_state
+    return getattr(ui_state, "CP", None)
+  except Exception:
+    return None
+
+
 def push_confirm(message, confirm_label, on_confirm, cancel_label=None):
   from openpilot.system.ui.lib.application import gui_app
   from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
@@ -120,13 +129,13 @@ class MapDataLayout(Widget):
   """Screens: () main, (kind,) the region groups of Countries / U.S. States, (kind, group) the switches of one group."""
 
   def __init__(self, store=None, controller: MapDataController | None = None, online=device_online, parked=device_parked,
-               confirm=push_confirm, keep_awake=device_keep_awake, can_edit=onroad_policy.can_edit):
+               confirm=push_confirm, keep_awake=device_keep_awake, can_edit=onroad_policy.can_edit, cp=device_cp):
     super().__init__()
     if controller is None:
       if store is None:
         from openpilot.common.bogpilot_store import ParamStore
         store = ParamStore()
-      controller = MapDataController(store, keep_awake=keep_awake)
+      controller = MapDataController(store, keep_awake=keep_awake, cp=cp)
     self.ctl = controller
     self._online, self._parked, self._confirm, self._keep_awake = online, parked, confirm, keep_awake
     self._can_edit = can_edit
@@ -199,8 +208,8 @@ class MapDataLayout(Widget):
     for row, help_key in zip(MAIN_ROWS, HELP_KEYS, strict=True):
       attach_help(r[row], help_key)
     # The Speed Limit Controller notice (FrogPilot has none: there the downloader always runs) as the first row.
-    self.notice = text_item(lambda: tr(SLC_OFF_TEXT), "")
-    self.notice.set_visible(lambda: not v().slc_on)
+    self.notice = text_item(lambda: tr(SLC_OFF_TEXT if not v().slc_on else MAPD_MISSING_TEXT), "")
+    self.notice.set_visible(lambda: (not v().slc_on) or v().mapd_missing)
     return [self.notice] + [r[k] for k in MAIN_ROWS]
 
   # ---- Countries / U.S. States screens

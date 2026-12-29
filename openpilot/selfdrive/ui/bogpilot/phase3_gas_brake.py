@@ -258,13 +258,10 @@ def increase_visible(store, cp=None) -> bool:
 
 
 def increase_active(store) -> bool:
-  """The saved increase is used only while Curve Speed Control and Map Curve Speed are both on (as the consumer gates
-  them), so the row is disabled otherwise. Map Curve Speed follows its effective value (Tuning Level default when hidden)."""
-  try:
-    map_on = bool(store.toggle_bool(MAP_CURVE_KEY))
-  except AttributeError:
-    map_on = bool(store.get_bool(MAP_CURVE_KEY))
-  return bool(store.get_bool(CSC_KEY)) and map_on
+  """The saved increase is used only while Curve Speed Control and Map Curve Speed are both on (the shared
+  osm.supervisor.csc_map_enabled gate), so the row is disabled otherwise."""
+  from openpilot.system.bogpilot.osm.supervisor import csc_map_enabled
+  return csc_map_enabled(store)
 
 
 def _increase_menu():

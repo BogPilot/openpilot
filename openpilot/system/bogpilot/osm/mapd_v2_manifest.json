@@ -32,5 +32,12 @@
   "map_data_host": "https://map-data.pfeifer.dev/",
   "install_name": "mapd_v2",
   "license_file": "LICENSE.mapd_v2",
-  "plan": "MAPD_V2_MERGE_20261121.md"
+  "plan": "MAPD_V2_MERGE_20261121.md",
+  "compatible_previous": [
+    {
+      "version": "v2.4.0",
+      "sha256": "0bc3564ec634486d11e95b76e884fd37b783c66933405cec1bd59f179fa09e94",
+      "size": 21933040
+    }
+  ]
 }

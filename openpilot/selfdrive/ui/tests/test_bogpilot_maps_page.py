@@ -15,7 +15,7 @@ import pyray as rl
 from openpilot.system.ui.lib.application import EXTRA_FONT_CHARS, gui_app
 
 ATLAS = set(map(chr, range(32, 127))) | set(EXTRA_FONT_CHARS) | {"\n"}
-KEYS = ("MapsSelected", "PreferredSchedule", "LastMapsUpdate", "SpeedLimitController")
+KEYS = ("MapsSelected", "PreferredSchedule", "LastMapsUpdate", "SpeedLimitController", "CurveSpeedController", "CSCMapCurvature")
 
 
 class FakeParams:
@@ -205,10 +205,22 @@ if __name__ == "__main__":
 class TestSpeedLimitControllerRule(MapsPageCase):
   """Downloads (manual and scheduled) need the Speed Limit Controller on; the page says why."""
 
-  def slc(self, on):
+  def slc(self, on, csc_map=None):
     self.params.data["SpeedLimitController"] = b"1" if on else b"0"
+    if csc_map is None:
+      csc_map = on
+    self.params.data["CurveSpeedController"] = b"1" if csc_map else b"0"
+    self.params.data["CSCMapCurvature"] = b"1" if csc_map else b"0"
+    self.store.invalidate()
     self.ctl._slc_checked = -1e9          # skip the 1 s cache
     self.page._update_state()
+
+  def test_slc_off_with_csc_map_on_stays_unlocked(self):
+    self.ctl.set_region("states", "RI", True)
+    self.slc(False, csc_map=True)
+    self.assertFalse(self.page.notice.is_visible)
+    self.assertTrue(self.page.rows["download"].action_item.enabled)
+    self.assertTrue(self.page.rows["schedule"].action_item.enabled)
 
   def test_slc_off_explains_and_locks_download_and_schedule(self):
     self.ctl.set_region("states", "RI", True)
@@ -216,7 +228,7 @@ class TestSpeedLimitControllerRule(MapsPageCase):
     p = self.page
     self.assertTrue(p.notice.is_visible)
     self.assertEqual(p.notice.title, self.M.SLC_OFF_TEXT)
-    self.assertIn("only download while the Speed Limit Controller is on", p.rows["schedule"].description)   # row help
+    self.assertIn("only download while Speed Limit Controller or Map Curve Speed is on", p.rows["schedule"].description)   # row help
     self.assertFalse(p.rows["schedule"].action_item.enabled)
     self.assertFalse(p.rows["download"].action_item.enabled)
     self.assertEqual(p.rows["download"].action_item.value, self.M.SLC_OFF_SHORT)
@@ -241,7 +253,7 @@ class TestSpeedLimitControllerRule(MapsPageCase):
     self.assertIn("Speed Limit Controller", sched)
     self.assertIn("unmetered Wi-Fi", sched)
     self.assertIn("Weekly", sched)
-    self.assertIn("Needs \"Speed Limit Controller\" on", self.P.DOWNLOAD_DESC)
+    self.assertIn("Needs \"Speed Limit Controller\" or \"Map Curve Speed\" on", self.P.DOWNLOAD_DESC)
 
 
 class TestComma4Host(MapsPageCase):

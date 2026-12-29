@@ -423,3 +423,120 @@ def test_feed_step_cross_checks_against_the_car_gps(tmp_path, monkeypatch):
   S.feed_step(sm, feed, 1.2)
   assert json.loads(mem.get_text("LastGPSPosition")) == {"latitude": 0.5, "longitude": -0.5, "bearing": 90.0}
   assert S.msg_time(SimpleNamespace(), "gpsLocation") is None
+
+
+def test_map_data_needed_and_manager_condition_combinations(tmp_path):
+  class FakeParams:
+    def __init__(self, data):
+      self.data = dict(data)
+    def all_keys(self):
+      return list(self.data.keys())
+    def get(self, k):
+      return self.data.get(k)
+    def get_bool(self, k):
+      v = self.data.get(k)
+      return v in (b"1", "1", True)
+  cases = [
+    (True,  True,  True,  True),
+    (True,  False, False, True),
+    (False, True,  True,  True),
+    (False, True,  False, False),
+    (False, False, True,  False),
+    (False, False, False, False),
+  ]
+  for slc_on, csc_on, map_on, want in cases:
+    p = FakeParams({
+      "MapsSelected": SEL.encode(),
+      "SpeedLimitController": b"1" if slc_on else b"0",
+      "CurveSpeedController": b"1" if csc_on else b"0",
+      "CSCMapCurvature": b"1" if map_on else b"0",
+      "TuningLevel": b"2",
+    })
+    assert S.map_data_needed(p) is want, (slc_on, csc_on, map_on)
+    assert S.activated(p) is want, (slc_on, csc_on, map_on)
+    assert S.manager_condition(True, p, None) is want, (slc_on, csc_on, map_on)
+  p_noreg = FakeParams({"MapsSelected": b"", "SpeedLimitController": b"1"})
+  assert S.map_data_needed(p_noreg) is True
+  assert S.manager_condition(True, p_noreg, None) is False
+
+
+def test_has_map_data_requires_selection_and_files(tmp_path):
+  st = OsmStorage(tmp_path / "osm")
+  p = SimpleNamespace(get=lambda k, d="": SEL if k == "MapsSelected" else d)
+  assert S.has_map_data(p, st) is False
+  st.offline_dir.mkdir(parents=True)
+  assert S.has_map_data(p, st) is False
+  (st.offline_dir / "tile.bin").write_bytes(b"x")
+  assert S.has_map_data(p, st) is True
+  p_empty = SimpleNamespace(get=lambda k, d="": "")
+  assert S.has_map_data(p_empty, st) is False
+
+
+def test_raw_params_object_uses_paramstore_defaults_and_cp_gate():
+  """Raw Params has get_bool() (returning False when missing) but no toggle_bool(); supervisor must wrap it in ParamStore."""
+  class RawParams:
+    def __init__(self, data):
+      self.data = dict(data)
+    def all_keys(self):
+      return ["MapsSelected", "SpeedLimitController", "CurveSpeedController", "CSCMapCurvature", "TuningLevel"]
+    def get(self, k):
+      return self.data.get(k)
+    def get_bool(self, k):
+      return self.data.get(k) == b"1"
+
+  # Fresh raw Params with only MapsSelected set: ParamStore defaults are ON for SLC and CSC+MapCurveSpeed
+  raw_default = RawParams({"MapsSelected": SEL.encode()})
+  assert S.slc_enabled(raw_default) is True
+  assert S.csc_map_enabled(raw_default) is True
+  assert S.manager_condition(True, raw_default, None) is True
+
+  # Raw Params with SLC off and TuningLevel=1 (Standard): CSCMapCurvature (level 2) follows ParamStore toggle_bool
+  raw_tl1 = RawParams({"MapsSelected": SEL.encode(), "SpeedLimitController": b"0", "CSCMapCurvature": b"1", "TuningLevel": b"1"})
+  from openpilot.common.bogpilot_store import ParamStore
+  assert S.slc_enabled(raw_tl1) is False
+  assert S.csc_map_enabled(raw_tl1) is bool(ParamStore(raw_tl1).toggle_bool("CSCMapCurvature"))
+  # At TuningLevel 2 (Advanced), saved CSCMapCurvature=0 is honoured -> mapd not needed; saved 1 -> needed
+  raw_tl2_off = RawParams({"MapsSelected": SEL.encode(), "SpeedLimitController": b"0", "CSCMapCurvature": b"0", "TuningLevel": b"2"})
+  raw_tl2_on = RawParams({"MapsSelected": SEL.encode(), "SpeedLimitController": b"0", "CSCMapCurvature": b"1", "TuningLevel": b"2"})
+  assert S.csc_map_enabled(raw_tl2_off) is False
+  assert S.manager_condition(True, raw_tl2_off, None) is False
+  assert S.csc_map_enabled(raw_tl2_on) is True
+  assert S.manager_condition(True, raw_tl2_on, None) is True
+
+  # Non-CSC car (e.g. Honda) with SLC off: CSC defaults do NOT start mapd
+  from opendbc.car.structs import car
+  cp_honda = car.CarParams.new_message(brand="honda", carFingerprint="HONDA_CIVIC", openpilotLongitudinalControl=True)
+  cp_ap1 = car.CarParams.new_message(brand="tesla_ap1", carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True)
+  raw_slc_off = RawParams({"MapsSelected": SEL.encode(), "SpeedLimitController": b"0"})
+  assert S.csc_map_enabled(raw_slc_off, cp=cp_honda) is False
+  assert S.manager_condition(True, raw_slc_off, cp_honda) is False
+  assert S.csc_map_enabled(raw_slc_off, cp=cp_ap1) is True
+  assert S.manager_condition(True, raw_slc_off, cp_ap1) is True
+
+
+def test_slc_enabled_matches_phase3_speed_control_and_onroad_toggles():
+  from opendbc.car.structs import car
+  class RawParams:
+    def __init__(self, data):
+      self.data = dict(data)
+    def all_keys(self):
+      return list(self.data)
+    def get(self, k):
+      return self.data.get(k)
+    def get_bool(self, k):
+      return self.data.get(k) == b"1"
+
+  cp_ap1 = car.CarParams.new_message(brand="tesla_ap1", carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True)
+  cp_ap1_nolong = car.CarParams.new_message(brand="tesla_ap1", carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=False)
+  cp_honda = car.CarParams.new_message(brand="honda", carFingerprint="HONDA_CIVIC", openpilotLongitudinalControl=True)
+
+  raw_on = RawParams({"MapsSelected": SEL.encode()})
+  assert S.slc_enabled(raw_on, cp=cp_ap1) is True
+  assert S.slc_enabled(raw_on, cp=cp_ap1_nolong) is False
+  assert S.slc_enabled(raw_on, cp=cp_honda) is False
+  assert S.manager_condition(True, raw_on, cp_honda) is False
+
+  # DisableOpenpilotLongitudinal turns off openpilot_longitudinal -> speed_limit_controller
+  raw_disabled_long = RawParams({"MapsSelected": SEL.encode(), "DisableOpenpilotLongitudinal": b"1"})
+  assert S.slc_enabled(raw_disabled_long) is False
+  assert S.slc_enabled(raw_disabled_long, cp=cp_ap1) is False

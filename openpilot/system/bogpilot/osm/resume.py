@@ -198,7 +198,7 @@ class Resumer:
     self.mem, self.storage, self.jobs = mem, storage, JobStore(storage)
     self._online, self._clock = online, clock
     self._onroad = onroad
-    self._allowed = allowed or (lambda: True)   # Speed Limit Controller on (supervisor passes downloads_allowed)
+    self._allowed = allowed or (lambda: True)   # any map consumer on (supervisor passes downloads_allowed)
     # fetcher: None = mapd v1 (mapd downloads the OSMDownloadLocations pass). A FetchProcess = mapd v2: every cell out of process.
     self.fetcher = fetcher
     # gap_fetcher: mapd v1 only, a FetchProcess for the cells mapd's pass missed (None = lazily a real FetchProcess)

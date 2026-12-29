@@ -65,8 +65,12 @@ def test_slc_off_means_no_process_even_with_maps_selected(monkeypatch):
   monkeypatch.setattr(S, "ACTIVATION_POLICY", "default_on")
   sel = b'{"nations": [], "states": ["RI"]}'
   monkeypatch.setattr(S, "slc_enabled", lambda params: False)
+  monkeypatch.setattr(S, "csc_map_enabled", lambda params, cp=None: False)
   assert S.manager_condition(True, _Params({"MapsSelected": sel}), None) is False
   assert S.manager_condition(False, _Params({"MapsSelected": sel}), None) is False
+  monkeypatch.setattr(S, "csc_map_enabled", lambda params, cp=None: True)
+  assert S.manager_condition(True, _Params({"MapsSelected": sel}), None) is True
+  monkeypatch.setattr(S, "csc_map_enabled", lambda params, cp=None: False)
   monkeypatch.setattr(S, "slc_enabled", lambda params: True)
   assert S.manager_condition(True, _Params({"MapsSelected": sel}), None) is True
 

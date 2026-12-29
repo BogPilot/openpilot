@@ -115,7 +115,8 @@ def test_never_while_driving_offline_or_without_space(tmp_path, monkeypatch):
 
 def test_slc_off_means_no_scheduled_or_first_download(tmp_path, monkeypatch):
   r = Rig(tmp_path, monkeypatch, now=SUN, has_maps=False)             # first download is due on any day ...
-  r.store.put("SpeedLimitController", "0")                           # ... but not while the Speed Limit Controller is off
+  r.store.put("SpeedLimitController", "0")
+  r.store.put("CSCMapCurvature", "0")                                # ... not while all map consumers are off
   assert r.sched.tick() == "slc_off" and r.requested() is None
   r.now = MON
   r.store.put("PreferredSchedule", 1)

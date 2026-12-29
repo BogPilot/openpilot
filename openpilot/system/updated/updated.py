@@ -275,6 +275,37 @@ def finalize_update() -> None:
   cloudlog.info("done finalizing overlay")
 
 
+MAPD_PREFETCH_BUDGET_S = 45.0
+
+
+def prefetch_mapd(basedir: str = OVERLAY_MERGED, params=None, storage=None, fetch=None,
+                  max_duration_s: float = MAPD_PREFETCH_BUDGET_S, monotonic=time.monotonic) -> bool:
+  """Best-effort prefetch of the incoming release's pinned mapd v2 binary into a sha256-keyed staged file while Wi-Fi
+  is up during a BogPilot update. Leaves the running release's live binary untouched if the update is never applied,
+  enforces a total wall-clock budget, and never fails the BogPilot update on any error."""
+  try:
+    from openpilot.system.bogpilot.osm import installer, supervisor
+    from openpilot.system.bogpilot.osm.storage import OsmStorage
+    manifest_path = Path(basedir) / "openpilot/system/bogpilot/osm/mapd_v2_manifest.json"
+    if not manifest_path.is_file():
+      return False
+    manifest = installer.load_manifest(manifest_path)
+    st = storage or OsmStorage()
+    prm = params if params is not None else Params()
+    target = installer.binary_path(st, manifest)
+    if not (supervisor.map_data_needed(prm) or target.exists()):
+      return False
+    if installer.verify_installed(st, manifest) or installer.verify_staged(st, manifest):
+      return True
+    cloudlog.info("prefetching mapd %s (staged) during BogPilot update", manifest["version"])
+    sock_timeout = min(15.0, float(max_duration_s))
+    return bool(installer.stage_resumable(st, manifest, fetch=fetch, timeout=sock_timeout,
+                                          max_duration_s=max_duration_s, monotonic=monotonic))
+  except Exception as exc:
+    cloudlog.warning("mapd v2 prefetch skipped during update: %s", exc)
+    return False
+
+
 def handle_agnos_update() -> None:
   from openpilot.common.hardware.comma.agnos import flash_agnos_update, get_target_slot_number
 
@@ -478,6 +509,9 @@ class Updater:
     # TODO: show agnos download progress
     if AGNOS:
       handle_agnos_update()
+
+    # Best-effort prefetch of the new release's mapd v2 binary while Wi-Fi is up (never fails the update).
+    prefetch_mapd(OVERLAY_MERGED, params=self.params)
 
     # Create the finalized, ready-to-swap update
     self.params.put("UpdaterState", "finalizing update...", block=True)

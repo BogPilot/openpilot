@@ -63,7 +63,7 @@ class UpdateScheduler:
     self._online = online
     self._offroad = offroad
     self._unmetered = unmetered
-    self._allowed = allowed or (lambda: downloads_allowed(store))   # Speed Limit Controller on
+    self._allowed = allowed or (lambda: downloads_allowed(store))   # any map consumer on (SLC or CSC + Map Curve Speed)
     self._attempted_on: str | None = None     # one scheduled request per calendar day, whatever happens to it
 
   def tick(self) -> str:

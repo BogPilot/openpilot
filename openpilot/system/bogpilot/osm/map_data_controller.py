@@ -37,9 +37,10 @@ WAITING_FOR_DOWNLOADER_TEXT = "Waiting for the map downloader..."  # no heartbea
 SIZE_TTL_S = 1.0               # cache of the cheap "does the offline folder exist" stat
 KIND_KEYS = ("nations", "states")
 SLC_KEY = "SpeedLimitController"
-SLC_OFF_TEXT = "Turn on Speed Limit Controller to download maps"     # the full sentence: the notice banner and the schedule help
-SLC_OFF_SHORT = "Speed Limit Controller is off"                       # the Download row value (it must fit beside the DOWNLOAD button)
-SLC_PAUSED_TEXT = "Paused: Speed Limit Controller is off"          # progress row for a request left over from before it was turned off
+SLC_OFF_TEXT = "Turn on Speed Limit Controller or Map Curve Speed to download maps"   # notice banner and schedule help
+SLC_OFF_SHORT = "Map features are off"                                                # Download row value (fits beside DOWNLOAD)
+SLC_PAUSED_TEXT = "Paused: map features are off"                                      # progress row for a paused leftover request
+MAPD_MISSING_TEXT = "Map engine (mapd v2) not installed - connect to Wi-Fi to download"
 DEFAULT_SCHEDULE = SCHEDULE_WEEKLY                                   # Weekly (matches the AP1 profile); a saved choice always wins
 
 # Map downloads may start and keep running while driving (pick a state at a charger, the download continues on
@@ -96,17 +97,14 @@ class EtaEstimator:
 
 
 # ------------------------------------------------------------------------------------------------------------ helpers
-def downloads_allowed(store) -> bool:
-  """Map downloads exist only while the Speed Limit Controller is on: the `bogpilot_mapd` process (which does the downloading and
-  is the only producer of the map speed limit) runs only then. Under the older adoption policy the SLC is not the gate.
-  Any read problem -> False (fail closed)."""
+def downloads_allowed(store, cp=None) -> bool:
+  """Map downloads exist while any map consumer is on (Speed Limit Controller or Curve Speed Control + Map Curve Speed):
+  uses the same supervisor.map_data_needed() definition that starts bogpilot_mapd. Under the older adoption policy
+  the toggle is not the gate. Any read problem -> False (fail closed)."""
   from openpilot.system.bogpilot.osm import supervisor
   if supervisor.ACTIVATION_POLICY != "default_on":
     return True
-  try:
-    return bool(store.get_bool(SLC_KEY))
-  except Exception:
-    return False
+  return supervisor.map_data_needed(store, cp=cp)
 
 
 def finish_download(store, mem: MemParams, today: datetime.date) -> None:
@@ -153,16 +151,18 @@ class View:
   storage: str
   schedule: int
   slc_on: bool = True          # False: Download and the schedule are disabled (the page says why)
+  mapd_missing: bool = False   # True: CSC needs mapd v2 but no pinned or compatible binary is installed
 
 
 class MapDataController:
   def __init__(self, store, *, mem: MemParams | None = None, storage: OsmStorage | None = None, manifest: dict | None = None,
                fetch=None, kill_mapd=None, reboot=None, spawn=None, sleep=time.sleep, monotonic=time.monotonic,
-               now=datetime.datetime.now, keep_awake=None, wall=time.time):
+               now=datetime.datetime.now, keep_awake=None, wall=time.time, cp=None):
     self.store = store
     self.mem = mem or MemParams()
     self.storage = storage or OsmStorage()
     self._manifest = manifest
+    self._cp = cp
     self._fetch = fetch or installer.urllib_fetch
     self._kill_mapd = kill_mapd or default_kill_mapd
     self._reboot = reboot or default_reboot
@@ -277,11 +277,19 @@ class MapDataController:
     text, until = self._message
     return text if text and self._mono() < until else ""
 
+  def _resolve_cp(self):
+    if callable(self._cp):
+      try:
+        return self._cp()
+      except Exception:
+        return None
+    return self._cp
+
   def slc_on(self) -> bool:
-    """Downloads are possible (Speed Limit Controller on). Re-read at most once a second."""
+    """Downloads are possible (any map consumer on: SLC or CSC + Map Curve Speed). Re-read at most once a second."""
     t = self._mono()
     if t - self._slc_checked >= SIZE_TTL_S:
-      self._slc = downloads_allowed(self.store)
+      self._slc = downloads_allowed(self.store, cp=self._resolve_cp())
       self._slc_checked = t
     return self._slc
 
@@ -296,11 +304,21 @@ class MapDataController:
     t = self._mono()
     if t - self._ready_checked >= SIZE_TTL_S:
       try:
-        self._ready = installer.verify_installed(self.storage, self._engine_manifest(), cached=True)
+        self._ready = installer.verify_compatible(self.storage, self._engine_manifest(), cached=True) is not None
       except Exception:
         self._ready = False
       self._ready_checked = t
     return self._ready
+
+  def mapd_v2_missing(self) -> bool:
+    """True when a map region is selected, CSC Map Curve Speed is active on this car, and no verified
+    (pinned or compatible) mapd v2 binary is installed."""
+    if not self.has_selection():
+      return False
+    from openpilot.system.bogpilot.osm import supervisor
+    if not supervisor.csc_map_enabled(self.store, cp=self._resolve_cp()):
+      return False
+    return not self.mapd_ready()
 
   def downloader_alive(self) -> bool:
     """The bogpilot_mapd supervisor refreshed its heartbeat recently. Re-read at most once a second."""
@@ -498,4 +516,5 @@ class MapDataController:
       show_last_updated=show_main, last_updated=self.last_updated(),
       show_remove=show_main and self._maps_dir_exists(), remove_enabled=can_touch,
       show_reset=show_main, reset_enabled=can_touch, reset_value=self.reset_text if (self.phase == "resetting" or self.reset_text in ("Repair failed", "Reboot unavailable")) else "",
-      progress=progress, elapsed=elapsed, eta=eta, storage=self._size_text, schedule=self.schedule(), slc_on=self.slc_on())
+      progress=progress, elapsed=elapsed, eta=eta, storage=self._size_text, schedule=self.schedule(),
+      slc_on=self.slc_on(), mapd_missing=self.mapd_v2_missing())
