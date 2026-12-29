@@ -445,10 +445,11 @@ class LongitudinalPlanner:
       sm, output_a_target_mpc, output_should_stop_mpc, output_a_target_e2e, output_should_stop_e2e, experimental, v_ego,
       reset_state, above_set, t_follow, profile_limits)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
-    # Anti-windup: when another candidate (e2e, lead MPC) wins the min(), the cruise state follows the plan output, so it
-    # never winds up above what the car is actually doing and a down tap while e2e wins responds at once.
-    if self.no_accel_above_set and not reset_state and self.output_a_target < self.a_cruise:
-      self.a_cruise = float(self.output_a_target)
+    # Positive-only anti-windup: when another candidate (e2e, lead MPC) wins the min(), cap positive a_cruise at
+    # max(0.0, output_a_target) so it never winds up above what the car is doing (crisp down-tap while e2e/lead holds
+    # low accel, smooth ramp from 0.0 on release), without inheriting deep lead/e2e braking into cruise state.
+    if self.no_accel_above_set and not reset_state and self.a_cruise > 0.0 and self.output_a_target < self.a_cruise:
+      self.a_cruise = max(0.0, float(self.output_a_target))
     if self.arbiter is not None and self.curve_speed.skipped_experimental and not reset_state:
       # CSC skipped in Experimental Mode: the comfort state (cruise / curve brake) would otherwise follow the uncapped
       # cruise accel while the model's request wins, and leaving Experimental Mode mid-curve would step the plan up to it.
