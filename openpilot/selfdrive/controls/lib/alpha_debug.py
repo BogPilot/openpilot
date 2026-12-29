@@ -74,6 +74,27 @@ SERVICE_NAME = "customReservedRawData0"
 DEFAULT_PERIOD_S = 0.095  # ~10 Hz when called from 20 Hz plannerd loop
 
 
+_MPC_SRC_NAMES: dict[int, str] = {
+  0: "cruise",
+  1: "lead0",
+  2: "lead1",
+  3: "lead2",
+  4: "e2e",
+}
+
+
+def _mpc_src_name(mpc_src: Any) -> str:
+  if isinstance(mpc_src, int) and not isinstance(mpc_src, bool):
+    return _MPC_SRC_NAMES.get(mpc_src, str(mpc_src))
+  raw = getattr(mpc_src, "raw", None)
+  if isinstance(raw, int):
+    return _MPC_SRC_NAMES.get(raw, str(mpc_src))
+  s = str(mpc_src)
+  if s.isdigit():
+    return _MPC_SRC_NAMES.get(int(s), s)
+  return s
+
+
 def _r(val: Any, ndigits: int = 3) -> float | None:
   if val is None:
     return None
@@ -139,6 +160,20 @@ class AlphaDebugPublisher:
   def _mapd_health(self, cs: Any, now: float) -> dict[str, Any]:
     mt = getattr(cs, "_map_tick", None)
     reader = getattr(mt, "reader", None) if mt is not None else None
+    if reader is None and cs is not None:
+      map_reader_fn = getattr(cs, "_map_reader", None)
+      if callable(map_reader_fn):
+        try:
+          reader = map_reader_fn()
+        except Exception:
+          reader = None
+      if reader is None and mt is not None:
+        try:
+          from openpilot.system.bogpilot.osm.mapd_v2 import SharedTick, shared_reader
+          if isinstance(mt, SharedTick):
+            reader = shared_reader()
+        except Exception:
+          reader = None
     if reader is None:
       return {"fresh": False, "age": None, "gps_age": None, "tile": False,
               "way_sel": "", "hz": None, "ver": 0, "err": ""}
@@ -202,7 +237,7 @@ class AlphaDebugPublisher:
       elif a_lead_cap_v is not None and a_arb_v is not None and abs(float(a_lead_cap_v) - float(a_arb_v)) < 1e-6:
         win_src = "lead_cap"
       else:
-        win_src = str(mpc_src)
+        win_src = _mpc_src_name(mpc_src)
 
     cs = getattr(planner, "curve_speed", None)
     cp = getattr(cs, "planner", None) if cs is not None else None

@@ -143,3 +143,31 @@ def test_real_cereal_message_roundtrip():
   decoded = decode_payload(evt.customReservedRawData0)
   assert decoded["v"] == SCHEMA_VERSION
   assert decoded["long"]["src"] == "curve"
+
+
+def test_mpc_src_enum_int_maps_to_readable_names():
+  pub = AlphaDebugPublisher(pm=FakePM(), mono=lambda: 10.2)
+  for code, expected in ((0, "cruise"), (1, "lead0"), (2, "lead1"), (3, "lead2"), (4, "e2e")):
+    pl = _fake_planner()
+    pl._last_arb = (code, 0.2, None, 0.8, None, None, None, None, 0.2, 0.2, False)
+    payload = pub.build_payload(pl)
+    assert payload["long"]["src"] == expected
+
+
+def test_mapd_health_falls_back_to_map_reader_for_shared_tick():
+  from types import SimpleNamespace
+  pub = AlphaDebugPublisher(pm=FakePM(), mono=lambda: 100.0)
+  reader = SimpleNamespace(
+    data=SimpleNamespace(fresh=True, tile_loaded=True, way_selection="current", version=2, error=""),
+    _last_t=99.8,
+    _gps_ok_t=99.7,
+    _hz=1.0,
+  )
+  pl = _fake_planner()
+  # Simulate SharedTick (no .reader attribute), exposing reader via cs._map_reader()
+  pl.curve_speed._map_tick = SimpleNamespace()
+  pl.curve_speed._map_reader = lambda: reader
+  payload = pub.build_payload(pl)
+  assert payload["mapd"]["fresh"] is True
+  assert payload["mapd"]["tile"] is True
+  assert payload["mapd"]["way_sel"] == "current"
