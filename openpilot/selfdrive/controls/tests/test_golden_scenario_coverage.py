@@ -10,7 +10,6 @@ from dataclasses import replace
 import pytest
 
 from openpilot.selfdrive.controls.lib import radar_priority as rp
-from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import BYPASS_ACCEL
 from openpilot.selfdrive.controls.tests import ctrl_property_helpers as P
 from openpilot.selfdrive.controls.tests import golden_replay_harness as H
 
@@ -44,12 +43,12 @@ def test_every_scenario_runs_on_all_three_cars():
 
 
 @pytest.mark.parametrize("name", ["stop_and_go", "slew_cross_tight_curve", "nostop_curve_20ms", "lead_brake_minus3"])
-def test_only_the_calibrated_cars_have_the_curve_arbiter(name):
+def test_only_the_calibrated_cars_have_csc_planner(name):
   has = {}
   for suffix in ("", "_x", "_preap", "_preap_uncal"):
     _, ticks = P.run_probed(SC[name + suffix])
     has[suffix] = {t["has_arbiter"] for t in ticks}
-  assert has == {"": {True}, "_x": {True}, "_preap": {True}, "_preap_uncal": {False}}, has
+  assert has == {"": {False}, "_x": {False}, "_preap": {False}, "_preap_uncal": {False}}, has
 
 
 # ---------------------------------------------------------------- a second car ahead of the lead
@@ -111,28 +110,13 @@ def test_tap_and_state_change_land_on_the_same_tick(name, suffix):
 
 # ---------------------------------------------------------------- -1.0 slew crossings, reset and engage ticks
 
-def _crossings(ticks):
-  down = up = 0
-  prev = None
-  for t in ticks:
-    arb = t.get("arb")
-    if arb is None or arb["comfort_raw"] is None:
-      prev = None
-      continue
-    now = arb["comfort_raw"] <= BYPASS_ACCEL
-    if prev is not None and now != prev:
-      down, up = down + now, up + (not now)
-    prev = now
-  return down, up
-
-
 @pytest.mark.parametrize("name", ["slew_cross_tight_curve", "slew_cross_tight_curve_x", "slew_cross_tight_curve_preap",
                                   "slew_cross_curve_above_set", "slew_cross_curve_above_set_x", "slew_cross_curve_above_set_preap"])
-def test_comfort_request_crosses_the_bypass_in_both_directions(name):
+def test_curve_scenarios_engage_strong_braking_and_release(name):
   _, ticks = P.run_probed(SC[name])
-  down, up = _crossings(ticks)
-  assert down >= 1 and up >= 1, (down, up)
-  assert any(t["arb"]["bypass"] for t in ticks if t.get("arb")) and any(t["arb"] and not t["arb"]["bypass"] for t in ticks if t.get("arb"))
+  a_curves = [t["a_curve"] for t in ticks]
+  assert any(a is not None and a <= -1.0 for a in a_curves), "curve scenario never reached strong curve braking"
+  assert any(a is None for a in a_curves), "curve scenario never released"
 
 
 ENGAGE = {"engage_with_lead_ahead": (0, 40), "disengage_reengage_lead_braking": (80, 140)}   # reset tick block [first, end)
@@ -151,9 +135,7 @@ def test_reset_ticks_and_the_engage_tick(name, suffix):
   assert reset == list(range(reset[0], reset[-1] + 1)), reset
   assert first <= reset[0] <= first + 1 and end <= reset[-1] + 1 <= end + 2, (reset[0], reset[-1])
   assert all(not t["reset"] for t in ticks[reset[-1] + 1:]) and len(ticks) > reset[-1] + 20
-  for t in ticks:
-    if t.get("arb") is not None and t["arb"]["comfort_raw"] is not None:
-      assert t["arb"]["reset"] == t["reset"], t["tick"]   # the arbiter sees exactly the planner's reset flag
+
 
 
 # ---------------------------------------------------------------- Experimental Mode

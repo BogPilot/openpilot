@@ -110,7 +110,7 @@ def test_map_path_point_uses_the_one_lateral_limit_and_cruise_speed_is_unchanged
   v = math.sqrt(lat / 0.02) * c.map_scale
   assert c.planner.v_limit == pytest.approx(v, rel=1e-6)
   assert c.planner.map_distance == pytest.approx(90.0 - 25.0 * DT_MDL)
-  assert c.envelope_limiting
+  assert c.a_curve is not None and (c.a_curve is not None and c.a_curve < 0.0)
 
 
 def test_floor_at_cruising_speed():
@@ -136,10 +136,12 @@ def test_reader_failure_fails_closed():
   assert step(c) == pytest.approx(30.0)
 
 
-@pytest.mark.parametrize("kw", [{"enabled": False}, {"blinker": True}])
-def test_not_where_csc_cannot_cap(kw):
+def test_not_where_csc_cannot_cap():
   c = csc(Store(), Tick(live(), [(60.0, 0.02)]))
-  assert step(c, **kw) == pytest.approx(30.0) and c.a_curve == 0.0
+  assert step(c, enabled=False) == pytest.approx(30.0) and c.a_curve is None
+  # Blinker keeps map curves active while pausing vision detection/learning.
+  c2 = csc(Store(), Tick(live(), [(60.0, 0.02)]))
+  assert step(c2, blinker=True) == pytest.approx(30.0) and c2.a_curve is not None and c2.a_curve < 0.0
 
 
 def test_slow_speed_and_csc_off():
@@ -154,11 +156,11 @@ def test_map_path_cleared_releases_without_exit_hold():
   c = csc(Store(), tick)
   for _ in range(40):
     step(c)
-  assert c.envelope_limiting and c.v_envelope_target < 25.0
+  assert c.a_curve is not None and (c.a_curve is not None and c.a_curve < 0.0)
   tick.reader.set([])
   out = step(c)
   assert out == pytest.approx(30.0)                               # immediate release on clear: zero exit hold
-  assert not c.envelope_limiting and c.planner.v_limit == math.inf and c.planner.v_target == math.inf
+  assert c.a_curve is None and c.planner.v_limit == math.inf
 
 
 def test_faster_map_path_is_followed_immediately_no_raise_latch():

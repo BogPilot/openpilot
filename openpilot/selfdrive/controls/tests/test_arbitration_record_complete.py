@@ -44,7 +44,9 @@ class Checker:
     assert self.ids in (None, ids), "the records must be reused in place"
     self.ids = ids
     self.speed_target(recs.speed_target)
-    self.accel_limits(planner, recs.accel_limits, sm, recs.speed_target.value)
+    st_c = recs.speed_target.contributors
+    v_set_rec = 0.0 if st_c["force_decel"] is not None else (st_c["slc"] if st_c["slc"] is not None else (st_c["tap_latch"] if st_c["tap_latch"] is not None else st_c["driver_set"]))
+    self.accel_limits(planner, recs.accel_limits, sm, recs.speed_target.value, v_set_rec, recs.arbitration.contributors["cruise"])
     self.arbitration(planner, recs.arbitration, lp)
     self.lead(rd)
     for name, rec in (("speed_target", recs.speed_target), ("accel_limits", recs.accel_limits),
@@ -69,7 +71,7 @@ class Checker:
       assert rec.winner == "driver_set"
 
   @staticmethod
-  def accel_limits(planner, rec, sm, v_control):
+  def accel_limits(planner, rec, sm, v_control, v_set_rec=None, a_cruise_arb=None):
     from openpilot.selfdrive.controls.lib.ap1_planning import AP1_CRUISE_GAIN
     c = rec.contributors
     assert tuple(c) == ar.ACCEL_LIMITS
@@ -78,18 +80,17 @@ class Checker:
       assert c[k] is not None, k
     # the speed target record is the target the cruise accel was computed from
     v_ego = sm['carState'].vEgo
-    v_set_ref = float(getattr(planner, "v_set_display", v_control))
+    v_set_ref = float(v_set_rec if v_set_rec is not None else v_control)
     if getattr(sm['controlsState'], "forceDecel", False):
       v_set_ref = 0.0
     above_set = bool(planner.no_accel_above_set and v_set_ref < v_ego)
-    curve_tracking = bool(getattr(planner.curve_speed, "envelope_limiting", False))
-    gain = AP1_CRUISE_GAIN if (planner.ap1_plan.active and not planner.experimental and not (above_set or curve_tracking)) else 1.0
+    gain = AP1_CRUISE_GAIN if (planner.ap1_plan.active and not planner.experimental and not above_set) else 1.0
     expected = gain * (v_control - v_ego) if gain != 1.0 else v_control - v_ego
     assert c["speed_error"] == expected
     a_max = min(v for v in (c["max_stock"], c["max_profile"], c["max_turn"], c["max_throttle"]) if v is not None)
     limited = float(np.clip(np.clip(c["speed_error"], c["floor"], a_max), c["jerk_low"], c["jerk_high"]))
     assert limited == rec.extra["limited"], "the record reproduces get_cruise_accel exactly"
-    assert rec.value == planner.a_cruise
+    assert rec.value == (a_cruise_arb if a_cruise_arb is not None else planner.a_cruise)
     w = rec.winner
     if w in ("rp_inhibit", "curve_cap"):
       assert c[w] == rec.value
@@ -108,20 +109,13 @@ class Checker:
   def arbitration(planner, rec, lp):
     c, x = rec.contributors, rec.extra
     assert tuple(c) == ar.ARBITRATION and tuple(x) == ar.ARBITRATION_EXTRA
-    assert c["mpc"] is not None and c["cruise"] == planner.a_cruise
+    assert c["mpc"] is not None and c["cruise"] is not None
     assert (c["e2e"] is not None) == planner.experimental
-    assert (c["curve"] is not None) == (planner.curve_speed.a_curve < 0.0)
-    if planner.arbiter is None:
-      present = [(n, c[n]) for n in ar.ARBITRATION if c[n] is not None]
-      best = min(v for _, v in present)
-      assert rec.value == best and rec.winner == next(n for n, v in present if v == best)
-      assert x["comfort"] is None
-    else:
-      pool = [(n, c[n]) for n in ("mpc", "e2e") if c[n] is not None] + [("comfort", x["comfort"])]
-      best = min(v for _, v in pool)
-      first = next(n for n, v in pool if v == best)
-      assert rec.value == best
-      assert rec.winner == first if first != "comfort" else rec.winner in ("cruise", "curve")
+    assert (c["curve"] is not None) == (planner.curve_speed.a_curve is not None)
+    present = [(n, c[n]) for n in ar.ARBITRATION if c[n] is not None]
+    best = min(v for _, v in present)
+    assert rec.value == best and rec.winner == next(n for n, v in present if v == best)
+    assert x["comfort"] is None
     assert x["final"] == float(planner.output_a_target) and np.float32(x["final"]) == np.float32(lp.aTarget)   # aTarget is float32
     assert x["should_stop"] == bool(lp.shouldStop)
     assert (x["final_by"] == rec.winner) == (x["final"] == rec.value)

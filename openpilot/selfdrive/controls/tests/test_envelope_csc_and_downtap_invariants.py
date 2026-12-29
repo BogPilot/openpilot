@@ -1,10 +1,14 @@
-"""Invariants for continuous approach-speed envelope CSC and down-tap / e2e anti-windup fixes."""
+"""Step 1 CSC a_curve invariants, undropped bogpilotPlan.vCruise, down-tap / e2e anti-windup,
+continuous kinematic-to-hold transition, bounded blinker hold, and vision-noise urgent-braking immunity."""
 import math
+
 import pytest
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib import longitudinal_planner as lp
-from openpilot.selfdrive.controls.lib.curve_speed_planner import CurveSpeedPlanner
+from openpilot.selfdrive.controls.lib.curve_speed_planner import (
+  A_MIN, A_START_FLAT, A_URGENT_MIN, BLINKER_HOLD_MAX_S, T_HOLD, CurveSpeedPlanner,
+)
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, msgs, planner, road
 from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Store, Tick, live
 
@@ -19,8 +23,8 @@ def _attach_map(p, points):
   return tick
 
 
-def test_no_premature_dash_drop_on_distant_sharp_curve():
-  """A distant sharp turn (e.g. 14 mph at 350 m) must NEVER drop bogpilotPlan.vCruise (0x389) while below the envelope."""
+def test_no_premature_activation_or_dash_drop_on_distant_sharp_curve():
+  """A distant sharp turn (14 mph at 350 m) must NEVER engage CSC or drop bogpilotPlan.vCruise."""
   p = planner()
   lat = p.curve_speed.csc.effective_lateral_acceleration()
   k_14mph = lat / ((14.0 * MPH) ** 2)
@@ -36,124 +40,145 @@ def test_no_premature_dash_drop_on_distant_sharp_curve():
     assert p.output_a_target > 0.0
 
 
-def test_no_dash_target_drop_without_active_slowing():
-  """IC / HUD target (bogpilotPlan.vCruise) must never drop below set speed while planner accel is non-negative."""
+def test_v_cruise_never_dropped_during_active_curve_braking():
+  """Even while CSC is actively braking for a curve, bogpilotPlan.vCruise stays at the undropped set speed
+  and cscControllingSpeed / cscSpeed drive the comma HUD indicator."""
   p = planner()
   lat = p.curve_speed.csc.effective_lateral_acceleration()
   k_18mph = lat / ((18.0 * MPH) ** 2)
   tick = _attach_map(p, [(240.0, k_18mph)])
   pm = type("PM", (), {"sent": {}, "send": lambda self, s, m: self.sent.__setitem__(s, m)})()
-  # At 28 mph, 240 m out, approach envelope is well above 28 mph -> must NOT drop
-  for i in range(30):
+  for i in range(20):
     p.update(SM(msgs(28.0 * MPH, 35.0 * MPH, i * 0.5, road(), a_ego=0.0)))
     p.publish_bogpilot_plan(pm)
     bp = pm.sent["bogpilotPlan"].bogpilotPlan
-    if p.output_a_target >= -0.05:
-      assert not bp.cscControllingSpeed
-      assert bp.vCruise == pytest.approx(35.0 * MPH, abs=1e-3)
-  # Now close in to 60 m at 28 mph: envelope is below 28 mph, planner brakes, and dash shows active envelope target
+    assert not bp.cscControllingSpeed
+    assert bp.vCruise == pytest.approx(35.0 * MPH, abs=1e-3)
   tick.reader.set([(60.0, k_18mph)])
   saw_active = False
-  for i in range(40):
+  for i in range(20):
     p.update(SM(msgs(28.0 * MPH, 35.0 * MPH, 100.0 + i * 0.5, road(), a_ego=-0.2)))
     p.publish_bogpilot_plan(pm)
     bp = pm.sent["bogpilotPlan"].bogpilotPlan
     if bp.cscControllingSpeed:
       saw_active = True
-      assert p.output_a_target < -0.05 or -0.2 < -0.15
-      assert bp.vCruise < 35.0 * MPH - 0.1
-      assert bp.vCruise >= p.curve_speed.planner.v_limit - 1e-3
+      assert p.output_a_target < -0.35
+      assert bp.vCruise == pytest.approx(35.0 * MPH, abs=1e-3)
+      assert bp.cscSpeed == pytest.approx(18.0 * MPH, abs=0.2)
   assert saw_active
 
 
-def test_zero_exit_hold_and_zero_no_raise_latch():
-  """Clearing or loosening a curve releases v_target immediately on the next tick."""
+def test_immediate_release_when_curve_clears_or_loosens():
   p = CurveSpeedPlanner()
-  lat = 2.0
-  for _ in range(60):
-    p.update(22.0, DT_MDL, lat, 0.35, vision=None, map_points=[(60.0, lat / (11.0 ** 2))])
-  v_tight = p.v_target
-  assert v_tight < 16.0
-  # Loosening raises immediately (zero no-raise latch)
-  p.update(22.0, DT_MDL, lat, 0.35, vision=None, map_points=[(60.0, lat / (18.0 ** 2))])
-  assert p.v_target > v_tight + 3.0
-  # Clearing releases to inf immediately (zero exit hold)
-  p.update(22.0, DT_MDL, lat, 0.35, vision=None, map_points=[])
-  assert p.v_target == math.inf and p.v_envelope == math.inf
+  k_tight = 2.0 / (10.0 ** 2)
+  a1 = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[(80.0, k_tight)], v_cruise=20.0)
+  assert a1 is not None and a1 <= -A_START_FLAT and p.engaged
+  k_loose = 2.0 / (22.0 ** 2)
+  a_loose = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[(80.0, k_loose)], v_cruise=20.0)
+  assert a_loose is None and not p.engaged
+  a1b = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[(80.0, k_tight)], v_cruise=20.0)
+  assert a1b is not None and p.engaged
+  a2 = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=20.0)
+  assert a2 is None and not p.engaged and p.v_limit == math.inf
 
 
 def test_e2e_anti_windup_down_tap_drops_immediately():
   """When e2e wins min() in Experimental Mode, a_cruise must not wind up above output_a_target."""
   p = planner()
-  # Run 40 ticks in Experimental Mode where e2e holds +0.20 m/s^2 while set speed is 30 mph and v_ego is 23.5 mph
   for _ in range(40):
     p.update(SM(msgs(23.5 * MPH, 30.0 * MPH, 0.0, road(), experimental=True, e2e_accel=0.20)))
-  assert p.a_cruise <= 0.25   # anti-windup kept a_cruise near actual output (+0.20), not wound up
-  # Now down-tap set speed to 20 mph while still in Experimental Mode (e2e still +0.20)
+  assert p.a_cruise <= 0.25
   a_seq = []
   for _ in range(10):
     p.update(SM(msgs(23.5 * MPH, 20.0 * MPH, 0.0, road(), experimental=True, e2e_accel=0.20)))
     a_seq.append(float(p.output_a_target))
-  # Must cross below 0 within 4 ticks (0.20 s), not stay positive for 1.0 s
   assert any(a < 0.0 for a in a_seq[:4]), a_seq
   assert a_seq[-1] < -0.5, a_seq
 
 
 def test_crisp_regular_mode_down_tap_above_set():
-  """Regular-mode down-tap on AP1 lifts off at >= 2.0 m/s^3 and brakes with full cruise gain/jerk (not 0.30/0.40)."""
+  """Regular-mode down-tap on AP1 lifts off at >= 2.0 m/s^3 and brakes with full cruise gain/jerk."""
   assert lp.ABOVE_SET_LIFTOFF_JERK == 2.0
   p = planner()
-  # Build up positive accel at 23 mph toward 30 mph set
   for _ in range(30):
     p.update(SM(msgs(23.0 * MPH, 30.0 * MPH, 0.0, road(), experimental=False)))
   assert p.output_a_target > 0.3
-  # Down-tap to 20 mph
   a_seq = []
   for _ in range(25):
     p.update(SM(msgs(23.0 * MPH, 20.0 * MPH, 0.0, road(), experimental=False)))
     a_seq.append(float(p.output_a_target))
-  # Reaches <= 0 quickly and reaches strong regen (< -0.8 m/s^2) within 1.25 s
   assert any(a <= 0.0 for a in a_seq[:8]), a_seq
   assert min(a_seq) < -0.8, a_seq
 
 
-def test_straight_road_then_curve_target_starts_at_or_below_car_speed():
-  """Straight-road ticks leave v_target at a far, high envelope value (well above 130 m/s). On the first tick a curve
-  puts the envelope below the car speed, v_target must already be at or below the car speed (no roll-down from that
-  high value, which delayed curve onset by many seconds)."""
-  from openpilot.selfdrive.controls.lib.curve_speed_planner import ENVELOPE_RATE_DOWN
+def test_late_curve_engages_immediately_without_rolldown_lag():
   p = CurveSpeedPlanner()
-  lat = 2.0
   v = 20.0
-  for _ in range(40):
-    p.update(v, DT_MDL, lat, 0.35, vision=None, map_points=[(250.0, 1.1e-4)])
-  assert p.v_envelope > 130.0
-  assert p.v_target > 130.0
-  k_curve = lat / (12.0 ** 2)
-  p.update(v, DT_MDL, lat, 0.35, vision=None, map_points=[(40.0, k_curve)])
-  assert p.v_envelope < v - 0.1
-  assert p.v_target <= v
-  assert p.v_target >= v - ENVELOPE_RATE_DOWN * DT_MDL - 1e-9   # still rolls in, no step below v_ego - rate * dt
-  # and it keeps following the envelope down on the next ticks
-  prev = p.v_target
   for _ in range(10):
-    p.update(v, DT_MDL, lat, 0.35, vision=None, map_points=[(40.0, k_curve)])
-    assert p.v_target <= prev + 1e-9
-    prev = p.v_target
-  assert p.v_target < v - 0.5
+    assert p.update(v, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=25.0) is None
+  k = 2.0 / (12.0 ** 2)
+  a = p.update(v, DT_MDL, 2.0, 0.35, map_points=[(60.0, k)], v_cruise=25.0)
+  assert a is not None and a < -1.0 and p.engaged
 
 
-def test_curve_entry_from_positive_accel_lifts_off_at_liftoff_jerk():
-  """Entering a curve while carrying positive accel lifts off at >= ABOVE_SET_LIFTOFF_JERK (2.0 m/s^3), like a down-tap."""
-  from types import SimpleNamespace as NS
-  CP = NS(steerRatio=15.0, wheelbase=2.96)
-  dt = 0.05
-  a_prev = 0.8
-  a = lp.get_cruise_accel(False, 15.0, 20.0, a_prev, 0.0, CP, dt, -0.4, True, (-0.875, 1.5), None,
-                          ap1_shape=True, above_set=False, curve_tracking=True)
-  assert a_prev - a == pytest.approx(lp.ABOVE_SET_LIFTOFF_JERK * dt, abs=1e-9)
-  # once at or below zero the normal curve tracking jerk shapes the regen ramp
-  a2 = lp.get_cruise_accel(False, 10.0, 20.0, -0.1, 0.0, CP, dt, -0.4, True, (-0.875, 1.5), None,
-                           ap1_shape=True, above_set=False, curve_tracking=True)
-  assert -0.1 - a2 == pytest.approx(lp.CURVE_TRACKING_JERK * dt, abs=1e-9)
+def test_continuous_transition_between_kinematic_and_inside_curve_hold():
+  """Sweep distance across the kinematic-to-hold boundary (2*d_pred/(v_c+v_pred) == T_HOLD):
+  a_curve must be C^0 continuous with zero jump."""
+  p = CurveSpeedPlanner()
+  vc, v_ego, delay = 10.0, 10.5, 0.35
+  k = 2.0 / (vc * vc)
+  p.update(15.0, DT_MDL, 2.0, delay, map_points=[(60.0, k)], v_cruise=20.0)
+  assert p.engaged
+  d_vals = [30.0 - 0.05 * i for i in range(590)]
+  a_vals = [p.update(v_ego, DT_MDL, 2.0, delay, map_points=[(d, k)], v_cruise=20.0) for d in d_vals]
+  assert all(a is not None for a in a_vals)
+  max_step = max(abs(b - a) for a, b in zip(a_vals, a_vals[1:], strict=False))
+  assert max_step < 0.02, f"discontinuity in a_curve across kinematic->hold transition: max_step={max_step}"
 
+
+def test_blinker_hold_without_map_is_bounded():
+  """Without map data, an in-progress vision slowdown is held during blinker, then cleanly expires at BLINKER_HOLD_MAX_S."""
+  p = CurveSpeedPlanner()
+  a0 = p.update(18.0, DT_MDL, 2.0, 0.35, vision=([50.0, 60.0, 70.0], [10.0, 10.0, 10.0]), v_cruise=20.0, blinker=False)
+  assert a0 is not None and p.engaged
+  held_ticks = 0
+  for _ in range(int(BLINKER_HOLD_MAX_S / DT_MDL) + 10):
+    a = p.update(14.0, DT_MDL, 2.0, 0.35, vision=None, map_points=[], v_cruise=20.0, blinker=True)
+    if a is not None:
+      assert p.blinker_hold
+      held_ticks += 1
+    else:
+      assert p.inactive_reason == "blinker_hold_expired"
+      break
+  assert held_ticks == int(round(BLINKER_HOLD_MAX_S / DT_MDL))
+  assert not p.engaged
+
+
+def test_single_noisy_vision_node_cannot_trigger_urgent_braking():
+  """A single noisy vision node demanding < CurveMaxDecel alongside gentle vision nodes or a distant mild map curve
+  must NEVER trigger AP1 urgent braking past CurveMaxDecel."""
+  p = CurveSpeedPlanner()
+  d_vis = [20.0, 80.0, 90.0, 100.0, 110.0]
+  v_vis = [8.0, 16.0, 16.0, 16.0, 16.0]
+  k_mild = 2.0 / (16.5 ** 2)
+  for _ in range(15):
+    a = p.update(18.0, DT_MDL, 2.0, 0.35, vision=(d_vis, v_vis), map_points=[(90.0, k_mild)],
+                 v_cruise=20.0, urgent_ok=True)
+    assert a == pytest.approx(A_MIN)
+    assert not p.urgent
+  d_real = [25.0, 30.0, 35.0]
+  v_real = [8.0, 8.0, 8.0]
+  for _ in range(5):
+    a = p.update(18.0, DT_MDL, 2.0, 0.35, vision=(d_real, v_real), map_points=[], v_cruise=20.0, urgent_ok=True)
+  assert p.urgent and a < A_MIN and a >= A_URGENT_MIN
+
+
+def test_inside_curve_far_below_curve_speed_does_not_engage():
+  """Going far below a curve's speed (e.g. 10 mph in a 30 mph curve) must NOT engage CSC or light up the HUD."""
+  p = CurveSpeedPlanner()
+  vc = 13.4   # ~30 mph
+  k = 2.0 / (vc * vc)
+  # Inside the curve (points from 1 m to 50 m ahead) at 4.5 m/s (~10 mph), set speed 20 m/s
+  pts = [(float(d), k) for d in range(1, 51, 5)]
+  a = p.update(4.5, DT_MDL, 2.0, 0.35, map_points=pts, v_cruise=20.0)
+  assert a is None and not p.engaged

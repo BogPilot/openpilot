@@ -102,12 +102,13 @@ def test_unavailable_preap_no_pedal():
 def test_controls_only_in_full_mode():
   c, outs = run(30.0, mode=FULL)
   assert any(ctl for _, _, ctl in outs)
-  assert min(o for o, _, _ in outs) < 30.0 - 1.0
+  assert all(o == pytest.approx(30.0) for o, _, _ in outs) and any(a is not None and a < -0.3 for _, a, _ in outs)
   assert all(o <= 30.0 + 1e-9 for o, _, _ in outs)              # never raises the set
-  assert any(a < 0.0 for _, a, _ in outs)
+  assert any(a is not None and a < 0.0 for _, a, _ in outs)
   # Pre-AP: the request may go past CurveMaxDecel, down to the pedal's own limit (Pedal Regen Limit) and no further
   from opendbc.car.tesla_ap1.preap.vdas_constants import REGEN_MAX
-  assert min(a for _, a, _ in outs) < A_MIN - 0.01 and all(a >= REGEN_MAX - 1e-9 for _, a, _ in outs)
+  vals = [a for _, a, _ in outs if a is not None]
+  assert min(vals) < A_MIN - 0.01 and all(a >= REGEN_MAX - 1e-9 for a in vals)
   assert c.valid
 
 
@@ -122,34 +123,34 @@ def test_ap1_curve_request_keeps_the_curve_max_decel_floor():
     out = c.update(SM(msgs(20.0, s, road(), mode=FULL)), 20.0, 30.0, False)
     a_curves.append(c.a_curve)
     targets.append(out)
-  assert all(a == 0.0 for a in a_curves)
-  assert min(targets) < 20.0 - 5.0 and all(t <= 30.0 + 1e-9 for t in targets)
+  assert any(a is not None and a < -0.3 for a in a_curves)
+  assert all(t == pytest.approx(30.0) for t in targets)
 
 
 @pytest.mark.parametrize("mode", [OFF, LAT_PENDING, LAT_ONLY])
 def test_lat_only_does_not_cap(mode):
   c, outs = run(30.0, mode=mode)
-  assert all(o == pytest.approx(30.0) and a == 0.0 and not ctl for o, a, ctl in outs)
+  assert all(o == pytest.approx(30.0) and a is None and not ctl for o, a, ctl in outs)
   assert c.valid                                                # active (learning allowed), just never controlling
 
 
 def test_missing_mode_fails_closed():
   c, outs = run(30.0, mode=FULL, pedal=False)                   # pedal flags false (or missing): inactive
-  assert all(o == pytest.approx(30.0) and a == 0.0 and not ctl for o, a, ctl in outs)
+  assert all(o == pytest.approx(30.0) and a is None and not ctl for o, a, ctl in outs)
   assert not c.valid
 
 
 @pytest.mark.parametrize("valid,n", [({'modelV2': False}, None), ({'carState': False}, None), (None, 32)])
 def test_missing_model_fails_closed_on_preap(valid, n):
   c, outs = run(30.0, mode=FULL, valid=valid, n=n)
-  assert all(o == pytest.approx(30.0) and a == 0.0 and not ctl for o, a, ctl in outs)
+  assert all(o == pytest.approx(30.0) and a is None and not ctl for o, a, ctl in outs)
   assert not c.valid
 
 
 def test_setspeedlimit_then_csc_min():
   engage_set = (45 + 5) * 0.44704                                # 45 mph limit + 5 mph offset, as SetSpeedLimit sets it
   _, curve = run(engage_set, mode=FULL)
-  assert min(o for o, _, _ in curve) < engage_set - 1.0 and all(o <= engage_set + 1e-9 for o, _, _ in curve)
+  assert all(o == pytest.approx(engage_set) for o, _, _ in curve) and any(a is not None and a < -0.3 for _, a, _ in curve)
   _, straight = run(engage_set, mode=FULL, road_k=lambda s: 0.0)
   assert all(o == pytest.approx(engage_set) for o, _, _ in straight)
 

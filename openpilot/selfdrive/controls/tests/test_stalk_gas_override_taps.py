@@ -129,14 +129,12 @@ def test_later_up_tap_under_csc_steps_the_stored_set_and_flashes_it(model):
   assert tap(ctl, sm, 62 * MPH, 55.8 * MPH, "up", 16, limit=LIM) == pytest.approx(76 * MPH, abs=1e-3)
 
 
-def test_curve_speed_shows_the_stored_set_during_the_flash():
+def test_curve_speed_always_publishes_undropped_set_speed():
   from pathlib import Path
   root = Path(__file__).resolve().parents[4]
   csc = (root / "openpilot/selfdrive/controls/lib/ap1_curve_speed.py").read_text()
-  lp = (root / "openpilot/selfdrive/controls/lib/longitudinal_planner.py").read_text()
-  assert 'v_cruise if bool(getattr(self, "show_set", False)) else min(self.target, v_cruise)' in csc
-  assert lp.index("self.curve_speed.show_set = ") < lp.index("self.curve_speed.update(")
-  assert lp.index("self.speed_control.update(") < lp.index("self.curve_speed.show_set = ")
+  assert "self.v_cruise_out = v_cruise" in csc
+  assert "show_set" not in csc
 
 
 class _Plan:

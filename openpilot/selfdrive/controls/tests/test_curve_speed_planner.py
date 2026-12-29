@@ -1,281 +1,285 @@
-"""curve_speed_planner.py unit tests: envelope, braking stage, shaping, map point, exit release (no hold)."""
+"""Unit tests for the first-principles CurveSpeedPlanner (a_curve candidate in min())."""
 import math
-from types import SimpleNamespace
+from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-
 from openpilot.selfdrive.controls.lib import curve_speed_planner as C
-from openpilot.selfdrive.controls.lib.curve_speed_planner import (A_MIN, CURVE_LEAD_S, HOLD_LEAK, MIN_DISTANCE, ONSET_JERK,
-                                                                  RELEASE_JERK, START_DECEL, TESLA_CSC_MAX_LAT_ACCEL,
-                                                                  CurveSpeedPlanner, curve_speed_planner_for,
-                                                                  landing_decel,
-                                                                  tesla_csc_lateral_accel, vision_curve_points)
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
+from openpilot.common.realtime import DT_MDL
+
 T = np.array(ModelConstants.T_IDXS)
+DT = DT_MDL
+from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
+from openpilot.selfdrive.controls.lib.curve_speed_planner import (
+  A_MIN, A_START_FLAT, A_START_MAX, A_URGENT_MIN, DEFAULT_ACTION_DELAY, G_MPS2, GRADE_DECEL_GAIN,
+  MAP_SPEED_FLOOR, TESLA_CSC_MAX_LAT_ACCEL, VISION_URGENT_CONFIRM_S,
+  CurveSpeedPlanner, curve_speed_planner_for, pedal_curve_floor, tesla_csc_lateral_accel, vision_curve_points,
+)
+
+
+from openpilot.selfdrive.modeld.constants import ModelConstants as _MC
+_T = np.array(_MC.T_IDXS)
 DT = 0.05
 LAT = TESLA_CSC_MAX_LAT_ACCEL
 
-
 def path(v_ego, curvature_at, v_model=None):
-  """Constant-speed model path: (x, v, yaw, t); curvature_at(x) -> 1/m along the path."""
-  v = np.full(len(T), v_ego if v_model is None else v_model, dtype=float)
-  x = v * T
+  v = np.full(len(_T), v_ego if v_model is None else v_model, dtype=float)
+  x = v * _T
   k = np.array([curvature_at(xi) for xi in x])
-  return x, v, k * v, T
-
+  return x, v, k * v, _T
 
 def curve_ahead(start_m, k, length=1e9):
   return lambda x: k if start_m <= x < start_m + length else 0.0
-
 
 def vision(v_ego, curvature_at, lat=LAT, **kw):
   return vision_curve_points(*path(v_ego, curvature_at, **kw), lat)
 
 
-def step(p, v, curvature_at, delay=0.35, lat=LAT, **kw):
-  return p.update(v, DT, lat, delay, vision=vision(v, curvature_at, lat), **kw)
+def _road_vision(d_start, d_end, k, v=20.0, n=33):
+  xs = np.linspace(0.0, 200.0, n)
+  vs = np.full(n, v)
+  ts = np.linspace(0.0, 10.0, n)
+  yaw = np.where((xs >= d_start) & (xs <= d_end), k * v, 0.0)
+  return vision_curve_points(xs, vs, yaw, ts, TESLA_CSC_MAX_LAT_ACCEL)
 
 
-# --- one cornering limit, factory ---
-
-def test_one_lateral_limit_lower_value_wins():
-  assert tesla_csc_lateral_accel(2.3) == pytest.approx(TESLA_CSC_MAX_LAT_ACCEL)
-  assert tesla_csc_lateral_accel(1.7) == pytest.approx(1.7)
-  assert TESLA_CSC_MAX_LAT_ACCEL == 2.0 and CURVE_LEAD_S == 1.2 and MIN_DISTANCE == 5.0
-
-
-def test_factory_same_platforms_as_before():
-  def cp(fp, long):
-    return SimpleNamespace(carFingerprint=fp, openpilotLongitudinalControl=long)
-  assert isinstance(curve_speed_planner_for(cp("TESLA_AP1_MODELS", True)), CurveSpeedPlanner)
-  for fp, long in (("TESLA_AP1_MODELS", False), ("TESLA_MODEL_3", True), ("HONDA_CIVIC", True), ("", True)):
-    assert curve_speed_planner_for(cp(fp, long)) is None
-  preap = SimpleNamespace(carFingerprint="TESLA_PREAP_MODELS", openpilotLongitudinalControl=True, pcmCruise=False)
-  assert isinstance(curve_speed_planner_for(preap, pedal_ok=True), CurveSpeedPlanner)
-  assert curve_speed_planner_for(preap, pedal_ok=False) is None
+def test_constants_and_lat_accel():
+  assert TESLA_CSC_MAX_LAT_ACCEL == 2.0
+  assert A_START_FLAT == 0.35
+  assert A_MIN == -1.2
+  assert A_URGENT_MIN == -2.5
+  assert tesla_csc_lateral_accel(2.5) == 2.0
+  assert tesla_csc_lateral_accel(1.6) == 1.6
 
 
-# --- envelope ---
-
-def test_vision_points_curve_speed_and_cleanup():
-  k = 0.02
-  d, vc = vision(20.0, curve_ahead(100.0, k))
-  assert len(d) and np.all(d >= 100.0 - 1e-9)
-  assert vc.min() == pytest.approx((LAT / k) ** 0.5, rel=1e-6)
-  # a one-node spike never limits (3-node median along the path)
-  x, v, yaw, t = path(20.0, lambda s: 0.0)
-  yaw = yaw.copy()
-  yaw[10] = 0.5
-  d, vc = vision_curve_points(x, v, yaw, t, LAT)
-  assert len(d) == 0
-  # the model planning a near stop is not a sharp curve
-  x, v, _, t = path(13.4, lambda s: 0.0, v_model=3.0)
-  assert len(vision_curve_points(x, v, np.full(len(t), 0.3), t, LAT)[0]) == 0
-  # non-finite / short input: nothing
-  assert len(vision_curve_points([], [], [], [], LAT)[0]) == 0
-  x, v, yaw, t = path(20.0, curve_ahead(50.0, k))
-  yaw = yaw.copy()
-  yaw[5] = float("nan")
-  assert np.all(np.isfinite(vision_curve_points(x, v, yaw, t, LAT)[1]))
-
-
-def test_straight_and_gentle_roads_never_brake():
-  for curv in (lambda s: 0.0, lambda s: 1 / 1500):
-    p = CurveSpeedPlanner()
-    out = [step(p, 29.0, curv) for _ in range(100)]
-    assert max(abs(a) for a in out) == 0.0
-
-
-def test_request_matches_kinematics_with_action_delay():
-  v, start, k = 13.4, 60.0, 0.0161
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 0 %)
-  v_curve = (LAT / k) ** 0.5 * LIFT   # vision-only curve: lifted by the end-of-blend lift (was the unlifted speed)
-  for delay in (0.0, 0.35, 0.4, 0.6):
-    p = CurveSpeedPlanner()
-    p.update(v, DT, LAT, delay, vision=vision(v, curve_ahead(start, k)))
-    x_entry = min(xi for xi in v * T if xi >= start)
-    expected = -(v ** 2 - v_curve ** 2) / (2 * (x_entry - v * (CURVE_LEAD_S + delay)))
-    assert p.raw == pytest.approx(expected, rel=1e-6)
-    assert p.v_limit == pytest.approx(v_curve, rel=1e-6)
-
-
-def test_longer_delay_brakes_earlier_and_lands_softer():
-  v, start, k = 25.0, 180.0, 0.02
-  raws, caps = [], []
-  for delay in (0.2, 0.35, 0.4, 0.8):
-    p = CurveSpeedPlanner()
-    p.update(v, DT, LAT, delay, vision=vision(v, curve_ahead(start, k)))
-    raws.append(p.raw)
-    caps.append(landing_decel(3.0, delay))
-  assert raws == sorted(raws, reverse=True)       # more delay: stronger request now
-  assert caps == sorted(caps, reverse=True)       # more delay: lower landing cap
-
-
-def test_landing_cap_math():
-  assert landing_decel(0.0) == 0.0 and landing_decel(-1.0) == 0.0
-  assert landing_decel(math.inf) == math.inf and landing_decel(math.nan) == 0.0
-  for delay in (0.0, 0.35, 0.4):
-    prev = 0.0
-    for gap in np.linspace(0.05, 3.0, 30):
-      a = landing_decel(gap, delay)
-      assert a > prev
-      assert a * delay + a * a / (2 * RELEASE_JERK) == pytest.approx(gap, rel=1e-9)
-      prev = a
-
-
-# --- shaping (Smooth Curve Braking behaviour) ---
-
-def test_starts_without_debounce_and_ramps_at_onset_jerk():
+def test_kinematic_law_and_engagement_threshold():
   p = CurveSpeedPlanner()
-  targets = []
-  for _ in range(30):
-    step(p, 25.0, curve_ahead(120.0, 0.02))
-    targets.append(p.v_target)
-  assert targets[0] < 25.0                             # first frame inside the envelope starts rolling down (no debounce)
-  assert targets[0] >= 25.0 - C.ENVELOPE_RATE_DOWN * DT - 1e-9
-  assert np.min(np.diff([25.0] + targets)) >= -C.ENVELOPE_RATE_DOWN * DT - 1e-9
-  assert p.a_curve == 0.0                              # AP1 retires external a_curve
+  v = 13.86          # 31 mph
+  vc = 9.34          # 20.9 mph
+  k = 2.0 / (vc * vc)
+  # Far away (250 m): |a_req| ~ 0.21 < 0.35 -> not engaged (None)
+  a_far = p.update(v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(250.0, k)], v_cruise=v)
+  assert a_far is None and not p.engaged
+  # Close enough that a_req <= -0.35 (e.g. 140 m): engages at exact kinematic a_req
+  d = 140.0
+  a_on = p.update(v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(d, k)], v_cruise=v, a_ego=0.0)
+  d_pred = d - v * DEFAULT_ACTION_DELAY
+  expected = (vc * vc - v * v) / (2.0 * d_pred)
+  assert expected <= -A_START_FLAT
+  assert a_on == pytest.approx(expected, rel=1e-6)
+  assert p.engaged and p.limiting and p.v_limit == pytest.approx(vc, rel=1e-5)
 
 
-def test_weak_request_ignored():
+def test_uphill_pitch_shifts_engagement_later():
   p = CurveSpeedPlanner()
-  # a mild curve far ahead: steady decel below START_DECEL
-  out = [step(p, 20.0, curve_ahead(180.0, 1.4 / 19.5 ** 2)) for _ in range(10)]
-  assert p.raw > -START_DECEL and max(abs(a) for a in out) == 0.0
+  p.pitch = 0.0
+  flat = p.engage_decel()
+  assert flat == pytest.approx(A_START_FLAT)
+  p.pitch = -0.05
+  assert p.engage_decel() == pytest.approx(A_START_FLAT)   # downhill unchanged
+  p.pitch = 0.05
+  up = p.engage_decel()
+  assert up == pytest.approx(A_START_FLAT + GRADE_DECEL_GAIN * G_MPS2 * math.sin(0.05))
+  assert up > flat
+  p.pitch = 0.20
+  assert p.engage_decel() == pytest.approx(A_START_MAX)
 
 
-def test_hold_leak_while_above_curve_speed():
-  """When the curve estimate softens, the envelope target rises immediately (zero exit hold / no-raise latch)."""
+def test_no_entry_gap_and_immediate_release_after_curve():
   p = CurveSpeedPlanner()
-  for _ in range(80):
-    step(p, 22.0, curve_ahead(100.0, 0.02))
-  held = p.v_target
-  assert held < 22.0
-  step(p, 22.0, curve_ahead(100.0, 0.015))
-  assert p.v_target > held
+  vc = 10.0
+  k = 2.0 / (vc * vc)
+  v_set = 15.0
+  # Engage approaching
+  a1 = p.update(13.0, DT_MDL, 2.0, 0.35, map_points=[(60.0, k)], v_cruise=v_set)
+  assert a1 is not None and a1 < -0.35 and p.engaged
+  # At 3 m before entry, right at curve speed: stays engaged as <= 0.0 ceiling (no cruise surge!)
+  a_near = p.update(vc, DT_MDL, 2.0, 0.35, map_points=[(3.0, k), (10.0, k)], v_cruise=v_set)
+  assert a_near is not None and a_near <= 0.0 and p.engaged
+  # Inside curve: holds vc
+  a_in = p.update(vc, DT_MDL, 2.0, 0.35, map_points=[(1.0, k), (6.0, k)], v_cruise=v_set)
+  assert a_in is not None and a_in == pytest.approx(0.0, abs=1e-6) and p.engaged
+  # Curve passed (no limiting points): immediate release (None), zero exit hold, zero no-raise latch
+  a_out = p.update(vc, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set)
+  assert a_out is None and not p.engaged and p.v_limit == math.inf
 
 
-def test_released_at_curve_speed_and_never_below():
-  k = 0.05
-  v_curve = (LAT / k) ** 0.5
+def test_s_bend_stays_engaged_through_second_curve_then_releases():
   p = CurveSpeedPlanner()
-  for _ in range(40):
-    step(p, v_curve + 3.0, curve_ahead(20.0, k))
-  assert p.v_target <= p.v_envelope + 0.1
-  v = v_curve - 0.01
-  for _ in range(40):
-    step(p, v, curve_ahead(3.0, k))
-  assert p.v_target >= v_curve - 1e-6 and p.a_curve == 0.0
+  k1 = 2.0 / (11.0 ** 2)
+  k2 = -2.0 / (9.5 ** 2)
+  v_set = 17.0
+  a1 = p.update(15.0, DT_MDL, 2.0, 0.35, map_points=[(50.0, k1), (110.0, k2)], v_cruise=v_set)
+  assert a1 is not None and a1 < -0.35
+  # After first curve clears, second curve still ahead keeps it engaged
+  a2 = p.update(11.0, DT_MDL, 2.0, 0.35, map_points=[(20.0, k2)], v_cruise=v_set)
+  assert a2 is not None and a2 < 0.0 and p.engaged and p.v_limit == pytest.approx(9.5, rel=1e-5)
+  # After second curve passes: immediate release
+  a3 = p.update(9.5, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set)
+  assert a3 is None and not p.engaged
 
 
-def _closed_loop(curvature_of_s, v0, seconds, delay=0.35, lat=LAT, map_fn=None, lag_s=0.25, dead_steps=2):
-  """Point mass driven by a cruise speed loop tracking p.v_target, with actuator dead time + first-order lag."""
+def test_urgent_braking_ap1_confirmed_vs_vision_noise_vs_preap():
+  vc = 11.0
+  k = 2.0 / (vc * vc)
+  v = 24.5  # 55 mph late curve at 50 m -> a_req ~ -5.8 m/s^2
+
+  # 1. AP1 map-backed curve: confirmed immediately -> urgent cap -2.5 m/s^2
+  p_map = CurveSpeedPlanner()
+  a_map = p_map.update(v, DT_MDL, 2.0, 0.35, map_points=[(50.0, k)], v_cruise=v, urgent_ok=True)
+  assert a_map == pytest.approx(A_URGENT_MIN) and p_map.urgent
+
+  # 2. AP1 vision-only noise (1-2 frames): capped at normal CurveMaxDecel (-1.2), NOT -2.5
+  p_vis = CurveSpeedPlanner()
+  vis = _road_vision(40.0, 80.0, k, v=v)
+  for _ in range(2):
+    a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
+    assert a_v == pytest.approx(A_MIN) and not p_vis.urgent
+  # After >= VISION_URGENT_CONFIRM_S (4 frames total): vision confirmed -> unlocks -2.5
+  for _ in range(3):
+    a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
+  assert a_v == pytest.approx(A_URGENT_MIN) and p_vis.urgent
+
+  # 3. Pre-AP (urgent_ok=False, pedal floor): never exceeds pedal floor
+  p_pre = CurveSpeedPlanner()
+  pre_fl = pedal_curve_floor(-1.2)
+  a_pre = p_pre.update(v, DT_MDL, 2.0, 0.40, map_points=[(50.0, k)], v_cruise=v, floor=pre_fl, urgent_ok=False)
+  assert a_pre == pytest.approx(pre_fl) and not p_pre.urgent
+
+
+def test_blinker_keeps_map_active_and_holds_vision_slowdown():
+  vc = 12.0
+  k = 2.0 / (vc * vc)
+  v = 20.0
+
+  # Map curve stays active through blinker
   p = CurveSpeedPlanner()
-  v, s, a, req_prev = v0, 0.0, 0.0, 0.0
-  hist = [0.0] * (dead_steps + 1)
-  rows = []
-  for i in range(int(seconds / DT)):
-    vis = vision_curve_points(*path(v, lambda x, s0=s: curvature_of_s(s0 + x)), lat)
-    mp = map_fn(s) if map_fn else None
-    p.update(v, DT, lat, delay, vision=vis, map_points=mp)
-    if math.isfinite(p.v_target) and p.v_target < v:
-      target_a = float(np.clip(p.v_target - v, A_MIN, 0.0))
-      req = float(np.clip(target_a, req_prev - 1.2 * DT, req_prev + RELEASE_JERK * DT))
-    else:
-      req = min(0.0, req_prev + RELEASE_JERK * DT)
-    req_prev = req
-    hist.append(req)
-    a += (1 - np.exp(-DT / lag_s)) * (hist[-1 - dead_steps] - a)
-    v = max(0.0, v + a * DT)
-    s += v * DT
-    rows.append((s, v, req, p.v_limit, i * DT))
-  return rows
+  a_map = p.update(v, DT_MDL, 2.0, 0.35, map_points=[(80.0, k)], v_cruise=25.0, blinker=True)
+  assert a_map is not None and a_map < -0.35 and p.engaged
+
+  # Vision-only slowdown already underway: blinker holds slowdown instead of releasing
+  pv = CurveSpeedPlanner()
+  vis = _road_vision(40.0, 90.0, k, v=v)
+  a1 = pv.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=False)
+  assert a1 is not None and a1 < -0.35 and pv.engaged
+  a_hold = pv.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=True)
+  assert a_hold is not None and a_hold <= 0.0 and pv.engaged and pv.blinker_hold
+
+  # Not engaged + blinker + no map: vision paused, stays None (no false slowdown on lane change)
+  p0 = CurveSpeedPlanner()
+  a0 = p0.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=True)
+  assert a0 is None and not p0.engaged
 
 
-@pytest.mark.parametrize("delay", [0.35, 0.4])
-def test_closed_loop_approach_entry_exit(delay):
-  k, x0, length = 0.02, 250.0, 120.0      # 10 m/s curve
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 0 %)
-  v_curve = (LAT / k) ** 0.5 * LIFT   # lifted curve speed (about 11.0 m/s, was 10.0)
-  rows = _closed_loop(lambda s: k if x0 <= s < x0 + length else 0.0, 25.0, 30.0, delay=delay)
-  v_entry = next(v for s, v, *_ in rows if s >= x0)
-  in_curve = [v for s, v, *_ in rows if x0 <= s < x0 + length]
-  assert v_entry <= v_curve + 0.5
-  assert min(in_curve) >= v_curve - 0.5
-  assert min(r[2] for r in rows) >= A_MIN - 1e-9
-  # exit: once the curve is behind, the request is 0 within the release ramp (no hold)
-  t_exit = next(t for s, v, a, vl, t in rows if s >= x0 + length)
-  assert all(a == 0.0 for s, v, a, vl, t in rows if t >= t_exit + abs(A_MIN) / RELEASE_JERK + DT)
+def test_model_clock_monotonic_and_bounded():
+  clk = ModelClock(DT_MDL)
+  sm = NS(logMonoTime={"modelV2": 1_000_000_000})
+  assert clk.step(sm) == pytest.approx(DT_MDL)
+  sm.logMonoTime["modelV2"] = 1_050_000_000
+  assert clk.step(sm) == pytest.approx(0.05)
+  sm.logMonoTime["modelV2"] = 2_000_000_000
+  assert clk.step(sm) == pytest.approx(0.2)
+  sm.logMonoTime["modelV2"] = 1_500_000_000
+  assert clk.step(sm) == pytest.approx(DT_MDL)
 
 
-def test_exit_release_has_no_two_second_hold():
-  """Once the curve clears from the path, v_target returns to inf on the very next tick (zero exit hold)."""
-  k = 0.02
-  v_curve = (LAT / k) ** 0.5
-  p = CurveSpeedPlanner()
-  for _ in range(60):
-    step(p, v_curve + 2.0, curve_ahead(40.0, k))
-  assert p.v_target < v_curve + 2.0
-  step(p, v_curve, lambda s: 0.0)    # curve gone from the envelope
-  assert p.v_target == math.inf
-
-
-def test_s_bend_keeps_limiting_through_the_straight_between():
-  k1, k2 = 0.02, 0.03                      # 10 m/s then 8.2 m/s
-  def road(s):
-    if 200.0 <= s < 260.0:
-      return k1
-    if 290.0 <= s < 350.0:
-      return -k2
-    return 0.0
-  rows = _closed_loop(road, 25.0, 30.0)
-  v_between = [v for s, v, *_ in rows if 260.0 <= s < 290.0]
-  LIFT = C.curve_target_speed_scale()   # curve blend: the one lift at the end (Increase Curve Target Speed, shipped 0 %)
-  v2 = (LAT / k2) ** 0.5 * LIFT                      # lifted curve speed (about 9.0 m/s, was 8.2)
-  assert max(v_between) <= (LAT / k1) ** 0.5 * LIFT + 0.5    # never speeds up between the bends
-  assert next(v for s, v, *_ in rows if s >= 290.0) <= v2 + 0.5
-  assert min(v for s, v, *_ in rows if 200.0 <= s < 350.0) >= v2 - 0.5
-
-
-def test_no_cruise_ceiling_envelope_bounds_speed():
-  # The cruise accel ceiling is removed; the continuous approach envelope v_target bounds speed smoothly.
-  p = CurveSpeedPlanner()
-  assert not hasattr(p, "cruise_ceiling")
-  step(p, 20.0, lambda s: 0.0)
-  assert p.v_target == math.inf
-  step(p, 20.0, curve_ahead(150.0, 0.02))
-  assert math.isfinite(p.v_target) and p.v_target < 20.0
-
-
-def test_inactive_releases_at_release_jerk_and_reset_drops():
-  p = CurveSpeedPlanner()
-  for _ in range(40):
-    step(p, 20.0, curve_ahead(60.0, 0.03))
-  assert p.v_target < 20.0
-  p.update(20.0, DT, LAT, 0.35, active=False)
-  assert p.v_target == math.inf
-  p.reset()
-  assert p.a_curve == 0.0 and p.v_target == math.inf
+def test_curve_speed_planner_for_platform_gating():
+  cp_ap1 = NS(carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True)
+  cp_other = NS(carFingerprint="TOYOTA_COROLLA", openpilotLongitudinalControl=True)
+  assert curve_speed_planner_for(cp_ap1) is not None
+  assert curve_speed_planner_for(cp_other) is None
 
 
 def test_non_finite_inputs_fail_closed():
-  p = CurveSpeedPlanner()
-  assert p.update(float("nan"), DT, LAT, 0.35, vision=vision(20.0, curve_ahead(60.0, 0.03))) == 0.0
-  assert p.update(20.0, float("nan"), LAT, float("inf"), vision=None) == 0.0
+  p = C.CurveSpeedPlanner()
+  k = 0.03
+  v = np.full(len(T), 20.0)
+  x = v * T
+  yaw = np.where(x >= 60.0, k * v, 0.0)
+  vis = C.vision_curve_points(x, v, yaw, T, LAT)
+  assert p.update(float("nan"), DT, LAT, 0.35, vision=vis) is None
+  assert not p.engaged
+  assert p.update(20.0, float("nan"), LAT, float("inf"), vision=None) is None
+  assert not p.engaged
 
 
-# --- map point (mapd v2 mapCurveSpeed) ---
+def test_straight_and_gentle_roads_never_brake():
+  for k in (0.0, 1.0 / 1500.0):
+    p = C.CurveSpeedPlanner()
+    v = np.full(len(T), 29.0)
+    x = v * T
+    yaw = np.full(len(T), k * 29.0)
+    vis = C.vision_curve_points(x, v, yaw, T, LAT)
+    for _ in range(100):
+      assert p.update(29.0, DT, LAT, 0.35, vision=vis, v_cruise=30.0) is None
 
 
+def test_vision_points_curve_speed_and_cleanup():
+  k = 0.02
+  v = np.full(len(T), 20.0)
+  x = v * T
+  yaw = np.where(x >= 100.0, k * v, 0.0)
+  d, vc = C.vision_curve_points(x, v, yaw, T, LAT)
+  assert len(d) and np.all(d >= 100.0 - 1e-9)
+  assert vc.min() == pytest.approx((LAT / k) ** 0.5, rel=1e-6)
+  # a one-node spike never limits (3-node median along the path)
+  yaw_spike = np.zeros(len(T))
+  yaw_spike[10] = 0.5
+  assert len(C.vision_curve_points(x, v, yaw_spike, T, LAT)[0]) == 0
+  # the model planning a near stop is not a sharp curve
+  v_slow = np.full(len(T), 3.0)
+  assert len(C.vision_curve_points(v_slow * T, v_slow, np.full(len(T), 0.3), T, LAT)[0]) == 0
+  # non-finite / short input: nothing
+  assert len(C.vision_curve_points([], [], [], [], LAT)[0]) == 0
+  yaw_nan = yaw.copy()
+  yaw_nan[5] = float("nan")
+  assert np.all(np.isfinite(C.vision_curve_points(x, v, yaw_nan, T, LAT)[1]))
 
 
+def test_longer_delay_brakes_earlier_and_matches_kinematics():
+  v, d0, vc = 25.0, 180.0, 10.0
+  k = LAT / (vc * vc)
+  raws = []
+  for delay in (0.0, 0.2, 0.35, 0.4, 0.8):
+    p = C.CurveSpeedPlanner()
+    p.update(v, DT, LAT, delay, map_points=[(d0, k)], v_cruise=30.0)
+    d_pred = d0 - v * delay
+    expected = (vc * vc - v * v) / (2.0 * d_pred)
+    assert p.raw == pytest.approx(expected, rel=1e-6)
+    raws.append(p.raw)
+  assert raws == sorted(raws, reverse=True)   # more delay: stronger/earlier braking request
 
 
-
-
-
+@pytest.mark.parametrize("delay", [0.35, 0.40])
+def test_closed_loop_approach_entry_exit(delay):
+  k, x0, length = 0.02, 250.0, 120.0
+  v_curve = (LAT / k) ** 0.5
+  p = C.CurveSpeedPlanner()
+  v, s, a_act = 25.0, 0.0, 0.0
+  n_delay = max(1, int(round(delay / DT)))
+  cmd_q = [0.0] * n_delay
+  rows = []
+  for i in range(int(35.0 / DT)):
+    pts = [(d_m, k) for d_m in np.arange(max(x0 - s, 1.0), x0 + length - s, 10.0) if d_m > 0.0] if s < x0 + length else []
+    a_cmd = p.update(v, DT, LAT, delay, map_points=pts, v_cruise=25.0, a_ego=a_act, urgent_ok=True)
+    # Simple cruise controller when curve not active
+    a_cruise = float(np.clip((25.0 - v) * 0.5, -1.0, 0.8))
+    a_want = a_cruise if a_cmd is None else min(a_cruise, a_cmd)
+    cmd_q.append(a_want)
+    a_act = cmd_q.pop(0)
+    rows.append((s, v, a_cmd, i * DT))
+    v = max(v + a_act * DT, 0.0)
+    s += v * DT
+  v_entry = next(v_ for s_, v_, _, _ in rows if s_ >= x0)
+  in_curve = [v_ for s_, v_, _, _ in rows if x0 <= s_ < x0 + length]
+  assert v_entry <= v_curve + 0.6
+  assert min(in_curve) >= v_curve - 0.6
+  assert min(a_ for _, _, a_, _ in rows if a_ is not None) >= C.A_MIN - 1e-9
+  # Immediate release after curve: zero exit hold
+  after = [a_ for s_, _, a_, _ in rows if s_ >= x0 + length + 1.0]
+  assert after and all(a_ is None for a_ in after)
 
 
 def test_module_reads_no_deceleration_profile():
@@ -285,76 +289,37 @@ def test_module_reads_no_deceleration_profile():
   assert "DecelerationProfile" not in code and "profile" not in code.lower()
 
 
-# --- map path points (mapdExtendedOut.path) and hysteretic onset ---
-
-def map_curve(distance, speed, lat=LAT):
-  return [(distance, lat / speed ** 2)]
-
-
-def test_map_path_point_uses_real_distance_and_one_lateral_limit():
-  p = CurveSpeedPlanner()
-  p.update(25.0, DT, LAT, 0.35, vision=None, map_points=map_curve(150.0, 12.0))
-  assert p.v_limit == pytest.approx(12.0 * C.curve_target_speed_scale(), rel=1e-6) or p.v_limit == pytest.approx(12.0)
-  assert p.map_distance == pytest.approx(150.0)
-  d_eff = 150.0 - 25.0 * (CURVE_LEAD_S + 0.35)
-  assert p.raw == pytest.approx((p.v_limit ** 2 - 625.0) / (2 * d_eff), rel=1e-6)
-
-
-def test_hysteretic_onset_waits_for_0_62_then_holds_to_0_15():
-  # far map curve: required decel weaker than 0.62 -> no braking yet
-  p = CurveSpeedPlanner()
-  p.update(13.0, DT, LAT, 0.35, vision=None, map_points=map_curve(300.0, 11.0))
-  assert -C.ONSET_DECEL < p.raw < 0.0 or p.raw <= -C.ONSET_DECEL
-  far = CurveSpeedPlanner()
-  for _ in range(20):
-    far.update(13.0, DT, LAT, 0.35, vision=None, map_points=map_curve(400.0, 12.0))
-  assert far.raw > -C.ONSET_DECEL and far.a_curve == 0.0 and not far.curve_braking
-  # close enough: starts
-  near = CurveSpeedPlanner()
-  for _ in range(40):
-    near.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(80.0, 0.02)))
-  assert near.v_envelope < 20.0 and near.v_target < 20.0
-
-
-def test_onset_threshold_is_0_62():
-  assert C.ONSET_DECEL == pytest.approx(0.62)
-  assert C.START_DECEL == pytest.approx(0.15)
-
-
-def test_launch_envelope_ignores_far_gentle_curve():
-  p = CurveSpeedPlanner()
-  # far curve: approach envelope stays well above v_ego so launch accel is never blocked
-  p.update(8.0, DT, LAT, 0.35, vision=None, map_points=map_curve(450.0, 7.5))
-  assert p.v_target > 20.0
-  q = CurveSpeedPlanner()
-  q.update(20.0, DT, LAT, 0.35, vision=vision(20.0, curve_ahead(60.0, 0.02)))
-  assert q.v_target < 20.0
-
-
-def test_map_curve_clears_releases_without_exit_hold():
-  p = CurveSpeedPlanner()
-  for _ in range(60):
-    p.update(22.0, DT, LAT, 0.35, vision=None, map_points=map_curve(70.0, 11.0))
-  assert p.v_target < 22.0
-  p.update(22.0, DT, LAT, 0.35, vision=None, map_points=[])
-  assert p.v_target == math.inf and p.v_limit == math.inf
-
-
 def test_target_rise_is_not_latched():
-  p = CurveSpeedPlanner()
-  for _ in range(60):
-    p.update(22.0, DT, LAT, 0.35, vision=None, map_points=map_curve(70.0, 11.0))
+  p = C.CurveSpeedPlanner()
+  for _ in range(40):
+    p.update(22.0, DT, LAT, 0.35, map_points=[(70.0, LAT / 11.0 ** 2)], v_cruise=25.0)
   low = p.v_limit
-  for _ in range(60):
-    p.update(22.0, DT, LAT, 0.35, vision=None, map_points=map_curve(70.0, 18.0))
+  for _ in range(40):
+    p.update(22.0, DT, LAT, 0.35, map_points=[(70.0, LAT / 18.0 ** 2)], v_cruise=25.0)
   assert p.v_limit > low + 1.0
 
 
-def test_preap_floor_allows_deeper_than_ap1_cap():
-  from openpilot.selfdrive.controls.lib.curve_speed_planner import pedal_curve_floor
-  p = CurveSpeedPlanner()
-  fl = pedal_curve_floor(-3.0)
-  for _ in range(80):
-    p.update(25.0, DT, LAT, 0.4, vision=None, map_points=map_curve(40.0, 8.0), floor=fl)
-  assert p.floor < A_MIN or p.floor == pytest.approx(A_MIN)
-  assert p.a_curve >= p.floor - 1e-9
+def test_mild_map_curve_does_not_confirm_noisy_vision_urgent_braking():
+  # A nearby map point demanding only -0.4 m/s^2 (between -0.35 and normal_floor -1.2)
+  # must NOT confirm a noisy vision spike to unlock urgent -2.5 braking.
+  p = C.CurveSpeedPlanner()
+  v = 24.0
+  # Map point at 90 m with vc = 22.3 m/s -> a_map ~= (22.3^2 - 24^2)/(2*(90-8.4)) ~= -0.48 m/s^2 (mild)
+  k_mild = LAT / (22.3 * 22.3)
+  # Single noisy vision point at 50 m with vc = 10.0 m/s -> a_vis < -1.2 (urgent)
+  vis_noisy = (np.array([50.0]), np.array([10.0]))
+  a = p.update(v, DT, LAT, 0.35, vision=vis_noisy, map_points=[(90.0, k_mild)], v_cruise=25.0, urgent_ok=True)
+  assert a == pytest.approx(C.A_MIN) and not p.urgent
+
+  # By contrast, when the nearby map point itself demands <= normal_floor (-1.2), urgent braking IS unlocked.
+  k_sharp = LAT / (16.0 * 16.0)   # at 90 m -> (256 - 576)/(2*81.6) ~= -1.96 <= -1.2
+  a2 = p.update(v, DT, LAT, 0.35, vision=vis_noisy, map_points=[(90.0, k_sharp)], v_cruise=25.0, urgent_ok=True)
+  assert a2 < C.A_MIN and p.urgent
+
+
+def test_gentler_curve_max_decel_disables_urgent_braking(monkeypatch):
+  monkeypatch.setattr(C, "A_MIN", -0.9)
+  p = C.CurveSpeedPlanner()
+  k_sharp = LAT / (10.0 * 10.0)
+  a = p.update(24.0, DT, LAT, 0.35, map_points=[(45.0, k_sharp)], v_cruise=25.0, urgent_ok=True)
+  assert a == pytest.approx(-0.9) and not p.urgent

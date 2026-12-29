@@ -59,9 +59,6 @@ def cruise_limits(e2e, v_ego, angle_steers, CP, accel_coast, allow_throttle, pro
   return min_accel, max_accel
 
 
-def cruise_post_caps(curve_speed, a_cruise, a_prev, lead_one):
-  """2b: the curve rise limit (stateful), then the radar-priority inhibit. Returns (after the curve cap, after the inhibit)."""
-  # Curve ahead: positive cruise accel rises gently from the previous plan output (braking untouched).
-  a_cruise_curve = curve_speed.cap_cruise_accel(a_cruise, a_prev)
-  # Radar priority lead closing fast inside 100 m: no positive cruise accel (a lower cruise candidate only removes acceleration).
-  return a_cruise_curve, inhibit_cruise_accel(a_cruise_curve, lead_one)
+def cruise_post_caps(a_cruise, lead_one):
+  """2b: radar-priority cruise inhibit (a lower cruise candidate only removes acceleration)."""
+  return inhibit_cruise_accel(a_cruise, lead_one)

@@ -64,8 +64,6 @@ def values():
   out["CurveTargetSpeedIncrease"] = cb.CURVE_TARGET_SPEED_INCREASE
   from openpilot.selfdrive.controls.lib.stop_hold import StopHoldSetting
   out["StopHold"] = StopHoldSetting(cache_s=0.0).get()
-  out["CurveOnsetJerk"] = cb.ONSET_JERK
-  out["CurveReleaseJerk"] = cb.RELEASE_JERK
   out["PreApPedalAccelMax"] = vc.ACCEL_MAX
   out["PreApPedalRegenMax"] = al.get_preap_accel_limits(10.0)[0]
   from opendbc.car.tesla_ap1.preap import virtual_das, pedal_controller
@@ -108,11 +106,11 @@ def replay():
     a2, e2 = shaper_x.update(v_ego, target, d_rel, 51.1, 0.05)
     feed(out, jmin, jmax, c, a1, e1, a2, e2)
   for v, lat in ((10.0, 0.5), (25.0, 2.5), (30.0, 1.0)):
-    feed(ra.profile_distance(v, 30.0, car=ra.MODEL_S), cb.landing_decel(v * 0.3, 0.3), cb.tesla_csc_lateral_accel(lat))
+    feed(ra.profile_distance(v, 30.0, car=ra.MODEL_S), cb.A_MIN, cb.tesla_csc_lateral_accel(lat))
   for sp in (0.0, 5.0, 20.0, 35.0):
     for p in (0, 1, 2):
       feed(*al.get_preap_accel_limits(sp, p))
-  feed(vc.ACCEL_MAX, vc.REGEN_MAX, cb.TESLA_CSC_MAX_LAT_ACCEL, cb.A_MIN, cb.ONSET_JERK, cb.RELEASE_JERK)
+  feed(vc.ACCEL_MAX, vc.REGEN_MAX, cb.TESLA_CSC_MAX_LAT_ACCEL, cb.A_MIN)
   return h.hexdigest()
 
 

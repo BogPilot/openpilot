@@ -114,18 +114,38 @@ def test_vision_points_are_not_raised():
 
 
 def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged():
-  reqs = {}
+  # Non-urgent approach: stays within normal CurveMaxDecel (-1.2) and never triggers urgent braking
+  reqs_normal = {}
   for percent in (0, 10, 15):
-    c = csc(15.0, percent)
+    c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
+    c._map_tick = Tick(live(), [(250.0, 2.0 / 15.0 ** 2)])
+    c.map_scale = P.curve_target_speed_scale(percent)
     lo = 0.0
-    for _ in range(60):
-      step(c)
-      lo = min(lo, c.a_curve)
-      assert c.a_curve >= P.A_MIN - 1e-9          # Curve Braking Limit unchanged
-    reqs[percent] = lo
-  assert reqs[0] <= reqs[10] <= reqs[15] <= 0.0      # a higher curve speed asks for the same or gentler braking
-  assert P.A_MIN == pytest.approx(-1.2) and P.ONSET_JERK == pytest.approx(1.5) and P.RELEASE_JERK == pytest.approx(1.2)
+    for _ in range(40):
+      step(c, v_ego=25.0, v_cruise=30.0)
+      if c.a_curve is not None:
+        lo = min(lo, c.a_curve)
+        assert c.a_curve >= P.A_MIN - 1e-9
+        assert not c.planner.urgent
+    reqs_normal[percent] = lo
+  assert reqs_normal[0] <= reqs_normal[10] <= reqs_normal[15] <= 0.0
 
+  # Urgent late-curve approach: respects A_URGENT_MIN (-2.5) and higher curve target still never brakes harder
+  reqs_urgent = {}
+  for percent in (0, 10, 15):
+    c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
+    c._map_tick = Tick(live(), [(50.0, 2.0 / 12.0 ** 2)])
+    c.map_scale = P.curve_target_speed_scale(percent)
+    lo = 0.0
+    for _ in range(40):
+      step(c, v_ego=25.0, v_cruise=30.0)
+      if c.a_curve is not None:
+        lo = min(lo, c.a_curve)
+        assert c.a_curve >= P.A_URGENT_MIN - 1e-9
+    reqs_urgent[percent] = lo
+  assert reqs_urgent[0] <= reqs_urgent[10] <= reqs_urgent[15] <= 0.0
+  assert reqs_urgent[0] < P.A_MIN
+  assert P.A_MIN == pytest.approx(-1.2) and P.A_START_FLAT == pytest.approx(0.35)
 
 def test_curve_off_or_map_off_unchanged_by_the_increase():
   for vals in ({"map_curve": False}, {"csc": False}):   # a saved MapdV2 = 0 no longer turns map curves off

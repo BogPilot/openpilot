@@ -12,7 +12,7 @@ from opendbc.car.honda.interface import CarInterface as HondaInterface
 from opendbc.car.honda.values import CAR as HONDA
 from opendbc.car.tesla_ap1.interface import CarInterface as Ap1Interface
 from openpilot.common.realtime import DT_MDL
-from openpilot.selfdrive.controls.lib.curve_speed_planner import A_MIN, RELEASE_JERK
+from openpilot.selfdrive.controls.lib.curve_speed_planner import A_MIN
 from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
 from openpilot.selfdrive.controls.lib.bogpilot_csc import CRUISING_SPEED
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan
@@ -172,7 +172,7 @@ def test_regular_mode_slows_for_curve_ahead():
   assert max(v_in_curve) <= v_lift + 0.5 and max(v_in_curve) ** 2 * K <= CSP.TESLA_COMFORT_LAT_ACCEL + 0.25
   assert min(v_in_curve) >= CRUISING_SPEED   # never stops for a curve
   assert any(row[5] for row in log)          # CSC controlled speed
-  assert all(row[4] == 0.0 for row in log)   # AP1 tracks the approach envelope in the cruise loop (a_curve retired)
+  assert any(row[4] is not None and row[4] < -0.3 for row in log)   # Step 1: a_curve actively brakes in min()
   assert min(row[2] for row in log) < -0.3   # planner decelerated for the curve
 
 
@@ -180,7 +180,7 @@ def test_never_raises_the_driver_cruise_speed():
   log = []
   drive(planner(), 25.0, 30.0, road(START, K, 150.0), 40.0, log=log)
   assert all(row[3] <= 30.0 + 1e-9 for row in log)
-  assert all(row[4] <= 0.0 for row in log)
+  assert all(row[1] <= 30.0 + 1e-6 for row in log)
 
 
 def test_set_speed_below_curve_speed_unchanged():
@@ -188,7 +188,7 @@ def test_set_speed_below_curve_speed_unchanged():
   a, b = [], []
   drive(planner(), 8.0, 8.0, road(60.0, K, 100.0), 25.0, log=a)
   drive(planner(toggle=False), 8.0, 8.0, road(60.0, K, 100.0), 25.0, log=b)
-  assert any(row[5] for row in a)
+  assert not any(row[5] for row in a)
   assert [row[2] for row in a] == pytest.approx([row[2] for row in b], abs=1e-9)
 
 
@@ -219,9 +219,9 @@ def test_experimental_e2e_candidate_preserved():
   # Experimental mode still offers the model's accel; when it is the strongest it wins, CSC on or off.
   p = planner()
   for i in range(60):
-    p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0), experimental=True, e2e_accel=-2.0)))
+    p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0), experimental=True, e2e_accel=-2.8)))
   assert p.curve_speed.controlling
-  assert p.mpc.source == LongitudinalPlanSource.e2e and p.output_a_target == pytest.approx(-2.0, abs=0.05)
+  assert p.mpc.source == LongitudinalPlanSource.e2e and p.output_a_target == pytest.approx(-2.8, abs=0.05)
   # Regular mode never uses the model's accel even when it is lower.
   p = planner()
   for _ in range(20):
@@ -289,7 +289,7 @@ def test_model_goes_stale_mid_brake_only_releases():
   p = planner()
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 240.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0))))
-  assert p.output_a_target < -0.3 and p.curve_speed.envelope_limiting
+  assert p.output_a_target < -0.3 and p.curve_speed.a_curve is not None
   start = prev = float(p.output_a_target)
   for _ in range(40):
     p.update(SM(msgs(20.0, 30.0, 300.0, road(300.0, K, 150.0)), valid={'modelV2': False}))
@@ -304,13 +304,13 @@ def test_disengage_resets_and_reengage_restarts_target():
   p = planner()
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 240.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0))))
-  assert p.curve_speed.envelope_limiting and p.output_a_target < 0.0
+  assert p.curve_speed.a_curve is not None and p.output_a_target < 0.0
   p.update(SM(msgs(18.0, 30.0, 290.0, road(300.0, K, 150.0), enabled=False)))
-  assert not p.curve_speed.controlling and not p.curve_speed.envelope_limiting
-  assert p.curve_speed.planner.v_target == math.inf
+  assert not p.curve_speed.controlling and p.curve_speed.a_curve is None
+  assert p.curve_speed.planner.a_curve is None
   p.update(SM(msgs(18.0, 30.0, 291.0, road(300.0, K, 150.0))))
   # on re-engage, the curve planner immediately recomputes the curve limit and starts rolling the envelope target down
-  assert p.curve_speed.envelope_limiting and p.curve_speed.planner.v_limit == pytest.approx(V_CURVE, rel=1e-3)
+  assert p.curve_speed.a_curve is not None and p.curve_speed.planner.v_limit == pytest.approx(V_CURVE, rel=1e-3)
 
 
 def test_blinker_suspends_csc():
@@ -400,7 +400,7 @@ def test_no_hold_when_the_curve_opens_cruise_accel_stays_bounded():
   for i in range(int(1.0 / DT_MDL)):
     p.update(SM(msgs(v, slc, 400.0 + 20.0 * i * DT_MDL, road(0.0, k_open, 1e9))))
     a = p.curve_speed.a_curve
-    assert prev <= a <= min(prev + RELEASE_JERK * DT_MDL, 0.0) + 1e-9   # below the curve speed: only releases, no hold
+    assert (a is None) or (prev is None) or (a >= prev - 1e-9)   # below the curve speed: releases cleanly, no exit hold
     prev = a
     assert p.curve_speed.v_cruise_out <= slc + 1e-9
   for i in range(2):
@@ -425,5 +425,5 @@ def test_hold_cap_on_mid_curve_reengage():
   for i in range(20):
     p.update(SM(msgs(v, slc, 100.0 + 20.0 * i * DT_MDL, road(0.0, k, 1e9), enabled=True)))
   assert p.curve_speed.controlling
-  assert p.curve_speed.v_cruise_out < slc - 1.0
+  assert p.curve_speed.v_cruise_out == pytest.approx(slc) and p.curve_speed.a_curve is not None
 

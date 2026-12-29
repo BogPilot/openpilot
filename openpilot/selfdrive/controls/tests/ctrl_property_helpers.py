@@ -46,12 +46,11 @@ class Probe:
   def install(self):
     from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
     from openpilot.selfdrive.controls.lib import longitudinal_planner as LP
-    from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import CurveArbiter
     from openpilot.selfdrive.controls.lib.ap1_planning import Ap1Planning
     from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
     probe = self
     o_update, o_cap = LP.LongitudinalPlanner.update, LP.cap_lead_decel
-    o_arb, o_lead = CurveArbiter.arbitrate, LP.LongitudinalPlanner._apply_lead_accel_cap
+    o_lead = LP.LongitudinalPlanner._apply_lead_accel_cap
     o_shape, o_regen = Ap1Planning.shape_stop, LP.LongitudinalPlanner._apply_comfort_regen
 
     def update(planner, sm):
@@ -59,7 +58,7 @@ class Probe:
       reset = (cs.longControlState == LongCtrlState.off) if planner.CP.openpilotLongitudinalControl else not sm['selfdriveState'].enabled
       lead = sm['radarState'].leadOne
       t = {"tick": len(probe.ticks), "reset": bool(reset or car.vCruise == V_CRUISE_UNSET), "e2e": float(sm['modelV2'].action.desiredAcceleration),
-           "v_ego": float(car.vEgo), "has_arbiter": planner.arbiter is not None, "force_decel": bool(cs.forceDecel), "chain": [],
+           "v_ego": float(car.vEgo), "has_arbiter": False, "force_decel": bool(cs.forceDecel), "chain": [],
            "lead_present": bool(lead.present), "lead_dRel": float(lead.dRel), "lead_vRel": float(lead.vRel)}
       probe.cur = t
       try:
@@ -67,7 +66,7 @@ class Probe:
       finally:
         probe.cur = None
       fs = planner.force_stop_result
-      t.update(final=float(planner.output_a_target), experimental=bool(planner.experimental), a_curve=float(planner.curve_speed.a_curve),
+      t.update(final=float(planner.output_a_target), experimental=bool(planner.experimental), a_curve=None if planner.curve_speed.a_curve is None else float(planner.curve_speed.a_curve),
                a_cruise=float(planner.a_cruise), should_stop=bool(planner.output_should_stop),
                forcing_stop=bool(fs.forcing_stop) if fs is not None else False, v_target=float(fs.target) if fs is not None else math.nan)
       probe.ticks.append(t)
@@ -77,16 +76,6 @@ class Probe:
       if probe.cur is not None:
         probe.cur.update(mpc_raw=float(a), mpc=float(out))
       return out
-
-    def arbitrate(arb, candidates, dt, reset, ages=None, above_set=False):
-      prev, init = float(arb.comfort), bool(arb.initialized)
-      res = o_arb(arb, candidates, dt, reset, ages=ages, above_set=above_set)
-      if probe.cur is not None:
-        last = arb.last
-        probe.cur["arb"] = {"prev": prev, "initialized_before": init, "reset": bool(reset), "above_set": bool(above_set),
-                            "comfort_raw": last["comfort_raw"], "comfort": last["comfort"], "bypass": bool(last["bypass"]),
-                            "dt": float(last["dt"]), "candidates": dict(last["candidates"]), "out": float(res[0]), "winner": res[1]}
-      return res
 
     def lead_cap(planner, sm, a_target, *a, **k):
       out = o_lead(planner, sm, a_target, *a, **k)
@@ -110,7 +99,6 @@ class Probe:
     with contextlib.ExitStack() as es:
       es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "update", update))
       es.enter_context(mock.patch.object(LP, "cap_lead_decel", cap))
-      es.enter_context(mock.patch.object(CurveArbiter, "arbitrate", arbitrate))
       es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "_apply_lead_accel_cap", lead_cap))
       es.enter_context(mock.patch.object(Ap1Planning, "shape_stop", shape))
       es.enter_context(mock.patch.object(LP.LongitudinalPlanner, "_apply_comfort_regen", regen))
@@ -130,16 +118,12 @@ def run_probed(sc: H.Scenario):
 
 
 def brake_bound(t):
-  """I1 brake-class bound for one tick: min(a_mpc after the RP cap, e2e if experimental, curve if brake class). Curve is brake
-  class when the arbiter bypasses it (comfort_raw <= BYPASS_ACCEL) and always on cars without the arbiter (plain min())."""
-  from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import BYPASS_ACCEL
+  """I1 brake-class bound for one tick: plain min(a_mpc after RP cap, e2e if experimental, a_curve if active)."""
   vals = [t["mpc"]]
   if t["experimental"]:
     vals.append(t["e2e"])
-  if t["a_curve"] < 0.0:
-    arb = t.get("arb")
-    if not t["has_arbiter"] or (arb is not None and arb["comfort_raw"] is not None and arb["comfort_raw"] <= BYPASS_ACCEL):
-      vals.append(t["a_curve"])
+  if t["a_curve"] is not None:
+    vals.append(t["a_curve"])
   return min(vals)
 
 

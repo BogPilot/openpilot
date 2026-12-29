@@ -48,7 +48,7 @@ from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
 from openpilot.selfdrive.controls.lib import curve_speed_planner as _csp
 DIR_MIN_CURVATURE = 0.0015     # 1/m, opposite governing curvature must be at least this to count toward a direction switch
 DIR_HOLD_S = 0.45              # s, opposite governing direction must dominate this long before the HUD direction switches
-from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, RELEASE_JERK,
+from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
                                                                   curve_target_speed_scale, pedal_curve_floor,
                                                                   vision_curve_points)
@@ -64,7 +64,6 @@ except ImportError:  # opendbc without the Pre-AP port
 AP1 = "TESLA_AP1_MODELS"
 TOGGLE = "CurveSpeedController"
 TOGGLE_CACHE_S = 1.0
-ENVELOPE_LIMIT_MARGIN = 0.1    # m/s, envelope target this far below v_ego = the curve is limiting
 WAY_HOP_CONFIRM_S = 2.0         # s, a new way mapd has not confirmed (waySelectionType != current) is accepted after this
 WAY_HOP_DROP_RATIO = 0.75       # a curve speed below this fraction of the held one is a sharp drop (a tighter curve)
 WAY_HOP_DOWNGRADE_OFFSET_M = 6.0  # m, dW above this on an arterial->local hop requires confirmation even on current
@@ -243,9 +242,8 @@ class Ap1CurveSpeed:
     self.target = 0.0             # bogpilotPlan.cscSpeed (m/s): lowest curve speed ahead while controlling
     self.road_curvature = 0.0     # bogpilotPlan.roadCurvature (1/m)
     self.v_cruise_out = 0.0       # bogpilotPlan.vCruise (m/s): display set speed (cruise, or the curve speed while controlling)
-    self.a_curve = 0.0            # curve request (<= 0, m/s^2), the planner candidate
-    self.curve_ahead = False        # a curve slower than the set speed is in the envelope (positive accel rises gently)
-    self._rising = False            # the rise limit is still catching up after the curve left the envelope
+    self.a_curve: float | None = None  # curve accel candidate (m/s^2) when engaged, None when inactive
+    self.inactive_reason = 'init'      # diagnostic reason when inactive
     self._dt_s = dt
     self.map_cap = 0.0            # Map Curve Speed point speed used this tick (m/s), 0 = none
     self.map_scale = curve_target_speed_scale()   # Increase Curve Target Speed (the end-of-blend lift), re-read every TOGGLE_CACHE_S
@@ -265,15 +263,13 @@ class Ap1CurveSpeed:
     self._exp_disable = False     # Disable in Experimental Mode, re-read at most every TOGGLE_CACHE_S
     self._exp_disable_next = -1.0
     self.skipped_experimental = False  # this tick: CSC skipped by Disable in Experimental Mode
-    self.v_envelope_target = math.inf  # cruise target from the approach-speed envelope (m/s), inf = none
-    self.envelope_limiting = False    # the envelope target is below the car speed (the curve is slowing the car)
     self.control_active = False       # CSC is allowed to control speed this tick
     self.plan_a_target = 0.0          # last planner output accel (m/s^2), set by LongitudinalPlanner before publishing
 
   @property
   def a_brake(self) -> float:
-    """Former name of the curve request, kept for readers and logs."""
-    return self.a_curve
+    """Former name of the curve request (0.0 when inactive), kept for readers and logs."""
+    return 0.0 if self.a_curve is None else float(self.a_curve)
 
   def _map_on(self) -> bool:
     try:
@@ -346,21 +342,14 @@ class Ap1CurveSpeed:
         self._exp_disable = False
     return self._exp_disable
 
-  def _release(self, reset_state: bool, dt_s: float) -> None:
-    if self.planner is None:
-      self.a_curve = 0.0
-    elif reset_state:
+  def _release(self, reset_state: bool, dt_s: float, reason: str = 'released') -> None:
+    if self.planner is not None:
       self.planner.reset()
-      self.a_curve = 0.0
-    else:
-      # No new braking without fresh inputs: the request only releases (release jerk) to 0.
-      self.a_curve = self.planner.update(0.0, dt_s, 0.0, active=False)
-    self.curve_ahead = False
-    if reset_state:
-      self._rising = False
+    self.a_curve = None
     self.map_cap = 0.0
+    self.inactive_reason = reason
 
-  def _inactive(self, v_cruise, reset_state, dt_s=None):
+  def _inactive(self, v_cruise, reset_state, dt_s=None, reason: str = 'inactive'):
     self.curvature_filter.reset()
     self.detector.reset()
     if self.csc is not None:
@@ -373,33 +362,9 @@ class Ap1CurveSpeed:
     self.target = v_cruise
     self.road_curvature = 0.0
     self.v_cruise_out = v_cruise
-    self.v_envelope_target = math.inf
-    self.envelope_limiting = False
     self.control_active = False
-    self._release(reset_state, self.dt if dt_s is None else dt_s)
+    self._release(reset_state, self.dt if dt_s is None else dt_s, reason=reason)
     return v_cruise
-
-  def cap_cruise_accel(self, a_cruise: float, a_prev: float | None = None) -> float:
-    """Rise limit on positive cruise accel for a curve ahead. Braking is never touched.
-
-    Rise limit: while a curve slower than the set speed is in the envelope, positive accel may only rise above the
-      previous plan output (a_prev, from 0 when it was braking) at CurveReleaseJerk. Without it a candidate switch in a
-      curve (Experimental mode off, a lead MPC plan giving way to cruise) steps the plan from a gentle e2e / lead accel
-      straight to a saturated cruise accel. Once the curve leaves the envelope the limit keeps ramping until it has
-      caught up, so the exit is a jerk limited ramp, never a step and never a hold.
-    Any speed the cap lets through is braked by the curve request."""
-    out = a_cruise
-    if a_cruise > 0.0:
-      limit = math.inf
-      try:
-        prev = float(a_prev) if a_prev is not None else math.nan
-      except (TypeError, ValueError):
-        prev = math.nan
-      if (self.curve_ahead or self._rising) and math.isfinite(prev):
-        limit = min(limit, max(prev, 0.0) + RELEASE_JERK * self._dt_s)
-      out = min(a_cruise, limit)
-    self._rising = bool(a_cruise > 0.0 and out < a_cruise - 1e-9 and (self.curve_ahead or self._rising))
-    return out
 
   def _flush_on_park(self, sm) -> None:
     """plannerd stops at offroad, so unsaved curve samples are also saved on the edge into Park."""
@@ -472,7 +437,7 @@ class Ap1CurveSpeed:
     Leaving Experimental Mode hands back to the normal CSC path, whose onset jerk brings the curve braking in."""
     self.skipped_experimental = False
     if not self.available:
-      return self._inactive(v_cruise, reset_state)
+      return self._inactive(v_cruise, reset_state, reason='unavailable')
     # Follow what the switch shows: while Curve Speed Control is off the Gas / Brake row shows Disable in
     # Experimental Mode OFF and disabled, but keeps its saved value. A saved ON must not skip CSC then, so the
     # planner never pins the arbiter comfort state while CSC is off (leaving Experimental Mode stays as before).
@@ -485,11 +450,11 @@ class Ap1CurveSpeed:
       self.skipped_experimental = True
       self.map_expected = False
       self.map_ready = False
-      return self._inactive(v_cruise, reset_state, dt_s)
+      return self._inactive(v_cruise, reset_state, dt_s, reason='experimental_disabled')
     path = model_path(sm['modelV2']) if _service_ok(sm, 'modelV2') else None
     fresh = path is not None and _service_ok(sm, 'carState') and math.isfinite(v_ego) and math.isfinite(v_cruise)
     if not self.enabled_toggle or not fresh:
-      return self._inactive(v_cruise, reset_state, dt_s)
+      return self._inactive(v_cruise, reset_state, dt_s, reason='toggle_off' if not self.enabled_toggle else 'stale')
 
     t, x, v, yaw, yaw_t = path
     CS = sm['carState']
@@ -498,7 +463,7 @@ class Ap1CurveSpeed:
     if not active:
       self.map_expected = False
       self.map_ready = False
-      return self._inactive(v_cruise, reset_state, dt_s)
+      return self._inactive(v_cruise, reset_state, dt_s, reason='gate_off')
     # The model may continue a lane change after the stalk signal is released.
     try:
       lane_change = sm["modelV2"].meta.laneChangeState != log.LaneChangeState.off
@@ -532,11 +497,14 @@ class Ap1CurveSpeed:
     lateral_acceleration = v_ego ** 2 * meas_curv if math.isfinite(meas_curv) else float('nan')
     driving_in_curve = math.isfinite(lateral_acceleration) and abs(lateral_acceleration) >= MINIMUM_LATERAL_ACCELERATION
 
-    control = speed_control_ok and enabled and (not reset_state) and (v_ego > CRUISING_SPEED) and (not blinker)
+    # Map curves stay active through turn signals and lane changes; only vision-derived curve detection and
+    # learning pause (and without map data, an in-progress slowdown is held instead of released).
+    control = speed_control_ok and enabled and (not reset_state) and (v_ego > CRUISING_SPEED)
     if reset_state:
-      self._release(True, dt_s)
+      self._release(True, dt_s, reason='reset')
     elif not control:
-      self._release(False, dt_s)
+      why = 'gate_no_speed' if not speed_control_ok else ('disabled' if not enabled else 'low_speed')
+      self._release(False, dt_s, reason=why)
     else:
       try:
         delay = self.default_delay if action_delay is None else float(action_delay)
@@ -544,25 +512,23 @@ class Ap1CurveSpeed:
         delay = self.default_delay
       delay = delay if math.isfinite(delay) else self.default_delay
       map_points = self.map_points
-      # Pre-AP brakes by regen alone and the pedal path already clips every request at the Pedal Regen Limit: the curve may
-      # ask for what it needs up to that limit, and the no-regen-left alert (preap_regen.py) hands over when regen falls
-      # short. AP1 (friction brakes blend in) keeps the CurveMaxDecel floor.
       floor = pedal_curve_floor(PREAP_PEDAL_REGEN_MAX) if self.preap else None
-      self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vision_curve_points(x, v, yaw, yaw_t, lat),
+      vis_pts = None if blinker else vision_curve_points(x, v, yaw, yaw_t, lat)
+      self.a_curve = self.planner.update(v_ego, dt_s, lat, delay, vision=vis_pts,
                                          map_points=map_points, active=True, floor=floor,
                                          target_scale=self._live_map_scale() if self._map_on() else 1.0,
-                                         pitch=pitch)
+                                         pitch=pitch, a_ego=a_ego, v_cruise=v_cruise,
+                                         urgent_ok=not self.preap, blinker=blinker)
       self.map_cap = self.planner.map_speed
+      self.inactive_reason = self.planner.inactive_reason
 
     v_limit = self.planner.v_limit if self.planner is not None else math.inf
-    self.curve_ahead = bool(control and math.isfinite(v_limit) and v_limit < v_cruise)
-    # Comma HUD CSC display state (cscControllingSpeed / cscSpeed); never drops bogpilotPlan.vCruise or 0x389.
-    self.controlling = bool(control and (self.a_curve < 0.0 or self.planner.limiting or detected))
-    # bogpilotPlan.vCruise always carries the undropped set speed (driver set / SLC / tap latch, forceDecel);
-    # the Tesla IC digit (0x389) and comma speed pill show this without any CSC curve drop.
+    # Comma HUD CSC display state (cscControllingSpeed / cscSpeed): reflects that the curve request is actively limiting.
+    # bogpilotPlan.vCruise always carries the undropped set speed (never lowered for CSC).
+    self.controlling = bool(control and self.a_curve is not None and math.isfinite(v_limit) and v_limit < v_cruise)
     self.v_cruise_out = v_cruise
     if self.controlling:
-      self.target = min(v_limit, v_cruise) if math.isfinite(v_limit) else v_cruise
+      self.target = min(v_limit, v_cruise)
     else:
       self.csc.log_data(v_ego, tracking_lead, bool(sm['carControl'].longActive), driving_in_curve, blinker,
                         lateral_acceleration, self.road_curvature)
@@ -571,13 +537,8 @@ class Ap1CurveSpeed:
       self.target = v_cruise
     self.training = bool(self.csc.enable_training)
     self.valid = True
-    # Cruise speed loop: track min(set speed, approach-speed envelope). The driver's stored set speed is not changed.
     self.control_active = bool(control)
-    vt = self.planner.v_target if (self.planner is not None and control) else math.inf
-    self.v_envelope_target = vt
-    self.envelope_limiting = bool(control and math.isfinite(vt) and vt < v_ego - ENVELOPE_LIMIT_MARGIN)
-    if control and math.isfinite(vt) and vt < v_cruise:
-      return max(vt, 0.0)
+    # v_cruise is never lowered for curves; a_curve competes directly in LongitudinalPlanner's min().
     return v_cruise
 
   def fill(self, plan) -> None:
@@ -590,7 +551,7 @@ class Ap1CurveSpeed:
     k_hud = float(self.road_curvature) if math.isfinite(self.road_curvature) else 0.0
     if self.planner is not None:
       # Direction from the governing envelope point (map sign when the map governs, vision sign when vision governs).
-      k_gov = float(getattr(self.planner, "envelope_curvature", 0.0) or 0.0)
+      k_gov = float(getattr(self.planner, "governing_curvature", 0.0) or 0.0)
       k_gov = k_gov if math.isfinite(k_gov) else 0.0
       controlling = bool(self.controlling)
       if controlling and k_gov != 0.0:

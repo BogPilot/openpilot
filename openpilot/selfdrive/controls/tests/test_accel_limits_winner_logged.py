@@ -95,19 +95,14 @@ class Curve:
     return min(a, self.cap)
 
 
-def test_post_caps_order_curve_then_inhibit():
-  curve = Curve(0.5)
-  after_curve, out = al.cruise_post_caps(curve, 1.0, 0.2, NS(present=False, radar=False, modelProb=1.0, vRel=0.0, dRel=0.0))
-  assert curve.calls == [(1.0, 0.2)] and after_curve == 0.5 and out == 0.5
-
-
-def test_post_caps_inhibit_sees_the_curve_capped_value():
+def test_post_caps_inhibit_applies_radar_priority():
   from openpilot.selfdrive.controls.lib.radar_priority import RP_MODEL_PROB, inhibit_cruise_accel
+  no_lead = NS(present=False, radar=False, modelProb=1.0, vRel=0.0, dRel=0.0)
+  assert al.cruise_post_caps(1.0, no_lead) == 1.0
   ld = NS(present=True, radar=True, modelProb=RP_MODEL_PROB, vRel=-6.0, dRel=90.0)   # a marked lead closing fast
   assert inhibit_cruise_accel(1.0, ld) == 0.0
   for a in (1.0, 0.3, -0.5):
-    after_curve, out = al.cruise_post_caps(Curve(0.5), a, 0.0, ld)
-    assert out == inhibit_cruise_accel(min(a, 0.5), ld)
+    assert al.cruise_post_caps(a, ld) == inhibit_cruise_accel(a, ld)
 
 
 @pytest.mark.parametrize("e2e,v,angle,allow,profile,cut", GRID[::3])

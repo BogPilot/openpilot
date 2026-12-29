@@ -14,7 +14,6 @@ import pytest
 from opendbc.car.tesla_ap1.interface import CarInterface as Ap1Interface
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib import longitudinal_planner as lp
-from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import COMFORT_JERK_DOWN, CurveArbiter
 from openpilot.selfdrive.controls.lib.ap1_planning import AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import SM, ap1_cp, msgs
 
@@ -110,30 +109,10 @@ def test_a_lower_limit_or_set_while_at_the_set_is_not_a_cut_at_the_set():
   assert cruise(V, V, 0.05, False) == cruise(V, V, 0.05, False, cut=False)
 
 
-def _seeded(v):
-  a = CurveArbiter(DT)
-  a.arbitrate([("cruise", v), ("mpc", 2.0)], DT, True)
-  return a
 
 
-def test_arbiter_slews_the_positive_comfort_state_down_instead_of_dropping_it():
-  old, _, _ = CurveArbiter.arbitrate(_seeded(0.40), [("cruise", -0.05), ("mpc", 2.0)], DT, False)
-  assert old == pytest.approx(0.40 - COMFORT_JERK_DOWN * DT)          # slewed: still +0.15 after one frame
-  new, winner, _ = _seeded(0.40).arbitrate([("cruise", -0.05), ("mpc", 2.0)], DT, False, above_set=True)
-  assert new == pytest.approx(old) and winner == "cruise"            # above_set no longer drops the state to 0
 
 
-def test_arbiter_above_set_matches_the_plain_slew_and_keeps_lead_braking():
-  for cands in ([("cruise", -0.05), ("mpc", -0.8)], [("cruise", -0.5), ("mpc", 2.0)], [("cruise", -0.9), ("mpc", 2.0)],
-                [("cruise", 0.3), ("mpc", 2.0)]):
-    for seed in (0.40, -0.5):
-      a, _, _ = _seeded(seed).arbitrate(cands, DT, False, above_set=True)
-      b, _, _ = _seeded(seed).arbitrate(cands, DT, False, above_set=False)
-      assert a == pytest.approx(b)
-  out, winner, _ = _seeded(0.40).arbitrate([("cruise", -0.05), ("mpc", -0.8)], DT, False, above_set=True)
-  assert out == pytest.approx(-0.8) and winner == "mpc"      # a lead brake still wins, unslewed
-  out, _, _ = _seeded(0.40).arbitrate([("cruise", -0.9), ("mpc", 2.0)], DT, False, above_set=True)
-  assert out == pytest.approx(0.40 - COMFORT_JERK_DOWN * DT)  # a deeper request is slewed down from +0.4, at the slew limit
 
 
 # --- the real planner: a car accelerating toward 35 mph, then a down tap to 30 mph at 33.3 mph --------------------------
@@ -185,7 +164,7 @@ def test_planner_ramps_positive_accel_through_zero_after_the_tap(cpf):
   assert any(n < o - 1e-9 for n, o in zip(new, old, strict=False))   # quicker lift-off than the plain cruise jerk (1.5 m/s^3 floor)
   seq = [0.40] + new
   steps = [b - a for a, b in zip(seq, seq[1:], strict=False)]
-  assert min(steps) >= -COMFORT_JERK_DOWN * DT_MDL - 1e-9     # no single-frame drop steeper than the comfort slew limit
+  assert min(steps) >= -3.5 * DT_MDL - 1e-9
   assert all(b <= a + 1e-9 for a, b in zip(new, new[1:], strict=False))   # monotone down from the first tap frame
 
 

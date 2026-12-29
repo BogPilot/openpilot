@@ -9,7 +9,6 @@ import pytest
 
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib import ap1_curve_speed as A
-from openpilot.selfdrive.controls.lib.curve_speed_planner import RELEASE_JERK
 from openpilot.selfdrive.controls.tests.test_ap1_curve_speed_planner import K, SM, drive, msgs, planner, road
 
 KEY = A.EXP_DISABLE_TOGGLE
@@ -66,7 +65,7 @@ def test_default_off_keeps_csc_active_in_experimental_mode(prefs, toggle):
     set_toggle(prefs, toggle)
   p = approach(planner(), True, e2e_accel=0.0)
   c = p.curve_speed
-  assert c.valid and c.envelope_limiting and c.v_envelope_target < 20.0 and p.output_a_target < 0.0
+  assert c.valid and c.a_curve is not None and c.a_curve < 0.0 and p.output_a_target < 0.0
 
 
 def test_default_off_is_bit_identical_to_before_in_experimental_mode(prefs):
@@ -92,8 +91,8 @@ def test_toggle_on_without_experimental_mode_csc_works_normally(prefs):
     m = SM(msgs(20.0, 30.0, 200.0 + 20.0 * i * DT_MDL, CURVE, experimental=False))
     a.update(m)
     b.curve_speed.update(m, 20.0, 30.0, False)   # direct call without the new argument: default experimental=False
-  assert a.curve_speed.valid and a.curve_speed.envelope_limiting and a.output_a_target < 0.0
-  assert a.curve_speed.v_envelope_target == b.curve_speed.v_envelope_target
+  assert a.curve_speed.valid and a.curve_speed.a_curve is not None and a.output_a_target < 0.0
+  assert a.curve_speed.a_curve == b.curve_speed.a_curve
 
 
 def test_toggle_on_in_experimental_mode_skips_csc(prefs):
@@ -123,19 +122,19 @@ def test_mid_curve_transitions_are_smooth(prefs):
   # Regular mode into the curve: envelope CSC brakes via the cruise loop.
   for i in range(60):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, CURVE, experimental=False)))
-    trace.append((p.curve_speed.v_envelope_target, p.output_a_target))
-  assert p.output_a_target < -0.3 and p.curve_speed.valid and p.curve_speed.envelope_limiting
+    trace.append((p.curve_speed.a_curve, p.output_a_target))
+  assert p.output_a_target < -0.3 and p.curve_speed.valid and (p.curve_speed.a_curve is not None)
   # Experimental Mode turns on mid-curve: CSC skips cleanly and plan output transitions smoothly.
   for i in range(80):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * (60 + i) * DT_MDL, CURVE, experimental=True, e2e_accel=-0.2)))
-    trace.append((p.curve_speed.v_envelope_target, p.output_a_target))
-  assert not p.curve_speed.valid and p.curve_speed.v_envelope_target == math.inf
+    trace.append((p.curve_speed.a_curve, p.output_a_target))
+  assert not p.curve_speed.valid and p.curve_speed.a_curve is None
   # Experimental Mode turns off again: CSC braking comes back in smoothly via the cruise loop.
   back_start = len(trace)
   for i in range(80):
     p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * (140 + i) * DT_MDL, CURVE, experimental=False)))
-    trace.append((p.curve_speed.v_envelope_target, p.output_a_target))
-  assert p.curve_speed.valid and p.curve_speed.envelope_limiting and p.output_a_target < -0.3
+    trace.append((p.curve_speed.a_curve, p.output_a_target))
+  assert p.curve_speed.valid and (p.curve_speed.a_curve is not None) and p.output_a_target < -0.3
   for (_, o0), (_, o1) in zip(trace[58:], trace[59:], strict=False):
     assert abs(o1 - o0) <= 0.3, (o0, o1)      # plan output never steps at either Experimental Mode edge
   # Leaving Experimental Mode resumes from the plan output, not from the uncapped cruise accel.
@@ -183,7 +182,7 @@ def test_csc_off_saved_on_matches_saved_off_through_experimental_mode(prefs, e2e
     for experimental, n in phases:
       for _ in range(n):
         p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, CURVE, experimental=experimental, e2e_accel=e2e_accel)))
-        comfort = None if p.arbiter is None else (p.arbiter.comfort, p.arbiter.initialized)
+        comfort = False
         log.append((snapshot(p), p.curve_speed.skipped_experimental, comfort))
         i += 1
     return log
