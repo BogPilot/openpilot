@@ -24,7 +24,7 @@ References: Tinkla/Unity PCC_module.py hard-codes REGEN_DECEL_V; this replaces
 the constant with a power-based estimate. File toggle (default on for AP1 Model S
 and AP1 Model X; it only runs with openpilot longitudinal, which on both cars is
 Disable openpilot Longitudinal Control off):
-  echo 0 > /data/params_bogpilot/RegenAwareStop   # off
+  echo 0 > /data/params_bogpilot/RegenComfortBrake   # off (retired RegenAwareStop=0 also honored)
 
 Per-car physics (RegenCar below). The module-level constants are the AP1 Model S
 values and stay exactly as tuned on the S (MODEL_S). The AP1 Model X has its own
@@ -67,11 +67,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 import numpy as np
 
 from opendbc.car.tesla_ap1 import tesla_tuning as _tt   # Settings > Vehicle > Tesla Tuning (shipped value unless saved)
+from opendbc.car.tesla_ap1 import regen_brake as _rb
 
 MASS_KG = 2100.0
 ETA = 0.9
@@ -94,12 +94,20 @@ A_GENTLE_MIN = 0.6
 A_GENTLE_MAX = 1.0
 A_GENTLE_FLOOR = 0.3      # at highway speed 30 kW is only ~0.5 m/s^2
 GENTLE_FRAC = _tt.get("StopShaperGentleFrac", 0.9)         # stay a bit below estimated capacity
-ONSET_FRAC = _tt.get("StopShaperOnsetFrac", 0.85)         # start when the required constant decel reaches this x gentle
-RELEASE_FRAC = 0.4        # hysteresis
+ONSET_FRAC = _tt.get("StopShaperOnsetFrac", 0.85)          # start when profile_distance reaches this x stop distance
+RELEASE_FRAC = 0.4        # hysteresis for stop profile
 MIN_SPEED = 1.0           # m/s, below this the planner's stopping logic owns it
-ONSET_JERK = _tt.get("StopShaperOnsetJerk", 0.6)          # m/s^3, ramp the added braking in smoothly
-RELEASE_JERK = _tt.get("StopShaperReleaseJerk", 1.5)
-STOP_LOST_HOLD_S = 0.5
+
+# Merged lead regen kinematics & hysteresis (no planner-side jerk ramp; Ap1AccelSmoother shapes output).
+STOP_DISTANCE = 6.0       # m, matches long_mpc.STOP_DISTANCE
+A_ONSET_MIN = 0.08        # m/s^2, engage when required decel reaches this
+A_RELEASE_MIN = 0.03      # m/s^2, release hysteresis (zero-linger when lead clears)
+CLOSING_ON = 0.5          # m/s, moving lead closing speed to engage
+CLOSING_OFF = 0.2         # m/s, moving lead closing speed hysteresis
+MARGIN = 1.05             # small kinematic margin, capped at regen limit
+EPS = 1.0                 # m, moving-lead space floor
+STOP_EPS = 0.5            # m, stop-distance floor
+LEAD_V_TAU = 1.0          # s, moving lead speed low-pass time constant
 
 LIMIT_MIN_SPEED = 4.7     # only judge limiting above the fade band
 LIMIT_MARGIN = 0.2        # m/s^2
@@ -108,7 +116,6 @@ LIMIT_TIME_S = 0.5
 LEAD_STOPPED_SPEED = 1.5  # m/s, lead counts as a stop target below this
 MODEL_STOP_SPEED = 0.5
 
-_TOGGLE_PATH = Path("/data/params_bogpilot/RegenAwareStop")
 
 
 @dataclass(frozen=True)
@@ -199,18 +206,11 @@ def wheel_factor(car: RegenCar, rpm_per_ms=None, front: bool = False) -> float:
 
 
 def regen_aware_enabled(fingerprint, stored: str | None = None) -> bool:
-  """AP1 Model S and AP1 Model X: on unless the file (or `stored`) says 0/false/off. Every other car is off.
-  The planner (ap1_planning.py) additionally needs openpilot longitudinal."""
+  """AP1 and AP2 Model S/X: controlled by RegenComfortBrake (retiring RegenAwareStop)."""
   from opendbc.car.tesla_ap1.values import CAR
   if fingerprint not in (CAR.TESLA_AP1_MODELS, CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELS, CAR.TESLA_AP2_MODELX):
     return False
-  if stored is None:
-    try:
-      stored = _TOGGLE_PATH.read_text().strip() if _TOGGLE_PATH.is_file() else ""
-    except OSError:
-      stored = ""
-  return stored.strip().lower() not in ("0", "false", "off")
-
+  return _rb.regen_comfort_brake_enabled(fingerprint, stored=stored)
 
 def fade(v: float, car: RegenCar = MODEL_S) -> float:
   return float(np.interp(v, car.fade_bp, car.fade_v))
@@ -320,8 +320,9 @@ def profile_decel(v: float, p_kw: float, car: RegenCar = MODEL_S) -> float:
   bp = car.fade_bp
   if v >= bp[-1]:
     return gentle_target(v, p_kw, car)
+  g_top = gentle_target(bp[-1], p_kw, car)
   frac = (v - bp[0]) / (bp[-1] - bp[0])
-  return float(np.interp(frac, [0.0, 1.0], [A_TAIL, gentle_target(bp[-1], p_kw, car)]))
+  return float(np.interp(frac, [0.0, 1.0], [min(A_TAIL, g_top), g_top]))
 
 
 def profile_distance(v: float, p_kw: float, n: int = 24, car: RegenCar = MODEL_S) -> float:
@@ -334,50 +335,144 @@ def profile_distance(v: float, p_kw: float, n: int = 24, car: RegenCar = MODEL_S
   return float(du * (sum(integrand) - 0.5 * (integrand[0] + integrand[-1])))
 
 
-class RegenStopShaper:
-  """Adds a regen-shaped stop profile that starts as soon as the stop is known
-  and the profile needs the remaining distance. Output = min(plan, early)."""
+def moving_lead_decel(v_ego: float, v_lead: float, d_rel: float, t_follow: float) -> float:
+  """Constant decel (m/s^2, >= 0) to match v_lead at the stock following gap. inf when there is no room."""
+  v_close = v_ego - v_lead
+  if v_close <= 0.0:
+    return 0.0
+  space = d_rel - (t_follow * max(v_lead, 0.0) + STOP_DISTANCE)
+  return v_close * v_close / (2.0 * max(space, EPS)) if space > 0.0 else math.inf
+
+
+class LeadRegenController:
+  """Merged AP1/AP2 lead regen candidate: returns a_regen (float <= 0) or None for min() arbitration.
+
+  Kinematics:
+    * Stopped/slow lead (v_lead <= LEAD_STOPPED_SPEED) and Experimental Mode model-predicted
+      stop: preserves the measured-regen-capacity stop profile (profile_distance / ONSET_FRAC
+      for onset, profile_decel * (d_prof / d) for strength), so onset distance scales with
+      measured regen capacity (earlier when cold or heavy) and braking eases off smoothly
+      through the low-speed fade band.
+    * Moving lead (radar-confirmed only): constant decel to reach filtered v_lead at
+      d_target = t_follow * max(v_lead, 0) + STOP_DISTANCE, capped at profile_decel(v_ego, p_kw)
+      so when demand exceeds regen capacity it holds at the regen limit rather than dropping out.
+    * Zero lingering brake: returns None on the exact tick the lead clears or the gap
+      is recovered (no planner-side ramp or lost-target hold; Ap1AccelSmoother shapes
+      the car-side transition).
+  """
   def __init__(self, car: RegenCar = MODEL_S):
     self.car = car
-    self.active = False
-    self.a_added = 0.0      # current extra-braking command (<= 0)
-    self.lost_t = 0.0
-    self.last_req = 0.0
+    self.reset()
 
   def reset(self):
     self.active = False
-    self.a_added = 0.0
-    self.lost_t = 0.0
+    self.stop_active = False
+    self.move_active = False
+    self.v_lead_f: float | None = None
+    self.track_id: int | None = None
+    self.a_req = 0.0
+    self.a_limit = 0.0
+    self.last_output: float | None = None
+    self.source = ""
 
-  def update(self, v, a_plan, stop_dist, p_kw, dt):
-    """Return (a_out, a_early). a_out = min(a_plan, a_early) always."""
-    target = 0.0
-    if v > MIN_SPEED and stop_dist is not None:
-      self.lost_t = 0.0
-      d = max(stop_dist, 0.5)
-      d_prof = profile_distance(v, p_kw, car=self.car)
-      self.last_req = d_prof / d
-      if not self.active and d_prof >= ONSET_FRAC * d:
-        self.active = True
-      elif self.active and d_prof < RELEASE_FRAC * d:
-        self.active = False
-      if self.active:
-        # Scale the profile so it lands on the stop point (ratio > 1 means behind schedule).
-        target = -profile_decel(v, p_kw, self.car) * max(d_prof / d, 0.0)
+  def _lead_speed(self, lead, dt: float) -> float:
+    tid = int(getattr(lead, "radarTrackId", -1))
+    v_raw = float(lead.vLead)
+    if self.v_lead_f is None or tid != self.track_id:
+      self.v_lead_f = v_raw
+      self.track_id = tid
     else:
-      self.lost_t += dt
-      if self.lost_t > STOP_LOST_HOLD_S or v <= MIN_SPEED:
-        self.active = False
-      elif self.active:
-        target = self.a_added
+      alpha = dt / (LEAD_V_TAU + dt)
+      self.v_lead_f += alpha * (v_raw - self.v_lead_f)
+    return self.v_lead_f
 
-    # Smooth onset / release of the ADDED braking only.
-    if target < self.a_added:
-      self.a_added = max(target, self.a_added - ONSET_JERK * dt)
+  def update(self, v_ego: float, p_kw: float, dt: float, *, lead=None, t_follow: float = 1.45,
+             model_stop_dist: float | None = None) -> float | None:
+    if not math.isfinite(v_ego) or v_ego <= MIN_SPEED or not math.isfinite(p_kw):
+      self.reset()
+      return None
+
+    a_limit = profile_decel(v_ego, p_kw, self.car)
+    self.a_limit = a_limit
+
+    lead_ok = lead is not None and bool(getattr(lead, "present", getattr(lead, "status", False)))
+    lead_radar = lead_ok and bool(getattr(lead, "radar", False))
+
+    # 1) Moving lead (radar-confirmed, above stopped threshold): hold at -a_limit when demand exceeds regen capacity
+    move_cmd: float | None = None
+    req_move = 0.0
+    if lead_radar and float(lead.vLead) > LEAD_STOPPED_SPEED:
+      v_lead_f = self._lead_speed(lead, dt)
+      closing_min = CLOSING_OFF if self.move_active else CLOSING_ON
+      if v_ego - v_lead_f >= closing_min and math.isfinite(t_follow):
+        req_move = moving_lead_decel(v_ego, v_lead_f, float(lead.dRel), float(t_follow))
+        if req_move <= 0.0:
+          self.move_active = False
+        elif not self.move_active:
+          if req_move >= A_ONSET_MIN:
+            self.move_active = True
+        elif req_move < A_RELEASE_MIN:
+          self.move_active = False
+        if self.move_active:
+          move_cmd = -min(req_move * MARGIN, a_limit)
+      else:
+        self.move_active = False
     else:
-      self.a_added = min(target, self.a_added + RELEASE_JERK * dt)
+      self.v_lead_f = None
+      self.track_id = None
+      self.move_active = False
 
-    a_early = self.a_added if self.a_added < 0.0 else 0.0
-    if a_early >= 0.0:
-      return a_plan, 0.0
-    return min(a_plan, a_early), a_early
+    # 2) Stopped/slow lead or Experimental Mode model-predicted stop: measured regen capacity profile
+    stop_dist: float | None = None
+    stop_src = ""
+    if lead_ok:
+      d_lead_stop = lead_stop_distance(True, float(lead.dRel), float(lead.vLead), STOP_DISTANCE)
+      if d_lead_stop is not None:
+        stop_dist = d_lead_stop
+        stop_src = "stopped_lead"
+    if model_stop_dist is not None and math.isfinite(model_stop_dist):
+      d_mod = float(model_stop_dist)
+      if stop_dist is None or d_mod < stop_dist:
+        stop_dist = d_mod
+        stop_src = "model_stop"
+
+    stop_cmd: float | None = None
+    req_stop = 0.0
+    if stop_dist is not None:
+      d = max(stop_dist, STOP_EPS)
+      d_prof = profile_distance(v_ego, p_kw, car=self.car)
+      ratio = d_prof / d
+      req_stop = a_limit * ratio
+      if not self.stop_active and ratio >= ONSET_FRAC:
+        self.stop_active = True
+      elif self.stop_active and ratio < RELEASE_FRAC:
+        self.stop_active = False
+      if self.stop_active:
+        stop_cmd = -min(req_stop, 3.5)
+    else:
+      self.stop_active = False
+
+    # Combine: strongest (most negative) active request wins; zero linger when neither is active
+    cmd: float | None = None
+    src = ""
+    a_req = max(req_move, req_stop)
+    if move_cmd is not None and (stop_cmd is None or move_cmd <= stop_cmd):
+      cmd = move_cmd
+      src = "closing_lead"
+      a_req = req_move
+    elif stop_cmd is not None:
+      cmd = stop_cmd
+      src = stop_src
+      a_req = req_stop
+
+    self.a_req = a_req
+    if cmd is None or not math.isfinite(cmd) or cmd >= 0.0:
+      self.active = False
+      self.source = ""
+      self.last_output = None
+      return None
+
+    self.active = True
+    self.source = src
+    self.last_output = cmd
+    return cmd

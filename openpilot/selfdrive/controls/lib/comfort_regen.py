@@ -1,4 +1,4 @@
-"""Comfort regen braking v2 for legacy Tesla (AP1 Model S, AP1 Model X and Pre-AP), setting RegenComfortBrake.
+"""Comfort regen braking v2 for Pre-AP Model S (iBooster included), setting RegenComfortBrake.
 
 Only with openpilot longitudinal. On the AP1 Model X that is openpilot longitudinal on (Disable openpilot Longitudinal Control off); with stock cruise the X is unchanged.
 
@@ -42,11 +42,12 @@ def settle_decel(v_ego, v_lead, d_rel, t_follow):
 
 
 def comfort_regen_platform(CP):
+  """Pre-AP only (iBooster included). AP1 and AP2 use the merged LeadRegenController candidate."""
   try:
     from opendbc.car.tesla_ap1.values import CAR
   except Exception:
     return False
-  return (str(CP.carFingerprint) in (str(CAR.TESLA_AP1_MODELS), str(CAR.TESLA_AP1_MODELX), str(CAR.TESLA_AP2_MODELS), str(CAR.TESLA_AP2_MODELX), str(CAR.TESLA_PREAP_MODELS))
+  return (str(CP.carFingerprint) == str(CAR.TESLA_PREAP_MODELS)
           and bool(CP.openpilotLongitudinalControl))
 
 
