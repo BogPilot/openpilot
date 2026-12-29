@@ -79,6 +79,26 @@ ARTERIAL_HIGHWAY_CLASSES = frozenset({
 })
 LOCAL_HIGHWAY_CLASSES = frozenset({"unclassified", "residential", "livingStreet", "service"})
 MAP_TOGGLE = "CSCMapCurvature"
+MAX_LOG_MAP_POINTS = 24
+MAP_PATH_LOG_DECIMATION = 4   # emit cscMapPath every 4th 20 Hz tick (5 Hz in rlog); differs from bogpilotPlan's qlog decimation of 5
+
+
+def _downsample_map_path(points, limit: int = MAX_LOG_MAP_POINTS):
+  """Compact [(distance, curvature)] for rlog recording (<= limit points, preserving endpoints and peak |curvature|)."""
+  clean = [(float(d), float(k)) for d, k in (points or ()) if math.isfinite(d) and math.isfinite(k)]
+  n = len(clean)
+  if n <= limit:
+    return clean
+  if limit <= 2:
+    return [clean[0], clean[-1]][:limit]
+  peak = max(range(n), key=lambda i: abs(clean[i][1]))
+  idxs = {0, n - 1, peak}
+  step = (n - 1) / float(limit - 1)
+  for j in range(1, limit - 1):
+    if len(idxs) >= limit:
+      break
+    idxs.add(int(round(j * step)))
+  return [clean[i] for i in sorted(idxs)[:limit]]
 # Disable in Experimental Mode (Gas / Brake, default OFF): a BogPilot file toggle under /data/params_bogpilot, not a
 # Params key, so the committed params library needs no rebuild. ON: Curve Speed Control is skipped while the resolved
 # Experimental Mode (manual, or Conditional Experimental Mode) is active.
@@ -240,6 +260,9 @@ class Ap1CurveSpeed:
     self._map_tick = None         # mapd_v2.SharedTick, created on first use with the toggle on
     self._way_guard = MapWayHopGuard()   # holds the last accepted map path while mapd is on an unconfirmed other way
     self.map_points = []          # map path points ahead this tick
+    self.map_expected = False     # bogpilotPlan.cscMapExpected: CSC + Map Curve Speed enabled on a CSC-supported car
+    self.map_ready = False        # bogpilotPlan.cscMapReady: live, accepted mapd v2 path reaching CurveSpeedPlanner
+    self._map_log_div = 0         # tick divider for 5 Hz cscMapPath emission in rlog
     self.a_ego_last = 0.0
     self._parked = None           # last carState gear was Park (the learned curve data is flushed on the edge into Park)
     self._exp_disable = False     # Disable in Experimental Mode, re-read at most every TOGGLE_CACHE_S
@@ -280,8 +303,10 @@ class Ap1CurveSpeed:
     """[(distance m, curvature 1/m)] ahead from mapdExtendedOut.path, counted down with the distance driven.
     Map Curve Speed off, stale mapdOut / GPS, no tile, or any problem: [] (vision only)."""
     self.map_points = []
-    if not self._map_on():
+    self.map_expected = bool(self.available and self.enabled_toggle and self._map_on())
+    if not self.map_expected:
       self._way_guard.reset()
+      self.map_ready = False
       return []
     try:
       d, reader = self._map_reader()
@@ -298,8 +323,10 @@ class Ap1CurveSpeed:
         is_forward=getattr(d, "is_forward", None),
       )
       self.map_points = tracker.ahead(v_ego, dt_s, now)
+      self.map_ready = bool(tracker.have)
     except Exception:
       self.map_points = []
+      self.map_ready = False
     return self.map_points
 
   def _toggle_on(self) -> bool:
@@ -463,6 +490,8 @@ class Ap1CurveSpeed:
     self._map_path(v_ego, self._dt_s)   # advance the map path countdown every tick (engaged or not)
     if experimental and self.enabled_toggle and self._exp_disable_on():
       self.skipped_experimental = True
+      self.map_expected = False
+      self.map_ready = False
       return self._inactive(v_cruise, reset_state, dt_s)
     path = model_path(sm['modelV2']) if _service_ok(sm, 'modelV2') else None
     fresh = path is not None and _service_ok(sm, 'carState') and math.isfinite(v_ego) and math.isfinite(v_cruise)
@@ -474,6 +503,8 @@ class Ap1CurveSpeed:
     # Pre-AP: no live pedal on its latched bus = inactive (fail closed). Outside FULL (steering only) never brake.
     active, speed_control_ok = csc_gate(self.preap, CS)
     if not active:
+      self.map_expected = False
+      self.map_ready = False
       return self._inactive(v_cruise, reset_state, dt_s)
     # The model may continue a lane change after the stalk signal is released.
     try:
@@ -630,3 +661,17 @@ class Ap1CurveSpeed:
     plan.cscMapDistance = float(md) if md is not None and math.isfinite(md) else 0.0
     ms_ = self.planner.map_speed if self.planner is not None else 0.0
     plan.cscMapSpeed = float(ms_) if math.isfinite(ms_) else 0.0
+    plan.cscMapExpected = bool(self.map_expected)
+    plan.cscMapReady = bool(self.map_expected and self.map_ready)
+    if self.map_expected and self.map_ready:
+      emit = (self._map_log_div == 0)
+      self._map_log_div = (self._map_log_div + 1) % MAP_PATH_LOG_DECIMATION
+      pts = _downsample_map_path(self.map_points, MAX_LOG_MAP_POINTS) if emit else ()
+    else:
+      self._map_log_div = 0
+      pts = ()
+    if pts:
+      out = plan.init("cscMapPath", len(pts))
+      for i, (dist, curv) in enumerate(pts):
+        out[i].distance = float(dist)
+        out[i].curvature = float(curv)
