@@ -18,11 +18,11 @@ GAS_TICKS = {"0.3s": 6, "1.5s": 30, "25s": 500}
 
 
 def highway(model):
-  """Pull engage on a 55 road at 58 mph (set 62), then deep up taps to a stored set of 75 (67, 70, 75)."""
+  """Pull engage on a 55 road at 58 mph (set 62), then deep up taps to a stored set of 75 (65, 70, 75)."""
   ctl, sm = ctl_for(model)
   engage(ctl, sm, 58 * MPH, LIM, 62 * MPH)
   run(ctl, sm, 62 * MPH, 58 * MPH, limit=LIM, n=10)
-  for want in (67, 70, 75):
+  for want in (65, 70, 75):
     assert tap(ctl, sm, 62 * MPH, 58.4 * MPH, "up", 4, limit=LIM) == pytest.approx(want * MPH, abs=1e-3)
   return ctl, sm
 

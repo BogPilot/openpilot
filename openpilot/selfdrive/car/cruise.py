@@ -184,12 +184,11 @@ class VCruiseHelper:
   def _update_v_cruise_tesla_detent(self, CS, enabled, is_metric):
     """Tesla Pre-AP pedal set speed from the raw SpdCtrlLvr detent (BogPilot 0.11.2).
     Moving: the first UP tap leaves SLC and steps up from the current cruise target speed (the set before the tap):
-    light +1, deep +5 display units (slc_raise.up_tap_from_target_ms), never below travel +1 / the next 5 above travel; a
-    light up tap that reaches the deep detent while held becomes target +5 once. The first DOWN tap leaves SLC and latches
-    the current travel speed (opendbc tesla_ap1
-    slc_raise.tap_travel_latch_ms, the same helper and rounding as AP1 Model S / X) moved in the direction of the tap:
-    light +-1, deep to the next / previous multiple of 5 (slc_raise.first_tap_set_ms); a light tap that reaches the deep
-    detent while held becomes that multiple of 5 once, and a held first tap does not repeat. With the gas pressed the first tap latches the pressed speed, no step.
+    light +1, deep to the next multiple of 5 above it (slc_raise.up_tap_from_target_ms: 36 -> 40, 40 -> 45), never below
+    travel +1 / the next 5 above travel; a light up tap that reaches the deep detent while held snaps to that next 5 once.
+    The first DOWN tap (light or deep) leaves SLC and locks the exact rounded travel speed (opendbc tesla_ap1
+    slc_raise.tap_travel_latch_ms), ignoring the mid-press deep upgrade, and a held first tap does not repeat. With the
+    gas pressed the first tap latches the pressed speed, no step.
     Later taps follow the standard up/down steps from that tap latch: light +-1, then +-1 every
     0.2 s after 0.35 s while held; deep to the next / previous 5. If CSC or a lead has already slowed the car below that
     tap latch, a later down tap sets the current travel speed -1 / the previous 5 below it when the standard step would
@@ -202,8 +201,8 @@ class VCruiseHelper:
     Whole display unit rounding of the base before every step. The stock guards stay: no change if long was not ours when the lever
     went down, none on a resume tip out of standstill, and a down tip with the gas pressed never goes below vEgo."""
     from opendbc.car.tesla_ap1.stalk_repeat import lever_to_dir_deep
-    from opendbc.car.tesla_ap1.slc_raise import (tap_travel_latch_ms, first_tap_set_ms, UP_TAP_MAY_PULL_DOWN_TO_TRAVEL,
-                                                up_tap_from_target_ms)
+    from opendbc.car.tesla_ap1.slc_raise import (tap_travel_latch_ms, first_tap_set_ms, later_tap_from_travel_ms,
+                                                UP_TAP_MAY_PULL_DOWN_TO_TRAVEL, up_tap_from_target_ms)
     bp = getattr(CS, "bogpilot", None)
     try:
       lvr = int(getattr(bp, "spdCtrlLvr", 0) or 0)
@@ -247,7 +246,7 @@ class VCruiseHelper:
             # Only a real cruise target: a 0 set keeps the travel-speed rule (cur_units steps an up tip from the current speed).
             up_target_units = int(self._tesla_press["base_units"]) if float(self.v_cruise_kph) >= V_CRUISE_MIN else 0
             if direction > 0 and not bool(CS.gasPressed) and up_target_units > 0:
-              # First moving up tap: step up from the current cruise target speed (light +1, deep +5), not the travel speed.
+              # First moving up tap: step up from the current cruise target speed (light +1, deep next 5), not the travel speed.
               target_ms = up_target_units * unit * CV.KPH_TO_MS
               first_ms = up_tap_from_target_ms(target_ms, latch_ms, ev == "press_deep", bool(is_metric))
               self._tesla_press["first_up_target_ms"] = float(target_ms)
@@ -260,7 +259,7 @@ class VCruiseHelper:
           self._tesla_press["latched"] = False
       if (ev == "upgrade" and self._tesla_press.get("latched") and direction > 0
           and float(self._tesla_press.get("first_up_target_ms", 0.0) or 0.0) > 0.0):
-        # A light first up tap reached the deep detent while held: the cruise target +5, once.
+        # A light first up tap reached the deep detent while held: the next multiple of 5 above the cruise target, once.
         deep_ms = up_tap_from_target_ms(float(self._tesla_press["first_up_target_ms"]),
                                        float(self._tesla_press.get("first_travel_ms", 0.0) or 0.0) or None, True, bool(is_metric))
         self.v_cruise_kph = float(np.clip(round(deep_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))
@@ -298,7 +297,7 @@ class VCruiseHelper:
           ref_kph = float(getattr(self, "_tesla_travel_ref_kph", 0.0) or 0.0)
           if (not (ref_kph > 0.0 and travel_kph >= ref_kph - 0.05) and (direction < 0 or UP_TAP_MAY_PULL_DOWN_TO_TRAVEL)
               and v > travel_kph + 0.05):
-            pulled_ms = first_tap_set_ms(float(travel_now), direction, ev in ("press_deep", "upgrade"), bool(is_metric))
+            pulled_ms = later_tap_from_travel_ms(float(travel_now), direction, ev in ("press_deep", "upgrade"), bool(is_metric))
             v = min(v, round(pulled_ms * CV.MS_TO_KPH, 1))
             self._tesla_travel_ref_kph = travel_kph
       if direction < 0 and v < V_CRUISE_MIN and float(self.v_cruise_kph) < V_CRUISE_MIN:
