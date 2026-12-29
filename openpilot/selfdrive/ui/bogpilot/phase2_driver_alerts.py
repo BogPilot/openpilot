@@ -70,7 +70,7 @@ OWNED_ALERT_TYPES = (
   f"{STAMP}TurningRight/warning",
   f"{STAMP}NoLaneAvailable/warning",
   f"{STAMP}OpenpilotCrashed/immediateDisable",
-  f"{STAMP}CustomStartup/permanent",
+  f"{STAMP}CustomStartup/permanent", f"{STAMP}NoMapData/permanent",
 )
 METER_TO_FOOT = 3.28084
 STOCK_MIN_LANE_CHANGE_SPEED = 20 * 0.44704
@@ -80,6 +80,10 @@ STOCK_MIN_LANE_CHANGE_SPEED = 20 * 0.44704
 # as unset.
 STARTUP_MESSAGE_TOP = "Your m\u221ev"
 STARTUP_MESSAGE_BOTTOM = "Hands present, mind at ease"
+STARTUP_DURATION_S = 5.0
+NO_MAP_DATA_TOP = "Curve Speed Controller has no map data,"
+NO_MAP_DATA_BOTTOM = "please download under Navigation > Maps"
+NO_MAP_DATA_DURATION_S = 5.0
 OLD_STARTUP_MESSAGES_TOP = frozenset({"Hop in and buckle up!"})
 OLD_STARTUP_MESSAGES_BOTTOM = frozenset({
   "Human-tested, frog-approved \U0001f438",
@@ -141,6 +145,7 @@ class DriverInput:
   startup: bool = False
   startup_top: str = STARTUP_MESSAGE_TOP
   startup_bottom: str = STARTUP_MESSAGE_BOTTOM
+  no_map_data: bool = False       # CSC + Map Curve Speed enabled at drive start with no downloaded map data
 
 
 def _finite(*values):
@@ -182,6 +187,7 @@ class DriverAlerts:
     self.prev_slc = False
     self.still_since = None
     self.holding = False
+    self._no_map_due = None
 
   def _forced_stop(self, s):
     """("HoldingForcedStop", None) once stopped, else ("StoppingIn", metres). None for unusable speed data."""
@@ -217,6 +223,10 @@ class DriverAlerts:
     # --- startup: one-shot; AlertManager holds the 5 s duration ----------------------------------------
     if s.startup:
       out.append(("CustomStartup", read_startup_messages(s.startup_top, s.startup_bottom)))
+      self._no_map_due = (s.now + STARTUP_DURATION_S) if s.no_map_data else None
+    if self._no_map_due is not None and s.now >= self._no_map_due:
+      self._no_map_due = None
+      out.append(("NoMapData", None))
 
     # --- forced stop: level, for as long as the planner says it is forcing the stop. Distance countdown while the car
     # moves, "Holding" once it is stopped. A pedal or accel-button press ends both in the same frame (the planner
@@ -350,6 +360,10 @@ def make_alert(name, arg=None, metric=False, event_api=None):
     top, bottom = arg
     a = Alert(top, bottom, AlertStatus.normal, AlertSize.mid, Priority.LOWER, none, AudibleAlert.none, 5.)
     et = ET.PERMANENT
+  elif name == "NoMapData":
+    a = Alert(NO_MAP_DATA_TOP, NO_MAP_DATA_BOTTOM, AlertStatus.normal, AlertSize.mid,
+              Priority.LOWEST, none, AudibleAlert.none, NO_MAP_DATA_DURATION_S)
+    et = ET.PERMANENT
   else:
     raise ValueError(name)
   a.alert_type = f"{STAMP}{name}/{et}"
@@ -473,6 +487,20 @@ class DriverAlertRuntime:
     return read_startup_messages(_read_text(self.store, "StartupMessageTop"),
                                  _read_text(self.store, "StartupMessageBottom"))
 
+  def no_map_data_missing(self):
+    """True at drive start when CSC + Map Curve Speed are effectively on and no downloaded map data is present.
+    Uses the shared osm.supervisor.csc_map_enabled / has_map_data definitions. Fail-open (False) on read errors."""
+    try:
+      if self.CP is not None:
+        if not bool(_module("openpilot.selfdrive.controls.lib.csc_platform").csc_supported(self.CP)):
+          return False
+      sup = _module("openpilot.system.bogpilot.osm.supervisor")
+      if not sup.csc_map_enabled(self.store):
+        return False
+      return not sup.has_map_data(self.store, getattr(self, "_osm_storage", None))
+    except Exception:
+      return False
+
   # -- live follow seconds for the detent, as the planner uses them (custom profile values, else defaults) --
   def _live_follow(self, follow_s, now):
     if not follow_s > 0:
@@ -528,6 +556,7 @@ class DriverAlertRuntime:
       error_log = self._error_log
     # The saved texts are only read for the one frame that shows the startup message (DriverInput's defaults otherwise).
     top, bottom = self.startup_texts() if startup else (STARTUP_MESSAGE_TOP, STARTUP_MESSAGE_BOTTOM)
+    no_map_data = self.no_map_data_missing() if startup else False
     s = DriverInput(
       now=now, can_valid=bool(cs.canValid), warning_ok=bool(warning_ok),
       follow_s=follow, live_follow_s=self._live_follow(follow, now),
@@ -550,7 +579,8 @@ class DriverAlertRuntime:
       core_process_down=bool(not_running),
       startup=bool(startup),
       startup_top=top,
-      startup_bottom=bottom)
+      startup_bottom=bottom,
+      no_map_data=no_map_data)
     return self.detect.update(s)
 
 

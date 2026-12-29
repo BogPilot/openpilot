@@ -459,7 +459,8 @@ class TestRealAlertPath(unittest.TestCase):
     for name, arg in (("StoppingIn", 10.), ("HoldingForcedStop", None), ("AP1FollowDistance", 1.45), ("TrafficModeOn", None), ("TrafficModeOff", None),
                       ("SpeedLimitChanged", None), ("LoudBlindspot", None),
                       ("TurningLeft", None), ("TurningRight", None), ("NoLaneAvailable", 2.0),
-                      ("OpenpilotCrashed", None), ("CustomStartup", (m.STARTUP_MESSAGE_TOP, m.STARTUP_MESSAGE_BOTTOM))):
+                      ("OpenpilotCrashed", None), ("CustomStartup", (m.STARTUP_MESSAGE_TOP, m.STARTUP_MESSAGE_BOTTOM)),
+                      ("NoMapData", None)):
       a = m.make_alert(name, arg, False, self.api)
       seen.append(a.alert_type)
       text = a.alert_text_1 + a.alert_text_2

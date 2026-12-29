@@ -340,3 +340,66 @@ class TestLimiterContract(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestNoMapDataStartupBanner(unittest.TestCase):
+  def _run(self, store_data, has_maps, rated=True, extra_alert_frame=None):
+    with tempfile.TemporaryDirectory() as td:
+      from pathlib import Path
+      from openpilot.system.bogpilot.osm.storage import OsmStorage
+      st = OsmStorage(Path(td) / "osm")
+      if has_maps:
+        st.offline_dir.mkdir(parents=True)
+        (st.offline_dir / "tile.bin").write_bytes(b"x")
+      class _MapStore(driver_tests.FakeStore):
+        def get(self, key, default=""):
+          return self.values.get(key, default)
+        def get_bool(self, key, default=False):
+          v = self.values.get(key, default)
+          return v in (True, "1", b"1")
+        def toggle_bool(self, key):
+          return self.get_bool(key, False)
+      rig = DriverRig(self, rated, None)
+      rig.rt.store = _MapStore(store_data)
+      rig.rt._osm_storage = st
+      # 12 seconds (1200 frames at 100 Hz): startup at frame 10 (0.10 s), no-map banner at frame 510 (5.10 s) -> 10.10 s
+      for frame in range(1200):
+        blocked = (extra_alert_frame is not None and extra_alert_frame <= frame < extra_alert_frame + 50)
+        rig.step(frame, cs=cs(), warning_ok=True, blocked=blocked, startup=(frame == 10))
+      return rig
+
+  def test_shows_5s_silent_banner_right_after_startup_when_no_maps(self):
+    store = {"CurveSpeedController": "1", "CSCMapCurvature": "1", "MapsSelected": ""}
+    rig_unrated = self._run(store, has_maps=False, rated=False)
+    rig_rated = self._run(store, has_maps=False, rated=True)
+    seq_u = [t for _, t in edges(rig_unrated.timeline) if t]
+    seq_r = [t for _, t in edges(rig_rated.timeline) if t]
+    self.assertEqual(seq_u, ["Your m∞v", drv.NO_MAP_DATA_TOP])
+    self.assertEqual(seq_r, seq_u)
+    # Alert properties: silent, Priority.LOWEST, 5 s duration, exact wording across two lines
+    a = drv.make_alert("NoMapData", event_api=rig_rated.api)
+    self.assertEqual(a.alert_text_1, "Curve Speed Controller has no map data,")
+    self.assertEqual(a.alert_text_2, "please download under Navigation > Maps")
+    self.assertEqual(a.audible_alert, rig_rated.api.AudibleAlert.none)
+    self.assertEqual(a.priority, rig_rated.api.Priority.LOWEST)
+    self.assertEqual(a.duration, 500)
+
+  def test_hidden_when_maps_downloaded_or_csc_map_off(self):
+    # Region selected AND files present -> no banner
+    rig_ok = self._run({"CurveSpeedController": "1", "CSCMapCurvature": "1", "MapsSelected": '{"states":["OH"]}'}, has_maps=True)
+    self.assertEqual([t for _, t in edges(rig_ok.timeline) if t], ["Your m∞v"])
+    # Region selected but NO files on disk -> banner DOES show
+    rig_nofiles = self._run({"CurveSpeedController": "1", "CSCMapCurvature": "1", "MapsSelected": '{"states":["OH"]}'}, has_maps=False)
+    self.assertEqual([t for _, t in edges(rig_nofiles.timeline) if t], ["Your m∞v", drv.NO_MAP_DATA_TOP])
+    # CSCMapCurvature off -> no banner
+    rig_mapoff = self._run({"CurveSpeedController": "1", "CSCMapCurvature": "0", "MapsSelected": ""}, has_maps=False)
+    self.assertEqual([t for _, t in edges(rig_mapoff.timeline) if t], ["Your m∞v"])
+    # CurveSpeedController off -> no banner
+    rig_cscoff = self._run({"CurveSpeedController": "0", "CSCMapCurvature": "1", "MapsSelected": ""}, has_maps=False)
+    self.assertEqual([t for _, t in edges(rig_cscoff.timeline) if t], ["Your m∞v"])
+
+  def test_never_covers_or_delays_real_driving_alert(self):
+    store = {"CurveSpeedController": "1", "CSCMapCurvature": "1", "LoudBlindspotAlert": "1", "MapsSelected": ""}
+    rig = self._run(store, has_maps=False, rated=True, extra_alert_frame=550)
+    # At frame 550 (midway through the no-map banner), LoudBlindspot immediately takes over
+    self.assertEqual(rig.timeline[550][1], "Car Detected in Blindspot")
