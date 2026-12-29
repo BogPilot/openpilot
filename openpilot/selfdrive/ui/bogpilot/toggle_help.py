@@ -111,8 +111,9 @@ _add("RegenLimitVolume", "Regen Limit Volume",
           "screen. Every other prompt and warning keeps its own row and floor.",
      default="Auto (same as Prompt Volume)", range="Muted, 1 to 100 percent, or Auto")
 _add("NoGpsChimeVolume", "No-GPS Chime Volume",
-     "Volume of the chime played when the no-GPS icon appears more than a minute after the drive started. Auto plays it "
-     "at the automatic volume, a percent sets this chime only, and Muted silences it. The icon itself is unchanged.",
+     "Volume of the chime played when the no-GPS icon or the CSC map icon (the crossed-out left-turn arrow) appears more "
+     "than a minute after the drive started. Auto plays it at the automatic volume, a percent sets this chime only, and "
+     "Muted silences it. The icons themselves are unchanged.",
      default="Auto", range="Muted, 1 to 100 percent, or Auto")
 _add("PromptVolume", "Prompt Volume",
      "Volume of prompt alerts: the low-level sounds for things like a lane departure warning, steering assist unavailable, or a "

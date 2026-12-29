@@ -647,11 +647,23 @@ def _arc_pts(cx: float, cy: float, rx: float, ry: float, a0_deg: float, span_deg
   return pts
 
 
-def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_DIAMETER) -> None:
-  u = d / 124.0 * 1.18
+def _paint_indicator_button(cx: float, cy: float, d: float) -> None:
   k = d / REC_DIAMETER
   fill_circle(cx, cy, d / 2 - 2 * k, C(14, 17, 22, 190))
   stroke_circle(cx, cy, d / 2 - 2 * k, max(1.0, 3 * k), C(255, 255, 255, 60))
+
+
+def _paint_indicator_cross(cx: float, cy: float, d: float) -> None:
+  rr, w = d * 48.0 / 124.0, d * 9.0 / 124.0
+  red = C(225, 60, 60)
+  stroke_circle(cx, cy, rr, w, red)
+  q = (rr - w / 2) * 0.7071
+  line(cx - q, cy - q, cx + q, cy + q, w, red)
+
+
+def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_DIAMETER) -> None:
+  u = d / 124.0 * 1.18
+  _paint_indicator_button(cx, cy, d)
   white = C(255, 255, 255)
   sx, sy = cx, cy - 4 * u
   rl.draw_rectangle_rec(rect(sx - 12 * u, sy - 12 * u, 24 * u, 24 * u), white)
@@ -665,11 +677,23 @@ def paint_no_gps_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_
   # dish: QRect(sx-14u, sy+16u, 28u, 20u), start -200 deg, span 140 deg
   polyline(_arc_pts(sx, sy + 26 * u, 14 * u, 10 * u, -200, 140), 4 * u, white, round_cap=False)
   if slash_on:
-    rr, w = d * 48.0 / 124.0, d * 9.0 / 124.0
-    red = C(225, 60, 60)
-    stroke_circle(cx, cy, rr, w, red)
-    q = (rr - w / 2) * 0.7071
-    line(cx - q, cy - q, cx + q, cy + q, w, red)
+    _paint_indicator_cross(cx, cy, d)
+
+
+# CSC map icon: white left-turn arrow in units of a 124 px icon centred at (0, 0), y down. Never mirrored for RHD.
+CSC_MAP_ARROW = ([(22.0, 27.0)] + _arc_pts(7.0, 6.0, 15.0, 15.0, 0.0, 90.0) + [(-14.0, -9.0)])
+CSC_MAP_ARROWHEAD = [(-31.0, -9.0), (-11.0, -25.0), (-11.0, 7.0)]
+CSC_MAP_SHAFT_W = 10.5
+
+
+def paint_csc_map_indicator(cx: float, cy: float, slash_on: bool, d: float = REC_DIAMETER) -> None:
+  k = d / 124.0
+  _paint_indicator_button(cx, cy, d)
+  white = C(255, 255, 255)
+  polyline([(cx + x * k, cy + y * k) for x, y in CSC_MAP_ARROW], CSC_MAP_SHAFT_W * k, white, round_cap=False)
+  fill_convex([(cx + x * k, cy + y * k) for x, y in CSC_MAP_ARROWHEAD], white)
+  if slash_on:
+    _paint_indicator_cross(cx, cy, d)
 
 
 # ---------------- Jetlink status icon ----------------

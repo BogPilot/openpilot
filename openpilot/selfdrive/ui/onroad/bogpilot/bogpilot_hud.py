@@ -221,8 +221,8 @@ def _fresh(sm, name) -> bool:
 
 
 def update_no_gps(indicator, now=None, psm=None, since=0.0) -> bool:
-  """No-GPS icon state for this frame from the GPS message the UI already receives (gpsLocation / gpsLocationExternal),
-  matching the exact stream mapd v2 consumes. Never shortcuts on bogpilotCarState."""
+  """No-GPS icon state for this frame from the GPS message (gpsLocation / gpsLocationExternal). GPS only.
+  Never shortcuts on bogpilotCarState or process heartbeats."""
   now = time.monotonic() if now is None else now
   service = getattr(ui_state, "gps_service", "gpsLocationExternal")
   onroad = bool(ui_state.started)
@@ -230,10 +230,34 @@ def update_no_gps(indicator, now=None, psm=None, since=0.0) -> bool:
   return indicator.update(now, onroad, fix)
 
 
-def _bp_no_gps_chime(chime, shown, now, drive_start) -> None:
-  """Ask soundd for one pre_alert chime when the no-GPS icon appears more than 60 s into the drive. Never raises."""
+def update_csc_map(indicator, gps_icon: bool, now=None, psm=None) -> bool:
+  """Separate CSC map icon state from GPS and bogpilotPlan (cscMapExpected / cscMapReady)."""
+  now = time.monotonic() if now is None else now
+  service = getattr(ui_state, "gps_service", "gpsLocationExternal")
+  onroad = bool(ui_state.started)
+  fix = onroad and NOGPS.fix_usable(ui_state.sm, service, ui_state.started_frame, now)
+  mapd = onroad and NOGPS.mapd_usable(ui_state.sm, ui_state.started_frame, now, psm=psm)
+  expected = onroad and NOGPS.mapd_expected(ui_state.sm, ui_state.started_frame, psm=psm)
+  return indicator.update(now, onroad, fix, mapd, gps_icon=bool(gps_icon), expected=expected)
+
+
+def _bp_csc_map_shown(hud, c4: bool = False) -> bool:
+  """The no-GPS icon keeps the shared slot if both are ever set."""
+  if c4:
+    return bool(getattr(hud, "bp_c4_csc_map", False)) and not bool(getattr(hud, "bp_c4_nogps", False))
+  return bool(getattr(hud, "bp_csc_map", False)) and not bool(getattr(hud, "bp_nogps", False))
+
+
+def _bp_no_gps_chime(chime, shown, now, drive_start, csc=None) -> None:
+  """Ask soundd for one pre_alert chime when the no-GPS icon or the CSC map icon appears more than 60 s into the drive.
+  csc: optional (chime tracker, CSC indicator); same rules and volume, at most one request per frame. Never raises."""
   try:
-    if chime.update(shown, bool(ui_state.started), now, drive_start):
+    onroad = bool(ui_state.started)
+    fire = chime.update(shown, onroad, now, drive_start)
+    if csc is not None:
+      csc_chime, csc_ind = csc
+      fire = bool(csc_chime.update(csc_ind.chime_active, onroad, now, drive_start)) or fire
+    if fire:
       NOGPS_CHIME.request_chime()
   except Exception:
     cloudlog.exception("no-GPS chime failed")
@@ -344,6 +368,9 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
     self._bp_nogps = NOGPS.NoGpsIndicator()
     self.bp_nogps = False             # no-GPS icon shown this frame (onroad, no usable fix for NOGPS.SHOW_AFTER_S)
     self._bp_nogps_chime = NOGPS_CHIME.NoGpsChime()
+    self._bp_csc_map = NOGPS.CscMapIndicator()
+    self.bp_csc_map = False           # CSC map icon shown this frame (GPS fine, map curves expected but missing)
+    self._bp_csc_map_chime = NOGPS_CHIME.NoGpsChime()
 
   def _update_state(self):
     super()._update_state()
@@ -376,7 +403,14 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
     except Exception:  # display-only icon must never break the onroad HUD
       cloudlog.exception("no-GPS icon inputs failed")
       self.bp_nogps = False
-    _bp_no_gps_chime(self._bp_nogps_chime, self.bp_nogps, now, self._bp_drive_start)
+    try:
+      self.bp_csc_map = update_csc_map(self._bp_csc_map, self.bp_nogps, now, self._plan_sm())
+    except Exception:
+      cloudlog.exception("CSC map icon inputs failed")
+      self.bp_csc_map = False
+      self._bp_csc_map.reset()
+    _bp_no_gps_chime(self._bp_nogps_chime, self.bp_nogps, now, self._bp_drive_start,
+                     csc=(self._bp_csc_map_chime, self._bp_csc_map))
     live = bool(toggles.get("RedesignUI")) and all(_fresh(sm, n) for n in ("controlsState", "carState", "carControl"))
     if not live:
       self.bp_arc_live = False
@@ -539,6 +573,15 @@ class BogPilotHudRenderer(ClusterState, HudRenderer):
         self.bp_extra_keepouts.append(rl.Rectangle(cx - d / 2, cy - d / 2, d, d))
       except Exception:
         cloudlog.exception("no-GPS icon failed")
+    elif _bp_csc_map_shown(self):
+      # same slot beside the record button; the position mirrors for RHD, the arrow itself does not
+      try:
+        cx, cy = nogps_center(rect, scale, widget_w, self.bp_rhd)
+        d = R.REC_DIAMETER * scale
+        R.paint_csc_map_indicator(cx, cy, self._bp_csc_map.slash_on(time.monotonic()), d)
+        self.bp_extra_keepouts.append(rl.Rectangle(cx - d / 2, cy - d / 2, d, d))
+      except Exception:
+        cloudlog.exception("CSC map icon failed")
 
   def _draw_set_speed(self, rect):
     if not toggles.get("RedesignUI"):
@@ -565,6 +608,9 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
     self._bp_c4_nogps_ind = NOGPS.NoGpsIndicator()
     self.bp_c4_nogps = False         # no-GPS icon shown (same source and rule as the wide layout)
     self._bp_c4_nogps_chime = NOGPS_CHIME.NoGpsChime()
+    self._bp_c4_csc_map_ind = NOGPS.CscMapIndicator()
+    self.bp_c4_csc_map = False       # CSC map icon shown (same source and rule as the wide layout)
+    self._bp_c4_csc_map_chime = NOGPS_CHIME.NoGpsChime()
     self.bp_c4_jetlink = JETLINK.HIDDEN   # Jetlink status icon this frame (jetlink_icon.HIDDEN / ENABLED / LINKED / READY / DRIVING)
     self._bp_c4_leads = None         # c4_leads.Comma4Leads, made on the first comma 4 frame
     self._bp_c4_lead_policy = None   # hud_compose.PolicyToggles (HideLeadMarker, AdjacentLeadsUI)
@@ -586,7 +632,14 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       except Exception:  # display-only icon must never break the onroad HUD
         cloudlog.exception("comma 4 no-GPS icon inputs failed")
         self.bp_c4_nogps = False
-      _bp_no_gps_chime(self._bp_c4_nogps_chime, self.bp_c4_nogps, time.monotonic(), self._bp_drive_start)
+      try:
+        self.bp_c4_csc_map = update_csc_map(self._bp_c4_csc_map_ind, self.bp_c4_nogps, time.monotonic(), self._plan_sm())
+      except Exception:
+        cloudlog.exception("comma 4 CSC map icon inputs failed")
+        self.bp_c4_csc_map = False
+        self._bp_c4_csc_map_ind.reset()
+      _bp_no_gps_chime(self._bp_c4_nogps_chime, self.bp_c4_nogps, time.monotonic(), self._bp_drive_start,
+                       csc=(self._bp_c4_csc_map_chime, self._bp_c4_csc_map_ind))
       self.bp_c4_jetlink = JETLINK.read_state(ui_state)   # never raises: any problem reads as hidden
       try:
         self._bp_c4_update()
@@ -805,6 +858,11 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
         lay.update(C4P.paint_no_gps_indicator(self._bp_c4_nogps_ind.slash_on(time.monotonic()), ox, oy))
       except Exception:
         cloudlog.exception("comma 4 no-GPS icon failed")
+    elif _bp_csc_map_shown(self, c4=True):
+      try:
+        lay.update(C4P.paint_csc_map_indicator(self._bp_c4_csc_map_ind.slash_on(time.monotonic()), ox, oy))
+      except Exception:
+        cloudlog.exception("comma 4 CSC map icon failed")
     jetlink = getattr(self, "bp_c4_jetlink", JETLINK.HIDDEN)
     if jetlink != JETLINK.HIDDEN:
       try:
@@ -855,7 +913,7 @@ class BogPilotMiciHudRenderer(ClusterState, MiciHudRenderer):
       keepouts = []
       if not alert_shown:
         keepouts += ([C4.gauge_rect()] if gauge_on else []) + [C4.PILL, C4.DM_ICON]
-      if getattr(self, "bp_c4_nogps", False):
+      if getattr(self, "bp_c4_nogps", False) or _bp_csc_map_shown(self, c4=True):
         keepouts.append(C4.nogps_rect())
       if getattr(self, "bp_c4_jetlink", JETLINK.HIDDEN) != JETLINK.HIDDEN:
         keepouts.append(C4.jetlink_rect())

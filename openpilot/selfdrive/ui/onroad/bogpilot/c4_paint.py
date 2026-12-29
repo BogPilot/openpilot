@@ -230,6 +230,12 @@ def paint_no_gps_indicator(slash_on: bool, ox: float = 0.0, oy: float = 0.0):
   return {"no-GPS icon": _o(C4.nogps_rect(), ox, oy)}
 
 
+def paint_csc_map_indicator(slash_on: bool, ox: float = 0.0, oy: float = 0.0):
+  """comma 4 CSC map icon, in the no-GPS slot (the HUD shows at most one of the two). Returns its rect."""
+  R.paint_csc_map_indicator(ox + C4.NOGPS_CX, oy + C4.NOGPS_CY, slash_on, C4.NOGPS_D)
+  return {"CSC map icon": _o(C4.nogps_rect(), ox, oy)}
+
+
 def paint_jetlink_icon(state: str, ox: float = 0.0, oy: float = 0.0):
   """comma 4 Jetlink icon: the wide-layout painter at C4.JETLINK_D. Returns its rect."""
   R.paint_jetlink_icon(ox + C4.JETLINK_CX, oy + C4.JETLINK_CY, state, C4.JETLINK_D, C4.JETLINK_GLYPH_FRAC)

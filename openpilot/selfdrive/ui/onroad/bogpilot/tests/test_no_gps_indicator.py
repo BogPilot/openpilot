@@ -441,3 +441,342 @@ class TestFirstBootGpsService(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+
+
+class TestMapdV2Indicator(unittest.TestCase):
+  def _plan_sm(self, expected=True, ready=False, valid=True, recv_frame=5, recv_time=10.0):
+    plan = NS(cscMapExpected=expected, cscMapReady=ready)
+    class _PlanSM:
+      def __init__(self):
+        self.recv_frame = {"bogpilotPlan": recv_frame}
+        self.valid = {"bogpilotPlan": valid}
+        self.recv_time = {"bogpilotPlan": recv_time}
+      def __getitem__(self, k):
+        return plan
+    return _PlanSM()
+
+  def pair(self):
+    gps_ind, csc = NG.NoGpsIndicator(), NG.CscMapIndicator()
+    def step(t, fix_ok=True, mapd_ok=True, onroad=True, expected=True):
+      g = gps_ind.update(t, onroad, fix_ok)
+      c = csc.update(t, onroad, fix_ok, mapd_ok, gps_icon=g, expected=expected)
+      self.assertFalse(g and c, "the two icons share a slot")
+      return g, c
+    return gps_ind, csc, step
+
+  def test_mapd_not_running_with_good_gps_shows_csc_map_icon(self):
+    gps_ind, csc, step = self.pair()
+    self.assertEqual(step(0.0, mapd_ok=False), (False, False))
+    self.assertEqual(step(0.9, mapd_ok=False), (False, False))
+    self.assertEqual(step(1.0, mapd_ok=False), (False, True))
+
+  def test_gps_takes_precedence_over_mapd_v2(self):
+    gps_ind, csc, step = self.pair()
+    step(0.0, mapd_ok=False)
+    self.assertEqual(step(1.0, mapd_ok=False), (False, True))
+    # GPS drops while mapd is also down -> arrow hides at once; no-GPS icon after its own delay
+    self.assertEqual(step(2.0, fix_ok=False, mapd_ok=False), (False, False))
+    self.assertEqual(step(3.0, fix_ok=False, mapd_ok=False), (True, False))
+    # GPS recovers while mapd is still catching up -> no arrow during GPS_RECOVERY_GRACE_S
+    self.assertEqual(step(4.0, mapd_ok=False), (True, False))
+    self.assertEqual(step(6.0, mapd_ok=False), (False, False))
+    self.assertEqual(step(6.9, mapd_ok=False), (False, False))
+    # If mapd is still broken past the grace -> separate arrow
+    self.assertEqual(step(7.0, mapd_ok=False), (False, False))
+    self.assertEqual(step(8.0, mapd_ok=False), (False, True))
+
+  def test_mapd_stall_and_recovery_debounce(self):
+    gps_ind, csc, step = self.pair()
+    for i in range(20):
+      self.assertEqual(step(i * 0.5), (False, False))
+    self.assertEqual(step(10.0, mapd_ok=False), (False, False))
+    self.assertEqual(step(10.9, mapd_ok=False), (False, False))
+    self.assertEqual(step(11.0, mapd_ok=False), (False, True))
+    self.assertEqual(step(15.0), (False, True))
+    self.assertEqual(step(16.9), (False, True))
+    self.assertEqual(step(17.0), (False, False))
+
+  def test_disabling_csc_or_going_offroad_hides_csc_map_icon_at_once(self):
+    gps_ind, csc, step = self.pair()
+    step(0.0, mapd_ok=False)
+    self.assertEqual(step(1.0, mapd_ok=False), (False, True))
+    self.assertEqual(step(1.1, mapd_ok=True, expected=False), (False, False))
+    step(2.0, mapd_ok=False)
+    self.assertEqual(step(3.0, mapd_ok=False), (False, True))
+    self.assertEqual(step(3.1, mapd_ok=False, onroad=False), (False, False))
+
+  def test_csc_map_cross_out_blinks_one_second_on_one_second_off(self):
+    gps_ind, csc, step = self.pair()
+    self.assertFalse(csc.slash_on(0.0))
+    step(0.0, mapd_ok=False)
+    step(1.0, mapd_ok=False)
+    self.assertEqual(NG.BLINK_S, 1.0)
+    self.assertTrue(csc.slash_on(1.0))
+    self.assertTrue(csc.slash_on(1.99))
+    self.assertFalse(csc.slash_on(2.0))
+    self.assertFalse(csc.slash_on(2.99))
+    self.assertTrue(csc.slash_on(3.0))
+
+  def test_hud_update_csc_map_reads_plan(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    for expected, ready, stale, want in ((True, False, False, True), (True, True, False, False),
+                                         (True, True, True, True), (False, False, False, False),
+                                         (False, False, True, False)):
+      csc = NG.CscMapIndicator()
+      out = None
+      for t in (100.0, 100.5, 101.0):
+        fake = NS(gps_service="gpsLocation", started=True, started_frame=5, sm=sm_with("gpsLocation", gps(), recv_time=t))
+        plan = self._plan_sm(expected=expected, ready=ready, recv_time=90.0 if stale else t)
+        with mock.patch.object(H, "ui_state", fake):
+          out = H.update_csc_map(csc, False, t, psm=plan)
+      self.assertEqual(out, want, (expected, ready, stale))
+
+  def test_mapd_usable_gating_and_staleness(self):
+    self.assertTrue(NG.mapd_usable(self._plan_sm(expected=True, ready=True), 1, 10.5))
+    self.assertFalse(NG.mapd_usable(self._plan_sm(expected=True, ready=False), 1, 10.5))
+    self.assertTrue(NG.mapd_usable(self._plan_sm(expected=False, ready=False), 1, 10.5))
+    self.assertFalse(NG.mapd_usable(self._plan_sm(expected=True, ready=True, recv_time=5.0), 1, 10.0))
+    # bogpilotPlan.valid=False means no active CSC/SLC/force-stop, NOT a mapd fault: ready=True stays usable
+    self.assertTrue(NG.mapd_usable(self._plan_sm(expected=True, ready=True, valid=False), 1, 10.5))
+    self.assertFalse(NG.mapd_usable(self._plan_sm(expected=True, ready=False, valid=False), 1, 10.5))
+    self.assertTrue(NG.mapd_usable(self._plan_sm(expected=True, ready=False, recv_frame=0), 1, 10.5))
+
+  def test_comma4_csc_map_rect_clear_of_everything(self):
+    r = C4.nogps_rect()
+    self.assertTrue(0 <= r[0] and r[2] <= C4.VIEW_W and 0 <= r[1] and r[3] <= C4.SCREEN_H)
+    for name, o in (("record", C4.record_rect()), ("personality", C4.personality_rect()), ("gauge", C4.gauge_rect()),
+                    ("pill", C4.PILL), ("dm", C4.DM_ICON), ("alert text", C4.ALERT_TEXT_ZONE), ("jetlink", C4.jetlink_rect())):
+      self.assertFalse(r[0] < o[2] and o[0] < r[2] and r[1] < o[3] and o[1] < r[3], name)
+
+  def test_end_to_end_straight_road_vs_missing_mapd_through_ap1_curve_speed(self):
+    from opendbc.car.structs import car
+    from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
+    from openpilot.system.bogpilot.osm.mapd_v2 import MapdOutReader, SharedTick
+
+    class Store:
+      def __init__(self, csc=True, map_on=True):
+        self.d = {"CurveSpeedController": csc, "CSCMapCurvature": map_on}
+      def toggle_bool(self, k):
+        return bool(self.d.get(k, False))
+      def get_bool(self, k, default=False):
+        return bool(self.d.get(k, default))
+
+    class FakeMapSM:
+      def __init__(self):
+        self.updated = {"mapdOut": False, "mapdExtendedOut": False, "gpsLocation": False, "gpsLocationExternal": False}
+        self.valid = {k: True for k in self.updated}
+        self.msgs = {}
+      def update(self, _timeout=0):
+        pass
+      def __getitem__(self, k):
+        return self.msgs[k]
+
+    cp = car.CarParams.new_message(brand="tesla_ap1", carFingerprint="TESLA_AP1_MODELS", openpilotLongitudinalControl=True)
+    clk = [100.0]
+    msm = FakeMapSM()
+    reader = MapdOutReader(sm_factory=lambda: msm, mono=lambda: clk[0])
+    ctrl = Ap1CurveSpeed(cp, store=Store(csc=True, map_on=True))
+    ctrl._map_tick = SharedTick(reader=reader, mono=lambda: clk[0], period=0.0)
+    ctrl.enabled_toggle = True
+
+    # 1. Good GPS, mapd never launched -> map_expected=True, map_ready=False
+    msm.msgs["gpsLocation"] = NS(hasFix=True, latitude=40.0, longitude=-80.0, horizontalAccuracy=3.0, source="qcom")
+    msm.updated["gpsLocation"] = True
+    ctrl._map_path(15.0, 0.05)
+    self.assertTrue(ctrl.map_expected)
+    self.assertFalse(ctrl.map_ready)
+
+    # 2. Healthy mapd on a straight road (curvature 0 -> map_points == []) -> map_ready=True!
+    clk[0] = 101.0
+    msm.msgs["mapdOut"] = NS(tileLoaded=True, speedLimit=20.0, nextSpeedLimit=0.0, nextSpeedLimitDistance=0.0,
+                             mapCurveSpeed=0.0, roadName="", wayId=12345, waySelectionType="current",
+                             distanceFromWayCenter=1.0, highwayClass="primary", isForward=True)
+    msm.updated["mapdOut"] = True
+    msm.msgs["mapdExtendedOut"] = NS(
+      position=NS(latitude=40.0, longitude=-80.0),
+      path=[NS(latitude=40.0, longitude=-80.0, curvature=0.0),
+            NS(latitude=40.002, longitude=-80.0, curvature=0.0)],
+    )
+    msm.updated["mapdExtendedOut"] = True
+    pts = ctrl._map_path(15.0, 0.05)
+    self.assertEqual(pts, [])
+    self.assertTrue(ctrl.map_expected)
+    self.assertTrue(ctrl.map_ready)
+
+    # 3. mapd stalls (> 2.5 s) -> map_ready drops to False
+    clk[0] = 104.0
+    msm.updated["mapdOut"] = False
+    msm.updated["mapdExtendedOut"] = False
+    ctrl._map_path(15.0, 0.05)
+    self.assertTrue(ctrl.map_expected)
+    self.assertFalse(ctrl.map_ready)
+
+  def test_mapd_usable_tolerates_small_negative_skew_and_rejects_bogus_future(self):
+    # psm.update() slightly after now -> small negative age is fresh
+    self.assertTrue(NG.mapd_usable(self._plan_sm(expected=True, ready=True, recv_time=10.55), 1, 10.5))
+    # Wildly future timestamp or NaN -> unhealthy
+    self.assertFalse(NG.mapd_usable(self._plan_sm(expected=True, ready=True, recv_time=20.0), 1, 10.5))
+    self.assertFalse(NG.mapd_usable(self._plan_sm(expected=True, ready=True, recv_time=float("nan")), 1, 10.5))
+
+  def test_short_gps_dropout_does_not_flash_arrow_and_recovery_clears_grace(self):
+    _, csc, step = self.pair()
+    # Brief GPS dropout (0.5 s < SHOW_AFTER_S=1.0 s), GPS recovers at 0.5 s while mapd still catching up
+    self.assertEqual(step(0.0, fix_ok=False, mapd_ok=False), (False, False))
+    self.assertEqual(step(0.5, mapd_ok=False), (False, False))
+    self.assertEqual(step(1.0, mapd_ok=False), (False, False))
+    self.assertEqual(step(3.4, mapd_ok=False), (False, False))
+    # Once grace expires (0.5 + 3.0 = 3.5 s) and mapd is still not ready -> arrow after its show delay
+    self.assertEqual(step(3.5, mapd_ok=False), (False, False))
+    self.assertEqual(step(4.5, mapd_ok=False), (False, True))
+
+    # After mapd recovers (clears grace), a later mapd-only fault shows the arrow after the normal show delay
+    _, csc2, step2 = self.pair()
+    step2(0.0, fix_ok=False, mapd_ok=False)
+    step2(0.2, mapd_ok=False)
+    step2(0.4)
+    step2(0.5, mapd_ok=False)
+    self.assertEqual(step2(1.5, mapd_ok=False), (False, True))
+
+
+class TestCscMapDrawing(unittest.TestCase):
+  def render_c4_csc(self, csc_shown, gps_shown=False):
+    from contextlib import ExitStack
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    from openpilot.selfdrive.ui.onroad.bogpilot import c4_paint as C4P
+    painted = []
+    ti = NS(_txt_turn_intent_left="L", _txt_turn_intent_right="R", _turn_intent_direction=0,
+            _turn_intent_alpha_filter=NS(x=0.0), _turn_intent_rotation_filter=NS(x=0.0))
+    csc = NG.CscMapIndicator()
+    csc.update(0.0, True, True, False)
+    csc.update(1.0, True, True, False)
+    hud = NS(bp_c4_layout={}, _can_draw_top_icons=True, _show_wheel_critical=False, bp_c4_gauge=None,
+             _bp_c4_personality=lambda: (NS(personality=1), False), _bp_c4_border=lambda *a: None,
+             _bp_c4_pill_inputs=lambda: None, _turn_intent=ti, bp_c4_nogps=gps_shown,
+             _bp_c4_nogps_ind=NG.NoGpsIndicator(), bp_c4_csc_map=csc_shown, _bp_c4_csc_map_ind=csc)
+
+    def rec(name):
+      return lambda *a, **k: painted.append((name, a)) or {}
+
+    names = ("paint_pill", "paint_gauge", "paint_personality_button", "paint_turn_intent")
+    with ExitStack() as stack:
+      stack.enter_context(mock.patch.multiple(C4P, **{n: rec(n) for n in names}))
+      stack.enter_context(mock.patch.multiple(C4P.R, paint_no_gps_indicator=rec("gps"), paint_csc_map_indicator=rec("csc")))
+      H.BogPilotMiciHudRenderer._bp_render_c4(hud, NS(x=0.0, y=0.0, width=476.0, height=240.0))
+    return [p for p in painted if p[0] in ("gps", "csc")], hud.bp_c4_layout
+
+  def test_comma4_csc_map_icon(self):
+    self.assertEqual(self.render_c4_csc(False)[0], [])
+    drawn, lay = self.render_c4_csc(True)
+    self.assertEqual([p[0] for p in drawn], ["csc"])
+    self.assertEqual(drawn[0][1][0], C4.NOGPS_CX)
+    self.assertEqual(drawn[0][1][1], C4.NOGPS_CY)
+    self.assertEqual(drawn[0][1][3], C4.NOGPS_D)
+    self.assertIn("CSC map icon", lay)
+    both, _ = self.render_c4_csc(True, gps_shown=True)
+    self.assertEqual([p[0] for p in both], ["gps"])
+
+  def test_3x_csc_map_icon_and_keepout_lhd_and_rhd(self):
+    from contextlib import ExitStack
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    content = rl.Rectangle(30, 30, 2100, 1020)
+    for rhd in (False, True):
+      for csc_shown, gps_shown in ((False, False), (True, False), (True, True)):
+        csc, gps_calls = [], []
+        hud = NS(bp_pedals=None, bp_rhd=rhd, bp_extra_keepouts=[], bp_nogps=gps_shown, _bp_nogps=NG.NoGpsIndicator(),
+                 bp_csc_map=csc_shown, _bp_csc_map=NG.CscMapIndicator(), _bp_extras=NS(get=lambda lon: (None, False)))
+        with ExitStack() as stack:
+          stack.enter_context(mock.patch.object(H.R, "paint_no_gps_indicator", lambda *a: gps_calls.append(a)))
+          stack.enter_context(mock.patch.object(H.R, "paint_csc_map_indicator", lambda *a: csc.append(a)))
+          H.BogPilotHudRenderer._bp_render_extras(hud, content)
+        want = csc_shown and not gps_shown
+        self.assertEqual(len(csc), 1 if want else 0)
+        self.assertEqual(len(gps_calls), 1 if gps_shown else 0)
+        self.assertEqual(len(hud.bp_extra_keepouts), 1 if (csc_shown or gps_shown) else 0)
+        if want:
+          cx, cy, _, d = csc[0]
+          k = hud.bp_extra_keepouts[0]
+          self.assertAlmostEqual(k.x, cx - d / 2, places=2)
+          self.assertAlmostEqual(k.y, cy - d / 2, places=2)
+          self.assertAlmostEqual(k.width, d, places=2)
+          scale = d / H.R.REC_DIAMETER
+          expected = ST.nogps_center(content, scale, content.width / scale, rhd)
+          self.assertAlmostEqual(cx, expected[0], places=2)
+
+  def test_csc_map_painter_geometry_and_shared_style(self):
+    from contextlib import ExitStack
+    from openpilot.selfdrive.ui.onroad.bogpilot import redesign as R
+
+    def record(fn, *args):
+      calls = {k: [] for k in ("fill_circle", "stroke_circle", "line", "polyline", "fill_convex")}
+      with ExitStack() as stack:
+        for k in calls:
+          stack.enter_context(mock.patch.object(R, k, (lambda name: lambda *a, **kw: calls[name].append((a, kw)))(k)))
+        stack.enter_context(mock.patch.object(R.rl, "draw_rectangle_rec", lambda *a: None))
+        stack.enter_context(mock.patch.object(R.rl, "draw_rectangle_lines_ex", lambda *a: None))
+        fn(*args)
+      return calls
+
+    for d in (124.0, 40.0):
+      k = d / 124.0
+      for slash in (False, True):
+        csc = record(R.paint_csc_map_indicator, 200.0, 100.0, slash, d)
+        gps_ = record(R.paint_no_gps_indicator, 200.0, 100.0, slash, d)
+        norm = lambda q: (round((q[0] - 200.0) / k, 3), round((q[1] - 100.0) / k, 3))
+        (pts, width, col), kw = csc["polyline"][0]
+        self.assertAlmostEqual(width, 10.5 * k)
+        self.assertEqual(norm(pts[0]), (22.0, 27.0))
+        self.assertEqual(norm(pts[1]), (22.0, 6.0))
+        self.assertEqual(norm(pts[-2]), (7.0, -9.0))
+        self.assertEqual(norm(pts[-1]), (-14.0, -9.0))
+        for q in pts[1:-1]:
+          x, y = norm(q)
+          self.assertAlmostEqual(((x - 7.0) ** 2 + (y - 6.0) ** 2) ** 0.5, 15.0, places=2)
+        (head, hcol), _ = csc["fill_convex"][0]
+        self.assertEqual([norm(q) for q in head], [(-31.0, -9.0), (-11.0, -25.0), (-11.0, 7.0)])
+        self.assertEqual(repr(csc["fill_circle"][0]), repr(gps_["fill_circle"][0]))
+        self.assertEqual(repr(csc["stroke_circle"]), repr(gps_["stroke_circle"]))
+        self.assertEqual(len(csc["line"]), 1 if slash else 0)
+        if slash:
+          self.assertEqual(repr(csc["line"][0]), repr(gps_["line"][-1]))
+
+
+class TestCscMapChime(unittest.TestCase):
+  def test_csc_map_icon_chimes_once_per_dropout_after_first_minute(self):
+    from openpilot.selfdrive.ui.onroad.bogpilot import bogpilot_hud as H
+    from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_chime as CH
+    g, c = NG.NoGpsIndicator(), NG.CscMapIndicator()
+    gc, cc = CH.NoGpsChime(), CH.NoGpsChime()
+    fired = []
+
+    def step(t, fix=True, maps=True):
+      gs = g.update(t, True, fix)
+      c.update(t, True, fix, maps, gps_icon=gs, expected=True)
+      with mock.patch.object(H, "ui_state", NS(started=True)):
+        with mock.patch.object(H.NOGPS_CHIME, "request_chime", lambda: fired.append(t)):
+          H._bp_no_gps_chime(gc, gs, t, 0.0, csc=(cc, c))
+
+    # first minute: silent
+    step(10.0, maps=False); step(11.0, maps=False)
+    self.assertTrue(c.visible)
+    self.assertEqual(fired, [])
+    step(12.0); step(14.0)
+    # after a minute: once when the arrow appears
+    step(70.0, maps=False); step(71.0, maps=False); step(80.0, maps=False)
+    self.assertEqual(fired, [71.0])
+    # GPS loss is its own dropout; the still-missing map data does not chime again when the arrow returns
+    step(81.0, fix=False, maps=False); step(82.0, fix=False, maps=False)
+    self.assertEqual(fired, [71.0, 82.0])
+    step(83.0, maps=False); step(85.0, maps=False); step(86.0, maps=False); step(87.0, maps=False)
+    self.assertTrue(c.visible)
+    self.assertEqual(fired, [71.0, 82.0])
+    # recovered, then a new map dropout chimes again
+    step(90.0); step(92.0)
+    step(100.0, maps=False); step(101.0, maps=False)
+    self.assertEqual(fired, [71.0, 82.0, 101.0])
+
+  def test_volume_help_mentions_both_icons(self):
+    from openpilot.selfdrive.ui.bogpilot import toggle_help
+    src = Path(toggle_help.__file__).read_text()
+    row = src[src.index('_add("NoGpsChimeVolume"'):src.index('_add("PromptVolume"')]
+    self.assertIn("no-GPS icon", row)
+    self.assertIn("CSC map icon", row)
