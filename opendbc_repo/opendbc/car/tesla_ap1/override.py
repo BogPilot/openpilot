@@ -37,8 +37,11 @@ apex drops had 0.0-1.0 Nm pushing away from the command. ANGLE_ERROR therefore a
 away from the command with OVERRIDE_ERROR_TORQUE_NM or more, and holds OVERRIDE_ERROR_FRAMES (60 ms) so a single-tick command
 dip cannot trip it. While a command is active, RATE also needs OVERRIDE_RATE_AWAY_TORQUE_NM pushing away from the command, and
 neither signal counts while the command itself moved away from the wheel by OVERRIDE_CMD_AWAY_DEG or more over the last
-OVERRIDE_CMD_WINDOW_FRAMES (the command opened the gap, not the wheel). With no active command RATE is unchanged, and TORQUE
-and HANDS are unchanged everywhere, so a driver push of OVERRIDE torque or the hands flag still releases at once.
+OVERRIDE_CMD_WINDOW_FRAMES (the command opened the gap, not the wheel). The side of that gap is the side of the current
+command - wheel error, so a command that reversed across the wheel still counts as having opened the gap. With an active
+command, RATE also holds OVERRIDE_ACTIVE_RATE_FRAMES (60 ms) instead of OVERRIDE_RATE_FRAMES (20 ms), so one held 25 Hz
+torsion-bar sample cannot trip it. With no active command RATE is unchanged, and TORQUE and HANDS are unchanged everywhere,
+so a driver push of OVERRIDE torque or the hands flag still releases at once.
 
 Debounce is counted in control frames. steeringTorque and the EPAS angle arrive
 at about 25 Hz and are held between samples, so a 3 frame debounce needs at most
@@ -100,6 +103,9 @@ OVERRIDE_RATE_AWAY_TORQUE_NM = 1.25
 # OVERRIDE_CMD_AWAY_DEG while the wheel did not move toward the command.
 OVERRIDE_CMD_WINDOW_FRAMES = 10    # 100 ms
 OVERRIDE_CMD_AWAY_DEG = 3.0
+# Active-command RATE debounce. 60 ms covers more than one 25 Hz torsion-bar sample (40 ms). Uncommanded RATE stays at
+# OVERRIDE_RATE_FRAMES.
+OVERRIDE_ACTIVE_RATE_FRAMES = 6    # 60 ms
 
 # Release: below all of these, with the hands flag at QUIET_HANDS_MAX_LEVEL or below.
 QUIET_TORQUE_NM = 1.0
@@ -246,10 +252,11 @@ class DriverOverrideDetector:
       # moves away (positive torque turns the wheel toward positive angles, as positive rate does).
       if len(self._cmd_hist) >= OVERRIDE_CMD_WINDOW_FRAMES:
         cmd_then, meas_then = self._cmd_hist[0]
-        gap_then = cmd_then - meas_then
-        if gap_then != 0.0:
+        # Side of the gap as it is now, not as it was at the start of the window: a command that reversed across the
+        # wheel has the opposite sign then, and would otherwise look as if it had closed the gap.
+        if error != 0.0:
           # motion of the command relative to the wheel, positive = opening the gap on the side it is on now
-          side = 1.0 if gap_then > 0.0 else -1.0
+          side = 1.0 if error > 0.0 else -1.0
           cmd_move = (cmd - cmd_then) * side      # command moved away from the wheel's earlier position
           wheel_away = -(meas - meas_then) * side  # wheel moved away from the command's earlier position
           cmd_opened = cmd_move >= OVERRIDE_CMD_AWAY_DEG and cmd_move > max(wheel_away, 0.0)
@@ -269,7 +276,7 @@ class DriverOverrideDetector:
       self.signal = SIGNAL_HANDS
     elif self._torque_frames >= OVERRIDE_TORQUE_FRAMES:
       self.signal = SIGNAL_TORQUE
-    elif self._rate_frames >= OVERRIDE_RATE_FRAMES:
+    elif self._rate_frames >= (OVERRIDE_ACTIVE_RATE_FRAMES if command_deg is not None else OVERRIDE_RATE_FRAMES):
       self.signal = SIGNAL_RATE
     elif self._error_frames >= OVERRIDE_ERROR_FRAMES:
       self.signal = SIGNAL_ANGLE_ERROR

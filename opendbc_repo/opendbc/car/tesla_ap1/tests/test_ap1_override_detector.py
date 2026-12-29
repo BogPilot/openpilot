@@ -74,14 +74,15 @@ def test_rate_still_counts_when_the_wheel_moves_away_from_or_past_the_command():
     # while a command is active, RATE also needs the driver torque pushing the wheel away (>= 1.25 Nm)
     rate, tq = th.rate_dps + 1.0, max(th.rate_torque_nm + 0.1, ov.OVERRIDE_RATE_AWAY_TORQUE_NM + 0.1)
     det = ov.DriverOverrideDetector(level)
+    n = ov.OVERRIDE_ACTIVE_RATE_FRAMES
     # command 2 deg ahead (above the follow margin, below the angle error one), wheel moving away from it
-    assert run(det, 2, angle=0.0, cmd=2.0, rate=-rate, torque=-tq) == [ov.SIGNAL_NONE, ov.SIGNAL_RATE], level
+    assert run(det, n, angle=0.0, cmd=2.0, rate=-rate, torque=-tq) == [ov.SIGNAL_NONE] * (n - 1) + [ov.SIGNAL_RATE], level
     det.reset()
     # wheel already past the command, still going: the driver, not the request
-    assert run(det, 2, angle=10.0, cmd=7.0, rate=rate, torque=tq)[-1] == ov.SIGNAL_RATE, level
+    assert run(det, n, angle=10.0, cmd=7.0, rate=rate, torque=tq)[-1] == ov.SIGNAL_RATE, level
     det.reset()
     # same push against a command in the other direction
-    assert run(det, 2, angle=-3.0, cmd=-1.0, rate=-rate, torque=-tq)[-1] == ov.SIGNAL_RATE, level
+    assert run(det, n, angle=-3.0, cmd=-1.0, rate=-rate, torque=-tq)[-1] == ov.SIGNAL_RATE, level
 
 
 def test_rate_without_a_command_is_unchanged():
@@ -103,7 +104,7 @@ def test_following_frames_restart_the_rate_debounce():
   kw = dict(rate=-40.0, torque=-1.5)
   seq = (run(det, 1, angle=0.0, cmd=2.0, **kw) + run(det, 1, angle=-3.0, cmd=-8.0, **kw)    # away, then following
          + run(det, 1, angle=0.0, cmd=2.0, **kw))
-  assert set(seq) == {ov.SIGNAL_NONE}, "a following frame in between breaks the two-frame count"
+  assert set(seq) == {ov.SIGNAL_NONE}, "a following frame in between breaks the active-command rate count"
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)
@@ -180,6 +181,58 @@ def test_quiet_flag():
   for kw in (dict(hands=2), dict(hands=3), dict(torque=1.2), dict(rate=45.0), dict(hands=1, torque=1.2), dict(hands=1, rate=45.0)):
     det.update(True, kw.get("hands", 0), kw.get("torque", 0.0), kw.get("rate", 0.0), 0.0)
     assert not det.quiet, kw
+
+
+def test_active_command_rate_holds_60_ms_and_uncommanded_rate_stays_20_ms():
+  det = ov.DriverOverrideDetector(2)
+  th = ov.override_thresholds(2)
+  rate, tq = th.rate_dps + 4.0, 1.6          # above the away-torque floor, below the TORQUE threshold
+  assert tq < th.torque_nm
+  n = ov.OVERRIDE_ACTIVE_RATE_FRAMES
+  assert n == 6
+  sig = run(det, n, angle=0.0, cmd=2.5, rate=-rate, torque=-tq)
+  assert sig == [ov.SIGNAL_NONE] * (n - 1) + [ov.SIGNAL_RATE]
+  det.reset()
+  # one held torsion-bar sample is about 4 control frames: not enough while a command is active
+  assert set(run(det, 4, angle=0.0, cmd=2.5, rate=-rate, torque=-tq)) == {ov.SIGNAL_NONE}
+  det.reset()
+  sig = run(det, 2, rate=-(th.rate_dps), torque=th.rate_torque_nm, cmd=None)
+  assert sig == [ov.SIGNAL_NONE, ov.SIGNAL_RATE], "no active command: RATE still fires on the second frame"
+
+
+def test_command_reversal_across_the_wheel_does_not_fire_rate():
+  # The command starts on one side of the wheel, then reverses across it by more than the command-opened distance,
+  # while the wheel is still moving the other way and one torsion-bar sample reads about 1.8 Nm. Hands flag 0.
+  det = ov.DriverOverrideDetector(2)
+  for _ in range(12):
+    det.update(True, 0, 0.2, -4.0, 64.0, 57.0)     # command below the wheel
+  sig = []
+  for cmd in (62.2, 63.2, 63.2, 63.2, 63.2, 63.2, 63.2, 63.2):
+    sig.append(det.update(True, 0, -1.77, -50.0, 60.8, cmd))
+  assert set(sig) == {ov.SIGNAL_NONE}, sig
+  det.reset()
+  # mirrored
+  for _ in range(12):
+    det.update(True, 0, -0.2, 4.0, -64.0, -57.0)
+  sig = []
+  for cmd in (-62.2, -63.2, -63.2, -63.2, -63.2, -63.2, -63.2, -63.2):
+    sig.append(det.update(True, 0, 1.77, 50.0, -60.8, cmd))
+  assert set(sig) == {ov.SIGNAL_NONE}, sig
+
+
+def test_genuine_driver_override_still_releases_promptly():
+  det = ov.DriverOverrideDetector(2)
+  # a firm push still releases through TORQUE on the third frame, with a command active
+  assert run(det, 3, angle=30.0, cmd=28.0, rate=36.0, torque=3.1) == [ov.SIGNAL_NONE, ov.SIGNAL_NONE, ov.SIGNAL_TORQUE]
+  det.reset()
+  # the hands flag is still instant
+  assert run(det, 1, hands=3, angle=30.0, cmd=28.0, rate=10.0, torque=0.4) == [ov.SIGNAL_HANDS]
+  det.reset()
+  # a sustained moderate push away from an active command still releases through RATE, on the sixth frame
+  th = ov.override_thresholds(2)
+  sig = run(det, ov.OVERRIDE_ACTIVE_RATE_FRAMES, angle=33.0, cmd=31.0, rate=th.rate_dps + 4.0, torque=1.7)
+  assert sig[-1] == ov.SIGNAL_RATE
+  assert set(sig[:-1]) == {ov.SIGNAL_NONE}
 
 
 # ---- yield: first frame, first signal, hold -----------------------------------------------------
