@@ -310,7 +310,8 @@ class RadarD:
     self.lead_lock_id = -1
     self.stopped_gate = StoppedLeadGate(DT_MDL, enabled=True) if stopped_lead_gate else None
     self._rp_selected_id = -1
-    self.corroborated_brake_tau = None if preap else CorroboratedBrakeTau(DT_MDL)
+    # Fast aLeadTau on corroborated lead braking: not on Pre-AP, except the Pre-AP Bosch radar retrofit with op long (radar_guards).
+    self.corroborated_brake_tau = None if (preap and not radar_guards) else CorroboratedBrakeTau(DT_MDL)
     self.radar_priority = RadarPriority(DT_MDL, enabled=True) if radar_priority else None  # AP1 family and Pre-AP radar retrofit with op long (radar_priority.py)
     self.side_check = side_check  # AP1LeadSideCheck: AP1 Model S / X with op long, user opt-in (default off); else False (stock)
     # Opt-in (default off): radar-only lead for a close, closing, moving in-lane car the camera has not confirmed
