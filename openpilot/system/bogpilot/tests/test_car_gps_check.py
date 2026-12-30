@@ -297,3 +297,65 @@ def test_repeat_counter_resets_after_single_repeat_with_jittered_frame_gap():
   _mv(chk, int(5.005e9), lat0 + 4 * step, lon0)
   _mv(chk, int(6.005e9), lat0 + 4 * step, lon0)
   assert chk.repeat and not chk.frozen and chk.fresh(6.2)
+
+
+def test_epoch_behind_survives_slowing_below_heading_speed():
+  # Synthetic: heading north. Epochs: the position is 1 s behind the frame from the repeat at t=3 onward.
+  chk = C.CarGpsCheck()
+  m = lambda n: math.degrees(n / C.EARTH_RADIUS_M)
+  seq = [
+    (1, 0.0, 10.0),    # epoch 1
+    (2, 10.0, 10.0),   # epoch 2
+    (3, 10.0, 10.0),   # repeat -> behind
+    (4, 20.0, 6.0),    # 1x, still behind (epoch 3)
+    (5, 24.0, 2.0),    # 1x, still behind (epoch 4), 0x2F8 speed below 3 m/s
+    (6, 26.0, 4.0),    # 1x, still behind (epoch 5)
+    (7, 36.0, 8.0),    # 2x catch-up (epoch 7)
+  ]
+  for t, north, spd in seq:
+    chk.update_car(int(t * 1e9), 0.5 + m(north), -0.5, 1.6, 0.0, spd)
+    if t == 5:
+      assert chk.epoch_behind and abs(chk.fix.t - 4.0) < 1e-6
+    if t == 6:
+      assert chk.epoch_behind and abs(chk.fix.t - 5.0) < 1e-6
+      p = chk.car_position(6.0)
+      # epoch 5 position (26 m) moved forward by 1 s + lag
+      north_p = C.offset_m(0.5, -0.5, p[0], p[1])[1]
+      assert abs(north_p - (26.0 + 4.0 * (1.0 + chk.lag()))) < 0.3
+  assert not chk.epoch_behind and abs(chk.fix.t - 7.0) < 1e-6
+
+
+def test_catch_up_while_slow_clears_epoch_behind_and_stop_holds_it():
+  chk = C.CarGpsCheck()
+  m = lambda n: math.degrees(n / C.EARTH_RADIUS_M)
+  seq = [
+    (1, 0.0, 10.0),
+    (2, 10.0, 10.0),
+    (3, 10.0, 10.0),   # repeat -> behind
+    (4, 20.0, 4.0),    # 1x, still behind (epoch 3)
+    (5, 27.0, 2.0),    # 2x catch-up while below 3 m/s: epoch 5
+    (6, 27.0, 1.0),
+  ]
+  for t, north, spd in seq:
+    chk.update_car(int(t * 1e9), 0.5 + m(north), -0.5, 1.6, 0.0, spd)
+    if t == 4:
+      assert chk.epoch_behind
+    if t == 5:
+      assert not chk.epoch_behind and abs(chk.fix.t - 5.0) < 1e-6
+  # stopped while behind: the unchanged position keeps the old epoch, and moving off again stays consistent
+  chk = C.CarGpsCheck()
+  seq = [
+    (1, 0.0, 6.0),
+    (2, 6.0, 6.0),
+    (3, 6.0, 6.0),     # repeat -> behind
+    (4, 6.0, 0.0),     # stopped, still the old position
+    (5, 9.0, 3.5),     # 1x, still behind (epoch 3)
+    (6, 15.0, 4.0),    # 2x catch-up
+  ]
+  for t, north, spd in seq:
+    chk.update_car(int(t * 1e9), 0.5 + m(north), -0.5, 1.6, 0.0, spd)
+    if t == 4:
+      assert chk.epoch_behind and abs(chk.fix.t - 2.0) < 1e-6 and not chk.frozen
+    if t == 5:
+      assert chk.epoch_behind and abs(chk.fix.t - 3.0) < 1e-6
+  assert not chk.epoch_behind and abs(chk.fix.t - 6.0) < 1e-6

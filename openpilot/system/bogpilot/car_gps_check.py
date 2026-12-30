@@ -137,9 +137,10 @@ class CarGpsCheck:
     fix = CarFix(t, float(lat), float(lon), float(acc), heading, speed)
     prev = self.fix
     dt_frame = (t - prev_frame_t) if prev_frame_t is not None else None
-    if fix.moving and prev is not None and dt_frame is not None and 0.0 < dt_frame <= CAR_GPS_STALE_S:
+    slow_behind = (self.epoch_behind and not fix.moving and fix.speed is not None and fix.heading is not None)
+    if (fix.moving or slow_behind) and prev is not None and dt_frame is not None and 0.0 < dt_frame <= CAR_GPS_STALE_S:
       step = math.hypot(*offset_m(prev.lat, prev.lon, fix.lat, fix.lon))
-      if step < FROZEN_M:
+      if step < FROZEN_M and fix.moving:
         self.repeats += 1
         if self.repeats <= MAX_REPEATS:
           # the previous position again: it still belongs to the previous epoch (catch-up 2x step may arrive 1+ frames later)
@@ -150,13 +151,24 @@ class CarGpsCheck:
           return True
         self.frozen = True
         self.epoch_behind = False
+      elif step < FROZEN_M:
+        # slowed below the heading speed while behind, position unchanged: stopped or repeated, still the old epoch
+        self.repeats = 0
+        self.frozen = False
+        self.fix = CarFix(prev.t, fix.lat, fix.lon, fix.acc, fix.heading, fix.speed)
+        return True
       else:
         self.repeats = 0
         self.frozen = False
         if self.epoch_behind:
           v_avg = 0.5 * ((prev.speed if prev.speed is not None else fix.speed) + fix.speed)
+          if slow_behind or (fix.speed is not None and fix.speed < MIN_HEADING_SPEED_MS) or\
+              (prev.speed is not None and prev.speed < MIN_HEADING_SPEED_MS):
+            # a stop or crawl in between makes the average too small: judge the step against the faster speed
+            v_avg = max(prev.speed if prev.speed is not None else 0.0, fix.speed if fix.speed is not None else 0.0)
           if step < 1.5 * v_avg * dt_frame:
-            # 1x step after a repeat: the underlying GPS epoch only advanced by one frame interval and is still behind
+            # 1x step after a repeat: the underlying GPS epoch only advanced by one frame interval and is still behind.
+            # Slowing below the heading speed does not end this: the epoch stays behind until a catch-up step.
             epoch_t = max(min(prev.t + dt_frame, t), t - CAR_GPS_STALE_S)
             fix = CarFix(epoch_t, fix.lat, fix.lon, fix.acc, fix.heading, fix.speed)
           else:
