@@ -650,7 +650,7 @@ def test_preap_gas_without_a_tap_does_not_raise_the_helper_set():
 
 
 @pytest.mark.parametrize("model", list(CPS))
-@pytest.mark.parametrize("kind,spd,want", [("up", 16, 53), ("up", 4, 55), ("dn", 32, 52), ("dn", 8, 52)],
+@pytest.mark.parametrize("kind,spd,want", [("up", 16, 53), ("up", 4, 55), ("dn", 32, 51), ("dn", 8, 50)],
                          ids=TAP_IDS)
 def test_cruising_52_with_slc_set_52_the_first_tap_always_moves_the_set(model, kind, spd, want):
   """52 mph, SLC engaged by a pull at a 47 limit (47 + 5 = 52): the first tap is never empty."""
@@ -852,18 +852,18 @@ def test_preap_first_deep_up_and_light_upgrade_from_36_and_metric_58():
 ])
 def test_ap1_later_down_tap_pulled_to_travel_steps_down_non_multiples_and_clamps(model, v_slow, spd, want):
   ctl, sm = ctl_for(model)
-  engage(ctl, sm, 45 * MPH, 40 * MPH, 45 * MPH)
-  assert tap(ctl, sm, 45 * MPH, 45.0 * MPH, "dn", 32) == pytest.approx(45 * MPH, abs=1e-3)
-  assert tap(ctl, sm, 45 * MPH, v_slow * MPH, "dn", spd) == pytest.approx(want * MPH, abs=1e-3)
+  engage(ctl, sm, 50 * MPH, 45 * MPH, 50 * MPH)
+  assert tap(ctl, sm, 50 * MPH, 45.0 * MPH, "dn", 32) == pytest.approx(45 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 50 * MPH, v_slow * MPH, "dn", spd) == pytest.approx(want * MPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("model", list(CPS))
 @pytest.mark.parametrize("v_slow,spd,want", [(58.2, 32, 57), (58.2, 8, 55), (55.0, 8, 50)])
 def test_ap1_metric_later_down_tap_pulled_to_travel_steps_down(model, v_slow, spd, want):
   ctl, sm = ctl_for(model, IsMetric="1")
-  engage(ctl, sm, 70 * KPH, 60 * KPH, 70 * KPH)
-  assert tap(ctl, sm, 70 * KPH, 70.0 * KPH, "dn", 32) == pytest.approx(70 * KPH, abs=1e-3)
-  assert tap(ctl, sm, 70 * KPH, v_slow * KPH, "dn", spd) == pytest.approx(want * KPH, abs=1e-3)
+  engage(ctl, sm, 80 * KPH, 70 * KPH, 80 * KPH)
+  assert tap(ctl, sm, 80 * KPH, 70.0 * KPH, "dn", 32) == pytest.approx(70 * KPH, abs=1e-3)
+  assert tap(ctl, sm, 80 * KPH, v_slow * KPH, "dn", spd) == pytest.approx(want * KPH, abs=1e-3)
 
 
 @pytest.mark.parametrize("v_slow,lever,want", [
@@ -884,3 +884,68 @@ def test_preap_later_down_tap_pulled_to_travel_metric(v_slow, lever, want):
   h = pa.make(80, metric=True)
   assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.1), (0, 0.2)], metric=True, v_ego=70.0 * KPH)) == [70]
   assert pa.stepped(pa.drive(h, [(lever, 0.1), (0, 0.2)], metric=True, v_ego=v_slow * KPH)) == [want]
+
+
+# ---------------- first down tap at or above active cruise target ----------------
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_ap1_first_down_tap_at_active_target_steps_down_and_upgrades_to_prev_5(model):
+  """Cruising at 46.6 mph under a 47 mph SLC target: light-to-deep down pass-through (0->32->8->0)
+  must step 47 -> 46 -> 45 instead of latching 47 as a no-op, and a follow-up deep down steps 45 -> 40."""
+  ctl, sm = ctl_for(model)
+  assert engage(ctl, sm, 46.6 * MPH, 42 * MPH, 47 * MPH) == pytest.approx(47 * MPH, abs=1e-3)
+  assert run(ctl, sm, 47 * MPH, 46.6 * MPH, limit=42 * MPH, dn=True, spd=32) == pytest.approx(46 * MPH, abs=1e-3)
+  assert run(ctl, sm, 47 * MPH, 46.6 * MPH, limit=42 * MPH, dn=True, spd=8) == pytest.approx(45 * MPH, abs=1e-3)
+  assert run(ctl, sm, 47 * MPH, 46.6 * MPH, limit=42 * MPH) == pytest.approx(45 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 47 * MPH, 45.2 * MPH, "dn", 8, limit=42 * MPH) == pytest.approx(40 * MPH, abs=1e-3)
+
+  # Direct deep down at 46.6 mph under 47 mph SLC -> 45 mph immediately
+  ctl, sm = ctl_for(model)
+  assert engage(ctl, sm, 46.6 * MPH, 42 * MPH, 47 * MPH) == pytest.approx(47 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 47 * MPH, 46.6 * MPH, "dn", 8, limit=42 * MPH) == pytest.approx(45 * MPH, abs=1e-3)
+
+  # Slightly below target (46.4 mph -> rounds to 46 < 47): still locks exact 46 and ignores mid-press deep upgrade
+  ctl, sm = ctl_for(model)
+  assert engage(ctl, sm, 46.4 * MPH, 42 * MPH, 47 * MPH) == pytest.approx(47 * MPH, abs=1e-3)
+  assert run(ctl, sm, 47 * MPH, 46.4 * MPH, limit=42 * MPH, dn=True, spd=32) == pytest.approx(46 * MPH, abs=1e-3)
+  assert run(ctl, sm, 47 * MPH, 46.4 * MPH, limit=42 * MPH, dn=True, spd=8) == pytest.approx(46 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_ap1_first_down_tap_above_active_target_never_raises_set(model):
+  """Cruising at 31.6 mph under a 31 mph SLC target: a down tap must step 31 -> 30, never raise 31 -> 32."""
+  ctl, sm = ctl_for(model)
+  assert engage(ctl, sm, 31.6 * MPH, 26 * MPH, 31 * MPH) == pytest.approx(31 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 31 * MPH, 31.6 * MPH, "dn", 32, limit=26 * MPH) == pytest.approx(30 * MPH, abs=1e-3)
+
+  ctl, sm = ctl_for(model)
+  assert engage(ctl, sm, 31.6 * MPH, 26 * MPH, 31 * MPH) == pytest.approx(31 * MPH, abs=1e-3)
+  assert tap(ctl, sm, 31 * MPH, 31.6 * MPH, "dn", 8, limit=26 * MPH) == pytest.approx(30 * MPH, abs=1e-3)
+
+
+@pytest.mark.parametrize("model", list(CPS))
+def test_ap1_metric_first_down_tap_at_active_target_steps_down(model):
+  ctl, sm = ctl_for(model, IsMetric="1")
+  target_kph = round(engage(ctl, sm, 70 * KPH, 60 * KPH, 70 * KPH) / KPH)
+  want_deep = target_kph - 5 if target_kph % 5 == 0 else (target_kph // 5) * 5
+  assert run(ctl, sm, target_kph * KPH, target_kph * KPH, limit=60 * KPH, dn=True, spd=32) == pytest.approx((target_kph - 1) * KPH, abs=1e-3)
+  assert run(ctl, sm, target_kph * KPH, target_kph * KPH, limit=60 * KPH, dn=True, spd=8) == pytest.approx(want_deep * KPH, abs=1e-3)
+
+
+def test_preap_first_down_tap_at_or_above_active_target_steps_down():
+  # 46.6 mph under 47 mph target: light-to-deep pass-through -> 46 then 45; next deep -> 40
+  h = pa.make(47)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.08), (pa.DEEP_DOWN, 0.08), (0, 0.2)], v_ego=46.6 * MPH)) == [46, 45]
+  assert pa.stepped(pa.drive(h, [(pa.DEEP_DOWN, 0.1), (0, 0.2)], v_ego=45.2 * MPH)) == [40]
+
+  # 31.6 mph under 31 mph target: light down -> 30 (never raises to 32)
+  h = pa.make(31)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.1), (0, 0.2)], v_ego=31.6 * MPH)) == [30]
+
+  # 46.4 mph under 47 mph target: below target, still locks exact 46 and ignores mid-press deep upgrade
+  h = pa.make(47)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.08), (pa.DEEP_DOWN, 0.08), (0, 0.2)], v_ego=46.4 * MPH)) == [46]
+
+  # Metric: 70 km/h under 70 km/h target: light-to-deep -> 69 then 65
+  h = pa.make(70, metric=True)
+  assert pa.stepped(pa.drive(h, [(pa.LIGHT_DOWN, 0.08), (pa.DEEP_DOWN, 0.08), (0, 0.2)], metric=True, v_ego=70.0 * KPH)) == [69, 65]

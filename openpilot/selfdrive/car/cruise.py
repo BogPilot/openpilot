@@ -245,17 +245,33 @@ class VCruiseHelper:
             first_ms = latch_ms if (bool(CS.gasPressed) or direction < 0) else first_tap_set_ms(latch_ms, direction, ev == "press_deep", bool(is_metric))
             # Only a real cruise target: a 0 set keeps the travel-speed rule (cur_units steps an up tip from the current speed).
             up_target_units = int(self._tesla_press["base_units"]) if float(self.v_cruise_kph) >= V_CRUISE_MIN else 0
-            if direction > 0 and not bool(CS.gasPressed) and up_target_units > 0:
-              # First moving up tap: step up from the current cruise target speed (light +1, deep next 5), not the travel speed.
+            if direction < 0 and not bool(CS.gasPressed) and up_target_units > 0:
               target_ms = up_target_units * unit * CV.KPH_TO_MS
-              first_ms = up_tap_from_target_ms(target_ms, latch_ms, ev == "press_deep", bool(is_metric))
-              self._tesla_press["first_up_target_ms"] = float(target_ms)
-            new_kph = round(first_ms * CV.MS_TO_KPH, 1)
-            self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
-            self._tesla_tap_latch_kph = float(self.v_cruise_kph)
-            self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
-            self._tesla_press["first_travel_ms"] = 0.0 if (bool(CS.gasPressed) or direction < 0) else float(latch_ms)
-            continue
+              if latch_ms >= target_ms - 1e-3:
+                # Already cruising at or above the active target: step down from the target (light -1, deep previous 5)
+                # instead of locking travel as a no-op or raising the set on a down tap.
+                self._tesla_press["latched"] = False
+                self._tesla_tap_latch_kph = float(self.v_cruise_kph)
+                self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
+              else:
+                new_kph = round(first_ms * CV.MS_TO_KPH, 1)
+                self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+                self._tesla_tap_latch_kph = float(self.v_cruise_kph)
+                self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
+                self._tesla_press["first_travel_ms"] = 0.0
+                continue
+            else:
+              if direction > 0 and not bool(CS.gasPressed) and up_target_units > 0:
+                # First moving up tap: step up from the current cruise target speed (light +1, deep next 5), not the travel speed.
+                target_ms = up_target_units * unit * CV.KPH_TO_MS
+                first_ms = up_tap_from_target_ms(target_ms, latch_ms, ev == "press_deep", bool(is_metric))
+                self._tesla_press["first_up_target_ms"] = float(target_ms)
+              new_kph = round(first_ms * CV.MS_TO_KPH, 1)
+              self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+              self._tesla_tap_latch_kph = float(self.v_cruise_kph)
+              self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
+              self._tesla_press["first_travel_ms"] = 0.0 if (bool(CS.gasPressed) or direction < 0) else float(latch_ms)
+              continue
           self._tesla_press["latched"] = False
       if (ev == "upgrade" and self._tesla_press.get("latched") and direction > 0
           and float(self._tesla_press.get("first_up_target_ms", 0.0) or 0.0) > 0.0):

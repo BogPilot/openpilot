@@ -634,7 +634,21 @@ class Ap1RaiseHoldoff:
             self._tip_upgraded = True
             self._gas_follow = False   # a down tap ends any upward follow: it keeps the pressed speed, as before
           else:
-            self._travel_ref_ms = float(self._first_tap_travel_ms)   # the travel speed the first tap acknowledged
+            travel_ms = float(self._first_tap_travel_ms)
+            self._travel_ref_ms = travel_ms   # the travel speed the first tap acknowledged
+            # When already cruising at or above the active target (e.g. 46.6 mph under 47 mph SLC, or 31.6 mph
+            # under 31 mph SLC), locking travel would be a no-op or raise the set on a down tap. Step down from
+            # the current target instead (light -1, deep previous 5, light-held-into-deep upgrades once).
+            if base > 0.0 and math.isfinite(base):
+              target_u, to_ms = _speed_units(base, True, self.is_metric)
+              target_ms = float(target_u) * to_ms
+              if target_ms > 0.0 and travel_ms >= target_ms - 1e-3:
+                step = (prev_5_ms(target_ms, round_whole=True, is_metric=self.is_metric) if tip_full else
+                        step_1_ms(target_ms, -1, round_whole=True, is_metric=self.is_metric))
+                self.tip_ms = self._dn_set_ms(target_ms, step)
+                self._tip_base_ms = target_ms
+                self._first_tap_travel_ms = 0.0
+                self._tip_upgraded = bool(tip_full)
         elif base <= 0.0:
           self.tip_ms = round_latch_ms(v_ego_ms, self.is_metric)   # v6: whole display unit, as the tip-up latch above
           self._tip_upgraded = True
