@@ -158,6 +158,8 @@ class MapWayHopGuard:
     self.hopping = False
     self.hop_s = 0.0
     self.bad_way = False
+    self.bad_way_s = 0.0
+    self.bridging_bad_way = False
     self.seen_seq = 0
 
   def update(self, tracker, way_id, selection, dt: float, now: float,
@@ -180,11 +182,27 @@ class MapWayHopGuard:
                or (way_id == 0 and selection != "")
                or d_w > MAX_WAY_OFFSET_M)
     self.bad_way = bad_way
-    if not tracker.gate_ok or bad_way:
+    if not tracker.gate_ok:
       self.hopping = False
       self.hop_s = 0.0
+      self.bad_way_s = 0.0
+      self.bridging_bad_way = False
       tracker.clear()
       return
+    if bad_way:
+      self.hopping = False
+      self.hop_s = 0.0
+      if tracker.have:
+        self.bad_way_s += dt
+        if self.bad_way_s <= MAP_DROPOUT_BRIDGE_S:
+          self.bridging_bad_way = True
+          return
+      self.bad_way_s = 0.0
+      self.bridging_bad_way = False
+      tracker.clear()
+      return
+    self.bad_way_s = 0.0
+    self.bridging_bad_way = False
     same_or_untracked = (selection == "" or way_id == 0 or self.confirmed_way is None or way_id == self.confirmed_way)
     is_downgrade = (self.confirmed_hw in ARTERIAL_HIGHWAY_CLASSES and hw in LOCAL_HIGHWAY_CLASSES)
     fwd_flip = (self.confirmed_fwd is not None and is_forward is not None and bool(is_forward) != self.confirmed_fwd)
@@ -204,7 +222,7 @@ class MapWayHopGuard:
       self.hopping = False
       self.hop_s = 0.0
       if new:
-        tracker.accept(now)   # after a hold, wait for the next 1 Hz path sample (it is from the confirmed road)
+        tracker.accept(now, same_road=True)   # after a hold, wait for the next 1 Hz path sample (it is from the confirmed road)
       return
     # different, unconfirmed way (or suspicious arterial->local hop)
     if not self.hopping:
@@ -220,7 +238,7 @@ class MapWayHopGuard:
         self.confirmed_hw = hw
       if is_forward is not None:
         self.confirmed_fwd = bool(is_forward)
-      tracker.accept(now)
+      tracker.accept(now, same_road=False)
     # else hold the accepted path (its countdown continues in tracker.ahead)
 
 
@@ -327,7 +345,7 @@ class Ap1CurveSpeed:
       )
       self.map_points = tracker.ahead(v_ego, dt_s, now)
       self.map_ready = bool(tracker.have)
-      self._map_bridge_ok = bool(tracker.gate_ok and not self._way_guard.bad_way)
+      self._map_bridge_ok = bool(tracker.gate_ok and (not self._way_guard.bad_way or self._way_guard.bridging_bad_way))
       if not self._map_bridge_ok:
         self._bridge_pts = []
         self._bridge_age = 0.0
@@ -535,9 +553,25 @@ class Ap1CurveSpeed:
       map_bridged = False
       map_points = self.map_points
       d_gov = self.planner.governing_distance
+      bridging_bad_way = bool(self._way_guard.bridging_bad_way)
       if not self._map_bridge_ok:
         self._bridge_pts = []
         self._bridge_age = 0.0
+      elif bridging_bad_way:
+        # Transient off-road / failed-selection jump: carry dead-reckoned countdown up to MAP_DROPOUT_BRIDGE_S,
+        # but never bridge while blinker is active (turning away) and never let bridged points confirm urgent braking.
+        if blinker:
+          map_points = []
+          self._bridge_pts = []
+          self._bridge_age = 0.0
+          self.map_ready = False
+        elif map_points:
+          map_bridged = True
+          self._bridge_pts = list(map_points)
+          self._bridge_age = self._way_guard.bad_way_s
+        else:
+          self._bridge_pts = []
+          self._bridge_age = 0.0
       elif map_points:
         self._bridge_pts = list(map_points)
         self._bridge_age = 0.0
@@ -549,6 +583,8 @@ class Ap1CurveSpeed:
         self._bridge_age += self._dt_s
         map_points = self._bridge_pts
         map_bridged = bool(map_points)
+        if map_bridged:
+          self.map_ready = True
       else:
         self._bridge_pts = []
         self._bridge_age = 0.0

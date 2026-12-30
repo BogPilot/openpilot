@@ -230,21 +230,22 @@ def test_reader_projects_with_freshest_gps_and_applies_bounded_lag():
   assert tr.candidate_lag_s == pytest.approx(M.MAX_GPS_AGE_S + M.GPS_FIX_LAG_S)
 
 
-def test_reader_drops_path_on_wsel_fail_or_high_way_offset():
+def test_reader_drops_candidate_on_wsel_fail_or_high_way_offset_while_keeping_gate_ok():
   clock[0] = 300.0
   sm, r = _reader()
   _feed(sm, r)
   r.path.accept(clock[0])
   assert r.path.ahead(10.0, 0.05, clock[0])
 
-  # High distanceFromWayCenter (> MAX_WAY_OFFSET_M) clears immediately
+  # High distanceFromWayCenter (> MAX_WAY_OFFSET_M) drops candidate so bad path is not adopted,
+  # while keeping gate_ok=True so MapWayHopGuard can dead-reckon across a single off-road GPS jump.
   sm.msgs["mapdOut"].distanceFromWayCenter = M.MAX_WAY_OFFSET_M + 5.0
   sm.updated[M.EXT_SERVICE] = False
   r.update()
-  assert not r.path.gate_ok
-  assert r.path.ahead(10.0, 0.05, clock[0] + 0.05) == []
+  assert r.path.gate_ok and r.path.candidate is None
+  assert r.path.ahead(10.0, 0.05, clock[0] + 0.05)
 
-  # Restore and verify waySelectionType == "fail" clears immediately
+  # Restore and verify waySelectionType == "fail" drops candidate while keeping gate_ok=True
   _feed(sm, r)
   r.path.accept(clock[0] + 0.1)
   assert r.path.ahead(10.0, 0.05, clock[0] + 0.1)
@@ -252,8 +253,7 @@ def test_reader_drops_path_on_wsel_fail_or_high_way_offset():
   sm.msgs["mapdOut"].wayId = 0
   sm.updated[M.EXT_SERVICE] = False
   r.update()
-  assert not r.path.gate_ok
-  assert r.path.ahead(10.0, 0.05, clock[0] + 0.15) == []
+  assert r.path.gate_ok and r.path.candidate is None
 
 
 def test_polyline_single_node_kink_suppressed_while_sharp_corner_preserved():

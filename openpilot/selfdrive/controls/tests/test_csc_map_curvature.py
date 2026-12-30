@@ -282,7 +282,9 @@ def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
   step(c2, v_ego=22.0, v_cruise=25.0)
   assert not c2.controlling and c2.a_curve is None and c2._bridge_pts == []
 
-  # bad_way clears (fail, way_id=0 with selection, d_w > 15 m): bridge must clear immediately.
+  # Transient bad_way (fail, way_id=0 with selection, d_w > 15 m): unified with the 2.5 s dropout bridge.
+  # Keeps dead-reckoning and cscMapReady=True across a brief (~1 s) off-road GPS jump, does not confirm urgent
+  # braking, clears on blinker, and clears once bad_way persists past MAP_DROPOUT_BRIDGE_S (2.5 s).
   for bad_data in (
     MapdV2Data(True, 25.0, 0, 0, 0.0, "", 10, "fail", 0.0, True),
     MapdV2Data(True, 25.0, 0, 0, 0.0, "", 0, "predicted", 0.0, True),
@@ -294,8 +296,12 @@ def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
       step(c3, v_ego=22.0, v_cruise=25.0)
     assert c3.controlling and c3._bridge_pts
     tick3.data = bad_data
-    step(c3, v_ego=22.0, v_cruise=25.0)
-    assert not c3.controlling and c3.a_curve is None and c3._bridge_pts == []
+    for _ in range(15):   # 0.75 s transient jump
+      step(c3, v_ego=22.0, v_cruise=25.0)
+      assert c3.controlling and c3.map_ready and not c3.planner.urgent
+    for _ in range(40):   # exceeds MAP_DROPOUT_BRIDGE_S (2.5 s) -> clears cleanly
+      step(c3, v_ego=22.0, v_cruise=25.0)
+    assert not c3.controlling and not c3.map_ready and c3.a_curve is None and c3._bridge_pts == []
 
   # Exception in map reader: bridge must clear immediately.
   tick4 = Tick(live(way_id=10, selection="current"), [(80.0, 0.015)])

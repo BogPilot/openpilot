@@ -43,6 +43,8 @@ MAX_PATH_OFFSET_M = 25.0                        # m, ego farther than this from 
 MAX_WAY_OFFSET_M = 15.0                         # m, distanceFromWayCenter above this drops the map path (vision only)
 GPS_FIX_LAG_S = 1.0                             # s, inherent receiver/pipeline lag of gpsLocation fixes
 MAX_GPS_AGE_S = 1.5                             # s, cap on monotonic GPS age for forward path compensation
+MAP_POS_FILTER_TAU_S = 2.0                      # s, complementary-filter time constant for same-road along-track updates
+MAP_POS_SNAP_M = 15.0                           # m, snap immediately when along-road residual exceeds this
 MIN_PATH_CURVATURE = 1e-4                       # 1/m, straighter path nodes never limit speed
 POLYLINE_MIN_CHORD_M = 14.0                     # m, min arc length on each side for local 3-point Menger curvature
 POLYLINE_HEADING_GUARD_MAX_M = 30.0             # m, cap for stepping past chord endpoints in heading-change guard
@@ -261,13 +263,16 @@ class MapdOutReader:
   def _update_path(self, sm, now) -> None:
     """Take a new mapdExtendedOut sample (1 Hz) when mapdOut is fresh, its tile is loaded and GPS is fresh."""
     d = self.data
-    bad_way = (d.way_selection == "fail"
-               or (d.way_id == 0 and d.way_selection != "")
-               or d.way_center_distance > MAX_WAY_OFFSET_M)
-    if not (d.fresh and d.tile_loaded) or bad_way:
+    if not (d.fresh and d.tile_loaded):
       self.path.gate_ok = False
       return
     self.path.gate_ok = True
+    bad_way = (d.way_selection == "fail"
+               or (d.way_id == 0 and d.way_selection != "")
+               or d.way_center_distance > MAX_WAY_OFFSET_M)
+    if bad_way:
+      self.path.drop_candidate()
+      return
     if sm is None or not sm.updated.get(EXT_SERVICE):
       return
     if not sm.valid.get(EXT_SERVICE):
@@ -280,11 +285,12 @@ class MapdOutReader:
       if 0.0 <= age <= GPS_FRESH_S:
         gps_pos = self._gps_pos
         lag_s = min(age, MAX_GPS_AGE_S) + GPS_FIX_LAG_S
-    pts = extract_path_ahead(sm[EXT_SERVICE], pos_override=gps_pos)
-    if pts is None:
+    extracted = extract_path_ahead_with_ids(sm[EXT_SERVICE], pos_override=gps_pos)
+    if extracted is None:
       self.path.drop_candidate()
       return
-    self.path.new_candidate(pts, now, lag_s=lag_s)
+    pts, node_ids = extracted
+    self.path.new_candidate(pts, now, lag_s=lag_s, node_ids=node_ids)
 
 
 _SHARED: dict = {}
@@ -400,12 +406,10 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
   return ks
 
 
-def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] | None:
-  """nodes: iterable of (lat, lon, curvature). Returns [(s, signed curvature)] for nodes ahead of ego within
-  MAP_HORIZON_M, s measured along the path from the projection of ego onto it. None = unusable path.
-
-  mapdExtendedOut.path[0] is the start of the current OSM way, often far behind ego, so ego (the origin of the local
-  tangent plane at out.position) is projected onto the polyline first."""
+def _project_path_with_ids(
+  lat0: float, lon0: float, nodes
+) -> tuple[list[tuple[float, float]], list[tuple[int, int]]] | None:
+  """Internal projection returning ([(s, signed curvature)], [(lat_e6, lon_e6)]) for shared-node matching."""
   try:
     lat0 = float(lat0)
     lon0 = float(lon0)
@@ -414,12 +418,14 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
   if not (math.isfinite(lat0) and math.isfinite(lon0)) or (lat0 == 0.0 and lon0 == 0.0):
     return None
   pts = []
+  ids = []
   try:
     for n in nodes:
       lat, lon, k = float(n[0]), float(n[1]), float(n[2])
       if not (math.isfinite(lat) and math.isfinite(lon)):
         return None
       pts.append((_enu(lat, lon, lat0, lon0), abs(k) if math.isfinite(k) else 0.0))
+      ids.append((round(lat * 1e6), round(lon * 1e6)))
   except (TypeError, ValueError, IndexError):
     return None
   if len(pts) < 2:
@@ -444,6 +450,7 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
   (bx, by), _ = pts[i + 1]
   s = (1.0 - t) * math.hypot(bx - ax, by - ay)   # projected point -> node i+1
   out = []
+  out_ids = []
   j = i + 1
   while j < len(pts):
     if s > MAP_HORIZON_M:
@@ -455,16 +462,29 @@ def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] |
       k_eff = -k_eff
     if s > 0.0 and abs(k_eff) > MIN_PATH_CURVATURE:
       out.append((s, k_eff))
+      out_ids.append(ids[j])
     if j + 1 < len(pts):
       (x0, y0), _ = pts[j]
       (x1, y1), _ = pts[j + 1]
       s += math.hypot(x1 - x0, y1 - y0)
     j += 1
-  return out
+  return out, out_ids
 
 
-def extract_path_ahead(ext, pos_override: tuple[float, float] | None = None) -> list[tuple[float, float]] | None:
-  """mapdExtendedOut -> [(s, signed curvature)] ahead of ego, or None when unusable (left turn negative)."""
+def project_path(lat0: float, lon0: float, nodes) -> list[tuple[float, float]] | None:
+  """nodes: iterable of (lat, lon, curvature). Returns [(s, signed curvature)] for nodes ahead of ego within
+  MAP_HORIZON_M, s measured along the path from the projection of ego onto it. None = unusable path.
+
+  mapdExtendedOut.path[0] is the start of the current OSM way, often far behind ego, so ego (the origin of the local
+  tangent plane at out.position) is projected onto the polyline first."""
+  res = _project_path_with_ids(lat0, lon0, nodes)
+  return None if res is None else res[0]
+
+
+def extract_path_ahead_with_ids(
+  ext, pos_override: tuple[float, float] | None = None
+) -> tuple[list[tuple[float, float]], list[tuple[int, int]]] | None:
+  """mapdExtendedOut -> ([(s, signed curvature)], [(lat_e6, lon_e6)]) ahead of ego, or None when unusable."""
   try:
     if pos_override is not None:
       lat0, lon0 = pos_override
@@ -474,27 +494,43 @@ def extract_path_ahead(ext, pos_override: tuple[float, float] | None = None) -> 
     nodes = [(p.latitude, p.longitude, p.curvature) for p in ext.path]
   except Exception:
     return None
-  return project_path(lat0, lon0, nodes)
+  return _project_path_with_ids(lat0, lon0, nodes)
+
+
+def extract_path_ahead(ext, pos_override: tuple[float, float] | None = None) -> list[tuple[float, float]] | None:
+  """mapdExtendedOut -> [(s, signed curvature)] ahead of ego, or None when unusable (left turn negative)."""
+  res = extract_path_ahead_with_ids(ext, pos_override=pos_override)
+  return None if res is None else res[0]
 
 
 class MapPathTracker:
-  """Latest usable map path candidate and the accepted path, counted down with the distance driven at 20 Hz."""
+  """Latest usable map path candidate and the accepted path, counted down with wheel speed (v_ego * dt) at 20 Hz.
+
+  When a new path is accepted on the same road (matching shared OSM node identities), any small along-road difference
+  between the new GPS projection and the wheel-speed dead-reckoned position is eased in with a first-order complementary
+  filter (time constant MAP_POS_FILTER_TAU_S) rather than snapping. Large jumps (> MAP_POS_SNAP_M), road changes, or
+  initial acquisitions snap immediately."""
 
   def __init__(self):
     self.gate_ok = False
     self.candidate = None        # latest extracted [(s, k)] (None = unusable / none)
+    self.candidate_ids: list[tuple[int, int]] | None = None
     self.candidate_seq = 0       # increments on every new mapdExtendedOut sample
     self.candidate_t = None      # monotonic time of the latest sample
     self.points: list[tuple[float, float]] = []
+    self.point_ids: list[tuple[int, int]] | None = None
     self.s_driven = 0.0
+    self.s_offset = 0.0          # m: remaining complementary-filter along-road correction (decays toward 0)
     self.accepted_lag_s = 0.0
     self.accepted_t = None
     self.have = False
     self.candidate_driven = 0.0  # m driven since the latest candidate arrived (held candidates are adopted later)
     self.candidate_lag_s = 0.0   # s of GPS age + receiver lag to advance once on first ahead() call
+    self._last_v = 0.0
 
-  def new_candidate(self, pts, now, lag_s: float = 0.0) -> None:
+  def new_candidate(self, pts, now, lag_s: float = 0.0, node_ids=None) -> None:
     self.candidate = pts
+    self.candidate_ids = list(node_ids) if node_ids is not None else None
     self.candidate_seq += 1
     self.candidate_t = now
     self.candidate_driven = 0.0
@@ -506,23 +542,63 @@ class MapPathTracker:
 
   def drop_candidate(self) -> None:
     self.candidate = None
+    self.candidate_ids = None
     self.candidate_seq += 1
     self.candidate_t = None
     self.candidate_lag_s = 0.0
 
-  def accept(self, now) -> None:
+  def _along_road_residual(self) -> float | None:
+    """Median (d_old - d_new) across shared map nodes ahead, or None if no shared nodes match."""
+    if (not self.have or not self.points or self.point_ids is None
+        or self.candidate is None or self.candidate_ids is None
+        or len(self.points) != len(self.point_ids)
+        or len(self.candidate) != len(self.candidate_ids)):
+      return None
+    old_lag_m = self._last_v * self.accepted_lag_s
+    new_lag_m = self._last_v * self.candidate_lag_s
+    old_d: dict[tuple[int, int], float] = {}
+    for (s_old, _), nid in zip(self.points, self.point_ids):
+      d = s_old - self.s_driven - old_lag_m + self.s_offset
+      if d > 0.0 and nid not in old_d:
+        old_d[nid] = d
+    if not old_d:
+      return None
+    deltas: list[float] = []
+    for (s_new, _), nid in zip(self.candidate, self.candidate_ids):
+      d_prev = old_d.get(nid)
+      if d_prev is None:
+        continue
+      d_new = s_new - self.candidate_driven - new_lag_m
+      if d_new > 0.0:
+        deltas.append(d_prev - d_new)
+    if not deltas:
+      return None
+    deltas.sort()
+    n = len(deltas)
+    return deltas[n // 2] if n % 2 else 0.5 * (deltas[n // 2 - 1] + deltas[n // 2])
+
+  def accept(self, now, same_road: bool = True) -> None:
     if self.candidate is None:
       self.clear()
       return
+    new_offset = 0.0
+    if same_road:
+      residual = self._along_road_residual()
+      if residual is not None and abs(residual) <= MAP_POS_SNAP_M:
+        new_offset = residual
     self.points = list(self.candidate)
+    self.point_ids = list(self.candidate_ids) if self.candidate_ids is not None else None
     self.s_driven = self.candidate_driven
+    self.s_offset = new_offset
     self.accepted_lag_s = self.candidate_lag_s
     self.accepted_t = self.candidate_t if self.candidate_t is not None else now
     self.have = True
 
   def clear(self) -> None:
     self.points = []
+    self.point_ids = None
     self.s_driven = 0.0
+    self.s_offset = 0.0
     self.accepted_lag_s = 0.0
     self.accepted_t = None
     self.have = False
@@ -536,6 +612,7 @@ class MapPathTracker:
       v, step = 0.0, 0.0
     if not (math.isfinite(v) and math.isfinite(step)):
       v, step = 0.0, 0.0
+    self._last_v = v
     if self.candidate_lag_s > 0.0:
       self.candidate_driven += v * self.candidate_lag_s
       self.candidate_lag_s = 0.0
@@ -549,4 +626,9 @@ class MapPathTracker:
       self.s_driven += v * self.accepted_lag_s
       self.accepted_lag_s = 0.0
     self.s_driven += v * step
-    return [(s - self.s_driven, k) for s, k in self.points if s - self.s_driven > 0.0]
+    if self.s_offset != 0.0 and step > 0.0:
+      self.s_offset *= math.exp(-step / MAP_POS_FILTER_TAU_S)
+      if abs(self.s_offset) < 1e-3:
+        self.s_offset = 0.0
+    shift = self.s_driven - self.s_offset
+    return [(s - shift, k) for s, k in self.points if s - shift > 0.0]

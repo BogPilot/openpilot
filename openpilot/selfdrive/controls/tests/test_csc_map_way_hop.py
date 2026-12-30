@@ -1,6 +1,6 @@
 """MapWayHopGuard on mapdExtendedOut.path: hold the last accepted path while mapd is on a different, unconfirmed way
 (up to 2 s), adopt when mapd confirms a way, startup passes through. Synthetic."""
-from openpilot.selfdrive.controls.lib.ap1_curve_speed import MapWayHopGuard, WAY_HOP_CONFIRM_S
+from openpilot.selfdrive.controls.lib.ap1_curve_speed import MapWayHopGuard, MAP_DROPOUT_BRIDGE_S, WAY_HOP_CONFIRM_S
 from openpilot.system.bogpilot.osm.mapd_v2 import MapPathTracker, parse
 from types import SimpleNamespace
 
@@ -85,24 +85,24 @@ def test_parse_carries_way_fields_and_tile_loaded():
   assert not parse(msg).tile_loaded
 
 
-def test_wsel_fail_way_id_zero_and_high_dw_clear_immediately():
-  g, tr = MapWayHopGuard(), MapPathTracker()
-  confirmed(g, tr, [(100.0, 0.02)], 0.0, way=1)
-  assert tr.ahead(10.0, DT, 0.0)
-
-  # waySelectionType == "fail" clears immediately
-  g.update(tr, 0, "fail", DT, 0.05)
-  assert tr.ahead(10.0, DT, 0.05) == []
-
-  # Restore and test wayId == 0 with non-empty selection
-  confirmed(g, tr, [(100.0, 0.02)], 0.1, way=1)
-  g.update(tr, 0, "possible", DT, 0.15)
-  assert tr.ahead(10.0, DT, 0.15) == []
-
-  # Restore and test distanceFromWayCenter > MAX_WAY_OFFSET_M
-  confirmed(g, tr, [(100.0, 0.02)], 0.2, way=1)
-  g.update(tr, 1, "extended", DT, 0.25, way_center_distance=22.0)
-  assert tr.ahead(10.0, DT, 0.25) == []
+def test_wsel_fail_way_id_zero_and_high_dw_bridge_briefly_then_clear():
+  for args in ((0, "fail", 0.0), (0, "possible", 0.0), (1, "extended", 22.0)):
+    g, tr = MapWayHopGuard(), MapPathTracker()
+    confirmed(g, tr, [(100.0, 0.02)], 0.0, way=1)
+    assert tr.ahead(10.0, DT, 0.0)
+    # Transient bad_way (1.0 s < MAP_DROPOUT_BRIDGE_S) keeps dead-reckoning the accepted path
+    t = DT
+    for _ in range(20):
+      g.update(tr, args[0], args[1], DT, t, way_center_distance=args[2])
+      assert g.bridging_bad_way
+      out = tr.ahead(10.0, DT, t)
+      assert out and out[0][1] == 0.02
+      t += DT
+    # Lasting bad_way past MAP_DROPOUT_BRIDGE_S clears cleanly
+    for _ in range(int(MAP_DROPOUT_BRIDGE_S / DT) + 2):
+      g.update(tr, args[0], args[1], DT, t, way_center_distance=args[2])
+      t += DT
+    assert not g.bridging_bad_way and tr.ahead(10.0, DT, t) == []
 
 
 def test_arterial_to_local_downgrade_not_accepted_on_first_current():
@@ -117,9 +117,15 @@ def test_arterial_to_local_downgrade_not_accepted_on_first_current():
   out = tr.ahead(15.0, DT, 0.5)
   assert out and out[0][1] == 0.005   # held confirmed road, side-road sharp curve NOT accepted
 
-  # Next tick dW jumps to 22 m -> clears tracker immediately (side-road curve never fed)
-  g.update(tr, 20, "extended", DT, 0.55, way_center_distance=22.0, highway_class="residential", is_forward=False)
-  assert tr.ahead(15.0, DT, 0.55) == []
+  # Next ticks dW jumps to 22 m -> bridges confirmed road briefly (side-road curve never fed), then clears after timeout
+  t = 0.55
+  g.update(tr, 20, "extended", DT, t, way_center_distance=22.0, highway_class="residential", is_forward=False)
+  out_br = tr.ahead(15.0, DT, t)
+  assert out_br and out_br[0][1] == 0.005
+  for _ in range(int(MAP_DROPOUT_BRIDGE_S / DT) + 2):
+    t += DT
+    g.update(tr, 20, "extended", DT, t, way_center_distance=22.0, highway_class="residential", is_forward=False)
+  assert tr.ahead(15.0, DT, t) == []
 
 
 def test_legitimate_arterial_to_local_turn_confirms_after_timeout():
@@ -144,3 +150,38 @@ def test_parse_carries_highway_class_and_is_forward():
                         distanceFromWayCenter=3.5, highwayClass="tertiary", isForward=True)
   d = parse(msg)
   assert d.highway_class == "tertiary" and d.is_forward is True and d.way_center_distance == 3.5
+
+
+def test_map_path_tracker_complementary_filter_eases_and_snaps():
+  tr = MapPathTracker()
+  tr.gate_ok = True
+  # 1) Initial path snaps immediately (no prior path)
+  tr.new_candidate([(100.0, 0.015), (120.0, 0.02)], 0.0, node_ids=[(1, 1), (2, 2)])
+  tr.accept(0.0, same_road=True)
+  assert tr.s_offset == 0.0
+  # Run 1.0 s at 10 m/s -> dead-reckoned distances are 90 m, 110 m
+  for i in range(20):
+    pts = tr.ahead(10.0, DT, (i + 1) * DT)
+  assert abs(pts[0][0] - 90.0) < 1e-6
+
+  # 2) Same-road update jumps +4.0 m forward (GPS says 86 m, 106 m): complementary filter holds continuity & eases in
+  tr.new_candidate([(86.0, 0.015), (106.0, 0.02)], 1.0, node_ids=[(1, 1), (2, 2)])
+  tr.accept(1.0, same_road=True)
+  assert abs(tr.s_offset - 4.0) < 1e-6
+  pts_after_accept = tr.ahead(10.0, DT, 1.05)
+  # Continuity: almost no jump vs 90 - 0.5 = 89.5 (decayed by exp(-0.05/2.0) * 4.0)
+  assert abs(pts_after_accept[0][0] - (86.0 - 0.5 + 4.0 * __import__("math").exp(-0.05 / 2.0))) < 1e-5
+  # After 2.0 s of driving (40 ticks), offset decayed to ~1/e of 4.0 m
+  for i in range(40):
+    tr.ahead(10.0, DT, 1.05 + (i + 1) * DT)
+  assert 1.2 < tr.s_offset < 1.6
+
+  # 3) Large jump (> MAP_POS_SNAP_M = 15 m) snaps immediately
+  tr.new_candidate([(40.0, 0.015), (60.0, 0.02)], 3.1, node_ids=[(1, 1), (2, 2)])
+  tr.accept(3.1, same_road=True)
+  assert tr.s_offset == 0.0
+
+  # 4) Road change (same_road=False) snaps immediately even if residual is small
+  tr.new_candidate([(37.0, 0.015), (57.0, 0.02)], 3.15, node_ids=[(1, 1), (2, 2)])
+  tr.accept(3.15, same_road=False)
+  assert tr.s_offset == 0.0
