@@ -138,6 +138,27 @@ def model_path(model):
   return list(ModelConstants.T_IDXS[:n]), x, v, yaw, yaw_t
 
 
+class _TrackerPair:
+  """Forwards the way-hop guard's decisions to the original and the junction-corrected path trackers."""
+
+  def __init__(self, a, b):
+    self._a = a
+    self._b = b
+
+  def __getattr__(self, name):
+    return getattr(self._a, name)
+
+  def accept(self, now, same_road: bool = True) -> None:
+    self._a.accept(now, same_road=same_road)
+    self._b.accept(now, same_road=same_road)
+    # the correction state belongs to the sample being accepted, not to a newer held candidate
+    self._b.junction_changed, self._b.junction_turn = getattr(self._b, "_pending", (False, 0.0))
+
+  def clear(self) -> None:
+    self._a.clear()
+    self._b.clear()
+
+
 class MapWayHopGuard:
   """Keeps a transient mapd way hop from feeding the path of a wrong road to the curve planner.
 
@@ -150,6 +171,8 @@ class MapWayHopGuard:
 
   def __init__(self):
     self.reset()
+
+  junction_tracker = None
 
   def reset(self) -> None:
     self.confirmed_way = None
@@ -164,6 +187,14 @@ class MapWayHopGuard:
 
   def update(self, tracker, way_id, selection, dt: float, now: float,
              way_center_distance: float = 0.0, highway_class: str = "", is_forward: bool | None = None) -> None:
+    jt = self.junction_tracker
+    if jt is None:
+      return self._update(tracker, way_id, selection, dt, now, way_center_distance, highway_class, is_forward)
+    proxy = _TrackerPair(tracker, jt)
+    return self._update(proxy, way_id, selection, dt, now, way_center_distance, highway_class, is_forward)
+
+  def _update(self, tracker, way_id, selection, dt: float, now: float,
+              way_center_distance: float = 0.0, highway_class: str = "", is_forward: bool | None = None) -> None:
     selection = str(selection or "")
     hw = str(highway_class or "")
     try:
@@ -325,6 +356,26 @@ class Ap1CurveSpeed:
       raise RuntimeError("no map reader")
     return d, r
 
+  def _junction_points(self, reader, tracker, points, v_ego, dt_s, now) -> list:
+    """Use the current-road-only map lookahead.
+
+    The lookahead tracker mirrors the original one (same samples, same holds), so its countdown matches. It is
+    identical to the original path whenever the lookahead already follows the current road. The blinker never
+    restores a continuation the lookahead dropped."""
+    jt = getattr(reader, "junction_path", None)
+    if jt is None:
+      return points
+    try:
+      jt.gate_ok = tracker.gate_ok
+      corrected = jt.ahead(v_ego, dt_s, now)
+      if not getattr(jt, "junction_changed", False) or not tracker.have:
+        return points
+      if not jt.have:
+        return []
+      return corrected
+    except Exception:
+      return points
+
   def _map_path(self, v_ego, dt_s) -> list:
     """[(distance m, curvature 1/m)] ahead from mapdExtendedOut.path, counted down with the distance driven.
     Map Curve Speed off, stale mapdOut / GPS, no tile, or any problem: [] (vision only)."""
@@ -340,6 +391,7 @@ class Ap1CurveSpeed:
     try:
       d, reader = self._map_reader()
       tracker = reader.path
+      self._way_guard.junction_tracker = getattr(reader, "junction_path", None)
       now = reader._mono()
       self._way_guard.update(
         tracker,
@@ -352,6 +404,7 @@ class Ap1CurveSpeed:
         is_forward=getattr(d, "is_forward", None),
       )
       self.map_points = tracker.ahead(v_ego, dt_s, now)
+      self.map_points = self._junction_points(reader, tracker, self.map_points, v_ego, dt_s, now)
       self.map_ready = bool(tracker.have)
       self._map_bridge_ok = bool(tracker.gate_ok and (not self._way_guard.bad_way or self._way_guard.bridging_bad_way))
       if not self._map_bridge_ok:

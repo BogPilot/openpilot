@@ -197,6 +197,15 @@ class MapdOutReader:
     self._last = NO_V2
     self.data = NO_V2
     self.path = MapPathTracker()
+    # Current-road-only lookahead: the same path trimmed where the current road ends at a junction. Identical to
+    # self.path whenever the lookahead already follows the current road.
+    self.junction_path = MapPathTracker()
+    self.junction_changed = False
+    self.junction_turn = 0.0      # deg, signed turn of the replaced continuation (left negative)
+    self._junction_cand = (False, 0.0)
+    self.junction_path.junction_changed = False
+    self.junction_path.junction_turn = 0.0
+    self._tiles = None
 
   def _make(self):
     if self._sm is None and not self._failed:
@@ -258,13 +267,56 @@ class MapdOutReader:
       self._update_path(sm, now)
     except Exception:
       self.path.drop_candidate()
+      self._drop_junction_candidate()
     return self.data
+
+  def _update_junction_path(self, sm, d, gps_pos, now, lag_s, pts, node_ids) -> None:
+    """Mirror the new path sample into junction_path, trimmed to the current road when the offline tiles allow it."""
+    jp = self.junction_path
+    jp.gate_ok = self.path.gate_ok
+    changed, turn = False, 0.0
+    try:
+      if d.way_id and d.is_forward is not None:
+        if self._tiles is None:
+          from openpilot.system.bogpilot.osm.junction_next_way import TileStore
+          self._tiles = TileStore()
+        ext = sm[EXT_SERVICE]
+        pos = gps_pos
+        if pos is None:
+          pos = (float(ext.position.latitude), float(ext.position.longitude))
+        graph = self._tiles.graph_for(pos[0], pos[1], now)
+        if graph is not None:
+          from openpilot.system.bogpilot.osm.junction_next_way import correct_path
+          nodes = [(p.latitude, p.longitude, p.curvature) for p in ext.path]
+          fixed, changes = correct_path(graph, [(a, b) for a, b, _k in nodes], d.way_id, d.is_forward)
+          if changes:
+            rebuilt = _project_path_with_ids(pos[0], pos[1], [(a, b, 0.0) for a, b in fixed])
+            changed = True
+            turn = float(changes[0][4])
+            if rebuilt is None:
+              # the kept lookahead is too short to project: no map curve ahead
+              jp.new_candidate([], now, lag_s=lag_s, node_ids=[])
+            else:
+              jp.new_candidate(rebuilt[0], now, lag_s=lag_s, node_ids=rebuilt[1])
+    except Exception:
+      changed = False
+    if not changed:
+      jp.new_candidate(pts, now, lag_s=lag_s, node_ids=node_ids)
+    self._junction_cand = (changed, turn)
+    jp._pending = self._junction_cand
+
+  def _drop_junction_candidate(self) -> None:
+    self.junction_path.gate_ok = self.path.gate_ok
+    self.junction_path.drop_candidate()
+    self._junction_cand = (False, 0.0)
+    self.junction_path._pending = self._junction_cand
 
   def _update_path(self, sm, now) -> None:
     """Take a new mapdExtendedOut sample (1 Hz) when mapdOut is fresh, its tile is loaded and GPS is fresh."""
     d = self.data
     if not (d.fresh and d.tile_loaded):
       self.path.gate_ok = False
+      self.junction_path.gate_ok = False
       return
     self.path.gate_ok = True
     bad_way = (d.way_selection == "fail"
@@ -272,11 +324,13 @@ class MapdOutReader:
                or d.way_center_distance > MAX_WAY_OFFSET_M)
     if bad_way:
       self.path.drop_candidate()
+      self._drop_junction_candidate()
       return
     if sm is None or not sm.updated.get(EXT_SERVICE):
       return
     if not sm.valid.get(EXT_SERVICE):
       self.path.drop_candidate()
+      self._drop_junction_candidate()
       return
     gps_pos = None
     lag_s = 0.0
@@ -288,9 +342,11 @@ class MapdOutReader:
     extracted = extract_path_ahead_with_ids(sm[EXT_SERVICE], pos_override=gps_pos)
     if extracted is None:
       self.path.drop_candidate()
+      self._drop_junction_candidate()
       return
     pts, node_ids = extracted
     self.path.new_candidate(pts, now, lag_s=lag_s, node_ids=node_ids)
+    self._update_junction_path(sm, d, gps_pos, now, lag_s, pts, node_ids)
 
 
 _SHARED: dict = {}
