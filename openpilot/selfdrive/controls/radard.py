@@ -20,6 +20,7 @@ from openpilot.selfdrive.controls.lib.preap_radar_fusion import fusion_rules_pla
 from openpilot.selfdrive.controls.lib.radar_lead_guards import FarLeadHold, StoppedGhostFilter
 from openpilot.selfdrive.controls.lib.radar_only_lead import RadarOnlyLeadGate
 from openpilot.selfdrive.controls.lib.radar_priority import RadarPriority, lead_dict, radar_priority_enabled, required_decel, vision_corroborated
+from openpilot.selfdrive.controls.lib.corroborated_brake_tau import CorroboratedBrakeTau
 from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB, StoppedLeadGate, path_offset, stopped_lead_gate_enabled
 from openpilot.selfdrive.controls.lib.arbitration_record import LeadRecord
 
@@ -309,6 +310,7 @@ class RadarD:
     self.lead_lock_id = -1
     self.stopped_gate = StoppedLeadGate(DT_MDL, enabled=True) if stopped_lead_gate else None
     self._rp_selected_id = -1
+    self.corroborated_brake_tau = None if preap else CorroboratedBrakeTau(DT_MDL)
     self.radar_priority = RadarPriority(DT_MDL, enabled=True) if radar_priority else None  # AP1 family and Pre-AP radar retrofit with op long (radar_priority.py)
     self.side_check = side_check  # AP1LeadSideCheck: AP1 Model S / X with op long, user opt-in (default off); else False (stock)
     # Opt-in (default off): radar-only lead for a close, closing, moving in-lane car the camera has not confirmed
@@ -437,6 +439,11 @@ class RadarD:
     self._lead_far_hold()
     self._lead_radar_priority(leads_v3, model_v_ego)
     self._lead_stopped_gate(leads_v3, path_x, path_y)
+    cbt = getattr(self, "corroborated_brake_tau", None)
+    if cbt is not None:
+      fast_tau = cbt.update(self.radar_state.leadOne)
+      if fast_tau is not None:
+        self.radar_state.leadOne.aLeadTau = fast_tau
 
   def _lead_ghost_filter(self):
     """Stock layer input: the tracks the stock / human-lane-change pick may use (stopped ghosts left out)."""
