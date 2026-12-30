@@ -308,6 +308,7 @@ class RadarD:
     self.lead_lock = bool(lead_lock)
     self.lead_lock_id = -1
     self.stopped_gate = StoppedLeadGate(DT_MDL, enabled=True) if stopped_lead_gate else None
+    self._rp_selected_id = -1
     self.radar_priority = RadarPriority(DT_MDL, enabled=True) if radar_priority else None  # AP1 family and Pre-AP radar retrofit with op long (radar_priority.py)
     self.side_check = side_check  # AP1LeadSideCheck: AP1 Model S / X with op long, user opt-in (default off); else False (stock)
     # Opt-in (default off): radar-only lead for a close, closing, moving in-lane car the camera has not confirmed
@@ -535,6 +536,7 @@ class RadarD:
 
   def _lead_radar_priority(self, leads_v3, model_v_ego):
     """radar_priority, then vision_restore when no priority track replaced leadOne."""
+    self._rp_selected_id = -1
     if self.radar_priority is not None:
       # After the glitch filter on purpose: a steady track (0.6 s and more) is not a one-frame glitch, and the filter state
       # stays exactly the stock one. Only replaces leadOne, only by a nearer lead that asks for at least as much braking.
@@ -543,6 +545,7 @@ class RadarD:
         tr = self.radar_priority.select(self.v_ego, bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead),
                                         bool(lead_one.radar), int(lead_one.radarTrackId))
         if tr is not None:
+          self._rp_selected_id = int(tr.identifier)
           self.radar_state.leadOne = lead_dict(tr, bool(lead_one.present), float(lead_one.aLeadK))
           self.lead_record.layer("radar_priority", self.radar_state.leadOne)
         elif (not lead_one.present and self.vision_only_gate and self.ready and self.lead_prob_filters[0].x > self.lead_threshold and
@@ -569,7 +572,8 @@ class RadarD:
         tr = self.stopped_gate.update(self.v_ego, self.tracks, float(cam.prob), cam_d, path_x, path_y,
                                       bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead), stock_req,
                                       lead_radar=bool(lead_one.radar),
-                                      cam_v=float(cam.v[0]) if len(cam.v) else math.nan)
+                                      cam_v=float(cam.v[0]) if len(cam.v) else math.nan,
+                                      rp_track_id=self._rp_selected_id)
         if tr is not None:
           ld = tr.get_RadarState(SLG_MODEL_PROB)
           ld["aLeadK"] = min(ld["aLeadK"], 0.0)       # never predict a stopped lead that speeds up

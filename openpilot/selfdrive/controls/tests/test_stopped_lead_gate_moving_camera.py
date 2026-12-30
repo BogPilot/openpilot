@@ -77,3 +77,76 @@ def test_radard_passes_the_camera_lead_speed():
   from pathlib import Path
   src = (Path(__file__).resolve().parents[4] / "openpilot/selfdrive/controls/radard.py").read_text()
   assert "cam_v=float(cam.v[0]) if len(cam.v) else math.nan" in src
+
+
+def test_radar_priority_handoff_skips_camera_speed_rejection_on_same_track():
+  """When RadarPriority was already tracking a slowing car on trackId, handoff to StoppedLeadGate skips the
+  CAM_MOVING_FRAC camera-speed rejection while still requiring range match, in-path offset, persistence and no moving
+  radar car explaining the camera lead."""
+  g = StoppedLeadGate(DT, enabled=True)
+  v_ego = 44.0 * MPH
+  d = 430.0 * FT
+  # First 10 frames: RadarPriority follows track 851 slowing from 5.5 -> 4.0 mph while camera misreads ~38 mph
+  for i in range(10):
+    v_l = (5.5 - 0.15 * i) * MPH
+    t = track(d, v_ego, tid=851, v=v_l)
+    r = g.update(v_ego, {851: t}, 0.4, d - 5.0, PX, PY, True, d, v_l, 0.3, lead_radar=True,
+                 cam_v=38.0 * MPH, rp_track_id=851)
+    assert r is None  # RadarPriority still owns it (lead_radar=True at same d)
+    d -= (v_ego - v_l) * DT
+  # Track 851 slows below 4 mph and RadarPriority releases it; radard falls back to camera lead at ~38 mph
+  fired = False
+  for i in range(15):
+    v_l = max(0.0, (3.8 - 0.25 * i) * MPH)
+    t = track(d, v_ego, tid=851, v=v_l)
+    r = g.update(v_ego, {851: t}, 0.6, d - 4.0, PX, PY, True, d - 4.0, 38.0 * MPH, 0.1, lead_radar=False,
+                 cam_v=38.0 * MPH, rp_track_id=-1)
+    if r is not None:
+      assert r.identifier == 851
+      fired = True
+      break
+    d -= (v_ego - v_l) * DT
+  assert fired
+
+
+def test_radar_priority_handoff_still_requires_camera_range_and_no_moving_explainer():
+  """Handoff never fires without camera range match or when another moving radar car explains the camera lead."""
+  g = StoppedLeadGate(DT, enabled=True)
+  v_ego = 44.0 * MPH
+  d = 350.0 * FT
+  t = track(d, v_ego, tid=851, v=4.5 * MPH)
+  g.update(v_ego, {851: t}, 0.5, d, PX, PY, True, d, 4.5 * MPH, 0.2, lead_radar=True, cam_v=38.0 * MPH, rp_track_id=851)
+  # Now track slows to 1 mph, but camera is way off in range -> must NOT fire
+  for _ in range(20):
+    t = track(d, v_ego, tid=851, v=1.0 * MPH)
+    assert g.update(v_ego, {851: t}, 0.6, d * 0.5, PX, PY, False, float("nan"), float("nan"), 0.0,
+                    cam_v=38.0 * MPH, rp_track_id=-1) is None
+    d -= v_ego * DT
+  # With a moving radar car at the same range explaining the camera lead -> must NOT fire
+  g2 = StoppedLeadGate(DT, enabled=True)
+  d = 350.0 * FT
+  t = track(d, v_ego, tid=851, v=4.5 * MPH)
+  g2.update(v_ego, {851: t}, 0.5, d, PX, PY, True, d, 4.5 * MPH, 0.2, lead_radar=True, cam_v=38.0 * MPH, rp_track_id=851)
+  for _ in range(20):
+    t = track(d, v_ego, tid=851, v=1.0 * MPH)
+    mover = track(d + 1.0, v_ego, tid=999, v=35.0 * MPH)
+    assert g2.update(v_ego, {851: t, 999: mover}, 0.6, d, PX, PY, False, float("nan"), float("nan"), 0.0,
+                     cam_v=38.0 * MPH, rp_track_id=-1) is None
+    d -= v_ego * DT
+
+
+def test_radar_priority_handoff_clears_when_track_disappears():
+  """Once a handed-off track leaves tracks, a later unrelated track reusing the same id does not inherit handoff."""
+  g = StoppedLeadGate(DT, enabled=True)
+  v_ego = 41.5 * MPH
+  d = 265.0 * FT
+  t = track(d, v_ego, tid=7, v=4.5 * MPH)
+  g.update(v_ego, {7: t}, 0.5, d, PX, PY, True, d, 4.5 * MPH, 0.2, lead_radar=True, cam_v=39.0 * MPH, rp_track_id=7)
+  # Track 7 drops out for one tick
+  g.update(v_ego, {}, 0.5, d, PX, PY, False, float("nan"), float("nan"), 0.0, cam_v=39.0 * MPH, rp_track_id=-1)
+  # New stationary return reuses id 7 with moving camera car -> must be rejected by CAM_MOVING_FRAC
+  for _ in range(25):
+    t2 = track(d, v_ego, tid=7, v=0.2)
+    assert g.update(v_ego, {7: t2}, 0.6, d + 2.0, PX, PY, False, float("nan"), float("nan"), 0.0,
+                    cam_v=39.0 * MPH, rp_track_id=-1) is None
+    d -= v_ego * DT

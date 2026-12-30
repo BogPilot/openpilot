@@ -120,11 +120,13 @@ class StoppedLeadGate:
     self._hist: dict[int, deque] = {}    # track id -> (d, corroborated) for consecutive in-gate frames
     self.active_id = -1                  # the track the gate is braking for
     self._last_corr = 0.0                # seconds since the active track was last camera-confirmed
+    self._rp_handed_ids: set[int] = set()  # track ids recently followed by RadarPriority (still alive in tracks)
 
   def reset(self):
     self._hist.clear()
     self.active_id = -1
     self._last_corr = 0.0
+    self._rp_handed_ids.clear()
 
   def _geometry_ok(self, t, path_x, path_y) -> bool:
     d = t.dRel
@@ -136,23 +138,27 @@ class StoppedLeadGate:
     return math.isfinite(off) and abs(off) <= PATH_M
 
   @staticmethod
-  def _camera_corroborates(d, cam_prob, cam_d, moving_d, cam_v=None, v_ego=0.0) -> bool:
+  def _camera_corroborates(d, cam_prob, cam_d, moving_d, cam_v=None, v_ego=0.0, skip_cam_speed: bool = False) -> bool:
     if cam_prob < CAM_PROB or not math.isfinite(cam_d) or abs(cam_d - d) > CAM_MATCH_FRAC * d:
       return False
-    if cam_v is not None and not (math.isfinite(cam_v) and cam_v <= max(CAM_MAX_V_MS, CAM_MOVING_FRAC * float(v_ego))):
+    if not skip_cam_speed and cam_v is not None and not (math.isfinite(cam_v) and cam_v <= max(CAM_MAX_V_MS, CAM_MOVING_FRAC * float(v_ego))):
       return False   # the camera sees a moving car there (or no speed): that does not confirm a stopped radar object
     tol = max(MOVING_MATCH_M, CAM_MATCH_FRAC * cam_d)
     return not any(abs(m - cam_d) <= tol for m in moving_d)
 
   def update(self, v_ego: float, tracks: dict, cam_prob: float, cam_d: float, path_x, path_y,
              lead_present: bool, lead_d: float, lead_v: float, stock_req: float = 0.0, lead_radar: bool = True,
-             cam_v: float | None = None):
+             cam_v: float | None = None, rp_track_id: int = -1):
     """The track to publish as leadOne (with the SLG mark), or None to keep leadOne as it is. stock_req: the braking
     (m/s2, positive) the current leadOne / leadTwo already ask for (radar_priority.required_decel). cam_v: the camera
     lead's speed (m/s); radard always passes it, None skips the speed check."""
     if not self.enabled or not math.isfinite(v_ego) or v_ego < MIN_EGO_MS:
       self.reset()
       return None
+    if rp_track_id >= 0:
+      self._rp_handed_ids.add(int(rp_track_id))
+    if self._rp_handed_ids:
+      self._rp_handed_ids.intersection_update(tracks)
     moving_d = []
     for t in tracks.values():
       if t.vLead >= MOVING_MS:
@@ -169,7 +175,7 @@ class StoppedLeadGate:
       h = hist.get(tid)
       if h is None:
         h = hist[tid] = deque(maxlen=self._n)
-      corr = self._camera_corroborates(t.dRel, cam_prob, cam_d, moving_d, cam_v, v_ego)
+      corr = self._camera_corroborates(t.dRel, cam_prob, cam_d, moving_d, cam_v, v_ego, skip_cam_speed=(tid in self._rp_handed_ids))
       h.append((t.dRel, corr))
       if tid == self.active_id:
         self._last_corr = 0.0 if corr else self._last_corr + self.dt
