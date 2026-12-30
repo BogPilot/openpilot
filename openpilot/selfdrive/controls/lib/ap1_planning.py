@@ -1,6 +1,7 @@
 """AP1 / AP2 planner bridge. No solver layout changes or weakened braking limits."""
 import math
 import numpy as np
+from openpilot.selfdrive.controls.lib.curve_speed_planner import RegenAccelEstimator
 from openpilot.selfdrive.controls.lib.radar_priority import is_marked as _is_rp_marked
 from opendbc.car.tesla_ap1.regen_aware import (
   LEAD_STOPPED_SPEED, LeadRegenController, RegenPowerEstimator, regen_aware_enabled, regen_car, model_stop_distance,
@@ -63,6 +64,7 @@ class Ap1Planning:
     # base mass), the rpm per m/s seeds and, on a dual-motor car, the front + rear regen. Never fails the planner.
     car = regen_car(CP.carFingerprint, _trim_profile(CP.carFingerprint) if regen_platform else None)
     self.power = RegenPowerEstimator(car=car)
+    self.regen_accel = RegenAccelEstimator(car=car)
     self.lead_regen = LeadRegenController(car=car)
     self.last_p_kw: float = self.power.p_kw
     self.last_a_regen: float | None = None
@@ -95,7 +97,11 @@ class Ap1Planning:
     lead = sm['radarState'].leadOne
     if _is_rp_marked(lead) and float(lead.vLead) <= LEAD_STOPPED_SPEED:
       lead = None
+    a_regen_cap = abs(self.regen_accel.update(v_ego, getattr(CS, 'aEgo', a_prev), self.dt, brake_pressed=getattr(CS, 'brakePressed', False),
+                                              motor_torque_nm=bp.ap1MotorTorqueNm, front_torque_nm=front_tq,
+                                              rpm_per_ms=rear_k, front_rpm_per_ms=front_k))
     a_regen = self.lead_regen.update(v_ego, p_kw, self.dt, lead=lead,
-                                     t_follow=t_follow, model_stop_dist=model_dist)
+                                     t_follow=t_follow, model_stop_dist=model_dist,
+                                     a_regen_cap=a_regen_cap)
     self.last_a_regen = a_regen
     return a_regen

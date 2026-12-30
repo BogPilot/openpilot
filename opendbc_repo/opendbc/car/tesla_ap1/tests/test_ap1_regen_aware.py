@@ -375,3 +375,45 @@ def test_distant_stopped_lead_confirm_debounce_and_urgent_immediate():
   c_close = ra.LeadRegenController()
   a_close = c_close.update(15.0, 30.0, DT, lead=_lead(50.0, 0.0, radar=True))
   assert a_close is not None and a_close < 0.0
+
+
+def test_corroborated_braking_lead_starts_regen_without_closing_lag():
+  """Radar+camera corroborated braking lead engages regen immediately using vLeadK/aLeadK even before v_ego - v_lead_f
+  crosses CLOSING_ON, and ramps up smoothly up to the measured regen ceiling."""
+  c = ra.LeadRegenController()
+  lead = NS(present=True, radar=True, dRel=29.0, vLead=10.5, vLeadK=10.5, aLeadK=-1.5, modelProb=0.98, radarTrackId=42)
+  # Even on the first tick (where v_lead_f == 10.5 and v_ego - v_lead_f would be small if ego=11.8), braking_lead fires
+  a1 = c.update(11.8, 30.0, DT, lead=lead, t_follow=2.0, a_regen_cap=1.85)
+  assert a1 is not None and a1 < 0.0
+  assert c.source == "braking_lead"
+  # Continues ramping smoothly at 1.2..1.5 m/s^3 (faster than 0.6 m/s^3) and stays within -1.85 m/s^2
+  outs = [a1]
+  for _ in range(30):
+    outs.append(c.update(11.8, 30.0, DT, lead=lead, t_follow=2.0, a_regen_cap=1.85))
+  assert min(outs) <= -1.0
+  assert min(outs) >= -ra.BRAKING_REGEN_MAX - 1e-6
+
+
+def test_braking_lead_requires_camera_corroboration_and_decel_threshold():
+  """Unconfirmed radar track (low modelProb) or gentle/non-braking lead does not trigger braking_lead."""
+  c = ra.LeadRegenController()
+  # Low camera prob -> must NOT trigger braking_lead
+  low_prob = NS(present=True, radar=True, dRel=25.0, vLead=11.5, vLeadK=11.5, aLeadK=-2.0, modelProb=0.40, radarTrackId=5)
+  assert c.update(11.8, 30.0, DT, lead=low_prob, t_follow=2.0, a_regen_cap=1.85) is None
+  # High prob, but lead is barely decelerating (-0.3 > -0.5) -> must NOT trigger braking_lead
+  mild = NS(present=True, radar=True, dRel=25.0, vLead=11.5, vLeadK=11.5, aLeadK=-0.30, modelProb=0.99, radarTrackId=5)
+  assert c.update(11.8, 30.0, DT, lead=mild, t_follow=2.0, a_regen_cap=1.85) is None
+  # High prob, lead braking hard, but pulling away much faster than ego -> must NOT trigger
+  faster = NS(present=True, radar=True, dRel=30.0, vLead=18.0, vLeadK=18.0, aLeadK=-1.5, modelProb=0.99, radarTrackId=6)
+  assert c.update(11.8, 30.0, DT, lead=faster, t_follow=2.0, a_regen_cap=1.85) is None
+
+
+def test_braking_lead_respects_cold_battery_regen_cap():
+  """When battery power is cold-limited, braking_lead caps to regen_capacity instead of requesting friction."""
+  c = ra.LeadRegenController()
+  lead = NS(present=True, radar=True, dRel=22.0, vLead=10.0, vLeadK=10.0, aLeadK=-2.5, modelProb=0.99, radarTrackId=9)
+  cap_cold = ra.regen_capacity(14.0, ra.P_COLD_KW, c.car)
+  out = None
+  for _ in range(40):
+    out = c.update(14.0, ra.P_COLD_KW, DT, lead=lead, t_follow=2.0, a_regen_cap=1.85)
+  assert out is not None and abs(out) <= cap_cold + 1e-6

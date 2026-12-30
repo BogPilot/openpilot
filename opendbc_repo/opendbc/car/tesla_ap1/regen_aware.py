@@ -109,6 +109,18 @@ MARGIN = 1.05             # small kinematic margin, capped at regen limit
 EPS = 1.0                 # m, moving-lead space floor
 STOP_EPS = 0.5            # m, stop-distance floor
 LEAD_V_TAU = 1.0          # s, moving lead speed low-pass time constant
+BRAKING_CAM_PROB = 0.80   # minimum camera lead prob to corroborate a radar-decelerating lead
+BRAKING_A_ON = -0.50      # m/s^2, radar aLeadK to enter corroborated braking-lead regen path
+BRAKING_A_OFF = -0.25     # m/s^2, hysteresis release for corroborated braking-lead regen path
+BRAKING_A_LEAD_MAX = 3.5  # m/s^2, conservative clamp on lead decel magnitude for stop projection
+BRAKING_A_REQ_ON = 0.25   # m/s^2, minimum projected decel to start braking-lead regen
+BRAKING_A_REQ_OFF = 0.10  # m/s^2, hysteresis release on projected decel
+BRAKING_V_LEAD_MARGIN = 1.5  # m/s, ignore a much faster lead pulling away that taps brakes
+BRAKING_REGEN_MAX = 1.85  # m/s^2, ceiling for pure-regen braking-lead path
+BRAKING_JERK_MIN = 1.2    # m/s^3, minimum onset jerk for corroborated braking lead
+BRAKING_JERK_MAX = 1.5    # m/s^3, maximum onset jerk for corroborated braking lead
+BRAKING_JERK_BASE = 1.0   # m/s^3, base before scaling by lead decel magnitude
+BRAKING_JERK_SLOPE = 0.25 # (m/s^3) per (m/s^2) of lead decel magnitude
 ONSET_JERK = _tt.get("StopShaperOnsetJerk", 0.6)          # m/s^3, ramp lead regen braking in smoothly
 RELEASE_JERK = 2.0        # m/s^3, prompt easing while active; releasing to None is immediate
 STOP_LOST_HOLD_S = 0.15   # s, brief hold (3 ticks at 20 Hz) to bridge stop-target dropouts without chatter
@@ -351,6 +363,18 @@ def moving_lead_decel(v_ego: float, v_lead: float, d_rel: float, t_follow: float
   return v_close * v_close / (2.0 * max(space, EPS)) if space > 0.0 else math.inf
 
 
+def braking_lead_decel(v_ego: float, v_lead: float, a_lead: float, d_rel: float) -> float:
+  """Steady decel (m/s^2, >= 0) to stop behind a decelerating lead at STOP_DISTANCE, projecting its stop distance
+  from (v_lead, a_lead) with a conservative clamp on |a_lead|."""
+  if v_ego <= 0.0 or not math.isfinite(a_lead) or a_lead >= -0.05:
+    return 0.0
+  v_l = max(float(v_lead), 0.0)
+  a_l = min(-float(a_lead), BRAKING_A_LEAD_MAX)
+  x_lead_stop = float(d_rel) + (v_l * v_l) / (2.0 * a_l)
+  space = x_lead_stop - STOP_DISTANCE
+  return (v_ego * v_ego) / (2.0 * max(space, EPS)) if space > 0.0 else math.inf
+
+
 class LeadRegenController:
   """Merged AP1/AP2 lead regen candidate: returns a_regen (float <= 0) or None for min() arbitration.
 
@@ -381,6 +405,7 @@ class LeadRegenController:
     self.radar_stop_active = False
     self.cautious_active = False
     self.move_active = False
+    self.braking_active = False
     self.lead_stopped_state = False
     self.v_lead_f: float | None = None
     self.track_id: int | None = None
@@ -413,7 +438,7 @@ class LeadRegenController:
     return req >= A_RELEASE_MIN if active else req >= A_ONSET_MIN
 
   def update(self, v_ego: float, p_kw: float, dt: float, *, lead=None, t_follow: float = 1.45,
-             model_stop_dist: float | None = None) -> float | None:
+             model_stop_dist: float | None = None, a_regen_cap: float | None = None) -> float | None:
     if not math.isfinite(v_ego) or v_ego <= MIN_SPEED or not math.isfinite(p_kw):
       self.reset()
       return None
@@ -437,11 +462,13 @@ class LeadRegenController:
     radar_cmd: float | None = None
     radar_src = ""
     req_radar = 0.0
+    onset_jerk = ONSET_JERK
     if lead_radar and lead_stopped:
       self.v_lead_f = None
       self.track_id = None
-      was_moving = self.move_active
+      was_moving = self.move_active or self.braking_active
       self.move_active = False
+      self.braking_active = False
       self.radar_stop_lost_t = 0.0
       self.radar_bridge_t = 0.0
       d_rel = float(lead.dRel)
@@ -481,10 +508,40 @@ class LeadRegenController:
           radar_src = "closing_lead"
       else:
         self.move_active = False
+
+      # Radar + camera corroborated braking lead: use radard Kalman vLeadK and aLeadK directly (sustained decel, no exp decay).
+      v_lead_k = float(getattr(lead, "vLeadK", lead.vLead))
+      a_lead_raw = float(getattr(lead, "aLeadK", 0.0))
+      cam_prob = float(getattr(lead, "modelProb", 0.0))
+      a_thresh = BRAKING_A_OFF if self.braking_active else BRAKING_A_ON
+      req_thresh = BRAKING_A_REQ_OFF if self.braking_active else BRAKING_A_REQ_ON
+      if (math.isfinite(v_lead_k) and math.isfinite(a_lead_raw) and math.isfinite(cam_prob)
+          and cam_prob >= BRAKING_CAM_PROB and a_lead_raw <= a_thresh
+          and v_lead_k <= v_ego + BRAKING_V_LEAD_MARGIN):
+        req_brk = braking_lead_decel(v_ego, v_lead_k, a_lead_raw, float(lead.dRel))
+        self.braking_active = req_brk >= req_thresh
+        if self.braking_active:
+          cap_pwr = regen_capacity(v_ego, p_kw, self.car)
+          if a_regen_cap is not None and math.isfinite(a_regen_cap) and a_regen_cap > 0.0:
+            brk_cap = min(float(a_regen_cap), BRAKING_REGEN_MAX)
+            if p_kw < self.car.p_nominal_kw - 0.5:
+              brk_cap = min(brk_cap, cap_pwr)
+          else:
+            brk_cap = min(cap_pwr, BRAKING_REGEN_MAX)
+          brk_cmd = -min(req_brk * MARGIN, brk_cap) * taper
+          if radar_cmd is None or brk_cmd < radar_cmd:
+            radar_cmd = brk_cmd
+            radar_src = "braking_lead"
+            req_radar = req_brk
+            onset_jerk = float(np.clip(BRAKING_JERK_BASE + BRAKING_JERK_SLOPE * (-a_lead_raw),
+                                       BRAKING_JERK_MIN, BRAKING_JERK_MAX))
+      else:
+        self.braking_active = False
     else:
       self.v_lead_f = None
       self.track_id = None
       self.move_active = False
+      self.braking_active = False
       self.radar_confirm_t = 0.0
       if self.radar_stop_active and self.a_out < 0.0:
         if lead_ok and lead_v < v_ego and float(lead.dRel) <= self.radar_stop_d_rel + 25.0:
@@ -583,7 +640,7 @@ class LeadRegenController:
 
     # Gentle onset ramp (StopShaperOnsetJerk); prompt easing while active; immediate None when inactive.
     if raw_cmd < self.a_out:
-      self.a_out = max(raw_cmd, self.a_out - ONSET_JERK * dt_eff)
+      self.a_out = max(raw_cmd, self.a_out - onset_jerk * dt_eff)
     else:
       self.a_out = min(raw_cmd, self.a_out + RELEASE_JERK * dt_eff)
 
