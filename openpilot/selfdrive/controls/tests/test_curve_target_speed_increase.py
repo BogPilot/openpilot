@@ -141,7 +141,7 @@ def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged(
       step(c, v_ego=25.0, v_cruise=30.0)
       if c.a_curve is not None:
         lo = min(lo, c.a_curve)
-        assert c.a_curve >= P.A_URGENT_MIN - 1e-9
+        assert c.a_curve >= P.A_FRICTION_CAP - 1e-9
     reqs_urgent[percent] = lo
   assert reqs_urgent[0] <= reqs_urgent[10] <= reqs_urgent[15] <= 0.0
   assert reqs_urgent[0] < P.A_MIN

@@ -96,9 +96,10 @@ def test_ap1_normal_regen_and_urgent_confirmed_and_preap_floor():
   a = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[(160.0, k)], v_cruise=20.0, urgent_ok=True)
   assert a is not None and C.A_MIN <= a <= -C.A_START_FLAT and not p.urgent
 
-  # Late confirmed map curve on AP1: allows urgent braking down to -2.5
-  a_urg = p.update(24.0, DT_MDL, 2.0, 0.35, map_points=[(45.0, k)], v_cruise=25.0, urgent_ok=True)
-  assert a_urg == pytest.approx(C.A_URGENT_MIN) and p.urgent
+  # Late confirmed map curve on AP1: ramps smoothly into friction down to A_FRICTION_CAP (-3.0)
+  for _ in range(25):
+    a_urg = p.update(24.0, DT_MDL, 2.0, 0.35, map_points=[(45.0, k)], v_cruise=25.0, urgent_ok=True)
+  assert a_urg == pytest.approx(C.A_FRICTION_CAP) and p.urgent
 
   # Pre-AP pedal floor (-1.5) with urgent_ok=False: uses pedal floor, never -2.5
   p_pre = CurveSpeedPlanner()

@@ -48,7 +48,7 @@ from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
 from openpilot.selfdrive.controls.lib import curve_speed_planner as _csp
 DIR_MIN_CURVATURE = 0.0015     # 1/m, opposite governing curvature must be at least this to count toward a direction switch
 DIR_HOLD_S = 0.45              # s, opposite governing direction must dominate this long before the HUD direction switches
-from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY,
+from openpilot.selfdrive.controls.lib.curve_speed_planner import (DEFAULT_ACTION_DELAY, RegenAccelEstimator,
                                                                   TESLA_CSC_MAX_LAT_ACCEL, curve_speed_planner_for,
                                                                   curve_target_speed_scale, pedal_curve_floor,
                                                                   vision_curve_points)
@@ -249,6 +249,14 @@ class Ap1CurveSpeed:
     self.dt = dt
     self.default_delay = float(getattr(CP, "longitudinalActuatorDelay", DEFAULT_ACTION_DELAY) or DEFAULT_ACTION_DELAY)
     self.planner = curve_speed_planner_for(CP, pedal_ok=True if self.preap else None) if self.available else None
+    self._regen_est = None
+    if self.available and not self.preap:
+      try:
+        from opendbc.car.tesla_ap1.regen_aware import regen_car
+        from openpilot.selfdrive.controls.lib.ap1_planning import _trim_profile
+        self._regen_est = RegenAccelEstimator(car=regen_car(CP.carFingerprint, _trim_profile(CP.carFingerprint)))
+      except Exception:
+        self._regen_est = RegenAccelEstimator()
     if self.available and store is None:
       from openpilot.common.bogpilot_store import ParamStore
       store = ParamStore(cache_ttl=TOGGLE_CACHE_S)
@@ -516,6 +524,19 @@ class Ap1CurveSpeed:
       a_ego = 0.0
     a_ego = a_ego if math.isfinite(a_ego) else 0.0
     self.a_ego_last = a_ego
+    a_regen_meas = None
+    if self._regen_est is not None:
+      try:
+        from openpilot.selfdrive.controls.lib.ap1_planning import drive_inputs
+        bp_cs = CS.bogpilot
+        front_tq, _, rear_k, front_k = drive_inputs(bp_cs)
+        a_regen_meas = self._regen_est.update(
+          v_ego, a_ego, self._dt_s, brake_pressed=bool(CS.brakePressed),
+          motor_torque_nm=float(bp_cs.ap1MotorTorqueNm), front_torque_nm=front_tq,
+          rpm_per_ms=rear_k, front_rpm_per_ms=front_k,
+        )
+      except Exception:
+        a_regen_meas = None
 
     lat = self.csc.effective_lateral_acceleration()   # min(learned, CurveMaxLatAccel): the one cornering limit
 
@@ -595,7 +616,7 @@ class Ap1CurveSpeed:
                                          target_scale=self._live_map_scale() if self._map_on() else 1.0,
                                          pitch=pitch, a_ego=a_ego, v_cruise=v_cruise,
                                          urgent_ok=not self.preap, blinker=blinker,
-                                         map_bridged=map_bridged)
+                                         map_bridged=map_bridged, a_regen=a_regen_meas)
       self.map_cap = self.planner.map_speed
       self.inactive_reason = self.planner.inactive_reason
 

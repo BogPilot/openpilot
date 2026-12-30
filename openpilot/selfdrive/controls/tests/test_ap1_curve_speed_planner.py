@@ -219,9 +219,9 @@ def test_experimental_e2e_candidate_preserved():
   # Experimental mode still offers the model's accel; when it is the strongest it wins, CSC on or off.
   p = planner()
   for i in range(60):
-    p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0), experimental=True, e2e_accel=-2.8)))
+    p.update(SM(msgs(20.0, 30.0, 220.0 + 20.0 * i * DT_MDL, road(300.0, K, 150.0), experimental=True, e2e_accel=-3.2)))
   assert p.curve_speed.controlling
-  assert p.mpc.source == LongitudinalPlanSource.e2e and p.output_a_target == pytest.approx(-2.8, abs=0.05)
+  assert p.mpc.source == LongitudinalPlanSource.e2e and p.output_a_target == pytest.approx(-3.2, abs=0.05)
   # Regular mode never uses the model's accel even when it is lower.
   p = planner()
   for _ in range(20):

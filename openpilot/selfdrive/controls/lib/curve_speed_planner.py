@@ -49,9 +49,20 @@ BLEND_RATE_DOWN = 8.0             # m/s^2, max downward target speed slew rate (
 BLEND_SLEW_HEADROOM = 3.0         # m/s above v_ego from which downward slew starts after straight-road high targets
 MAP_SPEED_FLOOR = 5.0             # m/s (matches bogpilot_csc.CRUISING_SPEED), applied to map points AFTER the increase
 
-A_MIN = _tt.get("CurveMaxDecel", -1.2)    # m/s^2, normal regen braking limit (no friction thunk)
+A_MIN = _tt.get("CurveMaxDecel", -1.2)    # m/s^2, fallback regen braking limit / user gentler cap
 A_MIN_SHIPPED = -1.2                      # m/s^2, shipped CurveMaxDecel
-A_URGENT_MIN = -2.5                       # m/s^2, AP1 urgent late-curve cap (confirmed curves only; inside panda -3.52)
+A_URGENT_MIN = -2.5                       # m/s^2, legacy urgent reference (kept for compatibility)
+A_FRICTION_CAP = -3.0                     # m/s^2, conservative hard cap on curve friction request (a_curve only; inside panda -3.52)
+A_REGEN_PLATFORM_MIN = -2.0               # m/s^2, max assumed regen magnitude on AP1
+A_REGEN_PLATFORM_MAX = -0.5               # m/s^2, min regen magnitude above low-speed fade
+A_REGEN_MARGIN = 1.05                     # soft regen edge multiplier before friction blend begins
+A_REGEN_OBS_MIN_DECEL = 0.4               # m/s^2, min pure-regen decel to update observed peak
+A_REGEN_RISE_TAU_S = 0.5                  # s, upward EMA time constant toward observed pure-regen peak
+A_REGEN_DECAY_MPS2_S = 0.002              # m/s^2 per s, slow decay toward fallback over ~5 min
+A_REGEN_ETA = 0.9                         # drivetrain efficiency factor on torque-based regen decel
+FRICTION_BLEND_EXCESS = 0.6               # m/s^2, excess past regen edge over which friction blend ramps 0 -> 1
+JERK_REGEN_ONSET = 2.0                    # m/s^3, downward onset jerk limit in regen zone
+JERK_FRICTION_ONSET = 2.5                 # m/s^3, downward onset jerk limit when blending friction
 MIN_NODE_SPEED = 5.0                      # m/s, skip nodes the model plans to drive slower than this
 MIN_CURVATURE = 1e-4                      # 1/m, straighter than this never limits speed
 MAX_FLOOR = 3.5                           # m/s^2, never a deeper floor than the planner's own ACCEL_MIN
@@ -321,6 +332,72 @@ def _blend_matches(d, vc, is_map):
   return v_vis, d_vis, v_map
 
 
+class RegenAccelEstimator:
+  """Running observed pure-regen acceleration limit (m/s^2, negative) from motor torque and vehicle decel.
+
+  Uses min(-a_ego, regen_decel_from_torque * A_REGEN_ETA) during non-brake-pedal deceleration above the low-speed
+  fade band so friction braking never inflates the regen estimate. Clips to platform bounds and any gentler user
+  CurveMaxDecel or Pre-AP pedal floor; falls back to that floor when no measurement is available.
+  """
+
+  def __init__(self, car=None):
+    self.car = car
+    self.reset()
+
+  def reset(self):
+    self._peak_decel = 0.0
+    self._has_obs = False
+    self.a_regen = A_MIN
+
+  def update(self, v_ego, a_ego, dt, brake_pressed=False, motor_torque_nm=None, front_torque_nm=None,
+             rpm_per_ms=None, front_rpm_per_ms=None, floor=None) -> float:
+    dt = float(np.clip(_finite(dt, DT_MAX), DT_MIN, DT_MAX))
+    v = max(_finite(v_ego, 0.0), 0.0)
+    a = _finite(a_ego, 0.0)
+    fallback = A_MIN
+    user_cap = A_MIN if A_MIN > A_MIN_SHIPPED + 1e-9 else None
+    if floor is not None and math.isfinite(floor):
+      fallback = max(float(floor), -MAX_FLOOR)
+      user_cap = fallback
+
+    car = self.car
+    limit_min_v = float(getattr(car, "limit_min_speed", 4.7)) if car is not None else 4.7
+    a_tq = None
+    if car is not None and motor_torque_nm is not None:
+      try:
+        from opendbc.car.tesla_ap1.regen_aware import regen_decel_from_torque
+        a_tq = float(regen_decel_from_torque(motor_torque_nm, car, front_torque_nm, rpm_per_ms, front_rpm_per_ms))
+      except Exception:
+        a_tq = None
+
+    if (not brake_pressed and v >= limit_min_v and a < -A_REGEN_OBS_MIN_DECEL
+        and a_tq is not None and math.isfinite(a_tq) and a_tq > A_REGEN_OBS_MIN_DECEL):
+      obs = min(-a, a_tq * A_REGEN_ETA)
+      if obs >= A_REGEN_OBS_MIN_DECEL:
+        if not self._has_obs:
+          self._peak_decel = max(abs(fallback), obs)
+          self._has_obs = True
+        elif obs > self._peak_decel:
+          alpha = dt / (A_REGEN_RISE_TAU_S + dt)
+          self._peak_decel += alpha * (obs - self._peak_decel)
+
+    if self._has_obs and self._peak_decel > abs(fallback):
+      self._peak_decel = max(abs(fallback), self._peak_decel - A_REGEN_DECAY_MPS2_S * dt)
+
+    est = -self._peak_decel if self._has_obs else fallback
+    if car is not None and v < car.fade_bp[-1]:
+      try:
+        from opendbc.car.tesla_ap1.regen_aware import fade
+        est *= float(fade(v, car))
+      except Exception:
+        pass
+    est = float(np.clip(est, A_REGEN_PLATFORM_MIN, A_REGEN_PLATFORM_MAX))
+    if user_cap is not None:
+      est = max(est, user_cap)
+    self.a_regen = est
+    return est
+
+
 class CurveSpeedPlanner:
   """First-principles curve accel candidate (a_curve: float | None) from the fused vision + map point list."""
 
@@ -333,6 +410,8 @@ class CurveSpeedPlanner:
     self.urgent = False                # AP1 urgent braking past CurveMaxDecel active this tick
     self.raw = 0.0                     # unclipped kinematic a_req of governing point (m/s^2)
     self.floor = A_MIN                 # effective braking floor this tick (<= 0)
+    self.a_regen = A_MIN               # measured/fallback regen accel limit this tick (<= 0)
+    self.friction_blend = 0.0          # 0..1 friction blend fraction past regen edge
     self.v_limit = math.inf            # lowest limiting curve speed ahead (m/s)
     self.limiting = False              # alias for engaged
     self.in_curve = False              # True when a limiting curve point is within T_HOLD
@@ -367,6 +446,7 @@ class CurveSpeedPlanner:
     self.a_curve = None
     self.engaged = False
     self.urgent = False
+    self.friction_blend = 0.0
     self.raw = 0.0
     self.limiting = False
     self.in_curve = False
@@ -378,7 +458,7 @@ class CurveSpeedPlanner:
 
   def update(self, v_ego, dt, a_lat, action_delay=DEFAULT_ACTION_DELAY, vision=None, map_points=None,
              active=True, floor=None, target_scale=None, pitch=0.0, a_ego=0.0, v_cruise=math.inf,
-             urgent_ok=True, blinker=False, map_bridged=False) -> float | None:
+             urgent_ok=True, blinker=False, map_bridged=False, a_regen=None) -> float | None:
     """Compute a_curve (float | None) to compete in min(a_mpc, a_cruise, a_curve)."""
     dt = float(np.clip(_finite(dt, DT_MAX), DT_MIN, DT_MAX))
     delay = float(np.clip(_finite(action_delay, DEFAULT_ACTION_DELAY), 0.0, MAX_ACTION_DELAY))
@@ -398,7 +478,15 @@ class CurveSpeedPlanner:
     normal_floor = A_MIN
     if floor is not None and math.isfinite(floor):
       normal_floor = max(float(floor), -MAX_FLOOR)
-    self.floor = normal_floor
+    user_capped = (floor is not None and math.isfinite(floor)) or (A_MIN > A_MIN_SHIPPED + 1e-9)
+    if a_regen is not None and math.isfinite(a_regen) and float(a_regen) < 0.0:
+      eff_regen = float(np.clip(float(a_regen), A_REGEN_PLATFORM_MIN, A_REGEN_PLATFORM_MAX))
+      if user_capped:
+        eff_regen = max(eff_regen, normal_floor)
+    else:
+      eff_regen = normal_floor
+    self.a_regen = eff_regen
+    self.floor = eff_regen
 
     if not active or not math.isfinite(v_ego_in):
       self._last_map = None
@@ -539,8 +627,11 @@ class CurveSpeedPlanner:
     # serving both as the braking law (v_pred > v_c) and the geometric accel ceiling (v_pred <= v_c).
     # Near/inside the curve (t_eff == T_HOLD): exact proportional speed-hold (v_c - v_pred) * K_HOLD
     # with zero discontinuity at the transition and no 1/d singularity as d_pred -> 0.
-    v_pred = max(v_ego_val + a_ego_val * delay, 0.1)
-    d_pred = np.maximum(d_lim - v_ego_val * delay - 0.5 * a_ego_val * delay * delay, 0.0)
+    # Prevent lagged negative a_ego from over-predicting slowdown and causing bang-bang release ringing.
+    prev_a = self.a_curve
+    a_pred = max(a_ego_val, prev_a) if (prev_a is not None and a_ego_val < 0.0) else a_ego_val
+    v_pred = max(v_ego_val + a_pred * delay, 0.1)
+    d_pred = np.maximum(d_lim - v_ego_val * delay - 0.5 * a_pred * delay * delay, 0.0)
     t_eff = np.maximum(2.0 * d_pred / (vc_lim + v_pred), T_HOLD)
     a_kin = (vc_lim - v_pred) / t_eff
 
@@ -574,28 +665,54 @@ class CurveSpeedPlanner:
       return None
     self.engaged = True
 
-    # Confirmed-curve check for AP1 urgent braking past CurveMaxDecel (down to A_URGENT_MIN = -2.5).
-    # Vision confirmation requires >= VISION_URGENT_MIN_PTS vision points that themselves demand < normal_floor
-    # sustained for VISION_URGENT_CONFIRM_S, so a single noisy vision node cannot trigger urgent braking.
-    n_vis_urgent = int(np.sum((~map_lim) & (a_pts < normal_floor)))
+    # Confirmed-curve check before blending friction beyond measured regen (a_regen).
+    # Vision confirmation requires >= VISION_URGENT_MIN_PTS vision points demanding < eff_regen
+    # sustained for VISION_URGENT_CONFIRM_S, so a single noisy vision node cannot trigger friction braking.
+    n_vis_urgent = int(np.sum((~map_lim) & (a_pts < eff_regen)))
     map_confirms = (not map_bridged) and (is_map_gov or bool(
-      np.any(map_lim & (np.abs(d_lim - d_gov) <= BLEND_MATCH_M) & (a_pts <= normal_floor))
+      np.any(map_lim & (np.abs(d_lim - d_gov) <= BLEND_MATCH_M) & (a_pts <= eff_regen))
     ))
-    if not map_confirms and a_req < normal_floor and n_vis_urgent >= VISION_URGENT_MIN_PTS:
+    if not map_confirms and a_req < eff_regen and n_vis_urgent >= VISION_URGENT_MIN_PTS:
       self._vis_urgent_s += dt
     else:
       self._vis_urgent_s = 0.0
     vis_confirms = self._vis_urgent_s >= VISION_URGENT_CONFIRM_S - 1e-9
 
-    if urgent_ok and floor is None and A_MIN <= A_MIN_SHIPPED + 1e-9 and a_req < normal_floor and (map_confirms or vis_confirms):
-      eff_floor = min(normal_floor, A_URGENT_MIN)
-      self.urgent = True
-    else:
-      eff_floor = normal_floor
+    friction_allowed = urgent_ok and (not user_capped) and (map_confirms or vis_confirms)
+    a_regen_soft = eff_regen * A_REGEN_MARGIN
+    if a_req >= eff_regen:
+      a_target = a_req
+      self.friction_blend = 0.0
       self.urgent = False
+      eff_floor = eff_regen
+    elif not friction_allowed:
+      a_target = eff_regen
+      self.friction_blend = 0.0
+      self.urgent = False
+      eff_floor = eff_regen
+    elif a_req >= a_regen_soft:
+      # Within the 5% regen-edge margin: stay pure regen without blending friction yet.
+      a_target = a_req
+      self.friction_blend = 0.0
+      self.urgent = False
+      eff_floor = a_regen_soft
+    else:
+      # Smooth C^1 friction blend for excess beyond regen edge, capped at A_FRICTION_CAP (a_curve only).
+      excess = a_regen_soft - a_req
+      blend = min(excess / FRICTION_BLEND_EXCESS, 1.0)
+      a_target = a_regen_soft + blend * (a_req - a_regen_soft)
+      a_target = max(a_target, A_FRICTION_CAP)
+      self.friction_blend = blend
+      self.urgent = True
+      eff_floor = min(eff_regen, A_FRICTION_CAP)
+
+    # Onset jerk limit when ramping into friction beyond measured regen so friction braking blends smoothly.
+    if prev_a is not None and a_target < eff_regen and a_target < prev_a:
+      base_a = min(prev_a, eff_regen)
+      a_target = max(a_target, base_a - JERK_FRICTION_ONSET * dt)
 
     self.floor = eff_floor
-    self.a_curve = float(max(a_req, eff_floor))
+    self.a_curve = float(a_target)
     self.limiting = True
     self.in_curve = in_curve
     self._hold_v_limit = self.v_limit

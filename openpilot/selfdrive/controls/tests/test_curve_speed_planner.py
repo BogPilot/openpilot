@@ -130,21 +130,25 @@ def test_urgent_braking_ap1_confirmed_vs_vision_noise_vs_preap():
   k = 2.0 / (vc * vc)
   v = 24.5  # 55 mph late curve at 50 m -> a_req ~ -5.8 m/s^2
 
-  # 1. AP1 map-backed curve: confirmed immediately -> urgent cap -2.5 m/s^2
+  # 1. AP1 map-backed curve: confirmed immediately -> friction cap A_FRICTION_CAP (-3.0 m/s^2)
   p_map = CurveSpeedPlanner()
   a_map = p_map.update(v, DT_MDL, 2.0, 0.35, map_points=[(50.0, k)], v_cruise=v, urgent_ok=True)
-  assert a_map == pytest.approx(A_URGENT_MIN) and p_map.urgent
+  assert a_map == pytest.approx(C.A_FRICTION_CAP) and p_map.urgent
 
-  # 2. AP1 vision-only noise (1-2 frames): capped at normal CurveMaxDecel (-1.2), NOT -2.5
+  # 2. AP1 vision-only noise (1-2 frames): capped at normal CurveMaxDecel (-1.2), NOT friction
   p_vis = CurveSpeedPlanner()
   vis = _road_vision(40.0, 80.0, k, v=v)
   for _ in range(2):
     a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
     assert a_v == pytest.approx(A_MIN) and not p_vis.urgent
-  # After >= VISION_URGENT_CONFIRM_S (4 frames total): vision confirmed -> unlocks -2.5
+  # After >= VISION_URGENT_CONFIRM_S (4 frames total): vision confirmed -> ramps smoothly toward A_FRICTION_CAP
   for _ in range(3):
     a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
-  assert a_v == pytest.approx(A_URGENT_MIN) and p_vis.urgent
+  assert a_v < A_MIN and p_vis.urgent
+  # Continued confirmation ramps all the way to A_FRICTION_CAP at JERK_FRICTION_ONSET
+  for _ in range(20):
+    a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
+  assert a_v == pytest.approx(C.A_FRICTION_CAP) and p_vis.urgent
 
   # 3. Pre-AP (urgent_ok=False, pedal floor): never exceeds pedal floor
   p_pre = CurveSpeedPlanner()
@@ -391,3 +395,103 @@ def test_in_hold_continuity_and_shallow_floor_clamp():
   # At d = 300 m, a_kin = -0.427 < -0.40 -> with a_comf clamped to 0.40, planner must already demand full -0.40 floor.
   a_sh = p_shallow.update(v2, DT, LAT, 0.0, map_points=[(300.0, k2)], v_cruise=25.0, floor=-0.4, pitch=0.1)
   assert a_sh == pytest.approx(-0.4, abs=1e-6)
+
+
+def test_lagged_a_ego_does_not_prematurely_release_curve_braking():
+  # While braking toward a curve speed with lagged a_ego deeper than current a_curve, v_pred must not dump a_curve to >= 0.
+  p = CurveSpeedPlanner()
+  vc = 11.0
+  k = 2.0 / (vc * vc)
+  a1 = p.update(14.0, DT_MDL, 2.0, 0.35, map_points=[(10.0, k)], a_ego=-1.0, v_cruise=18.0, urgent_ok=True)
+  assert a1 is not None and a1 < -1.0
+  a2 = p.update(12.8, DT_MDL, 2.0, 0.35, map_points=[(9.0, k)], a_ego=-2.2, v_cruise=18.0, urgent_ok=True)
+  assert a2 is not None and a2 < -0.5
+
+
+def test_regen_accel_estimator_pure_regen_vs_friction_and_caps():
+  from opendbc.car.tesla_ap1.regen_aware import MODEL_S
+  est = C.RegenAccelEstimator(car=MODEL_S)
+  # Fallback before any measurement: shipped A_MIN (-1.2)
+  assert est.update(15.0, 0.0, DT) == pytest.approx(A_MIN)
+  # Pure-regen observation on dual-motor AP1: -70 Nm rear, -90 Nm front -> a_tq ~ 2.12, *0.9 ~ 1.91, a_ego = -1.82
+  for _ in range(40):
+    a_r = est.update(15.0, -1.82, DT, brake_pressed=False, motor_torque_nm=-70.0, front_torque_nm=-90.0)
+  assert -1.85 <= a_r <= -1.75
+  # Friction spike (a_ego = -2.8 while motor torque is only ~1.1 m/s^2) must NOT inflate regen estimate
+  a_before = a_r
+  for _ in range(20):
+    a_after = est.update(15.0, -2.8, DT, brake_pressed=False, motor_torque_nm=-40.0, front_torque_nm=-45.0)
+  assert a_after >= a_before - 1e-6
+  # Explicit Pre-AP pedal floor caps the estimate
+  a_pre = est.update(15.0, -1.82, DT, floor=-1.1)
+  assert a_pre == pytest.approx(-1.1)
+
+
+def test_regen_first_pure_regen_stays_within_measured_regen():
+  p = CurveSpeedPlanner()
+  vc = 10.0
+  k = LAT / (vc * vc)
+  a_reg = -1.80
+  # Demand ~ -1.55 m/s^2 (within measured -1.80 regen): must stay exact kinematic with zero friction blend
+  v = 18.0
+  d = 75.0
+  a = p.update(v, DT, LAT, 0.35, map_points=[(d, k)], v_cruise=22.0, urgent_ok=True, a_regen=a_reg)
+  assert a is not None and a >= a_reg and p.friction_blend == 0.0 and not p.urgent
+
+
+def test_regen_first_excess_friction_blended_smoothly_and_capped():
+  p = CurveSpeedPlanner()
+  vc = 10.0
+  k = LAT / (vc * vc)
+  a_reg = -1.60
+  # Start engaged right at the regen edge
+  a0 = p.update(18.0, DT, LAT, 0.35, map_points=[(70.0, k)], v_cruise=25.0, urgent_ok=True, a_regen=a_reg)
+  assert a0 is not None
+  # Step closer so a_ideal demands -2.1 m/s^2 (moderate excess past -1.68 soft edge): partial blend, jerk-limited
+  a1 = p.update(20.0, DT, LAT, 0.35, map_points=[(72.0, k)], v_cruise=25.0, urgent_ok=True, a_regen=a_reg)
+  assert a1 is not None and a1 < a_reg and 0.0 < p.friction_blend <= 1.0 and p.urgent
+  assert a0 - a1 <= C.JERK_FRICTION_ONSET * DT + 1e-6
+  # Extreme demand (-6 m/s^2) ramps smoothly down and caps at A_FRICTION_CAP (-3.0)
+  prev = a1
+  for _ in range(40):
+    cur = p.update(26.0, DT, LAT, 0.35, map_points=[(45.0, k)], v_cruise=28.0, urgent_ok=True, a_regen=a_reg)
+    assert prev - cur <= C.JERK_FRICTION_ONSET * DT + 1e-6
+    prev = cur
+  assert prev == pytest.approx(C.A_FRICTION_CAP)
+
+
+def test_apex_consistency_and_stepless_handback_to_chill_mode():
+  # Closed-loop: approach -> hold through long apex -> clean exit to Chill Mode without step or exit hold.
+  k, x0, length = 0.02, 220.0, 140.0
+  v_curve = (LAT / k) ** 0.5
+  p = CurveSpeedPlanner()
+  v, s, a_act = 22.0, 0.0, 0.0
+  delay = 0.35
+  cmd_q = [0.0] * int(round(delay / DT))
+  a_cruise = 0.0
+  prev_a_curve = None
+  prev_a_out = 0.0
+  handback_step = None
+  in_curve_speeds = []
+  for _ in range(int(35.0 / DT)):
+    pts = [(d_m, k) for d_m in np.arange(max(x0 - s, 1.0), x0 + length - s, 8.0) if d_m > 0.0] if s < x0 + length else []
+    a_curve = p.update(v, DT, LAT, delay, map_points=pts, v_cruise=22.0, a_ego=a_act, urgent_ok=True, a_regen=-1.80)
+    a_cr_raw = float(np.clip((22.0 - v) * 0.30, -1.0, 1.2))
+    a_cruise = float(np.clip(a_cr_raw, a_cruise - 0.48 * DT, a_cruise + 0.48 * DT))
+    a_out = a_cruise if a_curve is None else min(a_cruise, a_curve)
+    if a_cruise > 0.0 and a_out < a_cruise:
+      a_cruise = max(0.0, a_out)
+    if prev_a_curve is not None and a_curve is None and handback_step is None:
+      handback_step = abs(a_out - prev_a_out)
+    cmd_q.append(a_out)
+    a_act = cmd_q.pop(0)
+    v = max(v + a_act * DT, 0.5)
+    s += v * DT
+    if x0 + 15.0 <= s < x0 + length - 5.0:
+      in_curve_speeds.append(v)
+    prev_a_curve = a_curve
+    prev_a_out = a_out
+  assert in_curve_speeds
+  assert max(in_curve_speeds) - min(in_curve_speeds) < 0.6
+  assert abs(float(np.mean(in_curve_speeds)) - v_curve) < 0.4
+  assert handback_step is not None and handback_step < 0.05
