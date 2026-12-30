@@ -249,3 +249,18 @@ def test_reader_requires_gps_location_not_car_gps_ok_shortcut():
 def test_no_gps_indicator_staleness_matches_mapd_v2():
   from openpilot.selfdrive.ui.onroad.bogpilot import no_gps_indicator as NG
   assert NG.STALE_S == M.GPS_FRESH_S
+
+
+def test_polyline_curvatures_long_straight_before_curve_no_dilution():
+  import math
+  from openpilot.system.bogpilot.osm import mapd_v2
+  # A 61m straight OSM segment entering a 26-deg curve (~50m radius) must not dilute curvature across the whole straight.
+  xy = [(0.0, 0.0)]
+  th = 0.0
+  for length, dth_deg in [(61.1, 0.0), (8.1, -8.0), (11.5, -12.0), (12.4, -6.0), (50.0, 0.0)]:
+    th += math.radians(dth_deg)
+    x, y = xy[-1]
+    xy.append((x + length * math.cos(th), y + length * math.sin(th)))
+  ks = mapd_v2._polyline_curvatures(xy)
+  # Apex vertex (index 2) should preserve true curve curvature (~0.018..0.022 1/m, not diluted ~0.008 1/m).
+  assert ks[2] > 0.015

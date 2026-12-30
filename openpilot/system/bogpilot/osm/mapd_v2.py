@@ -334,12 +334,46 @@ def _signed_angle(v1: tuple[float, float], v2: tuple[float, float]) -> float:
   return math.atan2(v1[0] * v2[1] - v1[1] * v2[0], v1[0] * v2[0] + v1[1] * v2[1])
 
 
+def _point_at_arc_back(xy: list[tuple[float, float]], segs: list[float], j: int, dist: float) -> tuple[tuple[float, float], float]:
+  """Interpolate a point at exact arc-length dist backward from vertex j along polyline xy."""
+  ib = j
+  rem = dist
+  while ib > 0 and rem > segs[ib - 1]:
+    rem -= segs[ib - 1]
+    ib -= 1
+  if ib == 0:
+    return xy[0], dist - rem
+  seg_len = segs[ib - 1]
+  frac = rem / seg_len if seg_len > 1e-9 else 0.0
+  x1, y1 = xy[ib]
+  x0, y0 = xy[ib - 1]
+  return (x1 + (x0 - x1) * frac, y1 + (y0 - y1) * frac), dist
+
+
+def _point_at_arc_fwd(xy: list[tuple[float, float]], segs: list[float], j: int, dist: float) -> tuple[tuple[float, float], float]:
+  """Interpolate a point at exact arc-length dist forward from vertex j along polyline xy."""
+  n = len(xy)
+  ifw = j
+  rem = dist
+  while ifw < n - 1 and rem > segs[ifw]:
+    rem -= segs[ifw]
+    ifw += 1
+  if ifw == n - 1:
+    return xy[-1], dist - rem
+  seg_len = segs[ifw]
+  frac = rem / seg_len if seg_len > 1e-9 else 0.0
+  x0, y0 = xy[ifw]
+  x1, y1 = xy[ifw + 1]
+  return (x0 + (x1 - x0) * frac, y0 + (y1 - y0) * frac), dist
+
+
 def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
   """Local 3-point Menger curvature (1/m, signed) on an ENU polyline without long-straight arc-length dilution.
 
-  Spans at least POLYLINE_MIN_CHORD_M of arc length on each side of each interior vertex to ignore closely-spaced
-  micro-nodes, and caps curvature by the net heading change across the window so isolated lateral digitization jogs
-  on straight roads cannot spike.
+  Interpolates endpoints at exact POLYLINE_MIN_CHORD_M of arc length on each side of each interior vertex so a long
+  straight OSM segment adjacent to a curve cannot overshoot the window and dilute the curve curvature, while still
+  ignoring closely-spaced micro-nodes and capping curvature by the net heading change across the window so isolated
+  lateral digitization jogs on straight roads cannot spike.
 
   Sign is the daily roadCurvature convention the curve icon reads (cluster_layout: left = roadCurvature < 0): a left turn
   (counter-clockwise heading change, positive _signed_angle in ENU) is negative, a right turn positive."""
@@ -362,9 +396,15 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
       ifw += 1
     if sb < d_min or sf < d_min:
       continue
-    p1x, p1y = xy[ib]
+    if sb > d_guard:
+      (p1x, p1y), sb_eff = _point_at_arc_back(xy, segs, j, d_min)
+    else:
+      p1x, p1y, sb_eff = xy[ib][0], xy[ib][1], sb
     p2x, p2y = xy[j]
-    p3x, p3y = xy[ifw]
+    if sf > d_guard:
+      (p3x, p3y), sf_eff = _point_at_arc_fwd(xy, segs, j, d_min)
+    else:
+      p3x, p3y, sf_eff = xy[ifw][0], xy[ifw][1], sf
     v_a = (p2x - p1x, p2y - p1y)
     v_b = (p3x - p2x, p3y - p2y)
     a = math.hypot(v_a[0], v_a[1])
@@ -376,10 +416,10 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
     area2 = abs(v_a[0] * (p3y - p1y) - v_a[1] * (p3x - p1x))
     k_m = 2.0 * area2 / denom
     th_local = _signed_angle(v_a, v_b)
-    has_in = (sb >= d_guard) or (ib > 0)
-    has_out = (sf >= d_guard) or (ifw < n - 1)
+    has_in = (sb > d_guard) or (ib > 0)
+    has_out = (sf > d_guard) or (ifw < n - 1)
     if has_in and has_out:
-      if sb >= d_guard:
+      if sb > d_guard:
         v_in = v_a
       else:
         ib0, sb0 = ib, 0.0
@@ -387,7 +427,7 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
           ib0 -= 1
           sb0 += segs[ib0]
         v_in = (p1x - xy[ib0][0], p1y - xy[ib0][1])
-      if sf >= d_guard:
+      if sf > d_guard:
         v_out = v_b
       else:
         ifw1, sf1 = ifw, 0.0
