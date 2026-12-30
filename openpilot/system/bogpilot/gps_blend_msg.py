@@ -2,7 +2,7 @@
 
 mapd v2 (a prebuilt Go binary) reads gpsLocationExternal / gpsLocation directly from msgq. When a legacy Model S / X
 car GPS fix (bogpilotCarGps) is fresh:
-- If the comma receiver has a usable fix that agrees with the car, position is Kalman-blended (car_gps_blend.GpsBlend)
+- If the comma receiver has a usable fix that agrees with the car, the lag-corrected car GPS position is primary (car_gps_blend.GpsBlend)
   while preserving comma GNSS metadata (hasFix, horizontalAccuracy, altitude, unixTimestampMillis, source).
 - If the comma receiver has no usable fix (hasFix=False, hAcc > 30 m) or disagrees with the car (>20 m jump), the
   lag-corrected car GPS position substitutes cleanly (hasFix=True, source=car, horizontalAccuracy=car accuracy).
@@ -92,7 +92,7 @@ class GpsBlendMsg:
 
   def apply(self, gps, fix_t: float | None) -> str:
     """Blend or substitute Tesla-bus car GPS into a GpsLocationData builder in place.
-    Returns one of: 'blended', 'comma', 'car', 'none'."""
+    Returns one of: 'car_primary', 'comma', 'car', 'none'."""
     raw_has_fix = bool(gps.hasFix)
     raw_source = getattr(gps, "source", None)
     raw_usable = position_usable(raw_has_fix, gps.latitude, gps.longitude, gps.horizontalAccuracy, raw_source)
@@ -104,7 +104,7 @@ class GpsBlendMsg:
       spd = _finite(gps.speed)
       if spd is not None and spd >= MIN_BEARING_SPEED_MS:
         gps.bearingDeg = float(p["bearing"])
-      return "blended" if (fix_t is not None and self.check.fresh(fix_t)) else "comma"
+      return "car_primary" if (fix_t is not None and self.src.blend is not None and self.src.blend.using_car) else "comma"
 
     # Car substitution: either comma had no usable fix, comma disagreed with car (>20 m), or car is parked at startup.
     if fix_t is not None:

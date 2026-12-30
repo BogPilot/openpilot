@@ -256,3 +256,44 @@ def test_repeat_while_parked_is_not_a_repeat():
   for k in range(1, 5):
     _mv(chk, int(k * 1e9), 45.0, 0.0, heading=None, speed=0.0)
   assert not chk.repeat and not chk.frozen and chk.fresh(4.0) and chk.fix.t == 4.0
+
+
+def test_delayed_catchup_after_repeat_tracks_true_epoch():
+  chk = C.CarGpsCheck()
+  lat0, lon0 = 45.0, 0.0
+  step = math.degrees(10.0 / C.EARTH_RADIUS_M)
+  _mv(chk, int(1e9), lat0, lon0)
+  _mv(chk, int(2e9), lat0 + step, lon0)
+  # Repeat at t=3: position stays at lat0 + step, epoch stays 2.0
+  _mv(chk, int(3e9), lat0 + step, lon0)
+  assert chk.repeat and chk.epoch_behind and chk.fix.t == 2.0
+  # 1x step at t=4: position advances by 10 m, so epoch is 3.0 (still 1 s behind t=4)
+  _mv(chk, int(4e9), lat0 + 2 * step, lon0)
+  assert not chk.repeat and not chk.frozen and chk.epoch_behind and chk.fix.t == 3.0
+  assert chk.fresh(4.5)
+  p4 = chk.car_position(4.0)
+  assert abs(C.offset_m(lat0, lon0, p4[0], p4[1])[1] - 10.0 * (3.0 + chk.lag())) < 0.1
+  # Another 1x step at t=5: epoch is 4.0
+  _mv(chk, int(5e9), lat0 + 3 * step, lon0)
+  assert chk.epoch_behind and chk.fix.t == 4.0
+  # 2x catch-up step at t=6: position jumps by 20 m to lat0 + 5*step, epoch catches up to 6.0
+  _mv(chk, int(6e9), lat0 + 5 * step, lon0)
+  assert not chk.epoch_behind and chk.fix.t == 6.0
+  p6 = chk.car_position(6.0)
+  assert abs(C.offset_m(lat0, lon0, p6[0], p6[1])[1] - 10.0 * (5.0 + chk.lag())) < 0.1
+
+
+def test_repeat_counter_resets_after_single_repeat_with_jittered_frame_gap():
+  chk = C.CarGpsCheck()
+  lat0, lon0 = 45.0, 0.0
+  step = math.degrees(10.0 / C.EARTH_RADIUS_M)
+  _mv(chk, int(1.000e9), lat0, lon0)
+  _mv(chk, int(2.000e9), lat0 + step, lon0)
+  _mv(chk, int(3.000e9), lat0 + step, lon0)          # single repeat: fix.t=2.0
+  assert chk.repeats == 1 and not chk.frozen
+  _mv(chk, int(4.005e9), lat0 + 3 * step, lon0)      # t - prev.t = 2.005 > 2.0, but dt_frame = 1.005
+  assert chk.repeats == 0 and not chk.frozen
+  # A later single repeat must NOT trip frozen
+  _mv(chk, int(5.005e9), lat0 + 4 * step, lon0)
+  _mv(chk, int(6.005e9), lat0 + 4 * step, lon0)
+  assert chk.repeat and not chk.frozen and chk.fresh(6.2)

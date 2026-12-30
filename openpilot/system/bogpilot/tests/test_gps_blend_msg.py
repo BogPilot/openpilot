@@ -44,11 +44,14 @@ def test_comma_no_fix_substitutes_tesla_car_gps_and_zeroes_utc_time():
   assert g.altitude == 0.0
 
 
-def test_comma_and_car_agree_blends_and_keeps_gnss_metadata():
+def test_comma_and_car_agree_uses_car_primary_and_keeps_gnss_metadata():
   b = GpsBlendMsg()
   b.feed_car(_car_msg(10.0, lat=10.0, lon=20.0, acc=2.0, heading=90.0, speed=10.0))
   g = _gps_msg(has_fix=True, lat=10.0, lon=20.0 + 5e-5, acc=3.0, speed=10.0, bearing=90.0, ts=1_700_000_000_000, alt=88.0)
-  assert b.apply(g, 10.0) == "blended"
+  expected = b.check.car_position(10.0)
+  assert b.apply(g, 10.0) == "car_primary"
+  assert g.latitude == pytest.approx(expected[0], abs=1e-7)
+  assert g.longitude == pytest.approx(expected[1], abs=1e-7)
   assert g.hasFix is True
   assert g.source == log.GpsLocationData.SensorSource.ublox
   assert g.unixTimestampMillis == 1_700_000_000_000

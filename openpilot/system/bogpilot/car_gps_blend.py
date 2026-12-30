@@ -1,24 +1,23 @@
-"""Blend of the comma GPS and the car's own GPS for the map position (Map Curve Speed, map speed limits, Mapbox filler).
+"""Tesla-primary map position selector with comma GPS sanity check and fallback.
 
-Measured on the bench drives (docs/tesla/DIVERGENCES.md): both give a new position once a second. Once moved forward by
-its lag (car_gps_check), the car's fix is about as accurate as the comma's in normal driving, has far smaller worst
-cases and stands still when parked; the comma jumped up to 94 m. (A repeated car frame is handled in car_gps_check.) Neither reports a useful accuracy (the
-comma reports none; the car says 1.4-1.8 m nearly always, two to five times better than its measured error, and the
-number does not follow the error). So both are used with fixed weights measured from the drives.
+Legacy Model S / X (bogpilotCarGps, 0x3D8 + 0x2F8) is consistently more accurate and steadier than the comma GNSS
+receiver, both while driving and when parked. Rather than Kalman-blending the two (which oscillated with the arrival
+phase between Tesla and comma fixes), this module selects the lag-corrected Tesla position (car_gps_check.car_position)
+whenever the car fix is fresh and believable, and uses the comma GPS only as a sanity check and fallback:
 
-A small Kalman filter on the east/north position, run only when a fix arrives (about twice a second, no timer):
-- predict: constant velocity from the newest speed and heading (the comma's, else the car's). Its noise is deliberately
-  large (ACCEL_SIGMA): the GPS errors last for seconds and the GPS headings lag turns, so a tight filter would follow its
-  own prediction off the road in a turn. With it loose the result stays close to a weighted mean of the two fixes;
-- comma fix: noise COMMA_SIGMA_M (or its own reported accuracy, when it reports one). A comma fix that car_gps_check
-  rejects (more than 20 m off the car) is not used at all;
-- car fix: car_gps_check.car_position() (moved forward by the learned lag), noise CAR_SIGMA_M across the road and more
-  along it (speed x the lag uncertainty); a car fix that reports a worse accuracy weighs less;
-- no fresh car fix (car_gps_check.fresh): the filter is dropped and the comma fix is used exactly as before. A car fix
-  more than 20 m from the estimate, or a gap over MAX_PREDICT_S, restarts it.
+- Fresh car fix (car_gps_check.fresh): output car_gps_check.car_position(t). Comma fixes still pass through
+  car_gps_check.check() so the Tesla-to-comma lag continues to be learned.
+- Transient comma jump (>20 m, DISAGREE): ignored; the healthy car fix stays primary.
+- Persistent substantial disagreement (>= PERSISTENT_DISAGREE_M for >= PERSISTENT_DISAGREE_COUNT consecutive usable,
+  self-consistent comma fixes): car GPS is marked suspect and output falls back to comma until car agrees again for
+  RECOVER_COUNT consecutive fixes.
+- Missing, stale, frozen, or implausible car GPS (NO_CHECK): falls back to comma GPS. Cars without Tesla GPS behave
+  exactly as before.
+- Handoff stability: recovering from comma back to car requires RECOVER_COUNT consecutive fresh, agreeing fixes, and
+  source switches within HANDOFF_MAX_M fade linearly over HANDOFF_S seconds to avoid sudden steps.
 
-Map lookups only: nothing here reaches steering, the clock, the no-GPS alert, logs or any speed that is not a map lookup.
-Pure (math only).
+Map lookups only: nothing here reaches steering, the clock, the no-GPS alert, logs, or any speed that is not a map
+lookup. Pure (math only).
 """
 from __future__ import annotations
 
@@ -26,123 +25,178 @@ import math
 
 from openpilot.system.bogpilot import car_gps_check as cgc
 
-COMMA_SIGMA_M = 3.0            # comma fix error, 1 sigma per axis, when it reports no accuracy (measured 2.5-3)
-CAR_SIGMA_M = 2.5              # lag-corrected car fix, 1 sigma per axis (measured 2-2.5)
-ACCEL_SIGMA = 15.0             # m/s^2 equivalent; replays: 10-20 all fine, below 8 the turns go wrong
-RESET_M = cgc.MAX_DISAGREE_M   # a car fix this far from the estimate restarts the filter from the car fix
-MAX_PREDICT_S = 2.5            # no prediction across longer gaps (then the filter restarts)
+PERSISTENT_DISAGREE_M = 50.0        # m: substantial disagreement required before comma overrides a fresh car fix
+PERSISTENT_DISAGREE_COUNT = 5       # consecutive usable, self-consistent comma fixes to mark car GPS suspect
+COMMA_STEP_TOL_M = 15.0             # m: max |actual - speed * dt| for comma fixes to count as self-consistent
+COMMA_STEP_MIN_DT_S = 0.5           # s: minimum interval for comma step consistency
+COMMA_STEP_MAX_DT_S = 2.5           # s: maximum interval for comma step consistency
+RECOVER_COUNT = 2                   # consecutive fresh, agreeing car checks before switching back from comma to car
+HANDOFF_S = 2.0                     # s: smooth linear fade duration on source handoff
+HANDOFF_MAX_M = cgc.MAX_DISAGREE_M  # m: fade only when the two sources are within this distance; snap otherwise
 
-# Blend (a maintainer choice, docs/tesla/DIVERGENCES.md): True = while the car GPS is fresh, the map position is the
-# blend of both. False = the comma fix as it is, the car only when the comma is rejected or missing (car_gps_check).
+# Maintainer switch: True = Tesla car GPS is primary while fresh; False = comma-only cross-check mode (car_gps_check).
 BLEND_CAR_GPS = True
 
 
+def _finite(x):
+  try:
+    x = float(x)
+  except (TypeError, ValueError):
+    return None
+  return x if math.isfinite(x) else None
+
+
 class GpsBlend:
+  """Tesla-primary position selector with comma sanity check, recovery hysteresis, and smooth handoff."""
+
   def __init__(self, check: cgc.CarGpsCheck):
     self.check = check
     self.reset()
 
   def reset(self):
-    self.lat0 = self.lon0 = None
-    self.x = None                # [east, north] metres from (lat0, lon0)
-    self.p = None                # 2x2 covariance as [pee, pen, pnn]
-    self.t = None
-    self.vel = None              # (t, speed m/s, heading deg or None) of the newest motion
+    self.source: str | None = None
+    self.last_pos: tuple[float, float] | None = None
+    self.last_t: float | None = None
+    self.handoff_t: float | None = None
+    self.handoff_offset: tuple[float, float] = (0.0, 0.0)
+    self.disagree_streak: int = 0
+    self.comma_consistent_streak: int = 0
+    self.prev_comma: tuple[float, float, float, float | None] | None = None
+    self.car_suspect: bool = False
+    self.recover_streak: int = 0
 
   @property
   def active(self) -> bool:
-    return self.x is not None
+    return self.source == "car"
 
-  def _start(self, t, lat, lon, sig):
-    self.lat0, self.lon0 = lat, lon
-    self.x = [0.0, 0.0]
-    self.p = [sig * sig, 0.0, sig * sig]
-    self.t = t
+  @property
+  def using_car(self) -> bool:
+    return self.source == "car"
 
-  def _motion(self, t, speed, heading_deg):
-    if speed is None or not math.isfinite(speed):
-      return
-    if heading_deg is None or not math.isfinite(heading_deg) or speed < cgc.MIN_HEADING_SPEED_MS:
-      heading_deg = None
-    self.vel = (t, max(float(speed), 0.0), heading_deg)
+  def _record_comma(self, t: float, lat: float, lon: float, speed) -> None:
+    spd = _finite(speed)
+    if spd is not None and spd < 0.0:
+      spd = 0.0
+    if self.prev_comma is not None:
+      pt, plat, plon, pspd = self.prev_comma
+      dt = t - pt
+      if COMMA_STEP_MIN_DT_S <= dt <= COMMA_STEP_MAX_DT_S:
+        step = math.hypot(*cgc.offset_m(plat, plon, lat, lon))
+        if spd is not None and pspd is not None:
+          expected = 0.5 * (spd + pspd) * dt
+        elif spd is not None:
+          expected = spd * dt
+        elif pspd is not None:
+          expected = pspd * dt
+        else:
+          expected = 0.0
+        if abs(step - expected) <= COMMA_STEP_TOL_M:
+          self.comma_consistent_streak += 1
+        else:
+          self.comma_consistent_streak = 0
+      elif dt > COMMA_STEP_MAX_DT_S or dt < 0.0:
+        self.comma_consistent_streak = 0
+    self.prev_comma = (t, lat, lon, spd)
 
-  def _predict(self, t) -> bool:
-    dt = t - self.t
-    if dt <= 0.0:
-      return True
-    if dt > MAX_PREDICT_S:
-      return False
-    if self.vel is not None and self.vel[2] is not None:
-      d, h = self.vel[1] * dt, math.radians(self.vel[2])
-      self.x[0] += d * math.sin(h)
-      self.x[1] += d * math.cos(h)
-    q = (0.5 * ACCEL_SIGMA * dt * dt) ** 2
-    self.p[0] += q
-    self.p[2] += q
-    self.t = t
-    return True
+  def _predicted_car_at(self, t: float) -> tuple[float, float] | None:
+    """Best-effort car position at t for smooth car->comma handoff even right after staleness."""
+    f = self.check.fix
+    if f is None or self.check.frozen or f.speed is None or (f.moving and f.heading is None):
+      return None
+    dt_raw = t - f.t
+    if not (0.0 <= dt_raw <= cgc.CAR_GPS_STALE_S + 2.0):
+      return None
+    dt = min(max(dt_raw + self.check.lag(), 0.0), cgc.CAR_GPS_STALE_S + 2.0 + cgc.LAG_MAX_S)
+    return self.check._advanced(f, dt)
 
-  def _update(self, ze, zn, ree, ren, rnn):
-    pe, pc, pn = self.p
-    see, sen, snn = pe + ree, pc + ren, pn + rnn
-    det = see * snn - sen * sen
-    if det <= 1e-9:
-      return
-    ie, ic, i_n = snn / det, -sen / det, see / det
-    k00, k01 = pe * ie + pc * ic, pe * ic + pc * i_n          # K = P S^-1
-    k10, k11 = pc * ie + pn * ic, pc * ic + pn * i_n
-    ye, yn = ze - self.x[0], zn - self.x[1]
-    self.x[0] += k00 * ye + k01 * yn
-    self.x[1] += k10 * ye + k11 * yn
-    self.p = [(1 - k00) * pe - k01 * pc, (1 - k00) * pc - k01 * pn, -k10 * pc + (1 - k11) * pn]   # (I - K) P
+  def _emit(self, t: float, lat: float, lon: float, new_source: str,
+            old_pos_at_t: tuple[float, float] | None = None) -> tuple[float, float]:
+    if self.source is not None and self.source != new_source and old_pos_at_t is not None:
+      de, dn = cgc.offset_m(lat, lon, old_pos_at_t[0], old_pos_at_t[1])
+      if math.hypot(de, dn) <= HANDOFF_MAX_M:
+        self.handoff_t = t
+        self.handoff_offset = (de, dn)
+      else:
+        self.handoff_t = None
+        self.handoff_offset = (0.0, 0.0)
+    elif self.source != new_source:
+      self.handoff_t = None
+      self.handoff_offset = (0.0, 0.0)
 
-  def _out(self):
-    return cgc.moved(self.lat0, self.lon0, self.x[0], self.x[1])
+    self.source = new_source
+    out_lat, out_lon = lat, lon
+    if self.handoff_t is not None:
+      elapsed = t - self.handoff_t
+      if 0.0 <= elapsed < HANDOFF_S:
+        # Step partway on the handoff tick itself (1/(HANDOFF_S+1) toward new), reaching 100% by elapsed == HANDOFF_S
+        w = max(0.0, 1.0 - (elapsed + 1.0) / (HANDOFF_S + 1.0))
+        if w > 0.0:
+          out_lat, out_lon = cgc.moved(lat, lon, w * self.handoff_offset[0], w * self.handoff_offset[1])
+      else:
+        self.handoff_t = None
+        self.handoff_offset = (0.0, 0.0)
 
-  def car(self, t):
-    """A new car frame arrived at time t (check.update_car already ran). Returns the blended (lat, lon) or None."""
-    if self.check.repeat:                                    # the previous position again: nothing new to add
-      return self._out() if self.active and self.check.fresh(t) else None
+    self.last_pos = (out_lat, out_lon)
+    self.last_t = t
+    return out_lat, out_lon
+
+  def car(self, t: float):
+    """A new car frame arrived at time t (check.update_car already ran). Returns (lat, lon) when car is usable, else None."""
+    if self.car_suspect:
+      return None
     p = self.check.car_position(t)
     if p is None:
-      self.reset()
       return None
-    f = self.check.fix
-    if self.vel is None or t - self.vel[0] > 1.5:            # no newer comma motion: the car's speed and heading
-      self._motion(t, f.speed, f.heading if f.moving else None)
-    cross = max(CAR_SIGMA_M, f.acc)
-    lag_sigma = 0.5 * (cgc.LAG_SLACK_SETTLED_S if self.check.settled else cgc.LAG_SLACK_UNSETTLED_S)
-    along = math.hypot(cross, lag_sigma * (f.speed or 0.0))
-    if not self.active or not self._predict(t):
-      self._start(t, p[0], p[1], along)
-      return self._out()
-    ze, zn = cgc.offset_m(self.lat0, self.lon0, p[0], p[1])
-    if math.hypot(ze - self.x[0], zn - self.x[1]) > RESET_M:
-      self._start(t, p[0], p[1], along)
-      return self._out()
-    if f.moving:
-      h = math.radians(f.heading)
-      ux, uy = math.sin(h), math.cos(h)
-      a2, c2 = along * along, cross * cross
-      self._update(ze, zn, a2 * ux * ux + c2 * uy * uy, (a2 - c2) * ux * uy, a2 * uy * uy + c2 * ux * ux)
-    else:
-      self._update(ze, zn, cross * cross, 0.0, cross * cross)
-    return self._out()
+    if self.source is None:
+      return self._emit(t, p[0], p[1], "car")
+    if self.source == "car":
+      return self._emit(t, p[0], p[1], "car")
+    return None
 
-  def comma(self, t, lat, lon, h_acc, verdict, speed=None, bearing=None):
+  def comma(self, t: float, lat: float, lon: float, h_acc, verdict: str, speed=None, bearing=None):
     """A usable comma fix at time t with car_gps_check's verdict on it. Returns the (lat, lon) to use, or None."""
-    self._motion(t, speed, bearing)
+    self._record_comma(t, lat, lon, speed)
+
     if verdict == cgc.NO_CHECK:
-      self.reset()                                            # no fresh car GPS: the comma fix as before
-      return lat, lon
-    if not self.active or not self._predict(t):
-      p = self.check.car_position(t)
-      if p is None:
-        self.reset()
-        return (lat, lon) if verdict == cgc.AGREE else None
-      self._start(t, p[0], p[1], CAR_SIGMA_M)
+      self.disagree_streak = 0
+      self.recover_streak = 0
+      if self.check.fix is None and self.source is None:
+        return lat, lon
+      old_pos = self._predicted_car_at(t) if self.source == "car" else None
+      return self._emit(t, lat, lon, "comma", old_pos_at_t=old_pos)
+
     if verdict == cgc.AGREE:
-      sig = h_acc if (h_acc is not None and math.isfinite(h_acc) and h_acc > 0.0) else COMMA_SIGMA_M
-      ze, zn = cgc.offset_m(self.lat0, self.lon0, lat, lon)
-      self._update(ze, zn, sig * sig, 0.0, sig * sig)
-    return self._out()
+      self.disagree_streak = 0
+      cp = self.check.car_position(t)
+      if cp is None:
+        old_pos = self._predicted_car_at(t) if self.source == "car" else None
+        return self._emit(t, lat, lon, "comma", old_pos_at_t=old_pos)
+      if self.car_suspect or self.source == "comma":
+        self.recover_streak += 1
+        if self.recover_streak < RECOVER_COUNT:
+          return self._emit(t, lat, lon, "comma")
+        self.car_suspect = False
+        self.recover_streak = 0
+        return self._emit(t, cp[0], cp[1], "car", old_pos_at_t=(lat, lon))
+      self.recover_streak = 0
+      return self._emit(t, cp[0], cp[1], "car")
+
+    # verdict == cgc.DISAGREE
+    self.recover_streak = 0
+    dist = self.check.last_distance
+    if dist is not None and dist >= PERSISTENT_DISAGREE_M:
+      self.disagree_streak += 1
+    else:
+      self.disagree_streak = 0
+
+    if (self.disagree_streak >= PERSISTENT_DISAGREE_COUNT
+        and self.comma_consistent_streak >= PERSISTENT_DISAGREE_COUNT - 1):
+      self.car_suspect = True
+
+    if self.car_suspect:
+      return self._emit(t, lat, lon, "comma")
+
+    cp = self.check.car_position(t)
+    if cp is None:
+      return None
+    return self._emit(t, cp[0], cp[1], "car")

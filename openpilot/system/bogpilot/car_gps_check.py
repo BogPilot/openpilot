@@ -104,6 +104,8 @@ class CarGpsCheck:
     self.repeat = False            # the last frame repeated the previous position (kept with the previous time)
     self.repeats = 0
     self.frame_nanos = 0
+    self.last_frame_t: float | None = None
+    self.epoch_behind = False
     self.lags: deque = deque(maxlen=LAG_WINDOW)
     self.rejected = 0
     self.last_distance = None      # metres the last checked comma fix was from the moved car fix (logs and tests)
@@ -119,10 +121,13 @@ class CarGpsCheck:
       return False
     self.frame_nanos = frame_nanos
     t = frame_nanos * 1e-9
+    prev_frame_t = self.last_frame_t
+    self.last_frame_t = t
     self.repeat = False
     if not car_fix_usable(lat, lon, acc):
       self.fix = None
       self.repeats = 0
+      self.epoch_behind = False
       return True
     heading, speed = _finite(heading), _finite(speed)
     if heading is not None and not 0.0 <= heading <= 360.0:
@@ -131,30 +136,46 @@ class CarGpsCheck:
       speed = None
     fix = CarFix(t, float(lat), float(lon), float(acc), heading, speed)
     prev = self.fix
-    if fix.moving and prev is not None and 0.0 < t - prev.t <= CAR_GPS_STALE_S:
-      if math.hypot(*offset_m(prev.lat, prev.lon, fix.lat, fix.lon)) < FROZEN_M:
+    dt_frame = (t - prev_frame_t) if prev_frame_t is not None else None
+    if fix.moving and prev is not None and dt_frame is not None and 0.0 < dt_frame <= CAR_GPS_STALE_S:
+      step = math.hypot(*offset_m(prev.lat, prev.lon, fix.lat, fix.lon))
+      if step < FROZEN_M:
         self.repeats += 1
         if self.repeats <= MAX_REPEATS:
-          # the previous position again: it still belongs to the previous frame's time (the next frame catches up)
+          # the previous position again: it still belongs to the previous epoch (catch-up 2x step may arrive 1+ frames later)
           self.fix = CarFix(prev.t, prev.lat, prev.lon, fix.acc, fix.heading, fix.speed)
           self.repeat = True
           self.frozen = False
+          self.epoch_behind = True
           return True
         self.frozen = True
+        self.epoch_behind = False
       else:
         self.repeats = 0
         self.frozen = False
-    elif not fix.moving:
+        if self.epoch_behind:
+          v_avg = 0.5 * ((prev.speed if prev.speed is not None else fix.speed) + fix.speed)
+          if step < 1.5 * v_avg * dt_frame:
+            # 1x step after a repeat: the underlying GPS epoch only advanced by one frame interval and is still behind
+            epoch_t = max(min(prev.t + dt_frame, t), t - CAR_GPS_STALE_S)
+            fix = CarFix(epoch_t, fix.lat, fix.lon, fix.acc, fix.heading, fix.speed)
+          else:
+            # 2x catch-up step: underlying GPS epoch caught back up to frame time
+            self.epoch_behind = False
+    else:
       self.repeats = 0
       self.frozen = False
+      self.epoch_behind = False
     self.fix = fix
     return True
 
   def fresh(self, t) -> bool:
     """A believable car fix for time t: recent, live, and with a known speed (0x2F8), so it can be moved to t."""
     f = self.fix
-    return (f is not None and not self.frozen and f.speed is not None and (f.heading is not None or not f.moving)
-            and -CAR_GPS_STALE_S <= t - f.t <= CAR_GPS_STALE_S)
+    if f is None or self.frozen or f.speed is None or (f.heading is None and f.moving):
+      return False
+    ref_t = self.last_frame_t if self.last_frame_t is not None else f.t
+    return -CAR_GPS_STALE_S <= t - ref_t <= CAR_GPS_STALE_S
 
   @property
   def settled(self) -> bool:
@@ -168,7 +189,7 @@ class CarGpsCheck:
     return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
 
   def _advanced(self, f: CarFix, dt: float):
-    if not f.moving:
+    if f.heading is None or f.speed is None or f.speed < 0.5:
       return f.lat, f.lon
     d = f.speed * dt
     h = math.radians(f.heading)

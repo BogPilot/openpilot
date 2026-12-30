@@ -7,7 +7,7 @@ system/bogpilot/gps_fix.position_usable, the same test the no-GPS icon uses (a c
 
 Car GPS cross-check (legacy Model S / X, bogpilotCarGps; system/bogpilot/car_gps_check.py): a comma fix that disagrees
 with the car's own fresh GPS is not used. In its place, and while the comma has no usable fix, the car's position is
-used (car_gps_check.SUBSTITUTE_CAR_GPS). While the car GPS is fresh the two are blended (car_gps_blend.BLEND_CAR_GPS).
+used (car_gps_check.SUBSTITUTE_CAR_GPS). While the car GPS is fresh and believable it is the primary position (car_gps_blend.BLEND_CAR_GPS), with the comma GPS as sanity check and fallback.
 With no fresh car GPS (other cars, no frame for 2 s) everything is as before.
 """
 from __future__ import annotations
@@ -82,9 +82,15 @@ class PositionSource:
     if self.blend is not None and verdict is not None:
       p = self.blend.comma(fix_t, v[0], v[1], _finite(h_acc), verdict, _finite(speed), v[2])
       if verdict == cgc.DISAGREE:
+        if not self.blend.using_car and p is not None:
+          self.last_comma_t = fix_t
+          return self._out(p[0], p[1], v[2], False)
         return self._car(fix_t) if p is None else self._out(p[0], p[1], self._car_bearing(fix_t), True)
       self.last_comma_t = fix_t
-      return None if p is None else self._out(p[0], p[1], v[2], False)
+      if p is None:
+        return None
+      bearing = self._car_bearing(fix_t) if self.blend.using_car else None
+      return self._out(p[0], p[1], bearing if bearing is not None else v[2], False)
     if verdict == cgc.DISAGREE:
       return self._car(fix_t)      # comma fix off the car's position: not used for the map
     if fix_t is not None:
@@ -104,9 +110,9 @@ class PositionSource:
       return None
     t = self.check.frame_nanos * 1e-9 if self.check.fix is not None else None    # this frame's time (a repeat keeps
     # the previous frame's time in check.fix.t)
-    p = self.blend.car(t) if (self.blend is not None and t is not None) else None
     if t is None or (self.last_comma_t is not None and t - self.last_comma_t <= COMMA_MISSING_S):
       return None
+    p = self.blend.car(t) if self.blend is not None else None
     if p is not None:
       return self._out(p[0], p[1], self._car_bearing(t), True)
     return self._car(t)
