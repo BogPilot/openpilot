@@ -166,8 +166,17 @@ def test_mapd_health_falls_back_to_map_reader_for_shared_tick():
   pl = _fake_planner()
   # Simulate SharedTick (no .reader attribute), exposing reader via cs._map_reader()
   pl.curve_speed._map_tick = SimpleNamespace()
-  pl.curve_speed._map_reader = lambda: reader
+  pl.curve_speed._map_reader = lambda: (reader.data, reader)
   payload = pub.build_payload(pl)
   assert payload["mapd"]["fresh"] is True
   assert payload["mapd"]["tile"] is True
   assert payload["mapd"]["way_sel"] == "current"
+
+
+def test_inactive_reason_prefers_cs_over_cp_reset():
+  pub = AlphaDebugPublisher(pm=FakePM(), mono=lambda: 100.0)
+  pl = _fake_planner(engaged=False)
+  pl.curve_speed.planner.inactive_reason = "reset"
+  pl.curve_speed.inactive_reason = "experimental_disabled"
+  payload = pub.build_payload(pl)
+  assert payload["csc"]["why"] == "experimental_disabled"

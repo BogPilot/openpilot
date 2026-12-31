@@ -164,7 +164,8 @@ class AlphaDebugPublisher:
       map_reader_fn = getattr(cs, "_map_reader", None)
       if callable(map_reader_fn):
         try:
-          reader = map_reader_fn()
+          res = map_reader_fn()
+          reader = res[1] if (isinstance(res, tuple) and len(res) == 2) else res
         except Exception:
           reader = None
       if reader is None and mt is not None:
@@ -249,7 +250,9 @@ class AlphaDebugPublisher:
         csc_src = "vision"
     why = ""
     if cp is not None and not cp.engaged:
-      why = str(getattr(cp, "inactive_reason", "") or getattr(cs, "inactive_reason", "") or "")
+      cp_why = str(getattr(cp, "inactive_reason", "") or "")
+      cs_why = str(getattr(cs, "inactive_reason", "") or "")
+      why = cs_why if (cp_why == "reset" and cs_why) else (cp_why or cs_why)
     elif cs is not None and not getattr(cs, "controlling", False):
       why = str(getattr(cs, "inactive_reason", "") or "")
 
