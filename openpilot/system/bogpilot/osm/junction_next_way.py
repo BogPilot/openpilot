@@ -15,19 +15,29 @@ stored order is the allowed direction). Blinker and navigation never add a turn.
 When the path cannot be checked (no tiles, unknown way, path not starting on the current way, any error) the lookahead
 is cut at the end of the current way when that end can be located, otherwise the path is left unchanged.
 Curvature on the kept part of the path is untouched.
+
+Offline tile loading is strictly non-blocking: TileStore.graph_for() never parses tiles on the calling thread
+(plannerd's 20 Hz loop). Cold loads and mid-drive tile-boundary reloads run in a daemon background thread with
+cooperative GIL yielding and a compact way representation, swapping the new RoadGraph in atomically when ready.
 """
 from __future__ import annotations
 
+from array import array
+from collections import defaultdict
 import math
 import os
-from collections import defaultdict
 from pathlib import Path
+import sys
+import threading
+import time
 
 JUNCTION_LOOK_M = 25.0        # m, heading measured this far before / past the junction
 STRAIGHT_DEG = 45.0           # deg, a same-road continuation at a junction must turn less than this
 MAX_CHAIN = 40                # chained ways limit
 CHAIN_HORIZON_M = 700.0       # m, chain at least this far ahead
 TILE_RELOAD_S = 30.0          # s, minimum interval between tile directory scans after a miss
+LOAD_YIELD_EVERY = 400        # ways parsed between cooperative GIL yields in the background loader
+LOAD_YIELD_S = 0.001          # s, yield duration so 20 Hz control loops never experience GIL stalls
 EARTH_RADIUS_M = 6371000.0
 
 OFFLINE_SCHEMA = """
@@ -93,20 +103,65 @@ def _angdiff(a: float, b: float) -> float:
   return (a - b + 180.0) % 360.0 - 180.0
 
 
+class _CompactWay:
+  """Memory-compact way record (flat double array for nodes, interned strings) used by RoadGraph."""
+  __slots__ = ("id", "name", "ref", "one_way", "coords")
+
+  def __init__(self, wid: int, name: str, ref: str, one_way: bool, coords: array):
+    self.id = wid
+    self.name = sys.intern(name) if name else ""
+    self.ref = sys.intern(ref) if ref else ""
+    self.one_way = one_way
+    self.coords = coords
+
+  def __len__(self) -> int:
+    return len(self.coords) // 2
+
+  def start_key(self) -> tuple[int, int]:
+    c = self.coords
+    return _key(c[0], c[1])
+
+  def end_key(self) -> tuple[int, int]:
+    c = self.coords
+    return _key(c[-2], c[-1])
+
+  def node_list(self, forward: bool = True) -> list[tuple[float, float]]:
+    c = self.coords
+    n = len(c)
+    if forward:
+      return [(c[i], c[i + 1]) for i in range(0, n, 2)]
+    return [(c[i], c[i + 1]) for i in range(n - 2, -1, -2)]
+
+
+def _to_compact(w) -> _CompactWay | None:
+  if isinstance(w, _CompactWay):
+    return w if len(w) >= 2 else None
+  ns = w["nodes"]
+  if len(ns) < 2:
+    return None
+  c = array("d")
+  for lat, lon in ns:
+    c.append(float(lat))
+    c.append(float(lon))
+  return _CompactWay(int(w["id"]), str(w.get("name") or ""), str(w.get("ref") or ""), bool(w.get("oneWay", False)), c)
+
+
 class RoadGraph:
   """Ways of one offline tile area, indexed by way id and by end node."""
 
   def __init__(self, ways):
-    self.ways: dict[int, dict] = {}
+    self.ways: dict[int, _CompactWay] = {}
     self.ends: dict[tuple[int, int], list[int]] = defaultdict(list)
     for w in ways:
-      if len(w["nodes"]) >= 2 and w["id"] not in self.ways:
-        self.ways[w["id"]] = w
-    for w in self.ways.values():
-      ns = w["nodes"]
-      self.ends[_key(*ns[0])].append(w["id"])
-      if _key(*ns[-1]) != _key(*ns[0]):
-        self.ends[_key(*ns[-1])].append(w["id"])
+      cw = _to_compact(w)
+      if cw is not None and cw.id not in self.ways:
+        self.ways[cw.id] = cw
+    for cw in self.ways.values():
+      sk = cw.start_key()
+      ek = cw.end_key()
+      self.ends[sk].append(cw.id)
+      if ek != sk:
+        self.ends[ek].append(cw.id)
 
   @staticmethod
   def _xy(p, lat0, lon0):
@@ -115,6 +170,8 @@ class RoadGraph:
 
   @staticmethod
   def travel_nodes(w, forward: bool):
+    if isinstance(w, _CompactWay):
+      return w.node_list(forward)
     return list(w["nodes"]) if forward else list(reversed(w["nodes"]))
 
   def _heading(self, nodes, arrival: bool, look: float = JUNCTION_LOOK_M):
@@ -152,8 +209,8 @@ class RoadGraph:
       if cid == way_id:
         continue
       c = self.ways[cid]
-      cfwd = _key(*c["nodes"][0]) == end
-      legal = not ((not cfwd) and bool(c["oneWay"]))
+      cfwd = c.start_key() == end
+      legal = not ((not cfwd) and c.one_way)
       cn = self.travel_nodes(c, cfwd)
       if _key(*cn[0]) != end:
         continue
@@ -164,12 +221,12 @@ class RoadGraph:
     return out
 
   @staticmethod
-  def _same_road(a, b) -> bool:
-    if a["name"] and a["name"] == b["name"]:
+  def _same_road(a: _CompactWay, b: _CompactWay) -> bool:
+    if a.name and a.name == b.name:
       return True
-    if a["ref"] and b["ref"]:
-      ra = {x.strip() for x in a["ref"].split(";")}
-      rb = {x.strip() for x in b["ref"].split(";")}
+    if a.ref and b.ref:
+      ra = {x.strip() for x in a.ref.split(";")}
+      rb = {x.strip() for x in b.ref.split(";")}
       return bool(ra & rb)
     return False
 
@@ -190,8 +247,6 @@ class RoadGraph:
       # the way simply continues (split or only same-road continuation)
       same = [c for c in legal if self._same_road(w, c["way"])]
       pick = min(same or legal, key=lambda c: abs(c["turn"]))
-      if len(self.incident(end)) <= 2:
-        return pick, "continues"
       return pick, "continues"
     straight = [c for c in legal if self._same_road(w, c["way"]) and abs(c["turn"]) < STRAIGHT_DEG]
     if not straight:
@@ -199,69 +254,140 @@ class RoadGraph:
     return min(straight, key=lambda c: abs(c["turn"])), "same_road"
 
 
+_OFFLINE_SCHEMA_MOD = None
+_OFFLINE_SCHEMA_LOCK = threading.Lock()
+
+
+def _get_offline_schema():
+  global _OFFLINE_SCHEMA_MOD
+  if _OFFLINE_SCHEMA_MOD is not None:
+    return _OFFLINE_SCHEMA_MOD
+  with _OFFLINE_SCHEMA_LOCK:
+    if _OFFLINE_SCHEMA_MOD is not None:
+      return _OFFLINE_SCHEMA_MOD
+    import capnp
+    capnp.remove_import_hook()
+    mod = capnp.load_schema_from_string(OFFLINE_SCHEMA) if hasattr(capnp, "load_schema_from_string") else None
+    if mod is None:
+      import tempfile
+      fd, path = tempfile.mkstemp(suffix=".capnp", prefix="offline_schema_")
+      try:
+        with os.fdopen(fd, "w") as f:
+          f.write(OFFLINE_SCHEMA)
+        mod = capnp.load(path)
+      finally:
+        try:
+          os.unlink(path)
+        except OSError:
+          pass
+    _OFFLINE_SCHEMA_MOD = mod
+    return mod
+
+
+def _in_bounds(lat: float, lon: float, b: tuple[float, float, float, float] | None) -> bool:
+  return b is not None and b[0] <= lat <= b[2] and b[1] <= lon <= b[3]
+
+
 class TileStore:
-  """Lazy loader for mapd offline tiles under <osm root>/offline."""
+  """Non-blocking lazy loader for mapd offline tiles under <osm root>/offline.
+
+  graph_for() never performs disk I/O or capnp parsing on the calling thread: on a cold miss or when the vehicle leaves
+  the current home tile, it dispatches a single daemon background thread that parses the home tile plus touching
+  neighbors with cooperative GIL yielding, then swaps the new RoadGraph in atomically. While reloading across a tile
+  boundary, the previously loaded 3x3 graph continues serving lookups seamlessly if it still covers (lat, lon).
+  """
 
   def __init__(self, root: Path | str = "/data/media/0/osm/offline"):
     self.root = Path(root)
     self.graph: RoadGraph | None = None
     self.bounds: tuple[float, float, float, float] | None = None
+    self._home_bounds: tuple[float, float, float, float] | None = None
     self._schema = None
-    self._last_scan = -1e9
+    self._last_miss_scan = -1e9
+    self._lock = threading.Lock()
+    self._loading = False
+    self._loader_thread: threading.Thread | None = None
 
   def _load_schema(self):
-    if self._schema is None:
-      import capnp
-      capnp.remove_import_hook()
-      self._schema = capnp.load_schema_from_string(OFFLINE_SCHEMA) if hasattr(capnp, "load_schema_from_string") else None
-      if self._schema is None:
-        import tempfile
-        fd, path = tempfile.mkstemp(suffix=".capnp", prefix="offline_schema_")
-        with os.fdopen(fd, "w") as f:
-          f.write(OFFLINE_SCHEMA)
-        self._schema = capnp.load(path)
-    return self._schema
+    return _get_offline_schema()
+
+  def _load_sync(self, lat: float, lon: float) -> tuple[RoadGraph, tuple[float, float, float, float], tuple[float, float, float, float]] | None:
+    found = []
+    for dirpath, _dirs, names in os.walk(self.root):
+      for n in names:
+        parts = n.split("_")
+        if len(parts) != 4:
+          continue
+        try:
+          mn_lat, mn_lon, mx_lat, mx_lon = (float(p) for p in parts)
+        except ValueError:
+          continue
+        found.append((Path(dirpath) / n, (mn_lat, mn_lon, mx_lat, mx_lon)))
+    home = [bb for _p, bb in found if _in_bounds(lat, lon, bb)]
+    if not home:
+      return None
+    # the containing tile plus every tile touching it, so ways crossing a tile edge keep their continuations
+    h = home[0]
+    files = [(p, bb) for p, bb in found
+             if bb[0] <= h[2] + 1e-6 and bb[2] >= h[0] - 1e-6 and bb[1] <= h[3] + 1e-6 and bb[3] >= h[1] - 1e-6]
+    schema = self._load_schema()
+    ways: list[_CompactWay] = []
+    bounds = None
+    parsed = 0
+    for path, bb in files:
+      raw = path.read_bytes()
+      msg = schema.Offline.from_bytes_packed(raw, traversal_limit_in_words=2 ** 60)
+      for w in msg.ways:
+        coords = array("d")
+        for node in w.nodes:
+          coords.append(float(node.latitude))
+          coords.append(float(node.longitude))
+        if len(coords) >= 4:
+          ways.append(_CompactWay(int(w.id), str(w.name or ""), str(w.ref or ""), bool(w.oneWay), coords))
+        parsed += 1
+        if parsed % LOAD_YIELD_EVERY == 0:
+          time.sleep(LOAD_YIELD_S)
+      bounds = bb if bounds is None else (min(bounds[0], bb[0]), min(bounds[1], bb[1]), max(bounds[2], bb[2]), max(bounds[3], bb[3]))
+    if bounds is None:
+      return None
+    return RoadGraph(ways), bounds, h
+
+  def _bg_load(self, lat: float, lon: float, now: float) -> None:
+    try:
+      result = self._load_sync(lat, lon)
+    except Exception:
+      result = None
+    with self._lock:
+      if result is not None:
+        self.graph, self.bounds, self._home_bounds = result
+      else:
+        self._last_miss_scan = now
+      self._loading = False
+
+  def wait(self, timeout: float | None = None) -> None:
+    """Wait for any in-flight background tile load to complete (tests only; never call on a control loop)."""
+    t = self._loader_thread
+    if t is not None and t.is_alive():
+      t.join(timeout=timeout)
 
   def graph_for(self, lat: float, lon: float, now: float = 0.0) -> RoadGraph | None:
-    b = self.bounds
-    if self.graph is not None and b is not None and b[0] <= lat <= b[2] and b[1] <= lon <= b[3]:
-      return self.graph
-    if now - self._last_scan < TILE_RELOAD_S:
-      return None
-    self._last_scan = now
-    try:
-      found = []
-      for dirpath, _dirs, names in os.walk(self.root):
-        for n in names:
-          parts = n.split("_")
-          if len(parts) != 4:
-            continue
-          try:
-            mn_lat, mn_lon, mx_lat, mx_lon = (float(p) for p in parts)
-          except ValueError:
-            continue
-          found.append((Path(dirpath) / n, (mn_lat, mn_lon, mx_lat, mx_lon)))
-      home = [bb for _p, bb in found if bb[0] <= lat <= bb[2] and bb[1] <= lon <= bb[3]]
-      if not home:
+    with self._lock:
+      graph = self.graph
+      bounds = self.bounds
+      home_bounds = self._home_bounds
+      if graph is not None and _in_bounds(lat, lon, home_bounds):
+        return graph
+      current = graph if (graph is not None and _in_bounds(lat, lon, bounds)) else None
+      if self._loading:
+        return current
+      # Only rate-limit retries after a miss; crossing into a new tile triggers an immediate background preload.
+      if current is None and now - self._last_miss_scan < TILE_RELOAD_S:
         return None
-      # the containing tile plus every tile touching it, so ways crossing a tile edge keep their continuations
-      h = home[0]
-      files = [(p, bb) for p, bb in found
-               if bb[0] <= h[2] + 1e-6 and bb[2] >= h[0] - 1e-6 and bb[1] <= h[3] + 1e-6 and bb[3] >= h[1] - 1e-6]
-      schema = self._load_schema()
-      ways = []
-      bounds = None
-      for path, bb in files:
-        msg = schema.Offline.from_bytes_packed(path.read_bytes(), traversal_limit_in_words=2 ** 60)
-        for w in msg.ways:
-          ways.append({"id": int(w.id), "name": str(w.name or ""), "ref": str(w.ref or ""), "oneWay": bool(w.oneWay),
-                       "hw": str(w.highwayClass), "nodes": [(float(n.latitude), float(n.longitude)) for n in w.nodes]})
-        bounds = bb if bounds is None else (min(bounds[0], bb[0]), min(bounds[1], bb[1]), max(bounds[2], bb[2]), max(bounds[3], bb[3]))
-      self.graph = RoadGraph(ways)
-      self.bounds = bounds
-      return self.graph
-    except Exception:
-      return None
+      self._loading = True
+      t = threading.Thread(target=self._bg_load, args=(lat, lon, now), name="bp-tile-load", daemon=True)
+      self._loader_thread = t
+    t.start()
+    return current
 
 
 def _path_way_sequence(graph: RoadGraph, nodes, way_id: int, forward: bool):
@@ -299,8 +425,8 @@ def _path_way_sequence(graph: RoadGraph, nodes, way_id: int, forward: bool):
     if found is None:
       break
     c, k = found
-    seq.append((c["id"], c["forward"], i, i + len(graph.ways[c["id"]]["nodes"]) - 1))
-    i = i + len(graph.ways[c["id"]]["nodes"]) - 1
+    seq.append((c["id"], c["forward"], i, i + len(graph.ways[c["id"]]) - 1))
+    i = i + len(graph.ways[c["id"]]) - 1
   return seq
 
 
@@ -315,6 +441,23 @@ def _current_way_end(graph: RoadGraph, keys, way_id: int, forward: bool):
   if i >= len(keys) or keys[i] != tn[-1]:
     return None
   return i
+
+
+def _extend_along_road(graph: RoadGraph, base_nodes: list[tuple[float, float]], cur_id: int, cid: int, cfwd: bool):
+  rebuilt = list(base_nodes)
+  seen = {cur_id}
+  for _ in range(MAX_CHAIN):
+    rebuilt += graph.travel_nodes(graph.ways[cid], cfwd)[1:]
+    seen.add(cid)
+    total = sum(math.dist(RoadGraph._xy(a, rebuilt[0][0], rebuilt[0][1]), RoadGraph._xy(b, rebuilt[0][0], rebuilt[0][1]))
+                for a, b in zip(rebuilt, rebuilt[1:]))
+    if total > CHAIN_HORIZON_M:
+      break
+    nxt, _r = graph.road_continuation(cid, cfwd)
+    if nxt is None or nxt["id"] in seen:
+      break
+    cid, cfwd = nxt["id"], nxt["forward"]
+  return rebuilt
 
 
 def correct_path(graph: RoadGraph | None, path_nodes, way_id: int, forward: bool | None, blinker: str | None = None):
@@ -343,21 +486,8 @@ def correct_path(graph: RoadGraph | None, path_nodes, way_id: int, forward: bool
       turn = next((c["turn"] for c in graph.candidates(cur_id, cur_fwd) if c["id"] == nid), 0.0)
       return nodes_ll[:s_i + 1], [(s_i, nid, 0, reason, turn)]
     if choice["id"] != nid:
-      rebuilt = nodes_ll[:s_i + 1]
       turn = next((c["turn"] for c in graph.candidates(cur_id, cur_fwd) if c["id"] == nid), 0.0)
-      cid, cfwd = choice["id"], choice["forward"]
-      seen = {cur_id}
-      for _ in range(MAX_CHAIN):
-        rebuilt += graph.travel_nodes(graph.ways[cid], cfwd)[1:]
-        seen.add(cid)
-        total = sum(math.dist(RoadGraph._xy(a, rebuilt[0][0], rebuilt[0][1]), RoadGraph._xy(b, rebuilt[0][0], rebuilt[0][1]))
-                    for a, b in zip(rebuilt, rebuilt[1:]))
-        if total > CHAIN_HORIZON_M:
-          break
-        nxt, _r = graph.road_continuation(cid, cfwd)
-        if nxt is None or nxt["id"] in seen:
-          break
-        cid, cfwd = nxt["id"], nxt["forward"]
+      rebuilt = _extend_along_road(graph, nodes_ll[:s_i + 1], cur_id, choice["id"], choice["forward"])
       return rebuilt, [(s_i, nid, choice["id"], reason, turn)]
     cur_id, cur_fwd = nid, nfwd
   # the chain could not be followed to the end of the published path: keep only what was verified, and extend it
@@ -368,15 +498,7 @@ def correct_path(graph: RoadGraph | None, path_nodes, way_id: int, forward: bool
     choice, _r = graph.road_continuation(cur_id, cur_fwd)
     if choice is None or len(verified) < 2:
       return verified, [(last_end, 0, 0, "unchecked", 0.0)]
-    rebuilt = list(verified)
-    cid, cfwd = choice["id"], choice["forward"]
-    seen = {cur_id}
-    for _ in range(MAX_CHAIN):
-      rebuilt += graph.travel_nodes(graph.ways[cid], cfwd)[1:]
-      seen.add(cid)
-      nxt, _rr = graph.road_continuation(cid, cfwd)
-      if nxt is None or nxt["id"] in seen:
-        break
-      cid, cfwd = nxt["id"], nxt["forward"]
+    rebuilt = _extend_along_road(graph, verified, cur_id, choice["id"], choice["forward"])
     return rebuilt, [(last_end, 0, choice["id"], "unchecked", 0.0)]
   return nodes_ll, []
+

@@ -175,3 +175,84 @@ class TestUnchecked:
     fixed, changes = correct_path(g, bad, 1, True)
     assert changes and changes[0][3] == "unchecked"
     assert same(fixed, path_of(g, [(1, True), (2, True)]))
+
+
+class TestTileStoreNonBlocking:
+  """Regression tests for Item 1: TileStore must never block plannerd's 20 Hz loop on cold load or tile crossings."""
+
+  @staticmethod
+  def _write_synthetic_tile(root, bb, n_ways: int, base_id: int = 1):
+    from openpilot.system.bogpilot.osm.junction_next_way import TileStore
+    schema = TileStore(root)._load_schema()
+    msg = schema.Offline.new_message()
+    msg.minLat, msg.minLon, msg.maxLat, msg.maxLon = bb
+    ways = msg.init("ways", n_ways)
+    dlat = (bb[2] - bb[0]) / max(n_ways, 1)
+    for i in range(n_ways):
+      w = ways[i]
+      w.id = base_id + i
+      w.name = f"Road {i % 20}"
+      w.ref = f"R {i % 5}"
+      w.oneWay = (i % 3 == 0)
+      ns = w.init("nodes", 6)
+      lat_i = bb[0] + i * dlat
+      for j in range(6):
+        ns[j].latitude = lat_i + j * 1e-4
+        ns[j].longitude = bb[1] + j * 1e-4
+    fname = f"{bb[0]:.2f}_{bb[1]:.2f}_{bb[2]:.2f}_{bb[3]:.2f}"
+    (root / fname).write_bytes(msg.to_bytes_packed())
+
+  def test_cold_tile_load_never_blocks_20hz_loop(self, tmp_path):
+    import time
+    from openpilot.system.bogpilot.osm.junction_next_way import TileStore
+
+    # Build a synthetic tile large enough that synchronous capnp parsing takes well over 50 ms
+    self._write_synthetic_tile(tmp_path, (10.0, 10.0, 11.0, 11.0), n_ways=15000, base_id=1)
+    store = TileStore(tmp_path)
+
+    # Simulate 20 Hz plannerd loop ticks while the cold tile loads in the background
+    max_step_ms = 0.0
+    t_start = time.monotonic()
+    graph = None
+    for tick in range(200):
+      t0 = time.monotonic()
+      graph = store.graph_for(10.5, 10.5, now=100.0 + tick * 0.05)
+      dt_ms = (time.monotonic() - t0) * 1000.0
+      if dt_ms > max_step_ms:
+        max_step_ms = dt_ms
+      if graph is not None:
+        break
+      time.sleep(0.01)
+    store.wait(timeout=15.0)
+    graph = store.graph_for(10.5, 10.5, now=200.0)
+    assert graph is not None and len(graph.ways) == 15000
+    assert max_step_ms < 25.0, f"plannerd tick blocked for {max_step_ms:.1f} ms during cold tile load"
+    assert time.monotonic() - t_start < 15.0
+
+  def test_mid_drive_tile_boundary_crossing_preloads_without_stall_or_gap(self, tmp_path):
+    import time
+    from openpilot.system.bogpilot.osm.junction_next_way import TileStore
+
+    # Three adjacent tiles along latitude: [10,11], [11,12], [12,13]
+    self._write_synthetic_tile(tmp_path, (10.0, 10.0, 11.0, 11.0), n_ways=200, base_id=1000)
+    self._write_synthetic_tile(tmp_path, (11.0, 10.0, 12.0, 11.0), n_ways=200, base_id=2000)
+    self._write_synthetic_tile(tmp_path, (12.0, 10.0, 13.0, 11.0), n_ways=200, base_id=3000)
+    store = TileStore(tmp_path)
+
+    # Cold load in tile 0 ([10,11]) -> loads tile 0 + touching tile 1 ([11,12])
+    assert store.graph_for(10.5, 10.5, now=1.0) is None
+    store.wait(timeout=10.0)
+    g0 = store.graph_for(10.5, 10.5, now=2.0)
+    assert g0 is not None and 1000 in g0.ways and 2000 in g0.ways and 3000 not in g0.ways
+
+    # Cross into tile 1 ([11,12]): must NOT stall, must still return existing graph immediately (zero gap),
+    # and must trigger a background preload that pulls in tile 2 ([12,13]).
+    t0 = time.monotonic()
+    g_cross = store.graph_for(11.5, 10.5, now=3.0)
+    dt_ms = (time.monotonic() - t0) * 1000.0
+    assert dt_ms < 25.0, f"tile crossing blocked for {dt_ms:.1f} ms"
+    assert g_cross is g0, "mid-drive tile crossing must keep serving the loaded neighborhood while preloading"
+    store.wait(timeout=10.0)
+    g1 = store.graph_for(11.5, 10.5, now=4.0)
+    assert g1 is not None and 3000 in g1.ways
+
