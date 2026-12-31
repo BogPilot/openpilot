@@ -4,7 +4,8 @@ from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.phase3_lanechange import (
-  LaneChangePolicy, LaneChangeSettings, LaneChangeSettingsReader, bsm_side_occupied)
+  LaneChangePolicy, LaneChangeSettings, LaneChangeSettingsReader, bsm_side_occupied,
+  driver_override_aborts_lane_change)
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -22,6 +23,14 @@ def lane_change_inputs_ok(sm) -> bool:
   return sm.all_alive(list(LANE_CHANGE_INPUTS)) and sm.all_valid(list(LANE_CHANGE_INPUTS))
 
 
+def _direction_sign(direction) -> int:
+  if direction == LaneChangeDirection.left:
+    return 1
+  if direction == LaneChangeDirection.right:
+    return -1
+  return 0
+
+
 class DesireHelper:
   def __init__(self):
     self.lane_change_state = LaneChangeState.off
@@ -35,6 +44,12 @@ class DesireHelper:
   @staticmethod
   def get_lane_change_direction(CS):
     return LaneChangeDirection.left if CS.leftBlinker else LaneChangeDirection.right
+
+  def _abort_lane_change(self):
+    self.lane_change_policy.abort()
+    self.lane_change_state = LaneChangeState.off
+    self.lane_change_direction = LaneChangeDirection.none
+    self.lane_change_timer = 0.0
 
   def update(self, carstate, lateral_active, lane_change_prob, model=None, model_valid=False):
     try:
@@ -56,44 +71,55 @@ class DesireHelper:
       self.lane_change_timer = 0.0
     else:
       if self.lane_change_state == LaneChangeState.off and one_blinker and not self.prev_one_blinker and not below_lane_change_speed:
-        self.lane_change_state = LaneChangeState.preLaneChange
-        self.lane_change_timer = 0.0
-        # Initialize lane change direction to prevent UI alert flicker
-        self.lane_change_direction = self.get_lane_change_direction(carstate)
+        direction = self.get_lane_change_direction(carstate)
+        if driver_override_aborts_lane_change(carstate, _direction_sign(direction)):
+          self._abort_lane_change()
+        else:
+          self.lane_change_state = LaneChangeState.preLaneChange
+          self.lane_change_timer = 0.0
+          # Initialize lane change direction to prevent UI alert flicker
+          self.lane_change_direction = direction
 
       elif self.lane_change_state == LaneChangeState.preLaneChange:
         # Update lane change direction
         self.lane_change_direction = self.get_lane_change_direction(carstate)
 
-        torque_applied = carstate.steeringPressed and \
-                         ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
-                          (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
+        if driver_override_aborts_lane_change(carstate, _direction_sign(self.lane_change_direction)):
+          self._abort_lane_change()
+        else:
+          torque_applied = carstate.steeringPressed and (
+            (carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
+            (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right)
+          )
 
-        torque_applied = torque_applied or auto_requested
+          torque_applied = torque_applied or auto_requested
 
-        # SNA/stale/invalid encoded as OCCUPIED by Ap1Blindspot; bsm_side_occupied fail-closes.
-        blindspot_detected = bsm_side_occupied(carstate, left=self.lane_change_direction == LaneChangeDirection.left)
+          # SNA/stale/invalid encoded as OCCUPIED by Ap1Blindspot; bsm_side_occupied fail-closes.
+          blindspot_detected = bsm_side_occupied(carstate, left=self.lane_change_direction == LaneChangeDirection.left)
 
-        if not one_blinker or below_lane_change_speed or self.lane_change_policy.completed or carstate.standstill:
-          self.lane_change_state = LaneChangeState.off
-          self.lane_change_direction = LaneChangeDirection.none
-          self.lane_change_timer = 0.0
-        elif torque_applied and not blindspot_detected:
-          self.lane_change_policy.started(settings)
-          self.lane_change_state = LaneChangeState.laneChangeStarting
-          self.lane_change_timer = 0.0
-
-      elif self.lane_change_state == LaneChangeState.laneChangeStarting:
-        self.lane_change_timer += DT_MDL
-
-        if lane_change_prob < 0.02 and self.lane_change_timer >= LANE_CHANGE_START_TIME:
-          self.lane_change_timer = 0.0
-          if one_blinker:
-            self.lane_change_state = LaneChangeState.preLaneChange
-            self.lane_change_direction = self.get_lane_change_direction(carstate)
-          else:
+          if not one_blinker or below_lane_change_speed or self.lane_change_policy.completed or carstate.standstill:
             self.lane_change_state = LaneChangeState.off
             self.lane_change_direction = LaneChangeDirection.none
+            self.lane_change_timer = 0.0
+          elif torque_applied and not blindspot_detected:
+            self.lane_change_policy.started(settings)
+            self.lane_change_state = LaneChangeState.laneChangeStarting
+            self.lane_change_timer = 0.0
+
+      elif self.lane_change_state == LaneChangeState.laneChangeStarting:
+        if driver_override_aborts_lane_change(carstate, _direction_sign(self.lane_change_direction)):
+          self._abort_lane_change()
+        else:
+          self.lane_change_timer += DT_MDL
+
+          if lane_change_prob < 0.02 and self.lane_change_timer >= LANE_CHANGE_START_TIME:
+            self.lane_change_timer = 0.0
+            if one_blinker:
+              self.lane_change_state = LaneChangeState.preLaneChange
+              self.lane_change_direction = self.get_lane_change_direction(carstate)
+            else:
+              self.lane_change_state = LaneChangeState.off
+              self.lane_change_direction = LaneChangeDirection.none
 
     # BogPilot: track the blinker even while lateral is off, so a blinker that was already on when
     # openpilot engaged (e.g. still on after a turn) is not taken as a new lane change request.
@@ -109,4 +135,8 @@ class DesireHelper:
     # 04d560f3 LateralTune -> TurnDesires consumer; never grants lateral engagement.
     if (settings.turn_desires and lateral_active and model_valid and math.isfinite(lane_change_prob) and one_blinker and below_lane_change_speed and
         math.isfinite(v_ego) and v_ego > 0 and not carstate.standstill):
-      self.desire = log.Desire.turnLeft if carstate.leftBlinker else log.Desire.turnRight
+      turn_sign = 1 if carstate.leftBlinker else -1
+      if driver_override_aborts_lane_change(carstate, turn_sign):
+        self.lane_change_policy.abort()
+      elif not self.lane_change_policy.override_aborted:
+        self.desire = log.Desire.turnLeft if carstate.leftBlinker else log.Desire.turnRight

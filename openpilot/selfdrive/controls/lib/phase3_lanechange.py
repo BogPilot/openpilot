@@ -26,6 +26,9 @@ MPH_TO_MS = 0.44704
 STOCK_MIN_SPEED = 20 * MPH_TO_MS
 # Fresh-install / unset default (MinimumLaneChangeSpeed registry default). The floor stays STOCK_MIN_SPEED.
 DEFAULT_MIN_SPEED = 35 * MPH_TO_MS
+# Opposing driver torque that cancels an active/pending lane change even without ap1DriverYield.
+# Matches tesla_ap1/override.py OVERRIDE_TORQUE_NM (2.0 Nm); above light hand-rest in normal lane changes.
+OPPOSING_TORQUE_ABORT_NM = 2.0
 
 # Adoption markers — report these to INT/sysUtilities for reset clearing.
 LANE_CHANGE_ACK = "Phase3LaneChangeEnabled"
@@ -239,6 +242,34 @@ def bsm_side_occupied(cs, left: bool) -> bool:
   return flag
 
 
+def ap1_driver_yield(cs) -> bool:
+  """True while the AP1/Pre-AP driver-override detector is yielding steering to the driver."""
+  try:
+    return bool(cs.bogpilot.ap1DriverYield)
+  except Exception:
+    return False
+
+
+def driver_override_aborts_lane_change(cs, direction_sign: int) -> bool:
+  """True when a driver steering override must cancel a pending or active lane change.
+
+  Triggers on ap1DriverYield (any AP1/Pre-AP override signal: hands, torque, rate, angle error)
+  or opposing driver torque >= OPPOSING_TORQUE_ABORT_NM (or non-finite torque while pressed).
+  Same-direction nudge torque never triggers an abort.
+  """
+  if ap1_driver_yield(cs):
+    return True
+  if direction_sign == 0:
+    return False
+  try:
+    torque = float(getattr(cs, "steeringTorque", 0.0))
+  except (TypeError, ValueError):
+    return bool(getattr(cs, "steeringPressed", False))
+  if not math.isfinite(torque):
+    return bool(getattr(cs, "steeringPressed", False))
+  return torque * direction_sign <= -OPPOSING_TORQUE_ABORT_NM
+
+
 def bsm_waiting(cs) -> bool:
   """True while the car's blind spot source has not been seen since start (carState.bogpilot.bsmWaiting).
 
@@ -280,6 +311,7 @@ class LaneChangePolicy:
   def __init__(self):
     self.wait = 0.0
     self.completed = False
+    self.override_aborted = False
     self.previous_signal = 0
     self.armed = False
 
@@ -288,6 +320,7 @@ class LaneChangePolicy:
     one = cs.leftBlinker != cs.rightBlinker
     if not cs.leftBlinker and not cs.rightBlinker:
       self.completed = False
+      self.override_aborted = False
     if not lateral_active or not settings.enabled or not one:
       self.armed = False
       self.wait = 0.0
@@ -300,7 +333,7 @@ class LaneChangePolicy:
     self.previous_signal = signal if one else (2 if cs.leftBlinker else 0)
     blocked = (bsm_side_occupied(cs, left=(signal == 1)) or bsm_waiting(cs)) if signal != 0 else True
     torque = cs.steeringTorque
-    opposed = cs.steeringPressed and (not math.isfinite(torque) or torque * signal <= 0)
+    opposed = (cs.steeringPressed or ap1_driver_yield(cs)) and (not math.isfinite(torque) or torque * signal <= 0)
     width = adjacent_lane_width(model, signal == 1) if settings.minimum_width > 0 else 0.0
     lane_available = settings.minimum_width == 0 or (width is not None and width >= settings.minimum_width)
     safe = (
@@ -312,6 +345,7 @@ class LaneChangePolicy:
       and cs.vEgo >= settings.minimum_speed
       and not blocked
       and not opposed
+      and not self.override_aborted
       and model_valid
       and lane_available
     )
@@ -324,6 +358,13 @@ class LaneChangePolicy:
   def started(self, settings):
     self.completed = settings.one_per_signal
     self.wait = 0.0
+
+  def abort(self):
+    """Cancel and block re-arm until the blinker turns off."""
+    self.armed = False
+    self.wait = 0.0
+    self.completed = True
+    self.override_aborted = True
 
 
 def human_lane_change_track(tracks, model, exclude_ids=(), *, enabled=False, valid=False):
