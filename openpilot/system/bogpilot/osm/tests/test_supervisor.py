@@ -565,3 +565,20 @@ def test_bg_upgrade_staging_uses_idle_priority(tmp_path, monkeypatch):
       break
     time.sleep(0.01)
   assert len(prio_calls) >= 1
+
+
+def test_bg_staging_priority_only_affects_staging_thread():
+  import sys, threading
+  if not sys.platform.startswith("linux"):
+    return
+  main_tid = threading.get_native_id()
+  main_before = os.getpriority(os.PRIO_PROCESS, main_tid)
+  res = {}
+  def _w():
+    res["val"] = S._set_bg_staging_priority()
+    res["worker_nice"] = os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+  t = threading.Thread(target=_w)
+  t.start()
+  t.join(timeout=5)
+  assert res["val"][0] == 19 and res["worker_nice"] == 19
+  assert os.getpriority(os.PRIO_PROCESS, main_tid) == main_before

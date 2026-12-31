@@ -11,7 +11,9 @@ never launches anything.
 """
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -261,20 +263,19 @@ _SYS_IOPRIO_SET = {"aarch64": 30, "arm64": 30, "x86_64": 251}
 
 
 def _set_bg_staging_priority() -> tuple[int | None, int | None]:
-  """Lower background upgrade staging thread to nice 19 and idle I/O priority."""
+  """Lower ONLY the calling staging thread to nice 19 and idle I/O priority on Linux (never the supervisor process)."""
   nice_val: int | None = None
   ioprio_rc: int | None = None
-  try:
-    nice_val = os.nice(19)
-  except OSError:
-    pass
   if sys.platform.startswith("linux"):
     try:
-      import ctypes, platform
+      import ctypes, platform, threading
+      tid = threading.get_native_id()
+      libc = ctypes.CDLL("libc.so.6", use_errno=True)
+      if int(libc.setpriority(os.PRIO_PROCESS, tid, 19)) == 0:
+        nice_val = os.getpriority(os.PRIO_PROCESS, tid)
       nr = _SYS_IOPRIO_SET.get(platform.machine())
       if nr is not None:
-        libc = ctypes.CDLL("libc.so.6", use_errno=True)
-        ioprio_rc = int(libc.syscall(nr, _IOPRIO_WHO_PROCESS, 0, _IOPRIO_IDLE_VAL))
+        ioprio_rc = int(libc.syscall(nr, _IOPRIO_WHO_PROCESS, tid, _IOPRIO_IDLE_VAL))
     except Exception:
       pass
   return nice_val, ioprio_rc
