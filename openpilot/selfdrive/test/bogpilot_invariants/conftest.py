@@ -120,6 +120,10 @@ class FakeParamsStore:
   def remove(self, key: str) -> None:
     self._d.pop(key, None)
 
+  def invalidate(self, _key: str | None = None) -> None:
+    """LaneChangeSettingsReader drops its store cache before each refresh."""
+    return None
+
   def toggle_int(self, key: str, default: int = 0) -> int:
     v = self._d.get(key)
     if v is None or v == "":

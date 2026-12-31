@@ -52,10 +52,6 @@ def _start_left_lane_change(dh: DesireHelper) -> None:
   assert dh.desire == log.Desire.laneChangeLeft
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #4: desire_helper.py laneChangeStarting never aborts on ap1DriverYield",
-)
 def test_lc_driver_override_ap1_driver_yield_cancels_and_blocks_rearm():
   """ap1DriverYield during laneChangeStarting must cancel the lane change
   immediately and block re-arm until the blinker is cycled."""
@@ -76,10 +72,6 @@ def test_lc_driver_override_ap1_driver_yield_cancels_and_blocks_rearm():
     assert dh.lane_change_state != LaneChangeState.laneChangeStarting, "Must not re-arm until blinker is cycled"
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #4: desire_helper.py laneChangeStarting never aborts on opposing driver steering torque",
-)
 def test_lc_driver_override_opposing_torque_cancels_and_blocks_rearm():
   """Opposing steering torque (steeringPressed + right torque during left lane change)
   must cancel the lane change immediately and block re-arm until blinker is cycled."""
@@ -118,10 +110,6 @@ def test_lc_alc_off_after_migrating_097_params():
   assert display_bool(store, "NudgelessLaneChange") is False
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #5: shared Phase3LaneChangeEnabled adoption flag silently wakes dormant NudgelessLaneChange='1' when another Lane Changes row is edited",
-)
 def test_lc_settings_adoption_never_silently_wakes_dormant_alc():
   """If the UI displays Automatic Lane Changes as OFF (dormant 0.9.7 param),
   editing a DIFFERENT row in Lane Changes must NEVER silently turn ALC ON."""
@@ -129,8 +117,8 @@ def test_lc_settings_adoption_never_silently_wakes_dormant_alc():
   assert display_bool(store, "NudgelessLaneChange") is False
   assert p3lc.read_settings(store).nudgeless is False
 
-  # User changes a completely different row (e.g. OneLaneChangePerSignal)
-  p3lc.configure(store, "OneLaneChangePerSignal", "1")
+  # User changes a completely different row (One Lane Change per signal)
+  p3lc.configure(store, "OneLaneChange", "1")
 
   assert p3lc.read_settings(store).nudgeless is False, (
     "Editing an unrelated Lane Changes row silently woke dormant NudgelessLaneChange='1'!"

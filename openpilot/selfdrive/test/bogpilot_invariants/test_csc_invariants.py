@@ -162,10 +162,6 @@ def test_csc_blinker_never_drops_map_curves_normal():
   assert csc.a_brake < -0.1, "Blinker + lane change must NOT drop active map curve braking"
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #3 (df1a11b5): ap1_curve_speed.py L637 wipes map_points=[] when blinker=True during bad-way bridge",
-)
 def test_csc_blinker_never_drops_map_curves_bad_way_bridge():
   """80 mph approach to 62 mph bend: transient bad-way hop while blinker is on
   must bridge the map curve, never wipe map points and speed up."""
@@ -186,10 +182,6 @@ def test_csc_blinker_never_drops_map_curves_bad_way_bridge():
   assert csc.a_brake < -0.1, "80->62 mph bend must NOT release braking on blinker + bad-way hop"
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #3 (b18da5fd): ap1_curve_speed.py L652 gates map-dropout bridge on 'not blinker'",
-)
 def test_csc_blinker_never_drops_map_curves_dropout_bridge():
   """80 mph approach to 62 mph bend: brief map dropout while blinker is on
   must carry the map-dropout bridge, never wipe and speed up."""
@@ -211,10 +203,6 @@ def test_csc_blinker_never_drops_map_curves_dropout_bridge():
   assert csc.a_brake < -0.1, "80->62 mph bend must NOT release braking on blinker + brief map dropout"
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #7: ap1_curve_speed.py module docstring still says control needs 'no blinker or model lane change'",
-)
 def test_csc_docstring_matches_blinker_policy():
   """ap1_curve_speed.py docstring must not contradict the standing blinker rule."""
   src = Path(__file__).resolve().parents[2] / "controls" / "lib" / "ap1_curve_speed.py"
@@ -309,10 +297,6 @@ def test_csc_regen_first_ordering():
   assert planner.a_curve >= -3.0 - 1e-6
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #2 (808ba218): mapd_v2._polyline_curvatures() clamps sparse (>30 m) straight legs to 14 m, turning 4 deg kinks into false 41-44 mph curves",
-)
 def test_csc_sparse_node_straight_motorway_no_false_braking():
   """A sparse-node straight motorway (>60 m spacing with a 4 deg digitization kink)
   must NOT compute a sharp curve target (< 55 mph at 62 mph)."""

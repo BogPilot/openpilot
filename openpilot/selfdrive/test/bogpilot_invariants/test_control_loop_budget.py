@@ -35,36 +35,66 @@ def test_plannerd_update_step_under_budget():
   assert worst < PLANNER_BUDGET_S, f"CurveSpeedPlanner step took {worst*1000:.2f} ms (budget {PLANNER_BUDGET_S*1000:.0f} ms)"
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #1 (8c148c5a): mapd_v2.Reader._update_junction_path() calls TileStore.graph_for() synchronously on plannerd's 20 Hz loop (12 s freeze on cold tile load)",
-)
-def test_plannerd_cold_tile_load_no_synchronous_graph_parse():
-  """Cold offline tile load during mapd_v2.Reader._update_junction_path() must NOT
-  block the 20 Hz plannerd loop (must return within the 50 ms frame budget)."""
+def _write_synthetic_tile(root, bb, n_ways: int, base_id: int = 1) -> None:
+  """Write a synthetic offline tile (anonymous coordinates) large enough that a synchronous parse is slow."""
+  from openpilot.system.bogpilot.osm.junction_next_way import TileStore
+  schema = TileStore(root)._load_schema()
+  msg = schema.Offline.new_message()
+  msg.minLat, msg.minLon, msg.maxLat, msg.maxLon = bb
+  ways = msg.init("ways", n_ways)
+  dlat = (bb[2] - bb[0]) / max(n_ways, 1)
+  for i in range(n_ways):
+    w = ways[i]
+    w.id = base_id + i
+    w.name = f"Road {i % 20}"
+    w.ref = f"R {i % 5}"
+    w.oneWay = (i % 3 == 0)
+    ns = w.init("nodes", 6)
+    lat_i = bb[0] + i * dlat
+    for j in range(6):
+      ns[j].latitude = lat_i + j * 1e-4
+      ns[j].longitude = bb[1] + j * 1e-4
+  (root / f"{bb[0]:.2f}_{bb[1]:.2f}_{bb[2]:.2f}_{bb[3]:.2f}").write_bytes(msg.to_bytes_packed())
 
-  class _SlowColdTileStore:
-    """Simulates a cold offline tile parse (real tile takes ~12 s on C3X)."""
 
-    def graph_for(self, _lat: float, _lon: float, _now: float = 0.0):
-      time.sleep(0.15)
-      return None
+def test_plannerd_cold_tile_load_no_synchronous_graph_parse(tmp_path):
+  """Cold offline tile load through the real TileStore, called from
+  mapd_v2.Reader._update_junction_path() as plannerd does, must NOT block the 20 Hz
+  plannerd loop: every tick returns within the 50 ms frame budget while the tile
+  loads in the background, and the graph is available afterwards."""
+  from openpilot.system.bogpilot.osm.junction_next_way import TileStore
 
+  _write_synthetic_tile(tmp_path, (10.0, 10.0, 11.0, 11.0), n_ways=15000)
+  store = TileStore(tmp_path)
   reader = MapdOutReader(mono=lambda: 100.0)
-  reader._tiles = _SlowColdTileStore()
-  d = SimpleNamespace(way_id=12345, is_forward=True, fresh=True, tile_loaded=True)
+  reader._tiles = store
+  d = SimpleNamespace(way_id=1, is_forward=True, fresh=True, tile_loaded=True)
   ext = SimpleNamespace(
-    position=SimpleNamespace(latitude=10.0, longitude=20.0),
-    path=[SimpleNamespace(latitude=10.0 + i * 1e-4, longitude=20.0, curvature=0.0) for i in range(5)],
+    position=SimpleNamespace(latitude=10.5, longitude=10.5),
+    path=[SimpleNamespace(latitude=10.5 + i * 1e-4, longitude=10.5, curvature=0.0) for i in range(5)],
   )
   sm = {EXT_SERVICE: ext}
   pts = [(10.0 * i, 0.0) for i in range(5)]
 
+  worst = 0.0
+  ticks_before_load = 0
+  for tick in range(400):
+    t0 = time.perf_counter()
+    reader._update_junction_path(sm, d, (10.5, 10.5), 100.0 + tick * 0.05, 0.05, pts, [1, 2, 3, 4, 5])
+    worst = max(worst, time.perf_counter() - t0)
+    if store.graph is not None:
+      break
+    ticks_before_load += 1
+    time.sleep(0.005)
+  store.wait(timeout=15.0)
+  assert store.graph is not None and len(store.graph.ways) == 15000, "Background cold tile load never completed"
+  assert ticks_before_load >= 1, "Cold load finished inside the first tick; tile too small to exercise the background path"
+  # One more tick with the loaded graph, which runs the junction correction on the calling thread.
   t0 = time.perf_counter()
-  reader._update_junction_path(sm, d, (10.0, 20.0), 100.0, 0.05, pts, [1, 2, 3, 4, 5])
-  elapsed = time.perf_counter() - t0
-  assert elapsed < PLANNER_BUDGET_S, (
-    f"Cold tile load blocked plannerd loop for {elapsed*1000:.1f} ms (budget {PLANNER_BUDGET_S*1000:.0f} ms)"
+  reader._update_junction_path(sm, d, (10.5, 10.5), 200.0, 0.05, pts, [1, 2, 3, 4, 5])
+  worst = max(worst, time.perf_counter() - t0)
+  assert worst < PLANNER_BUDGET_S, (
+    f"Cold tile load blocked plannerd loop for {worst*1000:.1f} ms (budget {PLANNER_BUDGET_S*1000:.0f} ms)"
   )
 
 

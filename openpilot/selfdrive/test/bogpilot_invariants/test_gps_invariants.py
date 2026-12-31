@@ -84,10 +84,6 @@ def test_gps_tesla_primary_comma_fallback_only():
   assert out_lon_fb == pytest.approx(fb_lon, abs=1e-6)
 
 
-@pytest.mark.xfail(
-  strict=True,
-  reason="Bug #6: gps_blend_msg.GpsBlendMsg.apply() leaves gps.source=qcomdiag when car_primary is selected instead of marking source=car",
-)
 def test_gps_qcomgpsd_reports_car_source_when_car_primary():
   """When Tesla car GPS is fresh and primary, gpsLocation.source must report
   SensorSource.car rather than switching to qcomdiag."""
