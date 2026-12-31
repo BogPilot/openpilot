@@ -1,9 +1,11 @@
-"""Blended Tesla-bus + comma GPS helper for gpsLocation / gpsLocationExternal publishers (ubloxd, qcomgpsd).
+"""Tesla-primary + comma GPS helper for gpsLocation / gpsLocationExternal publishers (ubloxd, qcomgpsd).
 
 mapd v2 (a prebuilt Go binary) reads gpsLocationExternal / gpsLocation directly from msgq. When a legacy Model S / X
 car GPS fix (bogpilotCarGps) is fresh:
-- If the comma receiver has a usable fix that agrees with the car, the lag-corrected car GPS position is primary (car_gps_blend.GpsBlend)
-  while preserving comma GNSS metadata (hasFix, horizontalAccuracy, altitude, unixTimestampMillis, source).
+- If the comma receiver has a usable fix that agrees with the car, the lag-corrected car GPS position, heading, speed,
+  accuracy and source=car are written (car_gps_blend.GpsBlend) while preserving agreeing comma GNSS time and altitude
+  (hasFix, altitude, unixTimestampMillis). Reporting source=car ensures downstream consumers (gps_feed.PositionSource)
+  pass it straight through without double-filtering or skewing their lag estimator.
 - If the comma receiver has no usable fix (hasFix=False, hAcc > 30 m) or disagrees with the car (>20 m jump), the
   lag-corrected car GPS position substitutes cleanly (hasFix=True, source=car, horizontalAccuracy=car accuracy).
   When the raw comma fix had hasFix=False, unixTimestampMillis is zeroed so timed.py never sets system time from
@@ -51,7 +53,7 @@ def fill_car_gps_msg(gps, car_pos: dict) -> None:
 
 
 class GpsBlendMsg:
-  """Stateful Tesla-bus + comma GPS blender for ubloxd / qcomgpsd."""
+  """Stateful Tesla-bus + comma GPS selector for ubloxd / qcomgpsd."""
 
   def __init__(self, check: cgc.CarGpsCheck | None = None):
     self.check = check if check is not None else cgc.CarGpsCheck()
@@ -91,7 +93,7 @@ class GpsBlendMsg:
     return self._car_dict(t, p)
 
   def apply(self, gps, fix_t: float | None) -> str:
-    """Blend or substitute Tesla-bus car GPS into a GpsLocationData builder in place.
+    """Select Tesla-bus primary or comma fallback into a GpsLocationData builder in place.
     Returns one of: 'car_primary', 'comma', 'car', 'none'."""
     raw_has_fix = bool(gps.hasFix)
     raw_source = getattr(gps, "source", None)
@@ -99,12 +101,22 @@ class GpsBlendMsg:
     p = self.src.comma(gps.latitude, gps.longitude, raw_has_fix, gps.horizontalAccuracy,
                        gps.speed, gps.bearingDeg, raw_source, fix_t)
     if p is not None and not self.src.from_car:
+      using_car = fix_t is not None and self.src.blend is not None and self.src.blend.using_car
       gps.latitude = float(p["latitude"])
       gps.longitude = float(p["longitude"])
+      if using_car:
+        f = self.check.fix
+        gps.bearingDeg = float(p["bearing"])
+        if f is not None:
+          gps.horizontalAccuracy = float(f.acc)
+          if f.speed is not None and math.isfinite(f.speed):
+            gps.speed = float(f.speed)
+        gps.source = log.GpsLocationData.SensorSource.car
+        return "car_primary"
       spd = _finite(gps.speed)
       if spd is not None and spd >= MIN_BEARING_SPEED_MS:
         gps.bearingDeg = float(p["bearing"])
-      return "car_primary" if (fix_t is not None and self.src.blend is not None and self.src.blend.using_car) else "comma"
+      return "comma"
 
     # Car substitution: either comma had no usable fix, comma disagreed with car (>20 m), or car is parked at startup.
     if fix_t is not None:
@@ -125,3 +137,4 @@ class GpsBlendMsg:
         return "car"
 
     return "comma" if raw_usable else "none"
+
