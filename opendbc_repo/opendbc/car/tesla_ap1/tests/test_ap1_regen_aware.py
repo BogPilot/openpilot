@@ -473,8 +473,18 @@ def test_lead_regen_onset_seeded_from_a_prev_bounded_jerk():
   c = LeadRegenController()
   lead = SimpleNamespace(present=True, radar=True, vLead=20.0, vLeadK=20.0, aLeadK=-1.5, dRel=35.0, modelProb=0.85, radarTrackId=7)
   out1 = c.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=1.0)
-  assert out1 is not None
-  assert abs(out1 - 1.0) <= BRAKING_JERK_MAX * 0.05 + 1e-6
+  # Seeded from +1.0: the internal ramp starts there and steps down by at most the jerk budget,
+  # but a positive value is never published as a regen request.
+  assert out1 is None
+  assert c.active
+  assert 1.0 - BRAKING_JERK_MAX * 0.05 - 1e-6 <= c.a_out < 1.0
+  prev = c.a_out
+  for _ in range(40):
+    out = c.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=1.0)
+    assert prev - c.a_out <= BRAKING_JERK_MAX * 0.05 + 1e-6
+    assert out is None or out < 0.0
+    prev = c.a_out
+  assert out is not None and out < 0.0
 
 
 def test_lead_regen_cam_prob_hysteresis_stays_active_at_077():

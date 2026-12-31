@@ -672,4 +672,7 @@ class LeadRegenController:
     self.active = True
     self.source = src
     self.last_output = self.a_out
+    if self.a_out >= 0.0:
+      # Still ramping down from a positive previous plan accel: no regen request until it turns negative.
+      return None
     return self.a_out
