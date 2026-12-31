@@ -110,6 +110,7 @@ EPS = 1.0                 # m, moving-lead space floor
 STOP_EPS = 0.5            # m, stop-distance floor
 LEAD_V_TAU = 1.0          # s, moving lead speed low-pass time constant
 BRAKING_CAM_PROB = 0.80   # minimum camera lead prob to corroborate a radar-decelerating lead
+BRAKING_CAM_PROB_OFF = 0.65  # hysteresis release on camera lead prob while braking-lead regen is active
 BRAKING_A_ON = -0.50      # m/s^2, radar aLeadK to enter corroborated braking-lead regen path
 BRAKING_A_OFF = -0.25     # m/s^2, hysteresis release for corroborated braking-lead regen path
 BRAKING_A_LEAD_MAX = 3.5  # m/s^2, conservative clamp on lead decel magnitude for stop projection
@@ -448,7 +449,8 @@ class LeadRegenController:
     return req >= A_RELEASE_MIN if active else req >= A_ONSET_MIN
 
   def update(self, v_ego: float, p_kw: float, dt: float, *, lead=None, t_follow: float = 1.45,
-             model_stop_dist: float | None = None, a_regen_cap: float | None = None) -> float | None:
+             model_stop_dist: float | None = None, a_regen_cap: float | None = None,
+             a_prev: float | None = None) -> float | None:
     if not math.isfinite(v_ego) or v_ego <= MIN_SPEED or not math.isfinite(p_kw):
       self.reset()
       return None
@@ -525,8 +527,9 @@ class LeadRegenController:
       cam_prob = float(getattr(lead, "modelProb", 0.0))
       a_thresh = BRAKING_A_OFF if self.braking_active else BRAKING_A_ON
       req_thresh = BRAKING_A_REQ_OFF if self.braking_active else BRAKING_A_REQ_ON
+      cam_thresh = BRAKING_CAM_PROB_OFF if self.braking_active else BRAKING_CAM_PROB
       if (math.isfinite(v_lead_k) and math.isfinite(a_lead_raw) and math.isfinite(cam_prob)
-          and cam_prob >= BRAKING_CAM_PROB and a_lead_raw <= a_thresh
+          and cam_prob >= cam_thresh and a_lead_raw <= a_thresh
           and v_lead_k <= v_ego + BRAKING_V_LEAD_MARGIN):
         req_brk = braking_lead_decel(v_ego, v_lead_k, a_lead_raw, float(lead.dRel))
         self.braking_active = req_brk >= req_thresh
@@ -642,24 +645,29 @@ class LeadRegenController:
 
     self.a_req = a_req
     if raw_cmd is None or not math.isfinite(raw_cmd) or raw_cmd >= 0.0:
+      if self.active and self.a_out < -1e-3:
+        self.a_out = min(0.0, self.a_out + RELEASE_JERK * dt_eff)
+        if self.a_out < -1e-3:
+          self.last_output = self.a_out
+          return self.a_out
       self.a_out = 0.0
       self.active = False
       self.source = ""
       self.last_output = None
       return None
 
-    # Gentle onset ramp (StopShaperOnsetJerk); prompt easing while active; immediate None when inactive.
+    # Seed from a_prev on onset so transitioning from positive accel never snaps to negative in one tick.
+    if not self.active:
+      if a_prev is not None and math.isfinite(float(a_prev)):
+        self.a_out = float(a_prev)
+      else:
+        self.a_out = 0.0
+
+    # Gentle onset ramp (StopShaperOnsetJerk or braking onset jerk); prompt easing while active.
     if raw_cmd < self.a_out:
       self.a_out = max(raw_cmd, self.a_out - onset_jerk * dt_eff)
     else:
       self.a_out = min(raw_cmd, self.a_out + RELEASE_JERK * dt_eff)
-
-    if self.a_out >= 0.0:
-      self.a_out = 0.0
-      self.active = False
-      self.source = ""
-      self.last_output = None
-      return None
 
     self.active = True
     self.source = src

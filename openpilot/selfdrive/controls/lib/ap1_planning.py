@@ -102,6 +102,6 @@ class Ap1Planning:
                                               rpm_per_ms=rear_k, front_rpm_per_ms=front_k))
     a_regen = self.lead_regen.update(v_ego, p_kw, self.dt, lead=lead,
                                      t_follow=t_follow, model_stop_dist=model_dist,
-                                     a_regen_cap=a_regen_cap)
+                                     a_regen_cap=a_regen_cap, a_prev=a_prev)
     self.last_a_regen = a_regen
     return a_regen

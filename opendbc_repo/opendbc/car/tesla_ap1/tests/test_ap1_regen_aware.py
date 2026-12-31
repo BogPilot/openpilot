@@ -123,13 +123,19 @@ def test_zero_lingering_brake_when_lead_clears_or_gap_recovers():
   for _ in range(25):
     a2 = c.update(20.0, 30.0, DT, lead=_lead(60.0, 14.0, radar=True, tid=2), t_follow=1.45)
   assert a2 is not None and a2 < -0.5
-  assert c.update(20.0, 30.0, DT, lead=None, t_follow=1.45) is None
+  a_r1 = c.update(20.0, 30.0, DT, lead=None, t_follow=1.45)
+  assert a_r1 is not None and abs(a_r1 - min(0.0, a2 + ra.RELEASE_JERK * DT)) < 1e-6
+  for _ in range(15):
+    a_r1 = c.update(20.0, 30.0, DT, lead=None, t_follow=1.45)
+  assert a_r1 is None
   assert not c.active
   # Re-engage then lead speeds up past ego -> immediate None
   for _ in range(10):
     a3 = c.update(20.0, 30.0, DT, lead=_lead(60.0, 14.0, radar=True, tid=3), t_follow=1.45)
   assert a3 is not None and a3 < 0.0
-  assert c.update(20.0, 30.0, DT, lead=_lead(60.0, 22.0, radar=True, tid=4), t_follow=1.45) is None
+  for _ in range(10):
+    a_r4 = c.update(20.0, 30.0, DT, lead=_lead(60.0, 22.0, radar=True, tid=4), t_follow=1.45)
+  assert a_r4 is None
 
 
 def test_brief_stop_dropout_holds_without_chatter_then_releases_cleanly():
@@ -145,10 +151,14 @@ def test_brief_stop_dropout_holds_without_chatter_then_releases_cleanly():
   # Target returns on tick 3: resumes at full level without re-ramping from 0
   a_back = c.update(15.0, 30.0, DT, model_stop_dist=38.0)
   assert a_steady - ra.ONSET_JERK * DT - 1e-9 <= a_back <= a_steady + 1e-9
-  # Permanent disappearance: holds <= STOP_LOST_HOLD_S (3 ticks) then releases cleanly to None (no multi-second linger)
+  # Permanent disappearance: holds <= STOP_LOST_HOLD_S (3 ticks) then ramps out at RELEASE_JERK to None
   for _ in range(3):
     assert c.update(15.0, 30.0, DT, model_stop_dist=None) is not None
-  assert c.update(15.0, 30.0, DT, model_stop_dist=None) is None
+  a_r = c.update(15.0, 30.0, DT, model_stop_dist=None)
+  assert a_r is not None and a_r > a_steady
+  for _ in range(15):
+    a_r = c.update(15.0, 30.0, DT, model_stop_dist=None)
+  assert a_r is None
   assert not c.active
 
 
@@ -253,8 +263,12 @@ def test_radar_stopped_lead_immediate_full_space_pull_away_and_low_speed_taper()
   for _ in range(30):
     a = c.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True))
   assert a is not None and abs(a - (-10.0**2 / (2.0 * 144.0) * ra.MARGIN)) < 0.02
-  # Stopped car pulls away faster than ego -> immediate 0-linger release to None
-  assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 12.0, radar=True)) is None
+  # Stopped car pulls away faster than ego -> ramps out at RELEASE_JERK to None
+  a_r = c.update(10.0, 30.0, DT, lead=_lead(150.0, 12.0, radar=True))
+  assert a_r is not None and a_r > a
+  for _ in range(10):
+    a_r = c.update(10.0, 30.0, DT, lead=_lead(150.0, 12.0, radar=True))
+  assert a_r is None
   assert not c.active
   # Re-engage after 0.20 s confirmation, then stopped car disappears -> holds <= STOP_LOST_HOLD_S (0.15 s) then releases
   for _ in range(3):
@@ -263,7 +277,9 @@ def test_radar_stopped_lead_immediate_full_space_pull_away_and_low_speed_taper()
     assert c.update(10.0, 30.0, DT, lead=_lead(150.0, 0.0, radar=True)) is not None
   for _ in range(3):
     assert c.update(10.0, 30.0, DT, lead=None) is not None
-  assert c.update(10.0, 30.0, DT, lead=None) is None
+  for _ in range(10):
+    a_r2 = c.update(10.0, 30.0, DT, lead=None)
+  assert a_r2 is None
   assert not c.active
   # Low-speed taper to MIN_SPEED (1.0 m/s): eases smoothly toward 0 so there is no release notch
   c2 = ra.LeadRegenController()
@@ -302,10 +318,14 @@ def test_radar_stopped_lead_dropout_hold_and_vision_bridge():
   a_back = c.update(12.0, 30.0, DT, lead=_lead(75.0, 0.0, radar=True))
   assert a_back is not None and a_back <= a_prev + 0.05
 
-  # Permanent disappearance: releases cleanly right after STOP_LOST_HOLD_S (tick 4)
+  # Permanent disappearance: holds <= STOP_LOST_HOLD_S (3 ticks) then ramps out at RELEASE_JERK to None
   for _ in range(3):
     assert c.update(12.0, 30.0, DT, lead=None) is not None
-  assert c.update(12.0, 30.0, DT, lead=None) is None
+  a_r = c.update(12.0, 30.0, DT, lead=None)
+  assert a_r is not None and a_r > a_prev
+  for _ in range(15):
+    a_r = c.update(12.0, 30.0, DT, lead=None)
+  assert a_r is None
   assert not c.active
 
   # 2) Radar flag flicker (radar=False, vision still tracks closing lead with noisy vLead)
@@ -325,14 +345,18 @@ def test_radar_stopped_lead_dropout_hold_and_vision_bridge():
   # Vision bridge is bounded (expires past RADAR_BRIDGE_HOLD_S = 0.75 s = 15 ticks)
   for _ in range(15):
     assert c2.update(13.5, 30.0, DT, lead=_lead(68.0, 10.5, radar=False)) is not None
-  assert c2.update(13.5, 30.0, DT, lead=_lead(68.0, 10.5, radar=False)) is None
+  for _ in range(15):
+    a_r3 = c2.update(13.5, 30.0, DT, lead=_lead(68.0, 10.5, radar=False))
+  assert a_r3 is None
 
   # Vision bridge releases immediately if vision sees lead receding (vLead >= v_ego) or far away
   c3 = ra.LeadRegenController()
   for _ in range(25):
     c3.update(10.0, 30.0, DT, lead=_lead(30.0, 0.0, radar=True))
   assert c3.active
-  assert c3.update(10.0, 30.0, DT, lead=_lead(32.0, 11.0, radar=False)) is None
+  for _ in range(15):
+    a_r5 = c3.update(10.0, 30.0, DT, lead=_lead(32.0, 11.0, radar=False))
+  assert a_r5 is None
   assert not c3.active
 
 
@@ -441,3 +465,48 @@ def test_cold_ambient_warm_battery_learns_measured_regen_power():
   for _ in range(int(0.8 / DT)):
     e.update(12.0, -1.5, -40.0, 3186.0, 4.0, DT)
   assert e.limited and e.p_kw < ra.P_COLD_KW
+
+
+def test_lead_regen_onset_seeded_from_a_prev_bounded_jerk():
+  from types import SimpleNamespace
+  from opendbc.car.tesla_ap1.regen_aware import BRAKING_JERK_MAX, LeadRegenController
+  c = LeadRegenController()
+  lead = SimpleNamespace(present=True, radar=True, vLead=20.0, vLeadK=20.0, aLeadK=-1.5, dRel=35.0, modelProb=0.85, radarTrackId=7)
+  out1 = c.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=1.0)
+  assert out1 is not None
+  assert abs(out1 - 1.0) <= BRAKING_JERK_MAX * 0.05 + 1e-6
+
+
+def test_lead_regen_cam_prob_hysteresis_stays_active_at_077():
+  from types import SimpleNamespace
+  from opendbc.car.tesla_ap1.regen_aware import LeadRegenController
+  c = LeadRegenController()
+  lead_on = SimpleNamespace(present=True, radar=True, vLead=18.0, vLeadK=18.0, aLeadK=-1.3, dRel=35.0, modelProb=0.83, radarTrackId=9)
+  out1 = c.update(22.0, 60.0, 0.05, lead=lead_on, t_follow=1.45, a_prev=0.0)
+  assert out1 is not None and c.braking_active
+  lead_dip = SimpleNamespace(present=True, radar=True, vLead=18.0, vLeadK=18.0, aLeadK=-1.34, dRel=35.0, modelProb=0.77, radarTrackId=9)
+  out2 = c.update(22.0, 60.0, 0.05, lead=lead_dip, t_follow=1.45, a_prev=out1)
+  assert out2 is not None and c.braking_active and out2 <= out1
+
+
+def test_lead_regen_dropout_ramps_out_at_release_jerk():
+  from types import SimpleNamespace
+  from opendbc.car.tesla_ap1.regen_aware import RELEASE_JERK, LeadRegenController
+  c = LeadRegenController()
+  lead_on = SimpleNamespace(present=True, radar=True, vLead=15.0, vLeadK=15.0, aLeadK=-2.0, dRel=30.0, modelProb=0.90, radarTrackId=11)
+  out = 0.0
+  for _ in range(15):
+    out = c.update(22.0, 60.0, 0.05, lead=lead_on, t_follow=1.45, a_prev=out)
+  assert out is not None and out <= -0.6
+  prev = out
+  # Dropout (lead disappears): ramps toward 0 at <= RELEASE_JERK * dt per tick before returning None
+  seen_ramp = False
+  for _ in range(25):
+    cur = c.update(22.0, 60.0, 0.05, lead=None, t_follow=1.45, a_prev=prev)
+    if cur is None:
+      assert abs(0.0 - prev) <= RELEASE_JERK * 0.05 + 1e-3
+      break
+    seen_ramp = True
+    assert 0.0 < cur - prev <= RELEASE_JERK * 0.05 + 1e-6
+    prev = cur
+  assert seen_ramp and cur is None
