@@ -57,6 +57,7 @@ ADOPTION_MARKERS = (
   "Phase3LeadDetectionEnabled",
   # laneChange
   "Phase3LaneChangeEnabled",
+  "Phase3NudgelessLaneChangeEnabled",
   "Phase3HumanLaneChangesEnabled",
   "Phase3TurnDesiresEnabled",
   # gasAccelStop stop rows

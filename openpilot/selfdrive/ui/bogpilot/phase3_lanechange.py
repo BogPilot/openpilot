@@ -15,11 +15,13 @@ from openpilot.selfdrive.controls.lib.phase3_lanechange import (
   HUMAN_LANE_CHANGES_ACK,
   LANE_CHANGE_ACK,
   LANE_CHANGE_KEYS,
+  NUDGELESS_LANE_CHANGE_ACK,
   TURN_DESIRES_ACK,
   configure,
   human_lane_changes_adopted,
   human_lane_changes_default_on,
   lane_change_adopted,
+  nudgeless_lane_change_adopted,
   read_settings,
   turn_desires_adopted,
 )
@@ -60,6 +62,10 @@ def display_bool(store, key: str, CP=None) -> bool:
   groups that are on by default on some cars (Human-Like Lane Changes on the AP1 Model S and AP1 Model X)."""
   if key == "LaneChanges" and not lane_change_adopted(store):
     return True  # stock torque LC remains available
+  if key == "NudgelessLaneChange":
+    if not (lane_change_adopted(store) and nudgeless_lane_change_adopted(store)):
+      return False
+    return store.get_bool(key, False)
   if key in LANE_CHANGE_KEYS and not lane_change_adopted(store):
     return False
   if key == "HumanLaneChanges" and not (human_lane_changes_adopted(store) or human_lane_changes_default_on(CP)):
@@ -343,5 +349,5 @@ __all__ = [
   "visible_rows", "numeric_bounds", "LaneChangeLayout",
   "human_row_available", "human_lane_change_item",
   "TURN_DESIRE_PATH", "TURN_DESIRE_ROW", "turn_desire_row_available", "turn_desire_item",
-  "display_bool", "LANE_CHANGE_ACK", "HUMAN_LANE_CHANGES_ACK", "TURN_DESIRES_ACK",
+  "display_bool", "LANE_CHANGE_ACK", "NUDGELESS_LANE_CHANGE_ACK", "HUMAN_LANE_CHANGES_ACK", "TURN_DESIRES_ACK",
 ]

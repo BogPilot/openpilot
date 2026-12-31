@@ -231,7 +231,7 @@ def test_reset_and_backup_tables_carry_both_new_markers():
   from openpilot.system.bogpilot.settings_backup import FILE_KEYS
   new = {STOP_ACCEL_ACK, STOPPING_RATE_ACK}
   assert new <= set(A) and new <= set(toggle_reset.ADOPTION_MARKERS) and new <= set(FILE_KEYS)
-  assert set(A) == set(toggle_reset.ADOPTION_MARKERS) and len(set(A)) == 15
+  assert set(A) == set(toggle_reset.ADOPTION_MARKERS) and len(set(A)) == 16
   for table in (toggle_reset.shipping_defaults(), toggle_reset.reset_defaults()):
     for key in new:
       assert key in table and table[key] is None

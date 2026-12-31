@@ -32,6 +32,9 @@ OPPOSING_TORQUE_ABORT_NM = 2.0
 
 # Adoption markers — report these to INT/sysUtilities for reset clearing.
 LANE_CHANGE_ACK = "Phase3LaneChangeEnabled"
+# Dedicated row-level adoption marker for Automatic Lane Changes (NudgelessLaneChange) so editing
+# any sibling row in the Lane Changes panel can never silently wake a dormant saved NudgelessLaneChange=1.
+NUDGELESS_LANE_CHANGE_ACK = "Phase3NudgelessLaneChangeEnabled"
 HUMAN_LANE_CHANGES_ACK = "Phase3HumanLaneChangesEnabled"
 TURN_DESIRES_ACK = "Phase3TurnDesiresEnabled"
 LANE_CHANGE_KEYS = (
@@ -40,7 +43,7 @@ LANE_CHANGE_KEYS = (
 )
 HUMAN_LANE_CHANGES_KEYS = ("HumanLaneChanges",)
 TURN_DESIRES_KEYS = ("TurnDesires",)
-ADOPTION_MARKERS = (LANE_CHANGE_ACK, HUMAN_LANE_CHANGES_ACK, TURN_DESIRES_ACK)
+ADOPTION_MARKERS = (LANE_CHANGE_ACK, NUDGELESS_LANE_CHANGE_ACK, HUMAN_LANE_CHANGES_ACK, TURN_DESIRES_ACK)
 
 
 def _ack_for(key: str) -> str:
@@ -63,6 +66,10 @@ def _adopted(store, ack: str) -> bool:
 
 def lane_change_adopted(store) -> bool:
   return _adopted(store, LANE_CHANGE_ACK)
+
+
+def nudgeless_lane_change_adopted(store) -> bool:
+  return _adopted(store, NUDGELESS_LANE_CHANGE_ACK)
 
 
 def human_lane_changes_adopted(store) -> bool:
@@ -103,13 +110,16 @@ def configure(store, key, value) -> None:
   """Only from an explicit panel action: write the user's value and adopt its group.
 
   Never rewrites other saved preferences. Does not seed defaults.
+  NudgelessLaneChange has its own row-level adoption marker so editing sibling rows
+  in Lane Changes never wakes a dormant saved NudgelessLaneChange=1.
   """
+  from openpilot.common.bogpilot_store import write_blocking
+
   ack = _ack_for(key)
-  if isinstance(value, bool):
-    store.put_bool(key, value)
-  else:
-    store.put(key, value)
-  store.put_bool(ack, True)
+  write_blocking(store, key, value)
+  write_blocking(store, ack, True)
+  if key == "NudgelessLaneChange":
+    write_blocking(store, NUDGELESS_LANE_CHANGE_ACK, True)
   if hasattr(store, "invalidate"):
     store.invalidate()
 
@@ -170,7 +180,7 @@ def read_settings(store, CP=None) -> LaneChangeSettings:
     minimum = number("MinimumLaneChangeSpeed", DEFAULT_MIN_SPEED / speed_unit, 0, 150 if metric else 99, STOCK_MIN_SPEED / speed_unit) * speed_unit
     delay = number("LaneChangeTime", 1.5, 0, 5, 0)
     width = number("LaneDetectionWidth", 0.0, 0, 5 if metric else 15, 0) * width_unit
-    nudgeless = enabled and not invalid_number and boolean("NudgelessLaneChange", False)
+    nudgeless = enabled and not invalid_number and nudgeless_lane_change_adopted(store) and boolean("NudgelessLaneChange", False)
     one_per_signal = enabled and boolean("OneLaneChange", True)
   else:
     # Dormant panel: stock torque LC remains available; nudgeless/one-per-signal stay OFF.

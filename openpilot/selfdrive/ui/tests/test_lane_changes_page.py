@@ -85,11 +85,11 @@ class TestIntLaneChanges(unittest.TestCase):
     from openpilot.selfdrive.ui.bogpilot.phase3_system_utilities import ADOPTION_MARKERS as A
     from openpilot.system.bogpilot.toggle_reset import ADOPTION_MARKERS as B
     from openpilot.system.bogpilot.settings_backup import FILE_KEYS
-    lane = {"Phase3LaneChangeEnabled", "Phase3HumanLaneChangesEnabled", "Phase3TurnDesiresEnabled"}
+    lane = {"Phase3LaneChangeEnabled", "Phase3NudgelessLaneChangeEnabled", "Phase3HumanLaneChangesEnabled", "Phase3TurnDesiresEnabled"}
     self.assertTrue(lane <= set(A))
     self.assertTrue(lane <= set(B))
     self.assertTrue(lane <= set(FILE_KEYS))
-    self.assertEqual(len(set(A)), 15)  # 13 + Stop Accel / Stopping Rate
+    self.assertEqual(len(set(A)), 16)  # 13 + Stop Accel / Stopping Rate
     self.assertEqual(set(A), set(B))
 
   def test_radard_and_modeld_wired_and_guarded(self):

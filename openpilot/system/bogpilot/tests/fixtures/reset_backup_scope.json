@@ -35,6 +35,7 @@
     "Phase3HumanFollowingEnabled",
     "Phase3LeadDetectionEnabled",
     "Phase3LaneChangeEnabled",
+    "Phase3NudgelessLaneChangeEnabled",
     "Phase3HumanLaneChangesEnabled",
     "Phase3TurnDesiresEnabled",
     "Phase3StopAccelEnabled",

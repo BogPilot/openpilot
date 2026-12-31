@@ -8,7 +8,7 @@ import os
 import pytest
 
 from openpilot.common.bogpilot_store import ParamStore
-from openpilot.selfdrive.controls.lib.phase3_lanechange import LANE_CHANGE_ACK, configure
+from openpilot.selfdrive.controls.lib.phase3_lanechange import LANE_CHANGE_ACK, NUDGELESS_LANE_CHANGE_ACK, configure
 from openpilot.selfdrive.ui.bogpilot import phase3_lanechange as LC
 from openpilot.selfdrive.ui.bogpilot.step_defaults import default_hint, differs_from_default, reset_section
 
@@ -31,6 +31,7 @@ def store(tmp_path, monkeypatch):
 
 def adopt(store, *, nudgeless=True, enabled=True):
   store.put_bool(LANE_CHANGE_ACK, True)
+  store.put_bool(NUDGELESS_LANE_CHANGE_ACK, True)
   store.put_bool("LaneChanges", enabled)
   store.put_bool("NudgelessLaneChange", nudgeless)
   if hasattr(store, "invalidate"):

@@ -25,6 +25,7 @@ from openpilot.cereal import log
 from openpilot.selfdrive.controls.lib.phase3_lanechange import (
   HUMAN_LANE_CHANGES_ACK,
   LANE_CHANGE_ACK,
+  NUDGELESS_LANE_CHANGE_ACK,
   TURN_DESIRES_ACK,
   LaneChangePolicy,
   LaneChangeSettings,
@@ -92,6 +93,8 @@ def adopt_lane(store, **values):
     else:
       store.put(k, v)
   store.put_bool(LANE_CHANGE_ACK, True)
+  if "NudgelessLaneChange" in values:
+    store.put_bool(NUDGELESS_LANE_CHANGE_ACK, True)
   return store
 
 def adopt_human(store, **values):
@@ -180,8 +183,15 @@ class PolicyTests(unittest.TestCase):
       cfg = read_settings(store)
       self.assertFalse(cfg.nudgeless)
       self.assertEqual(store.values, before)
-      # After adoption, saved value is honored and still not rewritten by read.
+      # Adopting the panel group alone never wakes a dormant NudgelessLaneChange=1.
       adopt_lane(store)
+      before = dict(store.values)
+      cfg = read_settings(store)
+      self.assertFalse(cfg.nudgeless)
+      self.assertEqual(cfg.delay, 2.5)
+      self.assertEqual(store.values, before)
+      # Only explicit NudgelessLaneChange adoption activates it.
+      store.put_bool(NUDGELESS_LANE_CHANGE_ACK, True)
       before = dict(store.values)
       cfg = read_settings(store)
       self.assertEqual(cfg.nudgeless, v)
