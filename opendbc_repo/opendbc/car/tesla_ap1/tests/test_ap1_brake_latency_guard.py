@@ -45,11 +45,17 @@ def test_gas_release_into_braking_plan_never_sends_positive(target):
   assert out[0] >= -0.1 or target < long_smooth.AP1_BRAKE_URGENT_ACCEL   # starts at 0, not a step to the plan
 
 
-@pytest.mark.parametrize("target", [0.0, 0.5, 1.5])
+@pytest.mark.parametrize("target", [0.5, 1.5])
 def test_gas_release_into_positive_plan_keeps_the_seed(target):
   s = Ap1AccelSmoother()
   _press(s, 1.2)
   assert s.update(target, True, V) > 1.1
+
+
+def test_gas_release_into_zero_plan_drops_the_seed():
+  s = Ap1AccelSmoother()
+  _press(s, 1.2)
+  assert s.update(0.0, True, V) == 0.0
 
 
 def test_cold_engage_on_throttle_into_braking_plan_starts_from_zero():

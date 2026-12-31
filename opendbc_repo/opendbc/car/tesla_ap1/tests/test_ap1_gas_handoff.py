@@ -17,14 +17,14 @@ def test_release_continues_from_measured_accel_no_zero_dip():
 def test_release_into_lower_plan_uses_soft_release():
   s = Ap1AccelSmoother()
   _press(s, 1.2)
-  first = s.update(0.0, True, 15.0)
-  assert 1.1 < first < 1.2  # soft start, not a step to 0
+  first = s.update(0.15, True, 15.0)
+  assert 1.1 < first < 1.2  # soft start into lower positive plan, not a step
 
 
 def test_hard_brake_after_release_passes_through():
   s = Ap1AccelSmoother()
   _press(s, 1.2)
-  assert s.update(-2.5, True, 15.0) == -2.5
+  assert s.update(-2.5, True, 15.0, lead_braking=True) == -2.5
 
 
 def test_fcw_ignores_seed():
@@ -50,8 +50,8 @@ def test_inactive_keeps_seed_across_the_lat_only_gap():
   _press(s, 1.2)
   for _ in range(20):                        # ~200 ms of LongEngageGate, long not yet active
     s.update(0.0, False, 15.0)
-  first = s.update(0.0, True, 15.0)
-  assert first > 1.1                         # seed survived the gap, not a snap to the plan
+  first = s.update(0.2, True, 15.0)
+  assert first > 1.1                         # seed survived the gap into positive plan
 
 
 def test_first_frame_after_gas_release_starts_at_measured_accel():
@@ -93,7 +93,7 @@ def test_urgent_and_hard_brake_still_pass_through():
     assert s.update(-1.5, True, 15.0, **kw) == -1.5
   s = Ap1AccelSmoother()
   _press(s, 1.2)
-  assert s.update(-2.5, True, 15.0) == -2.5
+  assert s.update(-2.5, True, 15.0, lead_braking=True) == -2.5
 
 
 def test_lift_into_shallow_regen_starts_from_zero_not_the_gas_seed():
@@ -129,7 +129,7 @@ def test_tapered_lift_during_the_lag_keeps_the_peak():
     a = 1.2 * (1.0 - (i + 1) / 20.0)
     s.update(0.0, False, 15.0, a_ego=a, gas_pressed=True)
   s.update(0.0, False, 15.0, a_ego=0.0, gas_pressed=False)
-  first = s.update(0.0, True, 15.0, a_ego=-0.1)
+  first = s.update(0.2, True, 15.0, a_ego=-0.1)
   assert first > 1.1                       # peak 1.2, not the last-frame 0
 
 
@@ -139,7 +139,7 @@ def test_gas_pressed_before_enabled_still_latches():
     # Pedal down, CC.enabled still false: gas_neutral is false.
     s.update(0.0, False, 15.0, gas_neutral=False, a_ego=1.1, gas_pressed=True)
   s.update(0.0, False, 15.0, gas_pressed=False, a_ego=0.0)
-  first = s.update(0.0, True, 15.0, a_ego=-0.2)
+  first = s.update(0.2, True, 15.0, a_ego=-0.2)
   assert first > 1.0
 
 
