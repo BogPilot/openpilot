@@ -985,7 +985,7 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
         pl_sm.msgs = msgs
         if observer is not None:
           observer(tick, planner, rd, pl_sm, lp)
-        a_target, should_stop, fcw = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw)
+        a_target, should_stop, fcw, has_lead = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw), bool(lp.hasLead)
         rec.add("plan", {"aTarget": a_target, "shouldStop": should_stop, "source": _enum_int(lp.longitudinalPlanSource),
                          "fcw": fcw, "allowThrottle": bool(lp.allowThrottle), "hasLead": bool(lp.hasLead)})
         bp_msg = pm.sent['bogpilotPlan']
@@ -1007,6 +1007,7 @@ def run_scenario(sc: Scenario, pinned_radar=None, observer=None):
       CC.longActive = long_active
       CC.actuators.accel = accel
       CC.actuators.longControlState = loc.long_control_state
+      CC.hudControl.leadVisible = has_lead
       if fcw:
         CC.hudControl.visualAlert = FCW
       cs = NS(out=NS(steeringAngleDeg=0.0, vEgo=v, vEgoRaw=v, gasPressed=gas is not None, standstill=v < 0.01, aEgo=a,

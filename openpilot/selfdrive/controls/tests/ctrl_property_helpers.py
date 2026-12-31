@@ -205,7 +205,7 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
         planner.publish(pl_sm, pm)
         planner.publish_bogpilot_plan(pm)
         lp = pm.sent['longitudinalPlan'].longitudinalPlan
-        a_target, should_stop, fcw = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw)
+        a_target, should_stop, fcw, has_lead = float(lp.aTarget), bool(lp.shouldStop), bool(lp.fcw), bool(lp.hasLead)
         lead = rd.radar_state.leadOne
         v_cruise = float(pm.sent['bogpilotPlan'].bogpilotPlan.vCruise)
         out.tick_t.append(t)
@@ -227,6 +227,7 @@ def run_loop(sc: H.Scenario, *, delay: float | None = None, max_seconds: float |
       CC.longActive = long_active
       CC.actuators.accel = accel
       CC.actuators.longControlState = loc.long_control_state
+      CC.hudControl.leadVisible = has_lead
       if fcw:
         CC.hudControl.visualAlert = FCW
       cs = NS(out=NS(steeringAngleDeg=0.0, vEgo=v, vEgoRaw=v, gasPressed=not long_active, standstill=v < 0.01, aEgo=a,
