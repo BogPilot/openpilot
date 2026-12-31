@@ -197,7 +197,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[4]
 def test_only_the_map_position_reads_the_car_gps():
   readers = set()
   for p in (ROOT / "openpilot").rglob("*.py"):
-    if "/tests/" in str(p):
+    # Skip unit tests (/tests/) and the standing invariant suite (/test/bogpilot_invariants/).
+    if "/tests/" in str(p) or "/test/" in str(p):
       continue
     s = p.read_text(errors="ignore")
     if "car_gps_check" in s or "bogpilotCarGps" in s or "CAR_GPS_SERVICE" in s:
