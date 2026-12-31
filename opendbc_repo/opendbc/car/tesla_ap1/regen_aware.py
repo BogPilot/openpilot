@@ -668,6 +668,8 @@ class LeadRegenController:
     # Gentle onset ramp (StopShaperOnsetJerk or braking onset jerk); prompt easing while active.
     if raw_cmd < self.a_out:
       self.a_out = max(raw_cmd, self.a_out - onset_jerk * dt_eff)
+    elif taper < 1.0:
+      self.a_out = raw_cmd
     else:
       self.a_out = min(raw_cmd, self.a_out + RELEASE_JERK * dt_eff)
 
