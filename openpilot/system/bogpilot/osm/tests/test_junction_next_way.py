@@ -256,3 +256,33 @@ class TestTileStoreNonBlocking:
     g1 = store.graph_for(11.5, 10.5, now=4.0)
     assert g1 is not None and 3000 in g1.ways
 
+
+
+  def test_bg_load_logs_errors_rate_limited(self, tmp_path, caplog):
+    import logging
+    from openpilot.system.bogpilot.osm.junction_next_way import LOAD_ERR_LOG_S, TileStore
+    store = TileStore(tmp_path)
+    def boom(lat, lon):
+      raise RuntimeError("corrupt tile")
+    store._load_sync = boom
+    with caplog.at_level(logging.WARNING):
+      store._bg_load(0.0, 0.0, 100.0)
+      store._bg_load(0.0, 0.0, 105.0)
+      store._bg_load(0.0, 0.0, 100.0 + LOAD_ERR_LOG_S + 1.0)
+    msgs = [r.message for r in caplog.records if "corrupt tile" in r.message]
+    assert len(msgs) == 2
+
+  def test_schema_load_does_not_remove_import_hook_or_leak_tempfile(self, monkeypatch):
+    import glob, tempfile
+    import openpilot.system.bogpilot.osm.junction_next_way as jnw
+    monkeypatch.setattr(jnw, "_OFFLINE_SCHEMA_MOD", None)
+    before = set(glob.glob(f"{tempfile.gettempdir()}/offline_schema_*.capnp"))
+    called_remove = []
+    import capnp
+    if hasattr(capnp, "remove_import_hook"):
+      monkeypatch.setattr(capnp, "remove_import_hook", lambda: called_remove.append(True))
+    mod = jnw._get_offline_schema()
+    after = set(glob.glob(f"{tempfile.gettempdir()}/offline_schema_*.capnp"))
+    assert mod is not None
+    assert called_remove == []
+    assert after == before

@@ -545,16 +545,20 @@ class Ap1CurveSpeed:
     dt_s = self.clock.step(sm)
     self._dt_s = self.dt if dt_s is None else dt_s
     self.enabled_toggle = self._toggle_on()
-    self._map_path(v_ego, self._dt_s)   # advance the map path countdown every tick (engaged or not)
-    if experimental and self.enabled_toggle and self._exp_disable_on():
+    if not self.enabled_toggle:
+      self.map_expected = False
+      self.map_ready = False
+      return self._inactive(v_cruise, reset_state, dt_s, reason='toggle_off')
+    if experimental and self._exp_disable_on():
       self.skipped_experimental = True
       self.map_expected = False
       self.map_ready = False
       return self._inactive(v_cruise, reset_state, dt_s, reason='experimental_disabled')
+    self._map_path(v_ego, self._dt_s)   # advance the map path countdown every tick while CSC is enabled
     path = model_path(sm['modelV2']) if _service_ok(sm, 'modelV2') else None
     fresh = path is not None and _service_ok(sm, 'carState') and math.isfinite(v_ego) and math.isfinite(v_cruise)
-    if not self.enabled_toggle or not fresh:
-      return self._inactive(v_cruise, reset_state, dt_s, reason='toggle_off' if not self.enabled_toggle else 'stale')
+    if not fresh:
+      return self._inactive(v_cruise, reset_state, dt_s, reason='stale')
 
     t, x, v, yaw, yaw_t = path
     CS = sm['carState']

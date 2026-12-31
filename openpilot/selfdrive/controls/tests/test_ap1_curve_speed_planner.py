@@ -427,3 +427,27 @@ def test_hold_cap_on_mid_curve_reengage():
   assert p.curve_speed.controlling
   assert p.curve_speed.v_cruise_out == pytest.approx(slc) and p.curve_speed.a_curve is not None
 
+
+
+def test_map_path_not_called_when_csc_off_or_experimental_disabled():
+  from types import SimpleNamespace
+  from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
+  calls = []
+  cs = Ap1CurveSpeed.__new__(Ap1CurveSpeed)
+  cs.available = True
+  cs.dt = 0.05
+  cs._dt_s = 0.05
+  cs.skipped_experimental = False
+  cs.map_expected = False
+  cs.map_ready = False
+  cs.clock = SimpleNamespace(step=lambda sm: 0.05)
+  cs._flush_on_park = lambda sm: None
+  cs._map_path = lambda v_ego, dt_s: calls.append((v_ego, dt_s))
+  cs._inactive = lambda v_cruise, reset_state, dt_s=None, reason='inactive': v_cruise
+  cs._toggle_on = lambda: False
+  cs._exp_disable_on = lambda: True
+  cs.update({}, 20.0, 25.0, False, experimental=False)
+  assert calls == []
+  cs._toggle_on = lambda: True
+  cs.update({}, 20.0, 25.0, False, experimental=True)
+  assert calls == []

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from array import array
 from collections import defaultdict
+import logging
 import math
 import os
 from pathlib import Path
@@ -37,7 +38,9 @@ MAX_CHAIN = 40                # chained ways limit
 CHAIN_HORIZON_M = 700.0       # m, chain at least this far ahead
 TILE_RELOAD_S = 30.0          # s, minimum interval between tile directory scans after a miss
 LOAD_YIELD_EVERY = 400        # ways parsed between cooperative GIL yields in the background loader
-LOAD_YIELD_S = 0.001          # s, yield duration so 20 Hz control loops never experience GIL stalls
+LOAD_YIELD_S = 0.001
+LOAD_ERR_LOG_S = 60.0
+_LOG = logging.getLogger(__name__)          # s, yield duration so 20 Hz control loops never experience GIL stalls
 EARTH_RADIUS_M = 6371000.0
 
 OFFLINE_SCHEMA = """
@@ -266,20 +269,9 @@ def _get_offline_schema():
     if _OFFLINE_SCHEMA_MOD is not None:
       return _OFFLINE_SCHEMA_MOD
     import capnp
-    capnp.remove_import_hook()
-    mod = capnp.load_schema_from_string(OFFLINE_SCHEMA) if hasattr(capnp, "load_schema_from_string") else None
-    if mod is None:
-      import tempfile
-      fd, path = tempfile.mkstemp(suffix=".capnp", prefix="offline_schema_")
-      try:
-        with os.fdopen(fd, "w") as f:
-          f.write(OFFLINE_SCHEMA)
-        mod = capnp.load(path)
-      finally:
-        try:
-          os.unlink(path)
-        except OSError:
-          pass
+    schema_path = Path(__file__).with_name("offline.capnp")
+    parser = capnp.SchemaParser()
+    mod = parser.load(str(schema_path))
     _OFFLINE_SCHEMA_MOD = mod
     return mod
 
@@ -304,6 +296,7 @@ class TileStore:
     self._home_bounds: tuple[float, float, float, float] | None = None
     self._schema = None
     self._last_miss_scan = -1e9
+    self._last_err_log = -1e9
     self._lock = threading.Lock()
     self._loading = False
     self._loader_thread: threading.Thread | None = None
@@ -355,8 +348,11 @@ class TileStore:
   def _bg_load(self, lat: float, lon: float, now: float) -> None:
     try:
       result = self._load_sync(lat, lon)
-    except Exception:
+    except Exception as exc:
       result = None
+      if now - self._last_err_log >= LOAD_ERR_LOG_S:
+        self._last_err_log = now
+        _LOG.warning("mapd offline tile load failed: %s", exc)
     with self._lock:
       if result is not None:
         self.graph, self.bounds, self._home_bounds = result
