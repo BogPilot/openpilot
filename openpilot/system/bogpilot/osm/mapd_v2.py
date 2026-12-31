@@ -481,19 +481,25 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
     area2 = abs(v_a[0] * (p3y - p1y) - v_a[1] * (p3x - p1x))
     k_m = 2.0 * area2 / denom
     th_local = _signed_angle(v_a, v_b)
-    has_in = ib > 0
-    has_out = ifw < n - 1
+    has_in = (sb > d_guard and not both_sparse) or (ib > 0)
+    has_out = (sf > d_guard and not both_sparse) or (ifw < n - 1)
     if has_in and has_out:
-      ib0, sb0 = ib, 0.0
-      while ib0 > 0 and sb0 < d_half:
-        ib0 -= 1
-        sb0 += segs[ib0]
-      v_in = (xy[ib][0] - xy[ib0][0], xy[ib][1] - xy[ib0][1])
-      ifw1, sf1 = ifw, 0.0
-      while ifw1 < n - 1 and sf1 < d_half:
-        sf1 += segs[ifw1]
-        ifw1 += 1
-      v_out = (xy[ifw1][0] - xy[ifw][0], xy[ifw1][1] - xy[ifw][1])
+      if sb > d_guard and not both_sparse:
+        v_in = v_a
+      else:
+        ib0, sb0 = ib, 0.0
+        while ib0 > 0 and sb0 < d_half:
+          ib0 -= 1
+          sb0 += segs[ib0]
+        v_in = (p1x - xy[ib0][0], p1y - xy[ib0][1])
+      if sf > d_guard and not both_sparse:
+        v_out = v_b
+      else:
+        ifw1, sf1 = ifw, 0.0
+        while ifw1 < n - 1 and sf1 < d_half:
+          sf1 += segs[ifw1]
+          ifw1 += 1
+        v_out = (xy[ifw1][0] - p3x, xy[ifw1][1] - p3y)
       th_net = _signed_angle(v_in, v_out)
       if th_local * th_net <= 0.0:
         k_m = 0.0
@@ -516,6 +522,26 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
           ks[i + 1] = 0.0
           i += 2
           continue
+    i += 1
+  # Isolated lateral-offset node: the vertex turns by >= 6 deg, the next vertex turns back by >= 6 deg,
+  # the road heading after the pair is within 3.4 deg of the heading before it, and neither neighbour
+  # continues the turn. Both curvatures of the pair are dropped. Real corners keep their heading change.
+  turn = [0.0] * n
+  for j in range(1, n - 1):
+    turn[j] = _signed_angle((xy[j][0] - xy[j - 1][0], xy[j][1] - xy[j - 1][1]),
+                            (xy[j + 1][0] - xy[j][0], xy[j + 1][1] - xy[j][1]))
+  min_turn = math.radians(6.0)
+  i = 1
+  while i < n - 2:
+    t1, t2 = turn[i], turn[i + 1]
+    if abs(t1) >= min_turn and abs(t2) >= min_turn and t1 * t2 < 0.0 and abs(t1 + t2) < 0.06:
+      before_same = i > 1 and turn[i - 1] * t1 > 0.0 and abs(turn[i - 1]) >= min_turn
+      after_same = i + 2 < n - 1 and turn[i + 2] * t2 > 0.0 and abs(turn[i + 2]) >= min_turn
+      if not before_same and not after_same:
+        ks[i] = 0.0
+        ks[i + 1] = 0.0
+        i += 2
+        continue
     i += 1
   return ks
 
