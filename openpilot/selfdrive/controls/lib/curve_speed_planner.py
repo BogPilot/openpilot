@@ -681,9 +681,21 @@ class CurveSpeedPlanner:
     # Vision confirmation requires >= VISION_URGENT_MIN_PTS vision points demanding < eff_regen
     # sustained for VISION_URGENT_CONFIRM_S, so a single noisy vision node cannot trigger friction braking.
     n_vis_urgent = int(np.sum((~map_lim) & (a_pts < eff_regen)))
-    map_confirms = (not map_bridged) and (is_map_gov or bool(
+    raw_map_confirms = (not map_bridged) and (is_map_gov or bool(
       np.any(map_lim & (np.abs(d_lim - d_gov) <= BLEND_MATCH_M) & (a_pts <= eff_regen))
     ))
+    if raw_map_confirms and d_gov <= BLEND_D_NEAR:
+      # Inside BLEND_D_NEAR, require >= 2 consecutive same-sign map points or vision corroboration
+      # before authorizing friction braking below eff_regen (a single noisy map vertex cannot slam friction).
+      map_idx = np.flatnonzero(map_lim)
+      same_sign_pair = False
+      if len(map_idx) >= 2:
+        ks_m = k_lim[map_idx]
+        same_sign_pair = bool(np.any(ks_m[:-1] * ks_m[1:] > 0.0))
+      vis_corroborates = bool(np.any((~map_lim) & (a_pts <= -A_START_FLAT)))
+      map_confirms = same_sign_pair or vis_corroborates
+    else:
+      map_confirms = raw_map_confirms
     if not map_confirms and a_req < eff_regen and n_vis_urgent >= VISION_URGENT_MIN_PTS:
       self._vis_urgent_s += dt
     else:

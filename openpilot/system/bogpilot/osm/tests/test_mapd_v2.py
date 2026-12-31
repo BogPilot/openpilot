@@ -282,3 +282,13 @@ def test_polyline_curvatures_sparse_highway_no_inflation():
   xy2 = [(0.0, 0.0), (72.0, 0.0), (72.0 + 66.0 * math.cos(math.radians(4.1)), 66.0 * math.sin(math.radians(4.1)))]
   ks2 = mapd_v2._polyline_curvatures(xy2)
   assert abs(ks2[1]) < 0.0015
+
+
+def test_mixed_dense_sparse_single_node_3m_offset_dipole_is_rejected():
+  from openpilot.system.bogpilot.osm.mapd_v2 import _polyline_curvatures
+  pts = [(0.0, 0.0), (80.0, 0.0), (160.0, 0.0), (175.0, 3.0), (255.0, 0.0), (335.0, 0.0), (415.0, 0.0)]
+  ks = _polyline_curvatures(pts)
+  assert all(abs(k) < 1e-6 for k in ks)
+  pts_s = [(0, 0), (20, 0), (40, 0), (59, 5), (76, 15), (90, 30), (104, 45), (121, 55), (140, 60), (160, 60)]
+  ks_s = _polyline_curvatures(pts_s)
+  assert min(ks_s) < -0.008 and max(ks_s) > 0.008

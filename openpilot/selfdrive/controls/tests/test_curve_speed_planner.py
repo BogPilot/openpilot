@@ -145,7 +145,7 @@ def test_urgent_braking_ap1_confirmed_vs_vision_noise_vs_preap():
 
   # 1. AP1 map-backed curve: confirmed immediately -> friction cap A_FRICTION_CAP (-3.0 m/s^2)
   p_map = CurveSpeedPlanner()
-  a_map = _settle(p_map, v, DT_MDL, 2.0, 0.35, map_points=[(50.0, k)], v_cruise=v, urgent_ok=True)
+  a_map = _settle(p_map, v, DT_MDL, 2.0, 0.35, map_points=[(45.0, k), (55.0, k)], v_cruise=v, urgent_ok=True)
   assert a_map == pytest.approx(C.A_FRICTION_CAP) and p_map.urgent
 
   # 2. AP1 vision-only noise (1-2 frames): capped at normal CurveMaxDecel (-1.2), NOT friction
@@ -467,7 +467,7 @@ def test_regen_first_excess_friction_blended_smoothly_and_capped():
   # Extreme demand (-6 m/s^2) ramps smoothly down and caps at A_FRICTION_CAP (-3.0)
   prev = a1
   for _ in range(40):
-    cur = p.update(26.0, DT, LAT, 0.35, map_points=[(45.0, k)], v_cruise=28.0, urgent_ok=True, a_regen=a_reg)
+    cur = p.update(26.0, DT, LAT, 0.35, map_points=[(40.0, k), (50.0, k)], v_cruise=28.0, urgent_ok=True, a_regen=a_reg)
     assert prev - cur <= C.JERK_FRICTION_ONSET * DT + 1e-6
     prev = cur
   assert prev == pytest.approx(C.A_FRICTION_CAP)
@@ -520,3 +520,14 @@ def test_blinker_preserves_brief_map_source_hold():
   assert a0 is not None and a0 < -0.5 and not p.blinker_hold
   a1 = p.update(v, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v, blinker=True)
   assert a1 is not None and a1 < -0.5 and not p.blinker_hold
+
+
+def test_single_near_map_point_cannot_brake_below_eff_regen_without_vision():
+  p = CurveSpeedPlanner()
+  vc = 11.0
+  k = 2.0 / (vc * vc)
+  a_single = _settle(p, 24.5, DT_MDL, 2.0, 0.35, map_points=[(45.0, k)], v_cruise=24.5, urgent_ok=True, a_regen=-1.2)
+  assert a_single == pytest.approx(-1.2) and not p.urgent
+  p2 = CurveSpeedPlanner()
+  a_pair = _settle(p2, 24.5, DT_MDL, 2.0, 0.35, map_points=[(40.0, k), (50.0, k)], v_cruise=24.5, urgent_ok=True, a_regen=-1.2)
+  assert a_pair < -1.2 and p2.urgent

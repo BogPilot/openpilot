@@ -481,25 +481,19 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
     area2 = abs(v_a[0] * (p3y - p1y) - v_a[1] * (p3x - p1x))
     k_m = 2.0 * area2 / denom
     th_local = _signed_angle(v_a, v_b)
-    has_in = (sb > d_guard and not both_sparse) or (ib > 0)
-    has_out = (sf > d_guard and not both_sparse) or (ifw < n - 1)
+    has_in = ib > 0
+    has_out = ifw < n - 1
     if has_in and has_out:
-      if sb > d_guard and not both_sparse:
-        v_in = v_a
-      else:
-        ib0, sb0 = ib, 0.0
-        while ib0 > 0 and sb0 < d_half:
-          ib0 -= 1
-          sb0 += segs[ib0]
-        v_in = (p1x - xy[ib0][0], p1y - xy[ib0][1])
-      if sf > d_guard and not both_sparse:
-        v_out = v_b
-      else:
-        ifw1, sf1 = ifw, 0.0
-        while ifw1 < n - 1 and sf1 < d_half:
-          sf1 += segs[ifw1]
-          ifw1 += 1
-        v_out = (xy[ifw1][0] - p3x, xy[ifw1][1] - p3y)
+      ib0, sb0 = ib, 0.0
+      while ib0 > 0 and sb0 < d_half:
+        ib0 -= 1
+        sb0 += segs[ib0]
+      v_in = (xy[ib][0] - xy[ib0][0], xy[ib][1] - xy[ib0][1])
+      ifw1, sf1 = ifw, 0.0
+      while ifw1 < n - 1 and sf1 < d_half:
+        sf1 += segs[ifw1]
+        ifw1 += 1
+      v_out = (xy[ifw1][0] - xy[ifw][0], xy[ifw1][1] - xy[ifw][1])
       th_net = _signed_angle(v_in, v_out)
       if th_local * th_net <= 0.0:
         k_m = 0.0
@@ -508,6 +502,21 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
     if math.isfinite(k_m) and k_m > 0.0:
       # left turn (counter-clockwise, th_local > 0) is negative, the daily roadCurvature convention
       ks[j] = -k_m if th_local > 0.0 else k_m
+  # Suppress isolated opposite-sign dipole pairs whose net heading change is near zero (< 0.06 rad ~ 3.4 deg).
+  i = 1
+  while i < n - 2:
+    if ks[i] * ks[i + 1] < 0.0:
+      left_same = (i > 1 and ks[i - 1] * ks[i] > 0.0)
+      right_same = (i + 2 < n - 1 and ks[i + 2] * ks[i + 1] > 0.0)
+      if not left_same and not right_same:
+        v_before = (xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1])
+        v_after = (xy[i + 2][0] - xy[i + 1][0], xy[i + 2][1] - xy[i + 1][1])
+        if abs(_signed_angle(v_before, v_after)) < 0.06:
+          ks[i] = 0.0
+          ks[i + 1] = 0.0
+          i += 2
+          continue
+    i += 1
   return ks
 
 
