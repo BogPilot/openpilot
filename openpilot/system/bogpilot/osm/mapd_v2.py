@@ -180,6 +180,9 @@ def gps_fix_usable(msg) -> bool:
     return False
 
 
+JUNCTION_ANSWER_TIMEOUT_S = 2.0   # s, publish a junction sample unchanged if the tile worker has not answered
+
+
 class MapdOutReader:
   """Private, non-polling SubMaster on mapdOut + GPS services, created on first use. update() once per planner tick.
 
@@ -206,7 +209,11 @@ class MapdOutReader:
     self._junction_cand = (False, 0.0)
     self.junction_path.junction_changed = False
     self.junction_path.junction_turn = 0.0
-    self._tiles = None
+    self._tiles = None            # injected TileStore (tests): synchronous in-process correction
+    self._tile_worker = None      # offline tile worker process client, started on the first junction request
+    self._tile_root = None        # offline tile directory for the worker (None = default)
+    self._junction_wait = None    # junction sample waiting for the worker's answer
+    self._junction_queued = None  # newer junction sample waiting until the worker is free
 
   def _make(self):
     if self._sm is None and not self._failed:
@@ -271,10 +278,132 @@ class MapdOutReader:
       self._drop_junction_candidate()
     return self.data
 
-  def _update_junction_path(self, sm, d, gps_pos, now, lag_s, pts, node_ids) -> None:
-    """Mirror the new path sample into junction_path, trimmed to the current road when the offline tiles allow it."""
+  def _apply_junction_result(self, pos, now, lag_s, pts, node_ids, changed: bool, turn: float, fixed,
+                             driven_m: float = 0.0) -> None:
     jp = self.junction_path
     jp.gate_ok = self.path.gate_ok
+    if changed:
+      try:
+        rebuilt = _project_path_with_ids(pos[0], pos[1], [(a, b, 0.0) for a, b in fixed])
+      except Exception:
+        rebuilt = None
+        changed = False
+        turn = 0.0
+      if changed:
+        if rebuilt is None:
+          # the kept lookahead is too short to project: no map curve ahead
+          jp.new_candidate([], now, lag_s=lag_s, node_ids=[])
+        else:
+          jp.new_candidate(rebuilt[0], now, lag_s=lag_s, node_ids=rebuilt[1])
+    if not changed:
+      jp.new_candidate(pts, now, lag_s=lag_s, node_ids=node_ids)
+    if driven_m > 0.0:
+      # the answer arrived after the sample: count the distance driven meanwhile, as the ticks in between would have
+      jp.candidate_driven += driven_m
+    self._junction_cand = (changed, turn)
+    jp._pending = self._junction_cand
+
+  def _junction_worker(self):
+    if self._tile_worker is None:
+      from openpilot.system.bogpilot.osm.tile_worker import TileWorkerClient
+      self._tile_worker = TileWorkerClient() if self._tile_root is None else TileWorkerClient(self._tile_root)
+    return self._tile_worker
+
+  def _send_junction_sample(self, sample) -> bool:
+    pos, now, lag_s, pts, node_ids, way_id, is_forward, nodes = sample
+    try:
+      worker = self._junction_worker()
+      req_id = worker.submit(pos[0], pos[1], now, way_id, is_forward, nodes)
+    except Exception:
+      req_id = None
+    if req_id is None:
+      return False
+    self._junction_wait = (req_id, sample)
+    return True
+
+  def _resolve_junction_wait(self, resp, now_apply: float) -> None:
+    _req_id, sample = self._junction_wait
+    self._junction_wait = None
+    pos, now, lag_s, pts, node_ids = sample[:5]
+    driven = 0.0
+    try:
+      dt = float(now_apply) - float(now)
+      if dt > 0.0:
+        driven = max(0.0, float(self.junction_path._last_v)) * dt
+    except (TypeError, ValueError):
+      driven = 0.0
+    changed, turn, fixed = False, 0.0, ()
+    try:
+      if resp is not None and resp.get("ready") and resp.get("changed"):
+        changed, turn, fixed = True, float(resp.get("turn", 0.0)), resp.get("fixed", [])
+    except Exception:
+      changed, turn, fixed = False, 0.0, ()
+    self._apply_junction_result(pos, now, lag_s, pts, node_ids, changed, turn, fixed, driven)
+
+  def _poll_junction_worker(self) -> None:
+    """Take the worker's answers without blocking. Called once per reader update (20 Hz)."""
+    worker = self._tile_worker
+    if worker is None:
+      return
+    try:
+      answers = dict(worker.poll())
+    except Exception:
+      answers = {}
+    now_apply = self._mono()
+    if self._junction_wait is not None:
+      req_id = self._junction_wait[0]
+      if req_id in answers:
+        self._resolve_junction_wait(answers[req_id], now_apply)
+      elif not worker.alive() and worker.in_flight is None:
+        # the worker died and the loss was already reported, or it never started: behave as with no tiles
+        self._resolve_junction_wait(None, now_apply)
+      elif now_apply - self._junction_wait[1][1] > JUNCTION_ANSWER_TIMEOUT_S:
+        self._resolve_junction_wait(None, now_apply)
+    if self._junction_wait is None and self._junction_queued is not None:
+      sample = self._junction_queued
+      self._junction_queued = None
+      if not self._send_junction_sample(sample):
+        pos, now, lag_s, pts, node_ids = sample[:5]
+        self._apply_junction_result(pos, now, lag_s, pts, node_ids, False, 0.0, ())
+
+  def _update_junction_path(self, sm, d, gps_pos, now, lag_s, pts, node_ids) -> None:
+    """Mirror the new path sample into junction_path, trimmed to the current road when the offline tiles allow it.
+
+    With an injected TileStore (tests) the correction runs here, in process. Otherwise the offline tiles live in the
+    tile worker process: the sample is sent there without blocking, and the junction candidate is published when the
+    answer arrives (normally within one 20 Hz tick). Until the tiles are loaded, or if the worker is unavailable, the
+    sample is published unchanged, exactly as with no tiles."""
+    jp = self.junction_path
+    jp.gate_ok = self.path.gate_ok
+    if self._tiles is None and self._tile_worker is None and self._junction_wait is None:
+      use_worker = True
+    else:
+      use_worker = self._tiles is None
+    if use_worker:
+      sample = None
+      try:
+        if d.way_id and d.is_forward is not None:
+          ext = sm[EXT_SERVICE]
+          pos = gps_pos
+          if pos is None:
+            pos = (float(ext.position.latitude), float(ext.position.longitude))
+          nodes = [(float(p.latitude), float(p.longitude)) for p in ext.path]
+          sample = (pos, now, lag_s, pts, node_ids, int(d.way_id), bool(d.is_forward), nodes)
+      except Exception:
+        sample = None
+      if sample is None:
+        self._junction_wait = None
+        self._junction_queued = None
+        self._apply_junction_result((0.0, 0.0), now, lag_s, pts, node_ids, False, 0.0, ())
+        return
+      if self._junction_wait is not None:
+        self._junction_queued = sample
+        return
+      if not self._send_junction_sample(sample):
+        pos = sample[0]
+        self._apply_junction_result(pos, now, lag_s, pts, node_ids, False, 0.0, ())
+      return
+
     changed, turn = False, 0.0
     try:
       if d.way_id and d.is_forward is not None:
@@ -307,6 +436,8 @@ class MapdOutReader:
     jp._pending = self._junction_cand
 
   def _drop_junction_candidate(self) -> None:
+    self._junction_wait = None
+    self._junction_queued = None
     self.junction_path.gate_ok = self.path.gate_ok
     self.junction_path.drop_candidate()
     self._junction_cand = (False, 0.0)
@@ -314,6 +445,7 @@ class MapdOutReader:
 
   def _update_path(self, sm, now) -> None:
     """Take a new mapdExtendedOut sample (1 Hz) when mapdOut is fresh, its tile is loaded and GPS is fresh."""
+    self._poll_junction_worker()
     d = self.data
     if not (d.fresh and d.tile_loaded):
       self.path.gate_ok = False
