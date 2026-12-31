@@ -116,7 +116,7 @@ class LongitudinalPlanner:
     self.fcw = False
     self.dt = dt
     self.ap1_plan = Ap1Planning(CP, dt)
-    self.curve_speed = Ap1CurveSpeed(CP, dt)
+    self.curve_speed = Ap1CurveSpeed(CP, dt, regen_est=self.ap1_plan.regen_accel)
     self.stopped_settle = StoppedGateSettle(dt)
     self.urgent_cap = UrgentDecelCap(dt)
     self.arbiter_clock = ModelClock(dt)
@@ -288,6 +288,10 @@ class LongitudinalPlanner:
     except (TypeError, ValueError, IndexError):
       pitch = 0.0
     a_plan_prev = None if reset_state else float(self.a_desired)
+    try:
+      self.ap1_plan.update_regen_accel(sm['carState'], v_ego, self.a_desired)
+    except Exception:
+      pass
     self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay, experimental=self.experimental,
                             pitch=pitch, a_plan_prev=a_plan_prev)
     # Stage 1, phase 2 (speed_targets.py): the force-stop target (needs the CEM state above).

@@ -78,6 +78,19 @@ class Ap1Planning:
     # Detent 1 is the existing traffic profile (0.5 s stopped -> 1 s cruising).
     return float(np.interp(CS.vEgo, [0.0, 5.0], [0.5, 1.0])) if abs(seconds - 1.0) < 1e-3 else seconds
 
+  def update_regen_accel(self, CS, v_ego, a_prev):
+    """Update the single shared RegenAccelEstimator once per tick when canValid is True."""
+    if not getattr(CS, 'canValid', True):
+      return self.regen_accel.a_regen
+    bp = CS.bogpilot
+    front_tq, _front_rpm, rear_k, front_k = drive_inputs(bp)
+    return self.regen_accel.update(
+      v_ego, getattr(CS, 'aEgo', a_prev), self.dt,
+      brake_pressed=bool(getattr(CS, 'brakePressed', False)),
+      motor_torque_nm=bp.ap1MotorTorqueNm, front_torque_nm=front_tq,
+      rpm_per_ms=rear_k, front_rpm_per_ms=front_k,
+    )
+
   def regen_request(self, sm, v_ego, t_follow, a_prev, enabled):
     """Return a_regen (float <= 0) or None to compete in the planner's lowest-wins min()."""
     CS = sm['carState']
@@ -97,9 +110,7 @@ class Ap1Planning:
     lead = sm['radarState'].leadOne
     if _is_rp_marked(lead) and float(lead.vLead) <= LEAD_STOPPED_SPEED:
       lead = None
-    a_regen_cap = abs(self.regen_accel.update(v_ego, getattr(CS, 'aEgo', a_prev), self.dt, brake_pressed=getattr(CS, 'brakePressed', False),
-                                              motor_torque_nm=bp.ap1MotorTorqueNm, front_torque_nm=front_tq,
-                                              rpm_per_ms=rear_k, front_rpm_per_ms=front_k))
+    a_regen_cap = abs(self.regen_accel.a_regen)
     a_regen = self.lead_regen.update(v_ego, p_kw, self.dt, lead=lead,
                                      t_follow=t_follow, model_stop_dist=model_dist,
                                      a_regen_cap=a_regen_cap, a_prev=a_prev)

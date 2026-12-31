@@ -274,14 +274,15 @@ class MapWayHopGuard:
 
 
 class Ap1CurveSpeed:
-  def __init__(self, CP, dt: float = DT_MDL, store=None, pedal_ok: bool | None = None):
+  def __init__(self, CP, dt: float = DT_MDL, store=None, pedal_ok: bool | None = None, regen_est=None):
     self.available = csc_supported(CP, pedal_ok)
     self.preap = self.available and is_preap(CP)
     self.dt = dt
     self.default_delay = float(getattr(CP, "longitudinalActuatorDelay", DEFAULT_ACTION_DELAY) or DEFAULT_ACTION_DELAY)
     self.planner = curve_speed_planner_for(CP, pedal_ok=True if self.preap else None) if self.available else None
-    self._regen_est = None
-    if self.available and not self.preap:
+    self._regen_est = regen_est
+    self._shared_regen_est = regen_est is not None
+    if self._regen_est is None and self.available and not self.preap:
       try:
         from opendbc.car.tesla_ap1.regen_aware import regen_car
         from openpilot.selfdrive.controls.lib.ap1_planning import _trim_profile
@@ -586,17 +587,20 @@ class Ap1CurveSpeed:
     self.a_ego_last = a_ego
     a_regen_meas = None
     if self._regen_est is not None:
-      try:
-        from openpilot.selfdrive.controls.lib.ap1_planning import drive_inputs
-        bp_cs = CS.bogpilot
-        front_tq, _, rear_k, front_k = drive_inputs(bp_cs)
-        a_regen_meas = self._regen_est.update(
-          v_ego, a_ego, self._dt_s, brake_pressed=bool(CS.brakePressed),
-          motor_torque_nm=float(bp_cs.ap1MotorTorqueNm), front_torque_nm=front_tq,
-          rpm_per_ms=rear_k, front_rpm_per_ms=front_k,
-        )
-      except Exception:
-        a_regen_meas = None
+      if getattr(self, "_shared_regen_est", False):
+        a_regen_meas = self._regen_est.a_regen
+      else:
+        try:
+          from openpilot.selfdrive.controls.lib.ap1_planning import drive_inputs
+          bp_cs = CS.bogpilot
+          front_tq, _, rear_k, front_k = drive_inputs(bp_cs)
+          a_regen_meas = self._regen_est.update(
+            v_ego, a_ego, self._dt_s, brake_pressed=bool(CS.brakePressed),
+            motor_torque_nm=float(bp_cs.ap1MotorTorqueNm), front_torque_nm=front_tq,
+            rpm_per_ms=rear_k, front_rpm_per_ms=front_k,
+          )
+        except Exception:
+          a_regen_meas = None
 
     lat = self.csc.effective_lateral_acceleration()   # min(learned, CurveMaxLatAccel): the one cornering limit
 

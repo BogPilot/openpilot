@@ -531,3 +531,17 @@ def test_single_near_map_point_cannot_brake_below_eff_regen_without_vision():
   p2 = CurveSpeedPlanner()
   a_pair = _settle(p2, 24.5, DT_MDL, 2.0, 0.35, map_points=[(40.0, k), (50.0, k)], v_cruise=24.5, urgent_ok=True, a_regen=-1.2)
   assert a_pair < -1.2 and p2.urgent
+
+
+def test_shared_regen_accel_estimator_stays_identical_across_mixed_states():
+  from types import SimpleNamespace
+  from openpilot.selfdrive.controls.lib.ap1_planning import Ap1Planning, AP1
+  CP = SimpleNamespace(carFingerprint=AP1, openpilotLongitudinalControl=True)
+  plan = Ap1Planning(CP, dt=0.05)
+  shared = plan.regen_accel
+  bp = SimpleNamespace(ap1MotorTorqueNm=-120.0, ap1MotorRpm=2500.0, ap1FrontMotorTorqueNm=-60.0,
+                       ap1FrontMotorRpm=2500.0, ap1RearRpmPerMs=125.0, ap1FrontRpmPerMs=125.0, ap1AmbientTempC=20.0)
+  for can_valid, brake, a_ego in [(True, False, -1.1), (True, True, -2.5), (False, False, -0.5), (True, False, -0.9)]:
+    cs = SimpleNamespace(canValid=can_valid, brakePressed=brake, aEgo=a_ego, bogpilot=bp)
+    val = plan.update_regen_accel(cs, 20.0, a_ego)
+    assert val == shared.a_regen
