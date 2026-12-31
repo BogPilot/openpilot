@@ -545,3 +545,14 @@ def test_shared_regen_accel_estimator_stays_identical_across_mixed_states():
     cs = SimpleNamespace(canValid=can_valid, brakePressed=brake, aEgo=a_ego, bogpilot=bp)
     val = plan.update_regen_accel(cs, 20.0, a_ego)
     assert val == shared.a_regen
+
+
+def test_blinker_hold_clamps_to_eff_regen():
+  p = CurveSpeedPlanner()
+  vc = 10.0
+  k = 2.0 / (vc * vc)
+  vis = _road_vision(40.0, 90.0, k, v=20.0)
+  _settle(p, 20.0, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=False, a_regen=-1.4, steps=20)
+  assert p.engaged
+  a_hold = p.update(20.0, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=True, a_regen=-0.7)
+  assert p.blinker_hold and a_hold == pytest.approx(-0.7)

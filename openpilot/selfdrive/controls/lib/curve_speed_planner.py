@@ -539,10 +539,10 @@ class CurveSpeedPlanner:
           prev_a = self.a_curve if self.a_curve is not None else 0.0
           if v_ego_val > v_lim:
             held = min(prev_a, 0.0)
-            a_hold = max(held, (v_lim - v_ego_val) * K_HOLD, normal_floor)
+            a_hold = max(held, (v_lim - v_ego_val) * K_HOLD, eff_regen)
           else:
             a_hold = 0.0
-          self.a_curve = float(max(a_hold, normal_floor))
+          self.a_curve = float(max(a_hold, eff_regen))
           self.v_limit = v_lim
           self.governing_speed = v_lim
           self.limiting = True
