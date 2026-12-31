@@ -540,3 +540,28 @@ def test_slc_enabled_matches_phase3_speed_control_and_onroad_toggles():
   raw_disabled_long = RawParams({"MapsSelected": SEL.encode(), "DisableOpenpilotLongitudinal": b"1"})
   assert S.slc_enabled(raw_disabled_long) is False
   assert S.slc_enabled(raw_disabled_long, cp=cp_ap1) is False
+
+
+def test_bg_upgrade_staging_blocked_while_onroad(tmp_path, monkeypatch):
+  from openpilot.system.bogpilot.osm import installer, supervisor
+  from openpilot.system.bogpilot.osm.storage import OsmStorage
+  storage = OsmStorage(root=tmp_path)
+  staged = []
+  monkeypatch.setattr(installer, "verify_installed", lambda *a, **k: False)
+  monkeypatch.setattr(installer, "verify_staged", lambda *a, **k: False)
+  monkeypatch.setattr(installer, "verify_compatible", lambda *a, **k: "v-old")
+  monkeypatch.setattr(installer, "stage_resumable", lambda *a, **k: staged.append(True))
+
+  class _Proc:
+    pid = 1234
+    def poll(self): return None
+    def terminate(self): pass
+    def wait(self, timeout=None): pass
+
+  mem = supervisor.MemParams(root=tmp_path / 'mem')
+  res = supervisor.run(
+    storage=storage, mem=mem, popen=lambda *a, **k: _Proc(), sleep=lambda s: None,
+    monotonic=lambda: 100.0, max_ticks=2, bg_upgrade=False, swap_allowed=lambda: False,
+  )
+  assert staged == []
+  assert res["installs"] == 0

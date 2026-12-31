@@ -299,6 +299,12 @@ def run(storage: OsmStorage | None = None, mem: MemParams | None = None, popen=s
 
   def _start_bg_upgrade(now_t: float) -> None:
     nonlocal bg_thread, next_install, installs
+    if swap_allowed is not None:
+      try:
+        if not bool(swap_allowed()):
+          return
+      except Exception:
+        return
     if bg_thread is not None and bg_thread.is_alive():
       return
     if now_t < next_install:
@@ -307,6 +313,10 @@ def run(storage: OsmStorage | None = None, mem: MemParams | None = None, popen=s
     installs += 1
     def _work():
       try:
+        try:
+          os.nice(19)
+        except OSError:
+          pass
         installer.stage_resumable(storage, manifest, fetch)
       except installer.InstallBusyError:
         pass  # another downloader (e.g. updated prefetch) is already fetching this sha256
