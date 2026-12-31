@@ -571,6 +571,12 @@ class Car:
     if self.sm.all_alive(['carControl']):
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
+      cc_obj = getattr(self.CI, "CC", None)
+      if cc_obj is not None and hasattr(cc_obj, "tesla_safety_active"):
+        if self.sm.seen["pandaStates"] and len(self.sm["pandaStates"]) > 0:
+          cc_obj.tesla_safety_active = any(ps.safetyModel == car.CarParams.SafetyModel.tesla for ps in self.sm["pandaStates"])
+        else:
+          cc_obj.tesla_safety_active = False
       self.last_actuators_output, can_sends = self.CI.apply(CC, now_nanos)
       if getattr(self, "preap_vin_read", None) is not None:
         # Manual, disengaged-only, read-only F190 (never started here by itself). Engaged = openpilot enabled, lateral active,

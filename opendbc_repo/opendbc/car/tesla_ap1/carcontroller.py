@@ -333,11 +333,12 @@ class CarController(CarControllerBase):
       can_sends.append(self.tesla_can.create_ap1_hold_clear())
 
     # Auto Height (ride_height.py): one 2 s 0x308 burst per Park entry, never while engaged. Not an actuator frame.
-    rh = self.lower_on_park_frame(CC, CS)
+    now_s = float(now_nanos) * 1e-9 if now_nanos else None
+    rh = self.lower_on_park_frame(CC, CS, now_s=now_s)
     # Auto Height, Drive part: one 2 s burst per shift from Park into Drive at standstill. Park and Drive never overlap, so at most one
     # 0x308 per step.
     if rh is None:
-      rh = self.height_on_drive_frame(CC, CS)
+      rh = self.height_on_drive_frame(CC, CS, now_s=now_s)
     if rh is not None:
       can_sends.append(self.tesla_can.create_ride_height_request(rh))
 
@@ -353,10 +354,12 @@ class CarController(CarControllerBase):
     if self.ap1_accel_smoother is not None:
       new_actuators.accel = float(accel)
 
+    if not getattr(self, 'tesla_safety_active', True):
+      can_sends = [m for m in can_sends if m[0] != 0x2b9]
     self.frame += 1
     return new_actuators, can_sends
 
-  def lower_on_park_frame(self, CC, CS):
+  def lower_on_park_frame(self, CC, CS, now_s=None):
     """The 0x308 payload to send this step, or None. AP1 Model S / X only; inert unless the panda allows it this drive."""
     if self.lower_on_park is None:
       return None
@@ -378,7 +381,7 @@ class CarController(CarControllerBase):
                      ride_height.level_for(model_x=ride_height.very_low_tx_supported(
                        self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
 
-  def height_on_drive_frame(self, CC, CS):
+  def height_on_drive_frame(self, CC, CS, now_s=None):
     """The Auto Height Drive 0x308 payload to send this step, or None. Inert unless the panda allows it this drive."""
     if self.height_on_drive is None:
       return None

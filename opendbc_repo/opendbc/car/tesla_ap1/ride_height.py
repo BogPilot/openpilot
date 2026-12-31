@@ -62,6 +62,7 @@ DT_CTRL_HZ = 100
 BURST_HZ = 50
 BURST_S = 2.0
 BURST_PERIOD_FRAMES = DT_CTRL_HZ // BURST_HZ        # card runs at 100 Hz: one frame every 2 ticks
+BURST_MIN_GAP_S = 0.020                              # >= 20 ms elapsed time (panda minimum is 15 ms)
 BURST_FRAMES = int(BURST_S * BURST_HZ)              # 100 frames
 SOURCE_MAX_AGE_S = 0.5                               # the screen sends 0x308 at 10 Hz
 STANDSTILL_MS = 0.1
@@ -387,6 +388,7 @@ class LowerOnPark:
     self.level = LEVEL_LOW
     self.sent = 0
     self.ticks = 0
+    self._last_send_s: float | None = None
     self.last_result = ""                # why the last Park entry did or did not send (tests / debugging)
 
   def _abort(self, why: str) -> None:
@@ -394,7 +396,7 @@ class LowerOnPark:
     self.last_result = why
 
   def update(self, *, in_park: bool, gear_known: bool, can_tx: bool, controls_active: bool, v_ego: float,
-             source: bytes | None, source_age_s: float, new_sources=(), prefs=None) -> bytes | None:
+             source: bytes | None, source_age_s: float, new_sources=(), prefs=None, now_s: float | None = None) -> bytes | None:
     """prefs: callable returning (enabled, level or None for None); read only at a Park entry (file reads stay off the 100 Hz path)."""
     tapped = any(len(f) >= 1 and f[0] != IDLE_BYTE0 for f in new_sources)
     fresh = source is not None and len(source) == 8 and source_age_s <= SOURCE_MAX_AGE_S
@@ -425,9 +427,12 @@ class LowerOnPark:
           self.state = self.IDLE      # left Park: the next Park entry may send again
         return None
       self.ticks += 1
-      if self.ticks % BURST_PERIOD_FRAMES != 0:
+      if now_s is not None:
+        if self._last_send_s is not None and (now_s - self._last_send_s) < BURST_MIN_GAP_S - 1e-6:
+          return None
+      elif self.ticks % BURST_PERIOD_FRAMES != 0:
         return None
-      return self._send(source)
+      return self._send(source, now_s=now_s)
 
     if not entry:
       return None
@@ -456,11 +461,14 @@ class LowerOnPark:
     self.level = level
     self.sent = 0
     self.ticks = 0
+    self._last_send_s = None
     self.last_result = "sending"
-    return self._send(source)
+    return self._send(source, now_s=now_s)
 
-  def _send(self, source: bytes) -> bytes:
+  def _send(self, source: bytes, now_s: float | None = None) -> bytes:
     self.sent += 1
+    if now_s is not None:
+      self._last_send_s = now_s
     if self.sent >= BURST_FRAMES:
       self.state = self.DONE
       self.last_result = "sent"
@@ -527,9 +535,12 @@ class HeightOnDrive:
       if self.state != self.BURST:
         return None
       self.ticks += 1
-      if self.ticks % BURST_PERIOD_FRAMES != 0:
+      if now_s is not None:
+        if self._last_send_s is not None and (now_s - self._last_send_s) < BURST_MIN_GAP_S - 1e-6:
+          return None
+      elif self.ticks % BURST_PERIOD_FRAMES != 0:
         return None
-      return self._send(source)
+      return self._send(source, now_s=now_s)
 
     if not entry:
       return None
@@ -558,10 +569,11 @@ class HeightOnDrive:
     self.level = level
     self.sent = 0
     self.ticks = 0
+    self._last_send_s = None
     self.last_result = "sending"
-    return self._send(source)
+    return self._send(source, now_s=now_s)
 
-  def _send(self, source: bytes) -> bytes:
+  def _send(self, source: bytes, now_s: float | None = None) -> bytes:
     self.sent += 1
     if self.sent >= BURST_FRAMES:
       self.state = self.DONE
