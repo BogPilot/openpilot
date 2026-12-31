@@ -277,6 +277,7 @@ class RegenPowerEstimator:
     self.p_kw = car.p_nominal_kw if p_kw is None else p_kw
     self.limit_t = 0.0
     self.limited = False
+    self._observed_kw = 0.0
 
   def ceiling(self, ambient_c) -> float:
     if ambient_c is not None and ambient_c <= COLD_AMBIENT_C:
@@ -299,9 +300,18 @@ class RegenPowerEstimator:
     if self.limited:
       measured = regen_power_kw(motor_torque_nm, motor_rpm, front_tq, front_rpm) / ETA
       self.p_kw = max(P_MIN_KW, min(self.p_kw, measured))
+      self._observed_kw = min(self._observed_kw, self.p_kw)
     else:
-      self.p_kw = min(ceil, self.p_kw + P_RECOVER_KW_S * dt)
-    self.p_kw = min(self.p_kw, ceil)
+      if regen_now and v > self.car.limit_min_speed:
+        measured = regen_power_kw(motor_torque_nm, motor_rpm, front_tq, front_rpm) / ETA
+        if measured > self._observed_kw:
+          self._observed_kw = min(self.car.p_nominal_kw, measured)
+      eff_ceil = min(self.car.p_nominal_kw, max(ceil, self._observed_kw))
+      if self._observed_kw > self.p_kw:
+        self.p_kw = min(eff_ceil, self._observed_kw)
+      else:
+        self.p_kw = min(eff_ceil, self.p_kw + P_RECOVER_KW_S * dt)
+      self.p_kw = min(self.p_kw, eff_ceil)
     return self.p_kw
 
 

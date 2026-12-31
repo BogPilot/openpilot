@@ -417,3 +417,27 @@ def test_braking_lead_respects_cold_battery_regen_cap():
   for _ in range(40):
     out = c.update(14.0, ra.P_COLD_KW, DT, lead=lead, t_follow=2.0, a_regen_cap=1.85)
   assert out is not None and abs(out) <= cap_cold + 1e-6
+
+
+def test_cold_ambient_warm_battery_learns_measured_regen_power():
+  """In cold ambient air (<= 5 C), RegenPowerEstimator starts at P_COLD_KW when unobserved,
+  but once a warm battery delivers higher real regen torque, p_kw learns upward toward
+  p_nominal_kw instead of staying permanently starved at 18 kW."""
+  e = ra.RegenPowerEstimator()
+  e.update(18.0, 0.0, 0.0, 0.0, 4.0, DT)
+  assert e.p_kw == ra.P_COLD_KW
+
+  rpm = 18.6 * 265.5
+  for _ in range(10):
+    e.update(18.6, -0.8, -55.0, rpm, 4.0, DT)
+  assert not e.limited
+  assert e.p_kw > ra.P_COLD_KW + 8.0
+  assert e.p_kw <= ra.P_NOMINAL_KW + 1e-6
+
+  p_learned = e.p_kw
+  e.update(18.0, 0.0, 0.0, 0.0, 4.0, DT)
+  assert e.p_kw == p_learned
+
+  for _ in range(int(0.8 / DT)):
+    e.update(12.0, -1.5, -40.0, 3186.0, 4.0, DT)
+  assert e.limited and e.p_kw < ra.P_COLD_KW
