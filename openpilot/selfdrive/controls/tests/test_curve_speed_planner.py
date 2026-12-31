@@ -495,3 +495,15 @@ def test_apex_consistency_and_stepless_handback_to_chill_mode():
   assert max(in_curve_speeds) - min(in_curve_speeds) < 0.6
   assert abs(float(np.mean(in_curve_speeds)) - v_curve) < 0.4
   assert handback_step is not None and handback_step < 0.05
+
+
+def test_blinker_preserves_brief_map_source_hold():
+  """A single-tick map dropout during a blinker must use _last_map hold rather than wiping it."""
+  vc = 27.7  # ~62 mph bend
+  k = 2.0 / (vc * vc)
+  v = 35.8   # ~80 mph highway
+  p = CurveSpeedPlanner()
+  a0 = p.update(v, DT_MDL, 2.0, 0.35, map_points=[(110.0, k)], v_cruise=v, blinker=True)
+  assert a0 is not None and a0 < -0.5 and not p.blinker_hold
+  a1 = p.update(v, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v, blinker=True)
+  assert a1 is not None and a1 < -0.5 and not p.blinker_hold

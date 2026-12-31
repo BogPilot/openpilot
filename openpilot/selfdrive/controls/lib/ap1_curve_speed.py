@@ -16,8 +16,8 @@ Authority (can only slow the car down, only for curves):
 Active only where csc_platform.csc_supported allows it (TESLA_AP1_MODELS / TESLA_AP1_MODELX with openpilot longitudinal,
 or TESLA_PREAP_MODELS with openpilot longitudinal and a calibrated Comma Pedal) and CurveSpeedController is on. On Pre-AP
 it controls speed only while the pedal is live and the pull FSM is in FULL (csc_platform.csc_gate); in steering only it
-never brakes, but may still learn (training). Control also needs: engaged, no state reset, above CRUISING_SPEED, no
-blinker or model lane change. Everything fails closed: stock ACC, other cars, no-pedal Pre-AP, toggle off, a stale /
+never brakes, but may still learn (training). Control also needs: engaged, no state reset, above CRUISING_SPEED. Map
+curves stay active through turn signals and lane changes; only vision curve detection and learning pause. Everything fails closed: stock ACC, other cars, no-pedal Pre-AP, toggle off, a stale /
 invalid modelV2 or carState, short or non-finite model arrays, or a non-finite speed release the curve request (at the
 release jerk; a state reset drops it at once) and publish bogpilotPlan.cscActive = False so the UI blanks.
 
@@ -633,13 +633,9 @@ class Ap1CurveSpeed:
         self._bridge_age = 0.0
       elif bridging_bad_way:
         # Transient off-road / failed-selection jump: carry dead-reckoned countdown up to MAP_DROPOUT_BRIDGE_S,
-        # but never bridge while blinker is active (turning away) and never let bridged points confirm urgent braking.
-        if blinker:
-          map_points = []
-          self._bridge_pts = []
-          self._bridge_age = 0.0
-          self.map_ready = False
-        elif map_points:
+        # including through turn signals / lane changes (map curves never drop on blinker alone), while
+        # map_bridged=True prevents bridged points from confirming urgent braking.
+        if map_points:
           map_bridged = True
           self._bridge_pts = list(map_points)
           self._bridge_age = self._way_guard.bad_way_s
@@ -649,7 +645,7 @@ class Ap1CurveSpeed:
       elif map_points:
         self._bridge_pts = list(map_points)
         self._bridge_age = 0.0
-      elif (self.planner.engaged and not blinker and self._bridge_pts and
+      elif (self.planner.engaged and self._bridge_pts and
             d_gov is not None and d_gov > MAP_DROPOUT_MIN_DIST_M and
             self._bridge_age + self._dt_s <= MAP_DROPOUT_BRIDGE_S):
         step_m = v_ego * self._dt_s

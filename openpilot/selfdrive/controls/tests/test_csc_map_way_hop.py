@@ -185,3 +185,112 @@ def test_map_path_tracker_complementary_filter_eases_and_snaps():
   tr.new_candidate([(37.0, 0.015), (57.0, 0.02)], 3.15, node_ids=[(1, 1), (2, 2)])
   tr.accept(3.15, same_road=False)
   assert tr.s_offset == 0.0
+
+
+def test_blinker_does_not_wipe_bad_way_or_dropout_map_bridge():
+  """Standing safety rule: signaling a lane change on an 80 mph highway with a 62 mph map bend
+  must NEVER wipe or skip the map-dropout / bad-way bridge."""
+  from unittest.mock import MagicMock
+  from openpilot.cereal import log
+  from openpilot.selfdrive.controls.lib import ap1_curve_speed as acs
+  from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
+  from openpilot.system.bogpilot.osm.mapd_v2 import MapPathTracker
+
+  class _Store:
+    def toggle_bool(self, k):
+      return k in (acs.TOGGLE, acs.MAP_TOGGLE)
+
+  CP = MagicMock()
+  CP.carFingerprint = acs.AP1
+  CP.openpilotLongitudinalControl = True
+  cs_obj = Ap1CurveSpeed(CP, 0.05, _Store())
+
+  # 80 mph (~35.8 m/s) approaching a 62 mph (~27.7 m/s) bend at 120 m: k = 2.0 / 27.7^2
+  v_ego = 35.8
+  v_cruise = 35.8
+  k_bend = 2.0 / (27.7 ** 2)
+  tracker = MapPathTracker()
+  now = [100.0]
+
+  class _Reader:
+    def __init__(self):
+      self.path = tracker
+      self.junction_path = None
+    def _mono(self):
+      return now[0]
+
+  reader = _Reader()
+  d_state = {"way_id": 1001, "way_selection": "current", "way_center_distance": 0.5, "highway_class": "motorway", "is_forward": True}
+
+  def _fake_reader():
+    d = MagicMock()
+    for k, v in d_state.items():
+      setattr(d, k, v)
+    return d, reader
+
+  cs_obj._map_reader = _fake_reader
+
+  def _make_sm(blinker=False, t_ns=0):
+    sm = MagicMock()
+    sm.alive = {"modelV2": True, "carState": True, "radarState": True, "selfdriveState": True, "controlsState": True, "carControl": True}
+    sm.valid = dict(sm.alive)
+    sm.logMonoTime = {"modelV2": t_ns}
+    m = MagicMock()
+    n = acs.ModelConstants.IDX_N
+    m.position.x = [float(i * 4) for i in range(n)]
+    m.velocity.x = [v_ego] * n
+    m.orientationRate.z = [0.0] * n
+    m.orientationRate.t = list(acs.ModelConstants.T_IDXS[:n])
+    m.meta.laneChangeState = log.LaneChangeState.off
+    car_s = MagicMock()
+    car_s.vEgo = v_ego
+    car_s.aEgo = 0.0
+    car_s.leftBlinker = blinker
+    car_s.rightBlinker = False
+    car_s.brakePressed = False
+    car_s.standstill = False
+    car_s.gearShifter = 2
+    car_s.bogpilot.ap1MotorTorqueNm = 0.0
+    lead = MagicMock()
+    lead.present = False
+    lead.dRel = 0.0
+    lead.vRel = 0.0
+    rs = MagicMock()
+    rs.leadOne = lead
+    sds = MagicMock()
+    sds.enabled = True
+    ctrl = MagicMock()
+    ctrl.curvature = 0.0
+    cc = MagicMock()
+    cc.longActive = True
+    data = {"modelV2": m, "carState": car_s, "radarState": rs, "selfdriveState": sds, "controlsState": ctrl, "carControl": cc}
+    sm.__getitem__.side_effect = data.__getitem__
+    return sm
+
+  # 1. Establish confirmed motorway map bend and engage CSC
+  tracker.gate_ok = True
+  tracker.feed([(120.0, k_bend), (150.0, k_bend)], now[0])
+  for i in range(5):
+    now[0] += 0.05
+    cs_obj.update(_make_sm(blinker=False, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
+  assert cs_obj.a_curve is not None and cs_obj.a_curve < -0.5
+
+  # 2. Driver turns on blinker for lane change AND mapd briefly jumps to bad_way (selection="fail")
+  d_state["way_selection"] = "fail"
+  for i in range(10):  # 0.5 s (< MAP_DROPOUT_BRIDGE_S)
+    now[0] += 0.05
+    cs_obj.update(_make_sm(blinker=True, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
+    assert cs_obj.a_curve is not None and cs_obj.a_curve < -0.3, f"bad_way+blinker dropped CSC at step {i}"
+
+  # 3. Map recovers, then tracker drops points to [] while blinker stays ON -> dropout bridge must hold
+  d_state["way_selection"] = "current"
+  tracker.feed([(90.0, k_bend), (120.0, k_bend)], now[0])
+  now[0] += 0.05
+  cs_obj.update(_make_sm(blinker=True, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
+  assert cs_obj.a_curve is not None and cs_obj.a_curve < -0.5
+
+  tracker.feed([], now[0])
+  for i in range(10):  # 0.5 s dropout while signaling
+    now[0] += 0.05
+    cs_obj.update(_make_sm(blinker=True, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
+    assert cs_obj.a_curve is not None and cs_obj.a_curve < -0.3, f"dropout+blinker dropped CSC at step {i}"

@@ -514,6 +514,13 @@ class CurveSpeedPlanner:
       vs_in = np.asarray(vs_in, dtype=float) if vs_in is not None and len(vs_in) == len(vd_in) else np.zeros(len(vd_in))
       vd, vv, vs = vd_in[ok], vv_in[ok], vs_in[ok]
 
+    # Brief map dropout hold during blinker (BLEND_SOURCE_HOLD_S) before falling back to blinker_hold.
+    if blinker and not map_in and self._last_map is not None and self._last_map[1] + dt <= BLEND_SOURCE_HOLD_S:
+      held, age = self._last_map
+      step_m = v_ego_val * dt
+      map_in = [(p0[0] - step_m, p0[1]) for p0 in held if p0[0] - step_m > 0.0]
+      self._last_map = (map_in, age + dt)
+
     # Blinker with no map data: hold an already-underway curve slowdown (bounded by BLINKER_HOLD_MAX_S); never start a new one.
     if blinker and not map_in:
       self._last_map = None
