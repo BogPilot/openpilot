@@ -180,3 +180,39 @@ def test_inactive_reason_prefers_cs_over_cp_reset():
   pl.curve_speed.inactive_reason = "experimental_disabled"
   payload = pub.build_payload(pl)
   assert payload["csc"]["why"] == "experimental_disabled"
+
+
+
+def _idle_mapd():
+  return {"fresh": False, "age": None, "gps_age": None, "tile": False,
+          "way_sel": "", "hz": None, "ver": 0, "err": ""}
+
+
+class _CountingCurveSpeed:
+  """curve_speed stand-in whose _map_reader records calls (the real one lazily creates the tile reader)."""
+  def __init__(self, why):
+    self._map_tick = None
+    self.inactive_reason = why
+    self.calls = 0
+    self.planner = None
+    self.controlling = False
+    self.a_curve = None
+
+  def _map_reader(self):
+    self.calls += 1
+    self._map_tick = SimpleNamespace()
+    raise AssertionError("debug readout must not create the map reader")
+
+
+def test_debug_health_never_starts_map_reader_when_csc_paused_or_off():
+  for why in ("experimental_disabled", "toggle_off"):
+    pub = AlphaDebugPublisher(pm=FakePM(), mono=lambda: 100.0)
+    pl = _fake_planner(engaged=False)
+    cs = _CountingCurveSpeed(why)
+    pl.curve_speed = cs
+    for _ in range(5):
+      payload = pub.build_payload(pl)
+      assert payload["mapd"] == _idle_mapd()
+      assert payload["csc"]["why"] == why
+    assert cs.calls == 0
+    assert cs._map_tick is None

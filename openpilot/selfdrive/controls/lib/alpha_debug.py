@@ -159,6 +159,11 @@ class AlphaDebugPublisher:
 
   def _mapd_health(self, cs: Any, now: float) -> dict[str, Any]:
     mt = getattr(cs, "_map_tick", None)
+    if cs is not None and mt is None:
+      # CSC has not created its map reader (toggle off, or CSC paused in Experimental Mode). Never call
+      # cs._map_reader() here: it lazily creates the reader, which starts the offline tile load from plannerd.
+      return {"fresh": False, "age": None, "gps_age": None, "tile": False,
+              "way_sel": "", "hz": None, "ver": 0, "err": ""}
     reader = getattr(mt, "reader", None) if mt is not None else None
     if reader is None and cs is not None:
       map_reader_fn = getattr(cs, "_map_reader", None)
