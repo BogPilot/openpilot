@@ -178,6 +178,8 @@ class CarInterface(CarInterfaceBase):
     # Hands pause / resume hold from CarController's last step. openpilot's
     # car_events adds steerOverride from this so the border stays grey.
     ret.bogpilot.ap1DriverYield = bool(getattr(getattr(self.CC, "ap1_yield", None), "active", False))
+    if ret.bogpilot.ap1DriverYield:
+      ret.steeringPressed = True
     ret.bogpilot.ap1OverrideSignal = (int(getattr(getattr(self.CC, "ap1_yield", None), "signal", 0)) or
                                       int(getattr(getattr(self.CC, "ap1_epas_gate", None), "signal", 0)))
     # Steering handover window from CarController's last step (steer_handover.py): controlsd skips the saturation count.

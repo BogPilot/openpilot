@@ -99,11 +99,16 @@ def test_no_torque_threshold_press_helper_is_used():
 def test_every_steering_pressed_assignment_reads_only_the_hands_level():
   found = []
   for path in _sources():
+    rel = str(path.relative_to(PKG))
     for node in ast.walk(ast.parse(path.read_text())):
       if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "steeringPressed" for t in node.targets):
         names = {n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)}
         attrs = {n.attr for n in ast.walk(node.value) if isinstance(n, ast.Attribute)}
-        found.append(str(path.relative_to(PKG)))
-        assert attrs <= {"hands_on_level"}, (path.name, node.lineno, attrs)
-        assert names <= {"self", "ap1_driver_input"}, (path.name, node.lineno, names)
-  assert sorted(set(found)) == ["carstate.py", "preap/carstate.py"], found
+        found.append(rel)
+        if rel == "interface.py":
+          # CarInterface.update propagates the debounced ap1DriverYield override flag (no raw torque term).
+          assert not names and not attrs, (path.name, node.lineno, names, attrs)
+        else:
+          assert attrs <= {"hands_on_level"}, (path.name, node.lineno, attrs)
+          assert names <= {"self", "ap1_driver_input"}, (path.name, node.lineno, names)
+  assert sorted(set(found)) == ["carstate.py", "interface.py", "preap/carstate.py"], found
