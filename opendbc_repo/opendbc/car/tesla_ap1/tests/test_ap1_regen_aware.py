@@ -470,21 +470,20 @@ def test_cold_ambient_warm_battery_learns_measured_regen_power():
 def test_lead_regen_onset_seeded_from_a_prev_bounded_jerk():
   from types import SimpleNamespace
   from opendbc.car.tesla_ap1.regen_aware import BRAKING_JERK_MAX, LeadRegenController
-  c = LeadRegenController()
   lead = SimpleNamespace(present=True, radar=True, vLead=20.0, vLeadK=20.0, aLeadK=-1.5, dRel=35.0, modelProb=0.85, radarTrackId=7)
-  out1 = c.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=1.0)
-  # Seeded from +1.0: the internal ramp starts there and steps down by at most the jerk budget,
-  # but a positive value is never published as a regen request.
-  assert out1 is None
-  assert c.active
-  assert 1.0 - BRAKING_JERK_MAX * 0.05 - 1e-6 <= c.a_out < 1.0
-  prev = c.a_out
-  for _ in range(40):
-    out = c.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=1.0)
-    assert prev - c.a_out <= BRAKING_JERK_MAX * 0.05 + 1e-6
-    assert out is None or out < 0.0
-    prev = c.a_out
-  assert out is not None and out < 0.0
+  # Positive a_prev clamps seed to 0.0 so stop/lead braking starts immediately on tick 1 without delay.
+  c_pos = LeadRegenController()
+  out_pos = c_pos.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=1.0)
+  assert out_pos is not None and -BRAKING_JERK_MAX * 0.05 - 1e-6 <= out_pos < 0.0
+  # Negative a_prev within [-a_limit, 0.0] seeds smoothly from a_prev with bounded jerk.
+  c_neg = LeadRegenController()
+  out_neg = c_neg.update(22.0, 60.0, 0.05, lead=lead, t_follow=1.45, a_prev=-0.3)
+  assert out_neg is not None and -0.3 - BRAKING_JERK_MAX * 0.05 - 1e-6 <= out_neg < -0.3
+  # Deep friction a_prev (-3.5) is clamped to -a_limit so regen never latches MPC friction braking into standstill.
+  c_deep = LeadRegenController()
+  lead_stop = SimpleNamespace(present=True, radar=True, vLead=0.0, vLeadK=0.0, aLeadK=0.0, dRel=15.0, modelProb=0.95, radarTrackId=8)
+  out_deep = c_deep.update(6.6, 60.0, 0.05, lead=lead_stop, t_follow=1.45, a_prev=-3.5)
+  assert out_deep is not None and out_deep >= -c_deep.a_limit - 0.1
 
 
 def test_lead_regen_cam_prob_hysteresis_stays_active_at_077():

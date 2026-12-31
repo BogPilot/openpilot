@@ -656,10 +656,12 @@ class LeadRegenController:
       self.last_output = None
       return None
 
-    # Seed from a_prev on onset so transitioning from positive accel never snaps to negative in one tick.
+    # Seed from a_prev on onset only within [-a_limit, 0.0]:
+    # - Never seed above 0.0, so stop/lead braking starts immediately on tick 1 (Ap1AccelSmoother ramps positive->negative on 0x2b9).
+    # - Never seed below -a_limit (or raw_cmd), so regen never latches deep MPC friction braking (-3.5 m/s^2) into standstill.
     if not self.active:
       if a_prev is not None and math.isfinite(float(a_prev)):
-        self.a_out = float(a_prev)
+        self.a_out = min(0.0, max(raw_cmd, -a_limit, float(a_prev)))
       else:
         self.a_out = 0.0
 
@@ -669,10 +671,14 @@ class LeadRegenController:
     else:
       self.a_out = min(raw_cmd, self.a_out + RELEASE_JERK * dt_eff)
 
+    if self.a_out >= 0.0:
+      self.a_out = 0.0
+      self.active = False
+      self.source = ""
+      self.last_output = None
+      return None
+
     self.active = True
     self.source = src
     self.last_output = self.a_out
-    if self.a_out >= 0.0:
-      # Still ramping down from a positive previous plan accel: no regen request until it turns negative.
-      return None
     return self.a_out
