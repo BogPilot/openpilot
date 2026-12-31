@@ -40,6 +40,9 @@ TILE_RELOAD_S = 30.0          # s, minimum interval between tile directory scans
 LOAD_YIELD_EVERY = 400        # ways parsed between cooperative GIL yields in the background loader
 LOAD_YIELD_S = 0.001
 LOAD_ERR_LOG_S = 60.0
+LOADER_NICE = 10              # background tile loader: nice 10, SCHED_OTHER
+LOADER_CORES = (0, 1, 2)      # same cores as the mapd download work: off core 7 (modeld, plannerd, radard, dmonitoringmodeld),
+                              # core 6 (camerad), core 5 (UI), core 4 (card, controlsd, selfdrived), core 3 (pandad, encoderd)
 _LOG = logging.getLogger(__name__)          # s, yield duration so 20 Hz control loops never experience GIL stalls
 EARTH_RADIUS_M = 6371000.0
 
@@ -152,19 +155,25 @@ def _to_compact(w) -> _CompactWay | None:
 class RoadGraph:
   """Ways of one offline tile area, indexed by way id and by end node."""
 
-  def __init__(self, ways):
+  def __init__(self, ways, yield_every: int = 0):
+    """yield_every > 0 (background loader only): sleep LOAD_YIELD_S every yield_every ways so a long build releases
+    the GIL in short stretches instead of holding it for the whole graph."""
     self.ways: dict[int, _CompactWay] = {}
     self.ends: dict[tuple[int, int], list[int]] = defaultdict(list)
-    for w in ways:
+    for i, w in enumerate(ways):
       cw = _to_compact(w)
       if cw is not None and cw.id not in self.ways:
         self.ways[cw.id] = cw
-    for cw in self.ways.values():
+      if yield_every and i % yield_every == yield_every - 1:
+        time.sleep(LOAD_YIELD_S)
+    for i, cw in enumerate(self.ways.values()):
       sk = cw.start_key()
       ek = cw.end_key()
       self.ends[sk].append(cw.id)
       if ek != sk:
         self.ends[ek].append(cw.id)
+      if yield_every and i % yield_every == yield_every - 1:
+        time.sleep(LOAD_YIELD_S)
 
   @staticmethod
   def _xy(p, lat0, lon0):
@@ -257,6 +266,48 @@ class RoadGraph:
     return min(straight, key=lambda c: abs(c["turn"])), "same_road"
 
 
+def _demote_loader_thread() -> None:
+  """Run the calling background tile-loader thread as a low-priority SCHED_OTHER thread on LOADER_CORES.
+
+  A new thread inherits its creator's scheduling policy and CPU affinity. plannerd runs SCHED_FIFO 51 pinned to core 7,
+  so without this the loader ran FIFO 51 on core 7 and starved dmonitoringmodeld (FIFO 5, core 7) for the whole tile
+  parse. On Linux, sched_setscheduler / setpriority(PRIO_PROCESS) / sched_setaffinity with id 0 act on the calling
+  thread only, so plannerd's main thread keeps FIFO 51 on core 7. Lowering one's own priority needs no privilege.
+  Best effort: every failure (non-Linux, permission) is ignored and logged at most once per LOAD_ERR_LOG_S."""
+  global _LOADER_PRIO_LAST_LOG
+  problems = []
+  try:
+    os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
+  except Exception as exc:  # AttributeError off Linux, OSError on refusal
+    problems.append(f"scheduler: {exc}")
+  try:
+    os.setpriority(os.PRIO_PROCESS, 0, LOADER_NICE)
+  except Exception as exc:
+    problems.append(f"nice: {exc}")
+  try:
+    # Do not read the current thread's affinity here: it inherited plannerd's {7}.
+    n = os.cpu_count() or 1
+    cores = {c for c in LOADER_CORES if c < n}
+    if not cores:
+      cores = {c for c in range(n) if c != 7}
+    if cores:
+      try:
+        os.sched_setaffinity(0, cores)
+      except OSError:
+        if n <= 8:
+          raise
+        # restricted cpuset: let the kernel keep whatever subset of the other cores is permitted
+        os.sched_setaffinity(0, {c for c in range(n) if c != 7})
+  except Exception as exc:
+    problems.append(f"affinity: {exc}")
+  if problems:
+    now = time.monotonic()
+    if now - _LOADER_PRIO_LAST_LOG >= LOAD_ERR_LOG_S:
+      _LOADER_PRIO_LAST_LOG = now
+      _LOG.warning("mapd offline tile loader priority not fully lowered: %s", "; ".join(problems))
+
+
+_LOADER_PRIO_LAST_LOG = -1e9
 _OFFLINE_SCHEMA_MOD = None
 _OFFLINE_SCHEMA_LOCK = threading.Lock()
 
@@ -343,9 +394,11 @@ class TileStore:
       bounds = bb if bounds is None else (min(bounds[0], bb[0]), min(bounds[1], bb[1]), max(bounds[2], bb[2]), max(bounds[3], bb[3]))
     if bounds is None:
       return None
-    return RoadGraph(ways), bounds, h
+    return RoadGraph(ways, yield_every=LOAD_YIELD_EVERY), bounds, h
 
   def _bg_load(self, lat: float, lon: float, now: float) -> None:
+    if threading.current_thread() is not threading.main_thread():
+      _demote_loader_thread()
     try:
       result = self._load_sync(lat, lon)
     except Exception as exc:
