@@ -254,6 +254,32 @@ def _swap_safe(onroad_fn, sm=None) -> bool:
   return _car_parked(sm)
 
 
+_IOPRIO_WHO_PROCESS = 1
+_IOPRIO_CLASS_IDLE = 3
+_IOPRIO_IDLE_VAL = _IOPRIO_CLASS_IDLE << 13
+_SYS_IOPRIO_SET = {"aarch64": 30, "arm64": 30, "x86_64": 251}
+
+
+def _set_bg_staging_priority() -> tuple[int | None, int | None]:
+  """Lower background upgrade staging thread to nice 19 and idle I/O priority."""
+  nice_val: int | None = None
+  ioprio_rc: int | None = None
+  try:
+    nice_val = os.nice(19)
+  except OSError:
+    pass
+  if sys.platform.startswith("linux"):
+    try:
+      import ctypes, platform
+      nr = _SYS_IOPRIO_SET.get(platform.machine())
+      if nr is not None:
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        ioprio_rc = int(libc.syscall(nr, _IOPRIO_WHO_PROCESS, 0, _IOPRIO_IDLE_VAL))
+    except Exception:
+      pass
+  return nice_val, ioprio_rc
+
+
 def run(storage: OsmStorage | None = None, mem: MemParams | None = None, popen=subprocess.Popen, sm=None,
         sleep=time.sleep, monotonic=time.monotonic, max_ticks: int | None = None, fetch=None, scheduler=None,
         resumer=None, prioritize=None, preexec=None, engine=None, fetcher_factory=None, write_settings=None,
@@ -299,12 +325,6 @@ def run(storage: OsmStorage | None = None, mem: MemParams | None = None, popen=s
 
   def _start_bg_upgrade(now_t: float) -> None:
     nonlocal bg_thread, next_install, installs
-    if swap_allowed is not None:
-      try:
-        if not bool(swap_allowed()):
-          return
-      except Exception:
-        return
     if bg_thread is not None and bg_thread.is_alive():
       return
     if now_t < next_install:
@@ -313,10 +333,8 @@ def run(storage: OsmStorage | None = None, mem: MemParams | None = None, popen=s
     installs += 1
     def _work():
       try:
-        try:
-          os.nice(19)
-        except OSError:
-          pass
+        if bg_upgrade:
+          _set_bg_staging_priority()
         installer.stage_resumable(storage, manifest, fetch)
       except installer.InstallBusyError:
         pass  # another downloader (e.g. updated prefetch) is already fetching this sha256

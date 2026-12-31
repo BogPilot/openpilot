@@ -287,9 +287,9 @@ class LongitudinalPlanner:
       pitch = float(sm['carControl'].orientationNED[1]) if len(sm['carControl'].orientationNED) == 3 else 0.0
     except (TypeError, ValueError, IndexError):
       pitch = 0.0
-    a_plan_prev = None if reset_state else float(self.a_desired)
+    a_plan_prev = None if reset_state else float(self.output_a_target)
     try:
-      self.ap1_plan.update_regen_accel(sm['carState'], v_ego, self.a_desired)
+      self.ap1_plan.update_regen_accel(sm['carState'], v_ego, self.output_a_target)
     except Exception:
       pass
     self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay, experimental=self.experimental,

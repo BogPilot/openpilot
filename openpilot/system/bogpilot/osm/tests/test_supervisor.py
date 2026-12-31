@@ -542,26 +542,26 @@ def test_slc_enabled_matches_phase3_speed_control_and_onroad_toggles():
   assert S.slc_enabled(raw_disabled_long, cp=cp_ap1) is False
 
 
-def test_bg_upgrade_staging_blocked_while_onroad(tmp_path, monkeypatch):
-  from openpilot.system.bogpilot.osm import installer, supervisor
-  from openpilot.system.bogpilot.osm.storage import OsmStorage
-  storage = OsmStorage(root=tmp_path)
-  staged = []
-  monkeypatch.setattr(installer, "verify_installed", lambda *a, **k: False)
-  monkeypatch.setattr(installer, "verify_staged", lambda *a, **k: False)
-  monkeypatch.setattr(installer, "verify_compatible", lambda *a, **k: "v-old")
-  monkeypatch.setattr(installer, "stage_resumable", lambda *a, **k: staged.append(True))
+def test_bg_upgrade_staging_uses_idle_priority(tmp_path, monkeypatch):
+  """Background upgrade staging lowers thread priority (nice 19 + idle I/O) so it never contends with driving."""
+  import time
+  from openpilot.system.bogpilot.osm.tests.test_mapd_upgrade import _make_pair, fetcher
+  st, _old_blob, new_blob, _old_man, new_man = _make_pair(tmp_path)
+  mem = MemParams(tmp_path / "d")
+  monkeypatch.setattr(S.installer, "load_manifest", lambda *a, **k: new_man)
+  prio_calls = []
+  monkeypatch.setattr(S, "_set_bg_staging_priority", lambda: (prio_calls.append(True) or (19, 0)))
 
-  class _Proc:
-    pid = 1234
+  class FakeProc:
     def poll(self): return None
     def terminate(self): pass
-    def wait(self, timeout=None): pass
 
-  mem = supervisor.MemParams(root=tmp_path / 'mem')
-  res = supervisor.run(
-    storage=storage, mem=mem, popen=lambda *a, **k: _Proc(), sleep=lambda s: None,
-    monotonic=lambda: 100.0, max_ticks=2, bg_upgrade=False, swap_allowed=lambda: False,
-  )
-  assert staged == []
-  assert res["installs"] == 0
+  clk = [0.0]
+  S.run(st, mem, popen=lambda cmd, **kw: FakeProc(), sm=None,
+        sleep=lambda dt: clk.__setitem__(0, clk[0] + dt), monotonic=lambda: clk[0],
+        max_ticks=15, fetch=fetcher(new_blob), bg_upgrade=True, swap_allowed=lambda: False)
+  for _ in range(50):
+    if prio_calls:
+      break
+    time.sleep(0.01)
+  assert len(prio_calls) >= 1
