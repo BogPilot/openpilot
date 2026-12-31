@@ -35,7 +35,8 @@ JERK_OFF = _tt.get("ComfortRegenReleaseJerk", 1.0)           # m/s^3: comfort re
 # Pre-AP Bosch radar retrofit only: radar + camera corroborated braking-lead early regen (ported from the AP1/AP2
 # LeadRegenController path). Uses radard's vLeadK / aLeadK directly, so the 1 s lead speed filter does not delay onset.
 # Beta-tester tunables: raise the thresholds to make it less eager, lower them to start earlier.
-PREAP_BRAKING_CAM_PROB = 0.80        # minimum camera lead prob to corroborate a radar-decelerating lead
+PREAP_BRAKING_CAM_PROB = 0.80
+PREAP_BRAKING_CAM_PROB_OFF = 0.65        # minimum camera lead prob to corroborate a radar-decelerating lead
 PREAP_BRAKING_A_ON = -0.50           # m/s^2: radar aLeadK to enter
 PREAP_BRAKING_A_OFF = -0.25          # m/s^2: radar aLeadK hysteresis release
 PREAP_BRAKING_A_REQ_ON = 0.25        # m/s^2: minimum projected decel to start
@@ -153,8 +154,9 @@ class ComfortRegen:
     cam_prob = float(getattr(lead, "modelProb", 0.0))
     a_thresh = PREAP_BRAKING_A_OFF if self.braking_active else PREAP_BRAKING_A_ON
     req_thresh = PREAP_BRAKING_A_REQ_OFF if self.braking_active else PREAP_BRAKING_A_REQ_ON
+    cam_thresh = PREAP_BRAKING_CAM_PROB_OFF if self.braking_active else PREAP_BRAKING_CAM_PROB
     if not (math.isfinite(v_lead_k) and math.isfinite(a_lead) and math.isfinite(cam_prob)
-            and cam_prob >= PREAP_BRAKING_CAM_PROB and a_lead <= a_thresh
+            and cam_prob >= cam_thresh and a_lead <= a_thresh
             and v_lead_k <= v_ego + PREAP_BRAKING_V_LEAD_MARGIN):
       self.braking_active = False
       return None
@@ -166,7 +168,7 @@ class ComfortRegen:
                                 PREAP_BRAKING_JERK_MIN), PREAP_BRAKING_JERK_MAX)
     return -min(req * MARGIN, A_GENTLE_ON)
 
-  def update(self, stock_accel, *, engaged, gas_pressed, standstill, v_ego, lead, t_follow):
+  def update(self, stock_accel, *, engaged, gas_pressed, standstill, v_ego, lead, t_follow, a_prev=None):
     """Returns the final accel: stock_accel, or something lower. Never higher than stock_accel."""
     stock_accel = float(stock_accel)
     if not self.enabled:
@@ -179,7 +181,8 @@ class ComfortRegen:
     if self.request is None:
       if target is None or target >= stock_accel:
         return stock_accel
-      self.request = stock_accel       # start from where the car is, ramp down at JERK_ON
+      seed = float(a_prev) if (a_prev is not None and math.isfinite(float(a_prev))) else stock_accel
+      self.request = min(seed, stock_accel) if seed < stock_accel else seed  # start from actual prior accel
     goal = target if target is not None else math.inf
     jerk_on = self.braking_jerk if (self.braking_drives and self.braking_jerk is not None) else JERK_ON
     if goal < self.request:

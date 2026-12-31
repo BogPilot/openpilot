@@ -147,3 +147,17 @@ def test_setting_mapping(monkeypatch):
   # v1 gap widening is retired in both states
   for txt in ("", "0", "1"):
     assert rb.ap1_comfort_brake("TESLA_AP1_MODELS", stored=txt) == rb.STOCK_COMFORT_BRAKE == 2.5
+
+
+def test_preap_comfort_regen_cam_prob_hysteresis_and_a_prev_seeding():
+  from types import SimpleNamespace
+  from openpilot.selfdrive.controls.lib.comfort_regen import ComfortRegen, PREAP_BRAKING_JERK_MAX
+  cr = ComfortRegen(enabled=True, dt=0.05)
+  cr.radar_retrofit = True
+  lead_on = SimpleNamespace(status=True, present=True, radar=True, vLead=18.0, vLeadK=18.0, aLeadK=-1.4, dRel=35.0, modelProb=0.83)
+  out1 = cr.update(0.8, engaged=True, gas_pressed=False, standstill=False, v_ego=22.0, lead=lead_on, t_follow=1.45, a_prev=0.9)
+  assert cr.braking_active
+  assert abs(out1 - 0.8) <= PREAP_BRAKING_JERK_MAX * 0.05 + 1e-6
+  lead_dip = SimpleNamespace(status=True, present=True, radar=True, vLead=18.0, vLeadK=18.0, aLeadK=-1.4, dRel=35.0, modelProb=0.72)
+  out2 = cr.update(0.8, engaged=True, gas_pressed=False, standstill=False, v_ego=22.0, lead=lead_dip, t_follow=1.45, a_prev=out1)
+  assert cr.braking_active and out2 <= out1
