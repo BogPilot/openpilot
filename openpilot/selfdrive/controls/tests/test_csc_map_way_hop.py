@@ -269,7 +269,7 @@ def test_blinker_does_not_wipe_bad_way_or_dropout_map_bridge():
 
   # 1. Establish confirmed motorway map bend and engage CSC
   tracker.gate_ok = True
-  tracker.feed([(120.0, k_bend), (150.0, k_bend)], now[0])
+  tracker.new_candidate([(120.0, k_bend), (150.0, k_bend)], now[0])
   for i in range(5):
     now[0] += 0.05
     cs_obj.update(_make_sm(blinker=False, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
@@ -284,12 +284,12 @@ def test_blinker_does_not_wipe_bad_way_or_dropout_map_bridge():
 
   # 3. Map recovers, then tracker drops points to [] while blinker stays ON -> dropout bridge must hold
   d_state["way_selection"] = "current"
-  tracker.feed([(90.0, k_bend), (120.0, k_bend)], now[0])
+  tracker.new_candidate([(90.0, k_bend), (120.0, k_bend)], now[0])
   now[0] += 0.05
   cs_obj.update(_make_sm(blinker=True, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
   assert cs_obj.a_curve is not None and cs_obj.a_curve < -0.5
 
-  tracker.feed([], now[0])
+  tracker.new_candidate([], now[0])
   for i in range(10):  # 0.5 s dropout while signaling
     now[0] += 0.05
     cs_obj.update(_make_sm(blinker=True, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)

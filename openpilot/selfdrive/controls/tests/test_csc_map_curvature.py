@@ -219,7 +219,7 @@ def test_saved_mapd_v2_off_is_ignored():
   assert "MapdV2" not in c_off.store.reads
 
 
-def test_map_dropout_bridge_holds_approach_but_not_exit_or_blinker():
+def test_map_dropout_bridge_holds_approach_and_blinker_but_not_exit():
   # 1. While engaged and approaching a curve (d_gov > 15 m), a brief map dropout (empty map_points)
   #    must dead-reckon the curve so CSC does not release and surge.
   tick = Tick(live(), [(80.0, 0.015)])
@@ -247,7 +247,7 @@ def test_map_dropout_bridge_holds_approach_but_not_exit_or_blinker():
   step(c2, v_ego=12.0, v_cruise=25.0)
   assert not c2.controlling and c2.a_curve is None
 
-  # 3. With blinker on (turning away from the curve), map-dropout bridge must clear (not bridge).
+  # 3. With blinker on (e.g. lane change on a highway bend), map-dropout bridge must stay active.
   tick3 = Tick(live(), [(80.0, 0.015)])
   c3 = csc(Store(), tick3)
   for _ in range(5):
@@ -255,7 +255,7 @@ def test_map_dropout_bridge_holds_approach_but_not_exit_or_blinker():
   assert c3.controlling and c3._bridge_pts
   tick3.reader.set([])
   step(c3, v_ego=22.0, v_cruise=25.0, blinker=True)
-  assert c3._bridge_pts == [] and c3._bridge_age == 0.0
+  assert c3.controlling and c3.a_curve is not None and c3.a_curve < 0.0 and c3._bridge_pts
 
 
 def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
