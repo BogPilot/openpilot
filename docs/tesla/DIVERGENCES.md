@@ -36,12 +36,12 @@ Recorded disagreements only where the cited files were read. No speculation.
 - Our behavior: one planner builds a single speed envelope from the model's per-node curve speeds and mapd v2's map
   curve speed, with one cornering limit (`min(learned, CurveMaxLatAccel)`). It brakes by distance to each curve point,
   allowing for the actuator delay (`LongitudinalActuatorDelay` / CarParams) and a landing cap so braking eases out as
-  the car reaches the curve speed, and hands one curve acceleration to the comfort arbiter. The cruise speed itself is
+  the car reaches the curve speed, and competes in lowest-wins arbitration (plain_min) alongside MPC, cruise, and lead-regen candidates. The cruise speed itself is
   never lowered for a curve; only positive cruise acceleration is capped so the car cannot speed up into a curve,
   and while a curve is ahead positive acceleration rises from the previous plan at the release jerk (no step when a
   lead or Experimental mode plan hands over to cruise mid-curve).
-  There is no hold after a curve ends and no vision detection gate on braking: braking releases at the release jerk
-  as soon as the envelope allows. The curve detector only drives the HUD status and learning. The braking and its
+  There is zero exit hold and zero no-raise latch after a curve ends: engaged clears immediately and a_curve ramps
+  smoothly back to 0 at CurveReleaseJerk (JERK_RELEASE * dt) before returning None (covering both AP1 and Pre-AP). The curve detector only drives the HUD status and learning. The braking and its
   smoothing are the same under every Deceleration Profile (Standard, Eco, Eco+). The displayed set speed follows the
   curve speed while the planner is slowing for a curve.
   mapd v2 reports a map curve 10 s (at the curve speed) before its own braking distance instead of mapd's 1.5 s
@@ -51,8 +51,9 @@ Recorded disagreements only where the cited files were read. No speculation.
   value after a slower curve as a curve already here (its distance is unknown).
 - Why: braking that starts at the right distance, smooth on the way in and out, map curves braked like vision curves,
   and the same curve behaviour under every profile.
-- Safety-relevant: yes. Curve braking floor stays -1.2 m/s^2 (CurveMaxDecel). No panda limit, gas/brake edge or
-  controls_allowed change. Blinker suspension unchanged.
+- Safety-relevant: yes. Curve-only friction cap is -3.0 m/s^2 (A_FRICTION_CAP), smoothly blended past measured regen
+  only when corroborated (>= 2 same-sign map points inside BLEND_D_NEAR or sustained vision). Blinker pauses vision
+  curve control only; map curve control stays active through turn signals and lane changes. No panda safety change.
 - Tests: `openpilot/selfdrive/controls/tests/test_curve_speed_planner.py`, `test_curve_speed_planner_integration.py`,
   `test_ap1_curve_speed_planner.py`.
 - Credits: BogPilot 0.9.7; map curve trigger distance follows mapd (MIT, pfeiferj).
@@ -1579,3 +1580,49 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - More drives: over 314 drive starts the car fix was usable 0.4 s median (1.2 s max) after the device started, the comma's
   first fix 10 s median (126 s p90, 4% none within 5 min). Over 199 random one-minute segments the lag-corrected car fix
   and the comma fix were within 0.3-0.9 m of each other in median error (car slightly better, both about 3 m / 7-8 m p90).
+
+
+## Longitudinal: corroborated braking-lead fast aLeadTau (AP1 / AP2 / Pre-AP)
+- Platforms: AP1, AP2, and Pre-AP with radar retrofit (openpilot/selfdrive/controls/lib/corroborated_brake_tau.py).
+- Reference behavior: stock radard.py decays aLeadTau via a FirstOrderFilter (~0.8 s lag).
+- Our behavior: when radar and camera corroborate a braking lead (radar=True, modelProb >= 0.80, aLeadK <= -0.50
+  for 0.15 s on the same track), CorroboratedBrakeTau tightens aLeadTau to FAST_TAU = 0.30 s with release
+  hysteresis (CAM_PROB_OFF = 0.65, A_LEAD_OFF = -0.25) to prevent chatter.
+- Safety-relevant: yes. Tightens lead-braking response without weakening lead following or changing panda safety.
+- Tests: openpilot/selfdrive/controls/tests/test_corroborated_brake_tau.py.
+- Credits: BogPilot; upstream legacy port.
+
+## Mapd v2: current-road-only lookahead and non-blocking offline tile loading
+- Platforms: all mapd v2 consumers (openpilot/system/bogpilot/osm/junction_next_way.py, mapd_v2.py, supervisor.py).
+- Reference behavior: earlier mapd v2 loaded offline Cap'n Proto tiles synchronously inside plannerd's 20 Hz loop.
+- Our behavior: TileStore.graph_for() is non-blocking O(1) and dispatches a background loader thread, reloads when
+  leaving the home tile, loads offline.capnp via a local SchemaParser with no temp files or global import-hook
+  mutation, and logs load errors at a limited rate. _map_path() is gated on the CSC toggle. Mixed sparse/dense
+  heading guard keeps v_in/v_out distinct and suppresses isolated opposite-sign dipole pairs. Background mapd
+  binary staging runs only when offroad/parked (swap_allowed()).
+- Safety-relevant: yes. Eliminates ~12 s plannerd stalls and false straight-highway slowdowns.
+- Tests: openpilot/system/bogpilot/osm/tests/test_junction_next_way.py, test_mapd_v2.py, test_supervisor.py.
+- Credits: BogPilot; mapd (MIT, pfeiferj).
+
+## AP1 longitudinal smoother (Ap1AccelSmoother) and bypass rules
+- Platforms: AP1 / AP2 (opendbc_repo/opendbc/car/tesla_ap1/long_smooth.py, carcontroller.py).
+- Reference behavior: previous smoother bypassed jerk limiting for any target <= -2.0 m/s^2 regardless of source.
+- Our behavior: only FCW, LongControl stopping (urgent=True), and lead braking (lead_braking=True) may bypass the
+  smoother at <= -2.0 m/s^2. Curve Speed Control and other non-lead requests always slew at AP1_FULL_JERK_LIMIT.
+  Gas-handoff seeding only uses gas_seed when target > 0.05 m/s^2 so stale post-gas ticks never spike.
+  Ap1Planning owns a single shared RegenAccelEstimator updated once per tick on canValid. Lead-regen seeds onset
+  from a_prev, uses BRAKING_CAM_PROB_OFF = 0.65 hysteresis, and ramps out at RELEASE_JERK.
+- Safety-relevant: yes. Prevents sudden -3.0 m/s^2 CAN slams while preserving immediate emergency/lead braking.
+- Tests: opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_long_smooth.py, test_ap1_regen_aware.py.
+- Credits: BogPilot; Tinkla; upstream legacy port.
+
+## AP1 steering override thresholds and CAN / cluster timing
+- Platforms: AP1 / AP2 (opendbc_repo/opendbc/car/tesla_ap1/override.py, carcontroller.py, ride_height.py, cluster.py).
+- Reference behavior: angle-error and rate overrides previously tripped on openpilot's own steering commands mid-curve;
+  startup emitted 0x2b9 before Tesla safety mode; 0x308 bursts paced on ticks; cluster overwrote stock ALC state 3.
+- Our behavior: angle-error and rate overrides require at least 1.25 Nm held for 60 ms. carcontroller holds 0x2b9
+  until pandaStates reports Tesla safety mode, paces 0x308 bursts by elapsed time (>= 20 ms), and passes stock
+  DAS_autoLaneChangeState values 2..5 through unchanged when no blinker is active.
+- Safety-relevant: yes. Prevents false mid-curve steering release, startup/burst panda TX rejects, and lost cluster status.
+- Tests: opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_tx_timing.py, test_ap1_cluster_dbc.py.
+- Credits: BogPilot; Tinkla; upstream legacy port.

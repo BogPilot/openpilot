@@ -55,7 +55,7 @@ class CarController(CarControllerBase):
     # Auto Height, Drive part: same cars, one burst per shift from Park into Drive at standstill.
     self.height_on_drive = ride_height.HeightOnDrive() if is_ap1_family(CP.carFingerprint) else None
     # AP1 Model S and Model X. Dash cluster substitution (0x399 / 0x389 / 0x239); Pre-AP never sends cluster frames.
-    # AP2 and AP2.5: no cluster substitution until a capture shows the AP2 computer's own cluster frames.
+    # AP2 and AP2.5 also use cluster substitution via is_ap1_family() (values.py).
     self.cluster = ClusterController() if is_ap1_family(CP.carFingerprint) else None
     # IC set digit (DAS_accSpeedLimit): the Model X with stock TACC (openpilot longitudinal off) keeps the stock
     # value, since the car's own cruise owns the set speed there. The Model S keeps its existing behavior.
