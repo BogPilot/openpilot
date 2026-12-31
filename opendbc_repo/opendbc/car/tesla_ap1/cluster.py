@@ -291,18 +291,21 @@ def hands_on_state(h):
   return state
 
 
-def alc_state(h, left_lane, right_lane):
+def alc_state(h, left_lane, right_lane, stock_alc=None):
   """Tinkla DAS_alca_state. Lane presence is the stock Mobileye DAS_lanes bit.
 
   Tinkla used openpilot lane-line probabilities. Lane presence still comes
   from the stock camera's left/right lane bits (modelV2 is only for the path
   poly / view range, not lane existence or lead cars).
   A lane change in progress is openpilot's (CC blinkers), 9 left, 10 right.
+  When no blinker is on, stock states 2..5 (including 3 = ALC unavailable) pass through unchanged.
   """
   if h.left_blinker:
     return ALC_IN_PROGRESS_L
   if h.right_blinker:
     return ALC_IN_PROGRESS_R
+  if stock_alc is not None and 2 <= int(stock_alc) <= 5:
+    return int(stock_alc)
   if left_lane and right_lane:
     return ALC_BOTH
   if left_lane:
@@ -450,7 +453,8 @@ def build_autopilot_status(stock, h, stock_lanes, mode):
     v["DAS_autopilotHandsOnState"] = hands_on_state(h)
     left = bool(stock_lanes and stock_lanes.get("DAS_leftLaneExists", 0))
     right = bool(stock_lanes and stock_lanes.get("DAS_rightLaneExists", 0))
-    v["DAS_autoLaneChangeState"] = alc_state(h, left, right)
+    stock_alc = int(round(stock["DAS_autoLaneChangeState"])) if "DAS_autoLaneChangeState" in stock else None
+    v["DAS_autoLaneChangeState"] = alc_state(h, left, right, stock_alc=stock_alc)
     # Warnings: openpilot's only add to stock. A stock warning is never cleared.
     if h.fcw:
       v["DAS_forwardCollisionWarning"] = 1

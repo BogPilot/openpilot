@@ -67,3 +67,26 @@ def test_controller_keeps_last_nonzero_set_while_enabled():
   assert digit(cruise_set_mph=35.2) == 35.2          # a real change still shows
   digit(enabled=False)                                # disengage clears it
   assert digit(cruise_set_mph=None) == 10.0
+
+
+def test_cluster_preserves_stock_alc_unavailable_state_3_without_blinker():
+  from types import SimpleNamespace
+  from opendbc.car.tesla_ap1.cluster import (
+    ALC_IN_PROGRESS_L, ALC_IN_PROGRESS_R, AUTOPILOT_STATUS,
+    alc_state, build_autopilot_status,
+  )
+  from opendbc.car.tesla_ap1.tests.ap1_harness import decode
+  stock = {"autopilotStatus": 3, "DAS_autoLaneChangeState": 3}
+  lanes = {"DAS_leftLaneExists": 1, "DAS_rightLaneExists": 1}
+  base = dict(enabled=True, steer_required=False, audible=False, human_steering=False,
+              fcw=False, left_lane_depart=False, right_lane_depart=False)
+  h_off = SimpleNamespace(**base, left_blinker=False, right_blinker=False)
+  assert alc_state(h_off, True, True, stock_alc=3) == 3
+  raw_off = build_autopilot_status(stock, h_off, lanes, "engaged")
+  assert decode(AUTOPILOT_STATUS, raw_off.to_bytes(8, 'little'))[1]["DAS_autoLaneChangeState"] == 3
+  h_l = SimpleNamespace(**base, left_blinker=True, right_blinker=False)
+  raw_l = build_autopilot_status(stock, h_l, lanes, "engaged")
+  assert decode(AUTOPILOT_STATUS, raw_l.to_bytes(8, 'little'))[1]["DAS_autoLaneChangeState"] == ALC_IN_PROGRESS_L
+  h_r = SimpleNamespace(**base, left_blinker=False, right_blinker=True)
+  raw_r = build_autopilot_status(stock, h_r, lanes, "engaged")
+  assert decode(AUTOPILOT_STATUS, raw_r.to_bytes(8, 'little'))[1]["DAS_autoLaneChangeState"] == ALC_IN_PROGRESS_R
