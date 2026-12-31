@@ -159,8 +159,11 @@ def test_map_path_cleared_releases_without_exit_hold():
   assert c.a_curve is not None and (c.a_curve is not None and c.a_curve < 0.0)
   tick.reader.set([])
   out = step(c)
-  assert out == pytest.approx(30.0)                               # immediate release on clear: zero exit hold
-  assert c.a_curve is None and c.planner.v_limit == math.inf
+  assert out == pytest.approx(30.0)                               # disengaged immediately; a_curve ramps smoothly to None
+  assert not c.planner.engaged and c.planner.v_limit == math.inf
+  for _ in range(30):
+    step(c)
+  assert c.a_curve is None
 
 
 def test_faster_map_path_is_followed_immediately_no_raise_latch():
@@ -232,8 +235,8 @@ def test_map_dropout_bridge_holds_approach_and_blinker_but_not_exit():
   for _ in range(20):
     step(c, v_ego=22.0, v_cruise=25.0)
     assert c.controlling and c.a_curve is not None and c.a_curve < 0.0
-  # After MAP_DROPOUT_BRIDGE_S (2.5 s) total dropout, bridge expires cleanly
-  for _ in range(35):
+  # After MAP_DROPOUT_BRIDGE_S (2.5 s) total dropout, bridge expires and release ramp completes cleanly
+  for _ in range(50):
     step(c, v_ego=22.0, v_cruise=25.0)
   assert not c.controlling and c.a_curve is None
 
@@ -245,7 +248,10 @@ def test_map_dropout_bridge_holds_approach_and_blinker_but_not_exit():
   assert c2.controlling
   tick2.reader.set([])
   step(c2, v_ego=12.0, v_cruise=25.0)
-  assert not c2.controlling and c2.a_curve is None
+  assert not c2.controlling and not c2.planner.engaged
+  for _ in range(20):
+    step(c2, v_ego=12.0, v_cruise=25.0)
+  assert c2.a_curve is None
 
   # 3. With blinker on (e.g. lane change on a highway bend), map-dropout bridge must stay active.
   tick3 = Tick(live(), [(80.0, 0.015)])
@@ -268,7 +274,10 @@ def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
   assert c.controlling and c._bridge_pts
   store.vals["CSCMapCurvature"] = False
   step(c, v_ego=22.0, v_cruise=25.0)
-  assert not c.controlling and c.a_curve is None and c._bridge_pts == []
+  assert not c.controlling and not c.planner.engaged and c._bridge_pts == []
+  for _ in range(25):
+    step(c, v_ego=22.0, v_cruise=25.0)
+  assert c.a_curve is None
 
   # Stale GPS / no tile (gate_ok=False): bridge must not hold.
   tick2 = Tick(live(way_id=10, selection="current"), [(80.0, 0.015)])
@@ -280,7 +289,10 @@ def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
   tick2.reader.path.have = False
   tick2.reader.path.points = []
   step(c2, v_ego=22.0, v_cruise=25.0)
-  assert not c2.controlling and c2.a_curve is None and c2._bridge_pts == []
+  assert not c2.controlling and not c2.planner.engaged and c2._bridge_pts == []
+  for _ in range(25):
+    step(c2, v_ego=22.0, v_cruise=25.0)
+  assert c2.a_curve is None
 
   # Transient bad_way (fail, way_id=0 with selection, d_w > 15 m): unified with the 2.5 s dropout bridge.
   # Keeps dead-reckoning and cscMapReady=True across a brief (~1 s) off-road GPS jump, does not confirm urgent
@@ -299,7 +311,7 @@ def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
     for _ in range(15):   # 0.75 s transient jump
       step(c3, v_ego=22.0, v_cruise=25.0)
       assert c3.controlling and c3.map_ready and not c3.planner.urgent
-    for _ in range(40):   # exceeds MAP_DROPOUT_BRIDGE_S (2.5 s) -> clears cleanly
+    for _ in range(55):   # exceeds MAP_DROPOUT_BRIDGE_S (2.5 s) and release ramp -> clears cleanly
       step(c3, v_ego=22.0, v_cruise=25.0)
     assert not c3.controlling and not c3.map_ready and c3.a_curve is None and c3._bridge_pts == []
 
@@ -313,14 +325,17 @@ def test_map_dropout_bridge_refuses_off_stale_bad_way_and_exception():
     raise RuntimeError("mapd down")
   tick4.get = boom
   step(c4, v_ego=22.0, v_cruise=25.0)
-  assert not c4.controlling and c4.a_curve is None and c4._bridge_pts == []
+  assert not c4.controlling and not c4.planner.engaged and c4._bridge_pts == []
+  for _ in range(25):
+    step(c4, v_ego=22.0, v_cruise=25.0)
+  assert c4.a_curve is None
 
 
 def test_map_dropout_bridge_never_triggers_urgent_braking_alone():
   # Live map points demanding < -1.2 m/s^2 trigger urgent braking; bridged points must stay capped at normal_floor.
-  tick = Tick(live(way_id=10, selection="current"), [(55.0, 0.025)])
+  tick = Tick(live(way_id=10, selection="current"), [(55.0, 0.025), (60.0, 0.025)])
   c = csc(Store(), tick)
-  for _ in range(3):
+  for _ in range(20):
     step(c, v_ego=24.0, v_cruise=28.0)
   assert c.planner.urgent and c.a_curve < -1.2
   # Drop map -> bridge holds normal braking, but must NOT confirm urgent braking on its own.
@@ -351,11 +366,15 @@ def test_controlling_hysteresis_and_learning_during_high_ceiling():
   assert c.a_curve is not None and c.a_curve > A.A_CTRL_OFF
   assert not c.controlling and len(calls) == 1
 
-  # Closer: a_curve <= A_CTRL_ON -> controlling turns ON, learning pauses.
+  # Closer: a_curve ramps down <= A_CTRL_ON -> controlling turns ON, learning pauses.
   tick.reader.set([(180.0, k)])
-  step(c, v_ego=17.5, v_cruise=25.0)
+  for _ in range(15):
+    step(c, v_ego=17.5, v_cruise=25.0)
   assert c.a_curve is not None and c.a_curve <= A.A_CTRL_ON
-  assert c.controlling and len(calls) == 1
+  assert c.controlling
+  calls_before = len(calls)
+  step(c, v_ego=17.5, v_cruise=25.0)
+  assert len(calls) == calls_before
 
   # Hysteresis band (A_CTRL_ON < a_curve <= A_CTRL_OFF): stays ON without flickering.
   tick.reader.set([(208.0, k)])
@@ -367,4 +386,4 @@ def test_controlling_hysteresis_and_learning_during_high_ceiling():
   tick.reader.set([(260.0, k)])
   step(c, v_ego=17.5, v_cruise=25.0)
   assert c.a_curve is not None and c.a_curve > A.A_CTRL_OFF
-  assert not c.controlling and len(calls) == 2
+  assert not c.controlling and len(calls) == calls_before + 1

@@ -134,7 +134,7 @@ def test_higher_map_target_never_brakes_harder_and_braking_limits_are_unchanged(
   reqs_urgent = {}
   for percent in (0, 10, 15):
     c = A.Ap1CurveSpeed(ap1_cp(), DT_MDL, Store())
-    c._map_tick = Tick(live(), [(50.0, 2.0 / 12.0 ** 2)])
+    c._map_tick = Tick(live(), [(50.0, 2.0 / 12.0 ** 2), (55.0, 2.0 / 12.0 ** 2)])
     c.map_scale = P.curve_target_speed_scale(percent)
     lo = 0.0
     for _ in range(40):

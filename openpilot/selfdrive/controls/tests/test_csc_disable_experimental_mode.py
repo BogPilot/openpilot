@@ -193,16 +193,15 @@ def test_csc_off_saved_on_matches_saved_off_through_experimental_mode(prefs, e2e
   assert on == off == absent
 
 
-def test_disable_experimental_mode_still_counts_down_map_path(prefs):
-  # skipping CSC in Experimental Mode still advances the map path countdown with the distance driven
+def test_disable_experimental_mode_pauses_map_path_and_releases_cleanly(prefs):
+  # skipping CSC in Experimental Mode skips curve-speed work (including map-path tick) cleanly
   from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Tick, live
   set_toggle(prefs, True)
   from openpilot.selfdrive.controls.tests.test_csc_map_curvature import Store
   p = planner(toggle=True, store=Store())
   tick = Tick(live(), [(200.0, 0.02)])
   p.curve_speed._map_tick = tick
-  tr = tick.reader.path
-  for i in range(100):   # 5 s at 20 m/s = 100 m
+  for i in range(100):   # 5 s at 20 m/s
     p.update(SM(msgs(20.0, 30.0, 20.0 * i * DT_MDL, CURVE, experimental=True)))
     assert p.curve_speed.skipped_experimental is True
-  assert tr.have and 95.0 <= tr.s_driven <= 101.0
+    assert p.curve_speed.a_curve is None

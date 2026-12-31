@@ -66,7 +66,8 @@ def test_gentler_curve_max_decel_is_the_drivers_choice(monkeypatch):
   vc = 10.0
   k = 2.0 / (vc * vc)
   p = CurveSpeedPlanner()
-  a = p.update(24.0, DT_MDL, 2.0, 0.35, map_points=[(45.0, k)], v_cruise=25.0, urgent_ok=True)
+  for _ in range(15):
+    a = p.update(24.0, DT_MDL, 2.0, 0.35, map_points=[(45.0, k)], v_cruise=25.0, urgent_ok=True)
   assert a == pytest.approx(-0.9) and not p.urgent
 
 
@@ -93,17 +94,19 @@ def test_ap1_normal_regen_and_urgent_confirmed_and_preap_floor():
   k = 2.0 / (vc * vc)
   # Gentle approach: stays well within CurveMaxDecel (-1.2)
   p = CurveSpeedPlanner()
-  a = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[(160.0, k)], v_cruise=20.0, urgent_ok=True)
+  for _ in range(10):
+    a = p.update(18.0, DT_MDL, 2.0, 0.35, map_points=[(160.0, k)], v_cruise=20.0, urgent_ok=True)
   assert a is not None and C.A_MIN <= a <= -C.A_START_FLAT and not p.urgent
 
-  # Late confirmed map curve on AP1: ramps smoothly into friction down to A_FRICTION_CAP (-3.0)
+  # Late confirmed map curve on AP1 (>=2 map points inside BLEND_D_NEAR): ramps smoothly into friction down to A_FRICTION_CAP (-3.0)
   for _ in range(25):
-    a_urg = p.update(24.0, DT_MDL, 2.0, 0.35, map_points=[(45.0, k)], v_cruise=25.0, urgent_ok=True)
+    a_urg = p.update(24.0, DT_MDL, 2.0, 0.35, map_points=[(45.0, k), (50.0, k)], v_cruise=25.0, urgent_ok=True)
   assert a_urg == pytest.approx(C.A_FRICTION_CAP) and p.urgent
 
   # Pre-AP pedal floor (-1.5) with urgent_ok=False: uses pedal floor, never -2.5
   p_pre = CurveSpeedPlanner()
-  a_pre = p_pre.update(24.0, DT_MDL, 2.0, 0.40, map_points=[(45.0, k)], v_cruise=25.0, floor=-1.5, urgent_ok=False)
+  for _ in range(20):
+    a_pre = p_pre.update(24.0, DT_MDL, 2.0, 0.40, map_points=[(45.0, k), (50.0, k)], v_cruise=25.0, floor=-1.5, urgent_ok=False)
   assert a_pre == pytest.approx(-1.5) and not p_pre.urgent
 
 

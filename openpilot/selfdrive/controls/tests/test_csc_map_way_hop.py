@@ -270,7 +270,7 @@ def test_blinker_does_not_wipe_bad_way_or_dropout_map_bridge():
   # 1. Establish confirmed motorway map bend and engage CSC
   tracker.gate_ok = True
   tracker.new_candidate([(120.0, k_bend), (150.0, k_bend)], now[0])
-  for i in range(5):
+  for i in range(7):
     now[0] += 0.05
     cs_obj.update(_make_sm(blinker=False, t_ns=int(now[0] * 1e9)), v_ego, v_cruise, False)
   assert cs_obj.a_curve is not None and cs_obj.a_curve < -0.5
