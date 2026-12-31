@@ -110,10 +110,10 @@ def _line(r):
 # a short hold, so from 15 m/s and up the car often reaches the stopped car (a run ends once the car is 2 m past it).
 S = "stopped"
 FINDINGS = {
-  ("ap1", "offset_0"): {"examples": {(15.0, 5.0): (S, 2.72), (30.0, 10.0): (S, 2.59), (50.0, 15.0): (S, 4.06)}, "worst": ((19.5, 8.0), 1.33),
+  ("ap1", "offset_0"): {"examples": {(15.0, 5.0): (S, 3.10), (30.0, 10.0): (S, 2.74), (50.0, 15.0): (S, 4.20)}, "worst": ((19.5, 8.0), 1.44),
                         "through": 0},
-  ("ap1", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 4.55), (30.0, 10.0): (S, 4.93), (50.0, 15.0): (S, 6.33)},
-                           "worst": ((19.5, 8.0), 3.35), "through": 0},
+  ("ap1", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 4.79), (30.0, 10.0): (S, 5.01), (50.0, 15.0): (S, 6.40)},
+                           "worst": ((19.5, 8.0), 3.41), "through": 0},
   ("preap", "offset_0"): {"examples": {(15.0, 5.0): (S, 1.79), (30.0, 10.0): (S, 0.18), (50.0, 15.0): ("through", -2.00)},
                           "worst": ((80.0, 19.9), -2.02), "through": 6},
   ("preap", "offset_10ft"): {"examples": {(15.0, 5.0): (S, 3.08), (30.0, 10.0): (S, 1.62), (50.0, 15.0): (S, -1.62)},
