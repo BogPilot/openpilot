@@ -141,9 +141,9 @@ def test_pure_module():
 
 # --- the position source (mapd feed and Mapbox filler)
 
-def comma(src, t, east=0.0, north=0.0, has_fix=True, speed=12.0, bearing=0.0):
+def comma(src, t, east=0.0, north=0.0, has_fix=True, speed=12.0, bearing=0.0, h_acc=0.0):
   lat, lon = at(east, north)
-  return src.comma(lat, lon, has_fix, 0.0, speed, bearing, "qcomdiag", t)
+  return src.comma(lat, lon, has_fix, h_acc, speed, bearing, "qcomdiag", t)
 
 
 def test_source_uses_the_comma_when_both_agree(monkeypatch):

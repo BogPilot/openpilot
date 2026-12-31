@@ -10,7 +10,10 @@ whenever the car fix is fresh and believable, and uses the comma GPS only as a s
 - Transient comma jump (>20 m, DISAGREE): ignored; the healthy car fix stays primary.
 - Persistent substantial disagreement (>= PERSISTENT_DISAGREE_M for >= PERSISTENT_DISAGREE_COUNT consecutive usable,
   self-consistent comma fixes): car GPS is marked suspect and output falls back to comma until car agrees again for
-  RECOVER_COUNT consecutive fixes.
+  RECOVER_COUNT consecutive fixes. This needs a comma fix with a valid, tight reported accuracy
+  (0 < h_acc <= SUSPECT_MAX_COMMA_H_ACC_M) and the car moving (car GPS speed >= SUSPECT_MIN_CAR_SPEED_MS), and the
+  consistency streak only counts such fixes. A comma fix with no reported accuracy (the comma 3X modem reports 0.0),
+  or a cold-start comma fix while stopped, never marks a fresh car fix suspect.
 - Missing, stale, frozen, or implausible car GPS (NO_CHECK): falls back to comma GPS. Cars without Tesla GPS behave
   exactly as before.
 - Handoff stability: recovering from comma back to car requires RECOVER_COUNT consecutive fresh, agreeing fixes, and
@@ -30,6 +33,8 @@ PERSISTENT_DISAGREE_COUNT = 5       # consecutive usable, self-consistent comma 
 COMMA_STEP_TOL_M = 15.0             # m: max |actual - speed * dt| for comma fixes to count as self-consistent
 COMMA_STEP_MIN_DT_S = 0.5           # s: minimum interval for comma step consistency
 COMMA_STEP_MAX_DT_S = 2.5           # s: maximum interval for comma step consistency
+SUSPECT_MAX_COMMA_H_ACC_M = 10.0    # m: comma fix must report a valid, tight accuracy (0 < h_acc <= this) to suspect car GPS
+SUSPECT_MIN_CAR_SPEED_MS = 3.0      # m/s: car GPS speed must show the car moving before comma may suspect car GPS
 RECOVER_COUNT = 2                   # consecutive fresh, agreeing car checks before switching back from comma to car
 HANDOFF_S = 2.0                     # s: smooth linear fade duration on source handoff
 HANDOFF_MAX_M = cgc.MAX_DISAGREE_M  # m: fade only when the two sources are within this distance; snap otherwise
@@ -73,10 +78,25 @@ class GpsBlend:
   def using_car(self) -> bool:
     return self.source == "car"
 
-  def _record_comma(self, t: float, lat: float, lon: float, speed) -> None:
+  def _car_moving(self) -> bool:
+    """The car's own GPS speed says the car is moving (vEgo is not available here; the comma speed is not trusted)."""
+    f = self.check.fix
+    spd = _finite(f.speed) if (f is not None and f.speed is not None) else None
+    return spd is not None and spd >= SUSPECT_MIN_CAR_SPEED_MS
+
+  def _comma_accuracy_tight(self, h_acc) -> bool:
+    acc = _finite(h_acc)
+    return acc is not None and 0.0 < acc <= SUSPECT_MAX_COMMA_H_ACC_M
+
+  def _record_comma(self, t: float, lat: float, lon: float, speed, trusted: bool = True) -> None:
     spd = _finite(speed)
     if spd is not None and spd < 0.0:
       spd = 0.0
+    if not trusted:
+      # a comma fix without tight accuracy, or one taken while the car is stopped, never builds consistency
+      self.comma_consistent_streak = 0
+      self.prev_comma = (t, lat, lon, spd)
+      return
     if self.prev_comma is not None:
       pt, plat, plon, pspd = self.prev_comma
       dt = t - pt
@@ -155,7 +175,8 @@ class GpsBlend:
 
   def comma(self, t: float, lat: float, lon: float, h_acc, verdict: str, speed=None, bearing=None):
     """A usable comma fix at time t with car_gps_check's verdict on it. Returns the (lat, lon) to use, or None."""
-    self._record_comma(t, lat, lon, speed)
+    comma_trusted = self._comma_accuracy_tight(h_acc) and self._car_moving()
+    self._record_comma(t, lat, lon, speed, trusted=comma_trusted)
 
     if verdict == cgc.NO_CHECK:
       self.disagree_streak = 0
@@ -189,7 +210,8 @@ class GpsBlend:
     else:
       self.disagree_streak = 0
 
-    if (self.disagree_streak >= PERSISTENT_DISAGREE_COUNT
+    if (comma_trusted
+        and self.disagree_streak >= PERSISTENT_DISAGREE_COUNT
         and self.comma_consistent_streak >= PERSISTENT_DISAGREE_COUNT - 1):
       self.car_suspect = True
 

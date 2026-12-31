@@ -68,7 +68,7 @@ def test_persistent_substantial_disagreement_falls_back_to_comma_and_recovers(sr
   for k in range(CB.PERSISTENT_DISAGREE_COUNT):
     t = 100.0 + k
     src.car(car_msg(t - 0.1, east=80.0, north=v * (t - 0.1 - C.LAG_PRIOR_S), heading=0.0, speed=v))
-    p = comma(src, t, east=0.0, north=v * t, speed=v, bearing=0.0)
+    p = comma(src, t, east=0.0, north=v * t, speed=v, bearing=0.0, h_acc=3.0)   # tight reported accuracy, car moving
     if k < CB.PERSISTENT_DISAGREE_COUNT - 1:
       assert src.blend.using_car and src.from_car
       assert abs(east_of(p) - 80.0) < 1.0
@@ -80,7 +80,7 @@ def test_persistent_substantial_disagreement_falls_back_to_comma_and_recovers(sr
   for k in range(CB.RECOVER_COUNT):
     t = 100.0 + CB.PERSISTENT_DISAGREE_COUNT + k
     src.car(car_msg(t - 0.1, east=0.0, north=v * (t - 0.1 - C.LAG_PRIOR_S), heading=0.0, speed=v))
-    p = comma(src, t, east=0.0, north=v * t, speed=v, bearing=0.0)
+    p = comma(src, t, east=0.0, north=v * t, speed=v, bearing=0.0, h_acc=3.0)
     if k < CB.RECOVER_COUNT - 1:
       assert src.blend.car_suspect and not src.blend.using_car
     else:
@@ -178,7 +178,9 @@ def test_car_suspect_still_publishes_car_when_comma_silent_or_loses_fix(src):
     t = 100.0 + k
     src.car(car_msg(t, east=0.0, north=0.0, speed=0.0, heading=0.0))
     comma(src, t + 0.1, east=80.0, north=0.0, speed=0.0)
-  assert src.blend.car_suspect
+  # A stopped car with comma fixes that report no accuracy (h_acc 0.0) never marks the fresh car fix suspect.
+  assert not src.blend.car_suspect and src.blend.using_car
+  src.blend.car_suspect = True   # suspect state reached earlier (moving, tight comma accuracy): check the silent paths
   # 1) Comma loses fix (has_fix=False): must still publish fresh car fix
   p_nofix = src.comma(0.0, 0.0, False, 1.0, 0.0, 0.0, fix_t=105.5)
   assert p_nofix is not None and dist(pos(p_nofix), at(0.0, 0.0)) < 1.0
@@ -206,3 +208,66 @@ def test_car_frames_during_comma_handoff_do_not_disturb_handoff_state(src):
   assert src.car(car_msg(107.0, east=0.0, north=0.0, speed=0.0, heading=0.0)) is None
   assert src.blend.handoff_t == 106.2
   assert src.blend.handoff_offset == saved_offset
+
+
+def test_stationary_cold_start_comma_fix_without_accuracy_never_overrides_car(src):
+  # Stopped car, fresh 2 m Tesla fix; comma cold-start fix ~200 m off reporting h_acc 0.0, steady for many seconds.
+  src.last_bearing = 0.0
+  for k in range(20):
+    t = 100.0 + k
+    src.car(car_msg(t - 0.1, acc=2.0, speed=0.0, heading=0.0))
+    p = comma(src, t, east=200.0, north=0.0, speed=0.0, h_acc=0.0)
+    assert not src.blend.car_suspect
+    assert src.blend.using_car
+    assert p is not None and abs(east_of(p)) < 1e-6
+
+
+def test_stationary_comma_fix_with_tight_accuracy_never_overrides_car(src):
+  src.last_bearing = 0.0
+  for k in range(12):
+    t = 100.0 + k
+    src.car(car_msg(t - 0.1, acc=2.0, speed=0.0, heading=0.0))
+    p = comma(src, t, east=200.0, north=0.0, speed=0.0, h_acc=4.0)
+    assert not src.blend.car_suspect and src.blend.using_car
+    assert abs(east_of(p)) < 1e-6
+
+
+def test_moving_comma_fix_without_accuracy_never_overrides_car(src):
+  v = 10.0
+  for k in range(12):
+    t = 100.0 + k
+    src.car(car_msg(t - 0.1, east=80.0, north=v * (t - 0.1 - C.LAG_PRIOR_S), heading=0.0, speed=v))
+    comma(src, t, east=0.0, north=v * t, speed=v, bearing=0.0, h_acc=0.0)
+    assert not src.blend.car_suspect and src.blend.using_car
+
+
+def test_moving_comma_fix_with_loose_accuracy_never_overrides_car(src):
+  v = 10.0
+  for k in range(12):
+    t = 100.0 + k
+    src.car(car_msg(t - 0.1, east=80.0, north=v * (t - 0.1 - C.LAG_PRIOR_S), heading=0.0, speed=v))
+    comma(src, t, east=0.0, north=v * t, speed=v, bearing=0.0, h_acc=CB.SUSPECT_MAX_COMMA_H_ACC_M + 5.0)
+    assert not src.blend.car_suspect and src.blend.using_car
+
+
+def test_stale_car_gps_still_falls_back_to_comma_without_accuracy(src):
+  src.car(car_msg(100.0, acc=2.0))
+  comma(src, 100.2, east=6.0, speed=0.0)
+  assert src.blend.using_car
+  t_stale = 100.0 + C.CAR_GPS_STALE_S + 0.5
+  comma(src, t_stale, east=6.0, speed=0.0, h_acc=0.0)
+  assert not src.blend.using_car and src.blend.source == "comma"
+
+
+def test_frozen_car_gps_while_moving_falls_back_to_comma(src):
+  v = 10.0
+  # car GPS repeats one position while the car drives north at 10 m/s
+  t = 100.0
+  src.car(car_msg(t, north=0.0, heading=0.0, speed=v))
+  for k in range(1, C.MAX_REPEATS + 3):
+    t = 100.0 + k
+    src.car(car_msg(t, north=0.0, heading=0.0, speed=v))
+  assert src.check.frozen
+  p = comma(src, t + 0.2, north=v * (t + 0.2), speed=v, bearing=0.0, h_acc=0.0)
+  assert p is not None and not src.blend.using_car and src.blend.source == "comma"
+  assert not src.from_car
