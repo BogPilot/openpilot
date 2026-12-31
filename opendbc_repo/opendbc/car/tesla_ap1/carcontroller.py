@@ -218,9 +218,11 @@ class CarController(CarControllerBase):
       # FCW or the LongControl stopping state: braking passes through unramped.
       urgent = ap1_brake_urgent(CC)
       fcw = ap1_fcw(CC)
+      lead_braking = bool(getattr(CC.hudControl, "leadVisible", False))
       accel = self.ap1_accel_smoother.update(actuators.accel, long_allowed_now, CS.out.vEgo, gas_neutral=gas_neutral,
                                              urgent=urgent, fcw=fcw,
-                                             a_ego=getattr(CS.out, "aEgo", None), gas_pressed=gas_pressed)
+                                             a_ego=getattr(CS.out, "aEgo", None), gas_pressed=gas_pressed,
+                                             lead_braking=lead_braking)
       # Last stage before DAS_control: positive accel may not outlast a braking request by more than 0.12 s.
       accel = self.ap1_brake_guard.update(actuators.accel, accel, long_allowed_now and not gas_neutral)
       if self.ap1_brake_guard.clamped:

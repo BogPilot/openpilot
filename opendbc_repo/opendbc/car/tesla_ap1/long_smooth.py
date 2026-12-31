@@ -133,7 +133,7 @@ class Ap1AccelSmoother:
     self.prev_target = None
 
   def update(self, target, active, v_ego, gas_neutral=False, urgent=False, dt=DT_CTRL, fcw=False,
-             a_ego=None, gas_pressed=None):
+             a_ego=None, gas_pressed=None, lead_braking=False):
     """urgent: FCW or LongControl stopping. Falling requests pass through.
 
     Below AP1_SLEW_MIN_SPEED (including standstill) the request passes through unchanged.
@@ -142,7 +142,7 @@ class Ap1AccelSmoother:
     if gas_pressed is None:
       gas_pressed = gas_neutral
     target = float(target)
-    out = self._update(target, active, v_ego, gas_neutral, urgent, dt, fcw, a_ego, gas_pressed)
+    out = self._update(target, active, v_ego, gas_neutral, urgent, dt, fcw, a_ego, gas_pressed, lead_braking)
     now_active = active and not gas_neutral
     self.active_frames = self.active_frames + 1 if (now_active and self.was_active) else (1 if now_active else 0)
     first = self.active_frames == 1
@@ -187,7 +187,7 @@ class Ap1AccelSmoother:
         self.gas_seed = None
         self._gas_hist = []
 
-  def _update(self, target, active, v_ego, gas_neutral, urgent, dt, fcw, a_ego, gas_pressed):
+  def _update(self, target, active, v_ego, gas_neutral, urgent, dt, fcw, a_ego, gas_pressed, lead_braking=False):
     self._latch_gas_seed(a_ego, v_ego, dt, active, gas_pressed)
     if gas_neutral:
       self.last = 0.0
@@ -201,7 +201,7 @@ class Ap1AccelSmoother:
       return target
     if self.gas_seed is not None:
       if v_ego >= self.min_speed and not fcw:
-        self.last = self.gas_seed if target >= 0.0 else 0.0
+        self.last = self.gas_seed if target > 0.05 else min(self.gas_seed, max(target, 0.0))
       self.gas_seed = None
       self._gas_hist = []
       self._seed_age = 0.0
@@ -217,7 +217,7 @@ class Ap1AccelSmoother:
       self.release_j = 0.0
       self.neg_frac = 0.0
       out = min(target, sent + self.rise_jerk * dt)
-    elif urgent or target <= self.hard_brake:
+    elif urgent or (lead_braking and target <= self.hard_brake):
       self.release_j = 0.0
       self.neg_frac = 0.0
       out = target

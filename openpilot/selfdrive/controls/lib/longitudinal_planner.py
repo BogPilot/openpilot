@@ -287,8 +287,9 @@ class LongitudinalPlanner:
       pitch = float(sm['carControl'].orientationNED[1]) if len(sm['carControl'].orientationNED) == 3 else 0.0
     except (TypeError, ValueError, IndexError):
       pitch = 0.0
+    a_plan_prev = None if reset_state else float(self.a_desired)
     self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay, experimental=self.experimental,
-                            pitch=pitch)
+                            pitch=pitch, a_plan_prev=a_plan_prev)
     # Stage 1, phase 2 (speed_targets.py): the force-stop target (needs the CEM state above).
     v_cruise = self._force_stop_target(sm, v_cruise, v_ego, reset_state)
 

@@ -54,6 +54,14 @@ def test_constants_and_lat_accel():
   assert tesla_csc_lateral_accel(1.6) == 1.6
 
 
+
+def _settle(p, *args, steps=45, **kwargs):
+  out = None
+  for _ in range(steps):
+    out = p.update(*args, **kwargs)
+  return out
+
+
 def test_kinematic_law_and_engagement_threshold():
   p = CurveSpeedPlanner()
   v = 13.86          # 31 mph
@@ -68,7 +76,7 @@ def test_kinematic_law_and_engagement_threshold():
   assert a_mid is not None and -C.A_COMF_APPROACH < a_mid < C.A_ENGAGE_CEIL and p.engaged
   # Close enough that kinematic a_req <= -A_COMF_APPROACH (e.g. 95 m): exact kinematic a_req
   d = 95.0
-  a_on = p.update(v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(d, k)], v_cruise=v, a_ego=0.0)
+  a_on = _settle(p, v, DT_MDL, 2.0, DEFAULT_ACTION_DELAY, map_points=[(d, k)], v_cruise=v, a_ego=0.0)
   d_pred = d - v * DEFAULT_ACTION_DELAY
   expected = (vc * vc - v * v) / (2.0 * d_pred)
   assert expected <= -C.A_COMF_APPROACH
@@ -91,21 +99,26 @@ def test_uphill_pitch_shifts_engagement_later():
   assert p.engage_decel() == pytest.approx(A_START_MAX)
 
 
-def test_no_entry_gap_and_immediate_release_after_curve():
+def test_no_entry_gap_and_smooth_release_after_curve():
   p = CurveSpeedPlanner()
   vc = 10.0
   k = 2.0 / (vc * vc)
   v_set = 15.0
-  # Engage approaching
-  a1 = p.update(13.0, DT_MDL, 2.0, 0.35, map_points=[(60.0, k)], v_cruise=v_set)
+  # Engage approaching: first tick is onset jerk-limited; settles below -0.35
+  a1 = _settle(p, 13.0, DT_MDL, 2.0, 0.35, map_points=[(60.0, k)], v_cruise=v_set, steps=15)
   assert a1 is not None and a1 < -0.35 and p.engaged
-  # At 3 m before entry, right at curve speed: stays engaged as <= 0.0 ceiling (no cruise surge!)
+  # Non-reset disengage while braking: ramps smoothly toward 0 at JERK_RELEASE * dt (zero exit hold: engaged=False, v_limit=inf)
+  a_ramp1 = p.update(13.0, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set)
+  assert a_ramp1 is not None and not p.engaged and p.v_limit == math.inf
+  assert a_ramp1 == pytest.approx(min(0.0, a1 + C.JERK_RELEASE * DT_MDL), abs=1e-6)
+  a_done = _settle(p, 13.0, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set, steps=40)
+  assert a_done is None and not p.engaged and p.v_limit == math.inf
+  # Re-engage and test inside curve holding vc then releasing from 0.0 -> immediate None
+  _settle(p, 13.0, DT_MDL, 2.0, 0.35, map_points=[(60.0, k)], v_cruise=v_set, steps=15)
   a_near = p.update(vc, DT_MDL, 2.0, 0.35, map_points=[(3.0, k), (10.0, k)], v_cruise=v_set)
   assert a_near is not None and a_near <= 0.0 and p.engaged
-  # Inside curve: holds vc
   a_in = p.update(vc, DT_MDL, 2.0, 0.35, map_points=[(1.0, k), (6.0, k)], v_cruise=v_set)
   assert a_in is not None and a_in == pytest.approx(0.0, abs=1e-6) and p.engaged
-  # Curve passed (no limiting points): immediate release (None), zero exit hold, zero no-raise latch
   a_out = p.update(vc, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set)
   assert a_out is None and not p.engaged and p.v_limit == math.inf
 
@@ -115,13 +128,13 @@ def test_s_bend_stays_engaged_through_second_curve_then_releases():
   k1 = 2.0 / (11.0 ** 2)
   k2 = -2.0 / (9.5 ** 2)
   v_set = 17.0
-  a1 = p.update(15.0, DT_MDL, 2.0, 0.35, map_points=[(50.0, k1), (110.0, k2)], v_cruise=v_set)
+  a1 = _settle(p, 15.0, DT_MDL, 2.0, 0.35, map_points=[(50.0, k1), (110.0, k2)], v_cruise=v_set, steps=15)
   assert a1 is not None and a1 < -0.35
   # After first curve clears, second curve still ahead keeps it engaged
   a2 = p.update(11.0, DT_MDL, 2.0, 0.35, map_points=[(20.0, k2)], v_cruise=v_set)
   assert a2 is not None and a2 < 0.0 and p.engaged and p.v_limit == pytest.approx(9.5, rel=1e-5)
-  # After second curve passes: immediate release
-  a3 = p.update(9.5, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set)
+  # After second curve passes: smooth release ramp to None
+  a3 = _settle(p, 9.5, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v_set, steps=40)
   assert a3 is None and not p.engaged
 
 
@@ -132,7 +145,7 @@ def test_urgent_braking_ap1_confirmed_vs_vision_noise_vs_preap():
 
   # 1. AP1 map-backed curve: confirmed immediately -> friction cap A_FRICTION_CAP (-3.0 m/s^2)
   p_map = CurveSpeedPlanner()
-  a_map = p_map.update(v, DT_MDL, 2.0, 0.35, map_points=[(50.0, k)], v_cruise=v, urgent_ok=True)
+  a_map = _settle(p_map, v, DT_MDL, 2.0, 0.35, map_points=[(50.0, k)], v_cruise=v, urgent_ok=True)
   assert a_map == pytest.approx(C.A_FRICTION_CAP) and p_map.urgent
 
   # 2. AP1 vision-only noise (1-2 frames): capped at normal CurveMaxDecel (-1.2), NOT friction
@@ -140,20 +153,20 @@ def test_urgent_braking_ap1_confirmed_vs_vision_noise_vs_preap():
   vis = _road_vision(40.0, 80.0, k, v=v)
   for _ in range(2):
     a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
-    assert a_v == pytest.approx(A_MIN) and not p_vis.urgent
+    assert a_v >= A_MIN - 1e-6 and not p_vis.urgent
   # After >= VISION_URGENT_CONFIRM_S (4 frames total): vision confirmed -> ramps smoothly toward A_FRICTION_CAP
-  for _ in range(3):
+  for _ in range(15):
     a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
   assert a_v < A_MIN and p_vis.urgent
   # Continued confirmation ramps all the way to A_FRICTION_CAP at JERK_FRICTION_ONSET
-  for _ in range(20):
+  for _ in range(35):
     a_v = p_vis.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=v, urgent_ok=True)
   assert a_v == pytest.approx(C.A_FRICTION_CAP) and p_vis.urgent
 
   # 3. Pre-AP (urgent_ok=False, pedal floor): never exceeds pedal floor
   p_pre = CurveSpeedPlanner()
   pre_fl = pedal_curve_floor(-1.2)
-  a_pre = p_pre.update(v, DT_MDL, 2.0, 0.40, map_points=[(50.0, k)], v_cruise=v, floor=pre_fl, urgent_ok=False)
+  a_pre = _settle(p_pre, v, DT_MDL, 2.0, 0.40, map_points=[(50.0, k)], v_cruise=v, floor=pre_fl, urgent_ok=False)
   assert a_pre == pytest.approx(pre_fl) and not p_pre.urgent
 
 
@@ -164,13 +177,13 @@ def test_blinker_keeps_map_active_and_holds_vision_slowdown():
 
   # Map curve stays active through blinker
   p = CurveSpeedPlanner()
-  a_map = p.update(v, DT_MDL, 2.0, 0.35, map_points=[(80.0, k)], v_cruise=25.0, blinker=True)
+  a_map = _settle(p, v, DT_MDL, 2.0, 0.35, map_points=[(80.0, k)], v_cruise=25.0, blinker=True, steps=15)
   assert a_map is not None and a_map < -0.35 and p.engaged
 
   # Vision-only slowdown already underway: blinker holds slowdown instead of releasing
   pv = CurveSpeedPlanner()
   vis = _road_vision(40.0, 90.0, k, v=v)
-  a1 = pv.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=False)
+  a1 = _settle(pv, v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=False, steps=15)
   assert a1 is not None and a1 < -0.35 and pv.engaged
   a_hold = pv.update(v, DT_MDL, 2.0, 0.35, vision=vis, v_cruise=25.0, blinker=True)
   assert a_hold is not None and a_hold <= 0.0 and pv.engaged and pv.blinker_hold
@@ -316,7 +329,7 @@ def test_mild_map_curve_does_not_confirm_noisy_vision_urgent_braking():
   k_mild = LAT / (22.3 * 22.3)
   # Single noisy vision point at 50 m with vc = 10.0 m/s -> a_vis < -1.2 (urgent)
   vis_noisy = (np.array([50.0]), np.array([10.0]))
-  a = p.update(v, DT, LAT, 0.35, vision=vis_noisy, map_points=[(90.0, k_mild)], v_cruise=25.0, urgent_ok=True)
+  a = _settle(p, v, DT, LAT, 0.35, vision=vis_noisy, map_points=[(90.0, k_mild)], v_cruise=25.0, urgent_ok=True, steps=20)
   assert a == pytest.approx(C.A_MIN) and not p.urgent
 
   # By contrast, when the nearby map point itself demands <= normal_floor (-1.2), urgent braking IS unlocked.
@@ -329,7 +342,7 @@ def test_gentler_curve_max_decel_disables_urgent_braking(monkeypatch):
   monkeypatch.setattr(C, "A_MIN", -0.9)
   p = C.CurveSpeedPlanner()
   k_sharp = LAT / (10.0 * 10.0)
-  a = p.update(24.0, DT, LAT, 0.35, map_points=[(45.0, k_sharp)], v_cruise=25.0, urgent_ok=True)
+  a = _settle(p, 24.0, DT, LAT, 0.35, map_points=[(45.0, k_sharp)], v_cruise=25.0, urgent_ok=True, steps=20)
   assert a == pytest.approx(-0.9) and not p.urgent
 
 
@@ -393,7 +406,7 @@ def test_in_hold_continuity_and_shallow_floor_clamp():
   k2 = LAT / (vc2 * vc2)
   # Kinematic braking at -0.4 m/s^2 needs d = (20^2 - 12^2) / (2 * 0.4) = 320 m.
   # At d = 300 m, a_kin = -0.427 < -0.40 -> with a_comf clamped to 0.40, planner must already demand full -0.40 floor.
-  a_sh = p_shallow.update(v2, DT, LAT, 0.0, map_points=[(300.0, k2)], v_cruise=25.0, floor=-0.4, pitch=0.1)
+  a_sh = _settle(p_shallow, v2, DT, LAT, 0.0, map_points=[(300.0, k2)], v_cruise=25.0, floor=-0.4, pitch=0.1, steps=15)
   assert a_sh == pytest.approx(-0.4, abs=1e-6)
 
 
@@ -445,7 +458,7 @@ def test_regen_first_excess_friction_blended_smoothly_and_capped():
   k = LAT / (vc * vc)
   a_reg = -1.60
   # Start engaged right at the regen edge
-  a0 = p.update(18.0, DT, LAT, 0.35, map_points=[(70.0, k)], v_cruise=25.0, urgent_ok=True, a_regen=a_reg)
+  a0 = _settle(p, 18.0, DT, LAT, 0.35, map_points=[(70.0, k)], v_cruise=25.0, urgent_ok=True, a_regen=a_reg, steps=20)
   assert a0 is not None
   # Step closer so a_ideal demands -2.1 m/s^2 (moderate excess past -1.68 soft edge): partial blend, jerk-limited
   a1 = p.update(20.0, DT, LAT, 0.35, map_points=[(72.0, k)], v_cruise=25.0, urgent_ok=True, a_regen=a_reg)
@@ -503,7 +516,7 @@ def test_blinker_preserves_brief_map_source_hold():
   k = 2.0 / (vc * vc)
   v = 35.8   # ~80 mph highway
   p = CurveSpeedPlanner()
-  a0 = p.update(v, DT_MDL, 2.0, 0.35, map_points=[(110.0, k)], v_cruise=v, blinker=True)
+  a0 = _settle(p, v, DT_MDL, 2.0, 0.35, map_points=[(110.0, k)], v_cruise=v, blinker=True, steps=15)
   assert a0 is not None and a0 < -0.5 and not p.blinker_hold
   a1 = p.update(v, DT_MDL, 2.0, 0.35, map_points=[], v_cruise=v, blinker=True)
   assert a1 is not None and a1 < -0.5 and not p.blinker_hold

@@ -441,13 +441,16 @@ class Ap1CurveSpeed:
     return self._exp_disable
 
   def _release(self, reset_state: bool, dt_s: float, reason: str = 'released') -> None:
-    if self.planner is not None:
-      self.planner.reset()
     self._bridge_pts = []
     self._bridge_age = 0.0
-    self.a_curve = None
     self.map_cap = 0.0
     self.inactive_reason = reason
+    if reset_state or self.planner is None:
+      if self.planner is not None:
+        self.planner.reset()
+      self.a_curve = None
+      return
+    self.a_curve = self.planner._disengage(reason, dt=dt_s)
 
   def _inactive(self, v_cruise, reset_state, dt_s=None, reason: str = 'inactive'):
     self.curvature_filter.reset()
@@ -528,7 +531,7 @@ class Ap1CurveSpeed:
     # magnitude stays the vision magnitude (0 stays 0: hud limiting / detection unchanged), only the sign is latched
     return math.copysign(abs(k), self._dir_sign)
 
-  def update(self, sm, v_ego, v_cruise, reset_state, action_delay=None, experimental: bool = False, pitch: float = 0.0) -> float:
+  def update(self, sm, v_ego, v_cruise, reset_state, action_delay=None, experimental: bool = False, pitch: float = 0.0, a_plan_prev=None) -> float:
     """Returns the cruise speed for the cruise candidate: always v_cruise (curves no longer lower it).
 
     experimental: the planner's resolved Experimental Mode (manual Experimental Mode or Conditional Experimental Mode).
@@ -669,7 +672,8 @@ class Ap1CurveSpeed:
                                          target_scale=self._live_map_scale() if self._map_on() else 1.0,
                                          pitch=pitch, a_ego=a_ego, v_cruise=v_cruise,
                                          urgent_ok=not self.preap, blinker=blinker,
-                                         map_bridged=map_bridged, a_regen=a_regen_meas)
+                                         map_bridged=map_bridged, a_regen=a_regen_meas,
+                                         a_plan_prev=a_plan_prev)
       self.map_cap = self.planner.map_speed
       self.inactive_reason = self.planner.inactive_reason
 

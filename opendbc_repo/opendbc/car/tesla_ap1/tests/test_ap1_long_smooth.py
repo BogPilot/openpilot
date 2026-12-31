@@ -22,9 +22,9 @@ ON = AP1_BRAKE_ONSET_JERK * 0.01
 V = 10.0
 
 
-def _run(seq, v=V, active=True):
+def _run(seq, v=V, active=True, lead_braking=False):
   s = Ap1AccelSmoother()
-  return [s.update(a, active, v) for a in seq]
+  return [s.update(a, active, v, lead_braking=lead_braking) for a in seq]
 
 
 def test_steady_and_normal_ramps_pass_unchanged():
@@ -53,9 +53,12 @@ def test_brake_blip_reversal_is_smoothed():
 
 @pytest.mark.parametrize("target", [AP1_BRAKE_HARD_ACCEL, -2.5, -3.5])
 def test_hard_braking_is_never_delayed(target):
-  assert _run([0.4, target])[1] == target
-  assert _run([-0.2, target])[1] == target
-  assert _run([1.5, target])[1] == target
+  # Lead braking passes straight through; non-lead (e.g. CSC) slews at AP1_FULL_JERK_LIMIT.
+  assert _run([0.4, target], lead_braking=True)[1] == target
+  assert _run([-0.2, target], lead_braking=True)[1] == target
+  out_csc = _run([-0.2, target], lead_braking=False)
+  assert out_csc[1] == pytest.approx(max(target, -0.2 - AP1_FULL_JERK_LIMIT * 0.01))
+  assert _run([1.5, target], lead_braking=True)[1] == target
 
 
 @pytest.mark.parametrize("target", [-0.5, -0.9, -1.5, -1.95])
@@ -233,7 +236,7 @@ def test_property_bounded_and_hard_band_never_less_braking():
   for _ in range(20000):
     a = rnd.uniform(-3.5, 2.0) if rnd.random() < 0.1 else max(-3.5, min(2.0, a + rnd.uniform(-0.3, 0.3)))
     prev = s.last
-    out = s.update(a, True, V)
+    out = s.update(a, True, V, lead_braking=True)
     if prev is not None:
       assert min(prev, a) - 1e-12 <= out <= max(prev, a) + 1e-12
       assert out <= prev + UP + 1e-12
@@ -345,7 +348,7 @@ def test_jerk_fields_pack_inside_dbc_range():
 
 # --- CarController wiring (real 0.11 controller and packer) ---
 
-def _das(accels, v=V, gas=False, fcw_from=None, standstill=False):
+def _das(accels, v=V, gas=False, fcw_from=None, standstill=False, lead_visible=False):
   """Per step: (actuators.accel, then DAS_control accelMin/accelMax/jerkMin/jerkMax as requested
   to the packer). Each packed frame is checked to carry them within one DBC step."""
   from collections import deque
@@ -362,6 +365,7 @@ def _das(accels, v=V, gas=False, fcw_from=None, standstill=False):
     CC.latActive = True
     CC.longActive = True
     CC.actuators.accel = a
+    CC.hudControl.leadVisible = bool(lead_visible)
     if fcw_from is not None and i >= fcw_from:
       CC.hudControl.visualAlert = structs.CarControl.HUDControl.VisualAlert.fcw
     CS = SimpleNamespace(
@@ -388,7 +392,7 @@ def test_controller_slews_gas_step_into_das_control():
 
 
 def test_controller_hard_brake_reaches_das_control_same_step():
-  sent = _das([0.2, -2.0])
+  sent = _das([0.2, -2.0], lead_visible=True)
   assert sent[1][1] == pytest.approx(-2.0, abs=0.04)
   assert sent[1][2] == 0
   assert sent[1][3:] == (-AP1_FULL_JERK_LIMIT, AP1_FULL_JERK_LIMIT)
@@ -473,7 +477,7 @@ def test_standstill_fcw_or_moving_keeps_full_brake():
   assert s.update(-2.0, True, 0.5, urgent=True) == pytest.approx(-2.0)
   s = Ap1AccelSmoother()
   s.update(0.0, True, V)
-  assert s.update(-2.0, True, V) == pytest.approx(-2.0)
+  assert s.update(-2.0, True, V, lead_braking=True) == pytest.approx(-2.0)
 
 
 def test_standstill_inactive_or_gas_neutral_unchanged():
@@ -529,3 +533,54 @@ def test_stop_approach_output_continuous():
   assert min(outs) == pytest.approx(-2.0)
   assert outs[-1] == pytest.approx(-2.0)
   assert all(j[0] == -AP1_FULL_JERK_LIMIT for j in jerks)  # braking jerk never limited
+
+
+def test_csc_minus3_slews_without_urgent_or_lead_but_urgent_and_lead_bypass():
+  s = Ap1AccelSmoother()
+  s.update(0.0, True, 25.0)
+  out_csc = s.update(-3.0, True, 25.0, urgent=False, lead_braking=False)
+  assert out_csc == pytest.approx(-AP1_FULL_JERK_LIMIT * 0.01)
+  # FCW / stopping (urgent=True) passes through
+  s2 = Ap1AccelSmoother()
+  s2.update(0.0, True, 25.0)
+  assert s2.update(-3.0, True, 25.0, urgent=True, fcw=True) == pytest.approx(-3.0)
+  s3 = Ap1AccelSmoother()
+  s3.update(0.0, True, 25.0)
+  assert s3.update(-3.0, True, 25.0, urgent=True, fcw=False) == pytest.approx(-3.0)
+  # Lead braking passes through
+  s4 = Ap1AccelSmoother()
+  s4.update(0.0, True, 25.0)
+  assert s4.update(-3.0, True, 25.0, urgent=False, lead_braking=True) == pytest.approx(-3.0)
+
+
+def test_gas_seed_stale_tiny_positive_tick_then_hard_brake_no_spike():
+  s = Ap1AccelSmoother()
+  # Driver presses gas with a_ego = +0.63
+  for _ in range(10):
+    s.update(0.0, True, 24.0, gas_neutral=True, a_ego=0.63, gas_pressed=True)
+  assert s.gas_seed == pytest.approx(0.63)
+  # First tick after gas lift: stale +0.001 cruise plan must NOT seed +0.63
+  out1 = s.update(0.001, True, 24.0, gas_neutral=False, a_ego=0.50, gas_pressed=False)
+  assert out1 <= 0.01
+  # Next tick: CSC -3.0 request must slew from ~0.001, not slam from +0.632 to -3.0
+  out2 = s.update(-3.0, True, 24.0, gas_neutral=False, urgent=False, lead_braking=False)
+  assert abs(out2 - out1) <= AP1_FULL_JERK_LIMIT * 0.01 + 1e-6
+
+
+def test_property_csc_sequences_bounded_jerk_without_urgent_or_lead():
+  rnd = random.Random(42)
+  s = Ap1AccelSmoother()
+  prev_out = None
+  for step in range(2000):
+    active = rnd.random() > 0.05
+    gas = active and (rnd.random() < 0.05)
+    target = rnd.uniform(-3.0, 1.5)
+    out = s.update(target, active, 25.0, gas_neutral=gas, urgent=False, lead_braking=False,
+                   a_ego=rnd.uniform(-1.0, 1.0), gas_pressed=gas)
+    if active and not gas and prev_out is not None:
+      if prev_out <= 0.0:
+        assert abs(out - prev_out) <= AP1_FULL_JERK_LIMIT * 0.01 + 1e-6
+      else:
+        # Exiting positive drive accel respects the tapered positive-exit budget and never slams straight to -3.0
+        assert out >= -AP1_FULL_JERK_LIMIT * 0.01 - 1e-6
+    prev_out = out if (active and not gas) else None

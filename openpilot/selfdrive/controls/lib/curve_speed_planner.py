@@ -61,7 +61,9 @@ A_REGEN_RISE_TAU_S = 0.5                  # s, upward EMA time constant toward o
 A_REGEN_DECAY_MPS2_S = 0.002              # m/s^2 per s, slow decay toward fallback over ~5 min
 A_REGEN_ETA = 0.9                         # drivetrain efficiency factor on torque-based regen decel
 FRICTION_BLEND_EXCESS = 0.6               # m/s^2, excess past regen edge over which friction blend ramps 0 -> 1
-JERK_REGEN_ONSET = 2.0                    # m/s^3, downward onset jerk limit in regen zone
+JERK_REGEN_ONSET = 2.0
+JERK_RELEASE = _tt.get("CurveReleaseJerk", 2.0)
+RELEASE_EPS = 1e-3                    # m/s^3, downward onset jerk limit in regen zone
 JERK_FRICTION_ONSET = 2.5                 # m/s^3, downward onset jerk limit when blending friction
 MIN_NODE_SPEED = 5.0                      # m/s, skip nodes the model plans to drive slower than this
 MIN_CURVATURE = 1e-4                      # 1/m, straighter than this never limits speed
@@ -442,8 +444,7 @@ class CurveSpeedPlanner:
     up = math.sin(self.pitch) if self.pitch > 0.0 else 0.0
     return min(A_START_FLAT + GRADE_DECEL_GAIN * G_MPS2 * max(up, 0.0), A_START_MAX)
 
-  def _disengage(self, reason: str) -> None:
-    self.a_curve = None
+  def _disengage(self, reason: str, dt: float | None = None) -> float | None:
     self.engaged = False
     self.urgent = False
     self.friction_blend = 0.0
@@ -455,10 +456,17 @@ class CurveSpeedPlanner:
     self._vis_urgent_s = 0.0
     self._hold_v_limit = math.inf
     self.inactive_reason = reason
+    if dt is not None and self.a_curve is not None and self.a_curve < -RELEASE_EPS:
+      ramped = min(0.0, self.a_curve + JERK_RELEASE * dt)
+      if ramped < -RELEASE_EPS:
+        self.a_curve = float(ramped)
+        return self.a_curve
+    self.a_curve = None
+    return None
 
   def update(self, v_ego, dt, a_lat, action_delay=DEFAULT_ACTION_DELAY, vision=None, map_points=None,
              active=True, floor=None, target_scale=None, pitch=0.0, a_ego=0.0, v_cruise=math.inf,
-             urgent_ok=True, blinker=False, map_bridged=False, a_regen=None) -> float | None:
+             urgent_ok=True, blinker=False, map_bridged=False, a_regen=None, a_plan_prev=None) -> float | None:
     """Compute a_curve (float | None) to compete in min(a_mpc, a_cruise, a_curve)."""
     dt = float(np.clip(_finite(dt, DT_MAX), DT_MIN, DT_MAX))
     delay = float(np.clip(_finite(action_delay, DEFAULT_ACTION_DELAY), 0.0, MAX_ACTION_DELAY))
@@ -599,8 +607,7 @@ class CurveSpeedPlanner:
     if not (len(k) and math.isfinite(a) and a > 0.0):
       self._prev_target = math.nan
       self.v_limit = math.inf
-      self._disengage("no_curve")
-      return None
+      return self._disengage("no_curve", dt=dt)
 
     vc = self._targets(d, k, is_map, float(a), target_scale, dt, v_ego_val, active)
 
@@ -616,8 +623,7 @@ class CurveSpeedPlanner:
 
     if not np.any(lim_mask):
       self.v_limit = math.inf
-      self._disengage("above_v_cruise")
-      return None
+      return self._disengage("above_v_cruise", dt=dt)
 
     d_lim = d[lim_mask]
     vc_lim = vc[lim_mask]
@@ -668,8 +674,7 @@ class CurveSpeedPlanner:
 
     # Engagement & release (zero exit hold, zero no-raise latch, no distant-curve pin, no chatter).
     if a_req > A_ENGAGE_CEIL:
-      self._disengage("below_threshold")
-      return None
+      return self._disengage("below_threshold", dt=dt)
     self.engaged = True
 
     # Confirmed-curve check before blending friction beyond measured regen (a_regen).
@@ -713,10 +718,24 @@ class CurveSpeedPlanner:
       self.urgent = True
       eff_floor = min(eff_regen, A_FRICTION_CAP)
 
-    # Onset jerk limit when ramping into friction beyond measured regen so friction braking blends smoothly.
-    if prev_a is not None and a_target < eff_regen and a_target < prev_a:
-      base_a = min(prev_a, eff_regen)
-      a_target = max(a_target, base_a - JERK_FRICTION_ONSET * dt)
+    # Onset seeding and jerk limiting across both regen (JERK_REGEN_ONSET) and friction (JERK_FRICTION_ONSET) bands.
+    if prev_a is not None:
+      base_a = prev_a
+    elif a_plan_prev is not None and math.isfinite(float(a_plan_prev)):
+      base_a = min(float(a_plan_prev), 0.0)
+    else:
+      base_a = min(0.0, a_ego_val)
+    if a_target < base_a:
+      if base_a > eff_regen and a_target >= eff_regen:
+        a_target = max(a_target, base_a - JERK_REGEN_ONSET * dt)
+      elif base_a > eff_regen and a_target < eff_regen:
+        dt_regen = (base_a - eff_regen) / JERK_REGEN_ONSET
+        if dt_regen >= dt:
+          a_target = max(a_target, base_a - JERK_REGEN_ONSET * dt)
+        else:
+          a_target = max(a_target, eff_regen - JERK_FRICTION_ONSET * (dt - dt_regen))
+      else:
+        a_target = max(a_target, base_a - JERK_FRICTION_ONSET * dt)
 
     self.floor = eff_floor
     self.a_curve = float(a_target)
