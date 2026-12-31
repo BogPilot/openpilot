@@ -264,3 +264,21 @@ def test_polyline_curvatures_long_straight_before_curve_no_dilution():
   ks = mapd_v2._polyline_curvatures(xy)
   # Apex vertex (index 2) should preserve true curve curvature (~0.018..0.022 1/m, not diluted ~0.008 1/m).
   assert ks[2] > 0.015
+
+
+def test_polyline_curvatures_sparse_highway_no_inflation():
+  import math
+  from openpilot.system.bogpilot.osm import mapd_v2
+  # Sparse-node motorway vertices (>30m on both sides) with 4-5 deg polygon deflection must not inflate to 40 mph curves.
+  xy = [(0.0, 0.0)]
+  th = 0.0
+  for length, dth_deg in [(216.0, 0.0), (38.0, -4.1), (285.0, 4.7), (100.0, 0.0)]:
+    th += math.radians(dth_deg)
+    x, y = xy[-1]
+    xy.append((x + length * math.cos(th), y + length * math.sin(th)))
+  ks = mapd_v2._polyline_curvatures(xy)
+  assert max(abs(k) for k in ks) < 0.0015
+  # Single gentle 4.1 deg bend between two 70m motorway segments (~1000m radius) stays gentle.
+  xy2 = [(0.0, 0.0), (72.0, 0.0), (72.0 + 66.0 * math.cos(math.radians(4.1)), 66.0 * math.sin(math.radians(4.1)))]
+  ks2 = mapd_v2._polyline_curvatures(xy2)
+  assert abs(ks2[1]) < 0.0015

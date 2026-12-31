@@ -48,6 +48,7 @@ MAP_POS_SNAP_M = 15.0                           # m, snap immediately when along
 MIN_PATH_CURVATURE = 1e-4                       # 1/m, straighter path nodes never limit speed
 POLYLINE_MIN_CHORD_M = 14.0                     # m, min arc length on each side for local 3-point Menger curvature
 POLYLINE_HEADING_GUARD_MAX_M = 30.0             # m, cap for stepping past chord endpoints in heading-change guard
+POLYLINE_SPARSE_CORNER_RAD = math.radians(12.0)  # sparse (>30 m) vertices gentler than this keep true Menger chord
 EARTH_RADIUS_M = 6371000.0
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
 GPS_FRESH_S = GPS_STALE_S                       # matches gps_feed.STALE_S and no_gps_indicator.STALE_S
@@ -452,12 +453,20 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
       ifw += 1
     if sb < d_min or sf < d_min:
       continue
-    if sb > d_guard:
+    # When BOTH adjacent segments overshoot d_guard (sparse-node polyline such as a highway), keep the
+    # actual OSM vertices instead of shrinking both legs to d_min (which inflates small 3-5 deg polygon
+    # vertices by 5x-10x into phantom low-speed curves). Only interpolate a long straight when the other
+    # side has dense curve nodes (<= d_guard).
+    v1x, v1y = xy[j][0] - xy[ib][0], xy[j][1] - xy[ib][1]
+    v2x, v2y = xy[ifw][0] - xy[j][0], xy[ifw][1] - xy[j][1]
+    th_raw = abs(math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y))
+    both_sparse = (sb > d_guard and sf > d_guard and th_raw < POLYLINE_SPARSE_CORNER_RAD)
+    if sb > d_guard and not both_sparse:
       (p1x, p1y), sb_eff = _point_at_arc_back(xy, segs, j, d_min)
     else:
       p1x, p1y, sb_eff = xy[ib][0], xy[ib][1], sb
     p2x, p2y = xy[j]
-    if sf > d_guard:
+    if sf > d_guard and not both_sparse:
       (p3x, p3y), sf_eff = _point_at_arc_fwd(xy, segs, j, d_min)
     else:
       p3x, p3y, sf_eff = xy[ifw][0], xy[ifw][1], sf
@@ -472,10 +481,10 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
     area2 = abs(v_a[0] * (p3y - p1y) - v_a[1] * (p3x - p1x))
     k_m = 2.0 * area2 / denom
     th_local = _signed_angle(v_a, v_b)
-    has_in = (sb > d_guard) or (ib > 0)
-    has_out = (sf > d_guard) or (ifw < n - 1)
+    has_in = (sb > d_guard and not both_sparse) or (ib > 0)
+    has_out = (sf > d_guard and not both_sparse) or (ifw < n - 1)
     if has_in and has_out:
-      if sb > d_guard:
+      if sb > d_guard and not both_sparse:
         v_in = v_a
       else:
         ib0, sb0 = ib, 0.0
@@ -483,7 +492,7 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
           ib0 -= 1
           sb0 += segs[ib0]
         v_in = (p1x - xy[ib0][0], p1y - xy[ib0][1])
-      if sf > d_guard:
+      if sf > d_guard and not both_sparse:
         v_out = v_b
       else:
         ifw1, sf1 = ifw, 0.0
