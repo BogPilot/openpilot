@@ -1586,7 +1586,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Platforms: AP1, AP2, and Pre-AP with radar retrofit (openpilot/selfdrive/controls/lib/corroborated_brake_tau.py).
 - Reference behavior: stock radard.py decays aLeadTau via a FirstOrderFilter (~0.8 s lag).
 - Our behavior: when radar and camera corroborate a braking lead (radar=True, modelProb >= 0.80, aLeadK <= -0.50
-  for 0.15 s on the same track), CorroboratedBrakeTau tightens aLeadTau to FAST_TAU = 0.30 s with release
+  for 0.15 s on the same track), CorroboratedBrakeTau tightens aLeadTau to FAST_TAU = 0.0 s with release
   hysteresis (CAM_PROB_OFF = 0.65, A_LEAD_OFF = -0.25) to prevent chatter.
 - Safety-relevant: yes. Tightens lead-braking response without weakening lead following or changing panda safety.
 - Tests: openpilot/selfdrive/controls/tests/test_corroborated_brake_tau.py.

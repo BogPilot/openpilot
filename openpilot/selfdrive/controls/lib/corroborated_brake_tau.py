@@ -2,7 +2,7 @@
 
 When radar and camera agree on the same lead (radar=True, modelProb >= CAM_PROB) and the Kalman-filtered radar
 deceleration stays at or below A_LEAD_ON (-0.5 m/s^2) for PERSIST_S (0.15 s, 3 ticks at 20 Hz) on the same track id,
-tighten leadOne.aLeadTau to FAST_TAU (0.30 s) instead of waiting ~0.8 s on the FirstOrderFilter in radard.Track.
+tighten leadOne.aLeadTau to FAST_TAU (0.0 s) instead of waiting ~0.8 s on the FirstOrderFilter in radard.Track.
 Release uses hysteresis (CAM_PROB_OFF, A_LEAD_OFF) to prevent 0 -> x -> 0 chatter.
 When not corroborated, stock aLeadTau is unchanged.
 """
@@ -13,7 +13,7 @@ CAM_PROB_OFF = 0.65
 A_LEAD_ON = -0.50
 A_LEAD_OFF = -0.25
 PERSIST_S = 0.15
-FAST_TAU = 0.30
+FAST_TAU = 0.0
 
 
 class CorroboratedBrakeTau:
