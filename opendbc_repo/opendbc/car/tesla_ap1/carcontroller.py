@@ -379,7 +379,8 @@ class CarController(CarControllerBase):
       new_sources=getattr(CS, "ride_height_frames", ()),
       prefs=lambda: (ride_height.enabled(),
                      ride_height.level_for(model_x=ride_height.very_low_tx_supported(
-                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
+                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))),
+      now_s=now_s)
 
   def height_on_drive_frame(self, CC, CS, now_s=None):
     """The Auto Height Drive 0x308 payload to send this step, or None. Inert unless the panda allows it this drive."""
@@ -402,7 +403,8 @@ class CarController(CarControllerBase):
       new_sources=getattr(CS, "ride_height_frames", ()),
       prefs=lambda: (ride_height.enabled(),
                      ride_height.drive_level_for(model_x=ride_height.very_low_tx_supported(
-                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))))
+                       self.CP.carFingerprint in (CAR.TESLA_AP1_MODELX, CAR.TESLA_AP2_MODELX), param))),
+      now_s=now_s)
 
   def _ic_integration_on(self):
     """EnableICIntegration, read at most once a second (the first call reads it)."""

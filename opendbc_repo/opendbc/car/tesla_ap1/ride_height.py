@@ -498,7 +498,8 @@ class HeightOnDrive:
     self.last_result = why
 
   def update(self, *, gear: str, can_tx: bool, controls_active: bool, v_ego: float, gas_pressed: bool,
-             source: bytes | None, source_age_s: float, new_sources=(), prefs=None) -> bytes | None:
+             source: bytes | None, source_age_s: float, new_sources=(), prefs=None,
+             now_s: float | None = None) -> bytes | None:
     """gear: park / drive / neutral / reverse / unknown. prefs: callable returning (Auto Height on, Drive level 1-4 or None); read
     only at a shift into Drive (file reads stay off the 100 Hz path)."""
     tapped = any(len(f) >= 1 and f[0] != IDLE_BYTE0 for f in new_sources)
