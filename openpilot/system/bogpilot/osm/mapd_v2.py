@@ -48,7 +48,8 @@ MAP_POS_SNAP_M = 15.0                           # m, snap immediately when along
 MIN_PATH_CURVATURE = 1e-4                       # 1/m, straighter path nodes never limit speed
 POLYLINE_MIN_CHORD_M = 14.0                     # m, min arc length on each side for local 3-point Menger curvature
 POLYLINE_HEADING_GUARD_MAX_M = 30.0             # m, cap for stepping past chord endpoints in heading-change guard
-POLYLINE_SPARSE_CORNER_RAD = math.radians(12.0)  # sparse (>30 m) vertices gentler than this keep true Menger chord
+POLYLINE_SPARSE_CORNER_RAD = math.radians(20.0)  # sparse (>30 m) vertices gentler than this keep true Menger chord
+POLYLINE_COLLINEAR_TURN_RAD = math.radians(0.5)  # interior nodes turning less than this are collinear straight splits
 EARTH_RADIUS_M = 6371000.0
 GPS_SERVICES = ("gpsLocation", "gpsLocationExternal")   # exact msgq services mapd v2 reads
 GPS_FRESH_S = GPS_STALE_S                       # matches gps_feed.STALE_S and no_gps_indicator.STALE_S
@@ -592,7 +593,24 @@ def _polyline_curvatures(xy: list[tuple[float, float]]) -> list[float]:
     v1x, v1y = xy[j][0] - xy[ib][0], xy[j][1] - xy[ib][1]
     v2x, v2y = xy[ifw][0] - xy[j][0], xy[ifw][1] - xy[j][1]
     th_raw = abs(math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y))
-    both_sparse = (sb > d_guard and sf > d_guard and th_raw < POLYLINE_SPARSE_CORNER_RAD)
+    # Measure effective straight run past collinear interior nodes (driveways, way splits) so a collinear node
+    # <= d_guard from a coarse-polygon vertex does not make that side look like a dense curve and clamp the
+    # opposite long straight to d_min. Only treat a side as sparse when no real curve vertex lies inside (ib, ifw).
+    def _is_collinear(idx: int) -> bool:
+      if idx <= 0 or idx >= n - 1:
+        return False
+      return abs(_signed_angle((xy[idx][0] - xy[idx - 1][0], xy[idx][1] - xy[idx - 1][1]),
+                               (xy[idx + 1][0] - xy[idx][0], xy[idx + 1][1] - xy[idx][1]))) < POLYLINE_COLLINEAR_TURN_RAD
+    single_bend = sum(not _is_collinear(k) for k in range(ib + 1, ifw)) <= 1
+    sb_straight, kb = sb, ib
+    while kb > 0 and sb_straight <= d_guard and _is_collinear(kb):
+      kb -= 1
+      sb_straight += segs[kb]
+    sf_straight, kf = sf, ifw
+    while kf < n - 1 and sf_straight <= d_guard and _is_collinear(kf):
+      sf_straight += segs[kf]
+      kf += 1
+    both_sparse = (single_bend and sb_straight > d_guard and sf_straight > d_guard and th_raw < POLYLINE_SPARSE_CORNER_RAD)
     if sb > d_guard and not both_sparse:
       (p1x, p1y), sb_eff = _point_at_arc_back(xy, segs, j, d_min)
     else:
