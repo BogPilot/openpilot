@@ -292,3 +292,53 @@ def test_mixed_dense_sparse_single_node_3m_offset_dipole_is_rejected():
   pts_s = [(0, 0), (20, 0), (40, 0), (59, 5), (76, 15), (90, 30), (104, 45), (121, 55), (140, 60), (160, 60)]
   ks_s = _polyline_curvatures(pts_s)
   assert min(ks_s) < -0.008 and max(ks_s) > 0.008
+def test_polyline_curvatures_collinear_nodes_on_coarse_polygon_no_inflation():
+  import math
+  from openpilot.system.bogpilot.osm.mapd_v2 import _polyline_curvatures
+  # Synthetic coarse-polygon arterial curve (~7.7 deg and ~11.0 deg bends between 60-170 m straight chords)
+  # with collinear intersection/driveway nodes (<= 0.05 deg) placed 10-25 m from the bends.
+  # Collinear nodes must not make one side look densely spaced and trigger 14 m chord clamping.
+  xy = [(0.0, 0.0)]
+  th = 0.0
+  segs = [
+    (100.0, 0.0), (20.0, 0.0), (48.0, 0.01),
+    (20.5, -7.7), (39.0, 0.02), (128.0, 0.0),
+    (44.0, 0.0), (31.5, -0.01), (22.0, 0.0),
+    (13.0, -11.0), (70.0, 0.02),
+    (49.0, -8.0), (5.7, -0.03), (6.3, 0.05),
+    (50.6, -13.3), (34.0, 0.0),
+  ]
+  for length, dth_deg in segs:
+    th += math.radians(dth_deg)
+    x, y = xy[-1]
+    xy.append((x + length * math.cos(th), y + length * math.sin(th)))
+  ks = _polyline_curvatures(xy)
+  # True circumcircle curvature of the tightest bend (13.3 deg across 61 m + 85 m chords) is ~0.0032 1/m (~56 mph).
+  # Without collinear collapse and the raised sparse-corner threshold, these vertices spiked to 0.0077-0.0166 1/m (25-36 mph).
+  assert max(abs(k) for k in ks) < 0.0045
+  # The 13.3 deg bend at index 14 still preserves its true gentle curvature (~0.0032 1/m, right turn positive).
+  assert 0.0020 < ks[14] < 0.0045
+
+
+def test_polyline_curvatures_sharp_single_vertex_corner_still_clamps():
+  import math
+  from openpilot.system.bogpilot.osm.mapd_v2 import _polyline_curvatures
+  # A genuine sharp 45 deg single-vertex corner between two 60 m straight segments must still clamp to protect the turn.
+  th = math.radians(-45.0)
+  xy = [(0.0, 0.0), (60.0, 0.0), (60.0 + 60.0 * math.cos(th), 60.0 * math.sin(th))]
+  ks = _polyline_curvatures(xy)
+  assert ks[1] > 0.025
+def test_polyline_curvatures_hard_right_turn_before_signal_still_slows():
+  import math
+  from openpilot.system.bogpilot.osm.mapd_v2 import _polyline_curvatures
+  # Synthetic anonymized geometry of a known-good hard right turn (~38 deg, ~26 m radius, ~16 mph at 2.0 m/s^2)
+  # following a 66 m straight approach: must keep high curvature so CSC still slows properly.
+  xy = [(0.0, 0.0)]
+  th = 0.0
+  for length, dth_deg in [(58.0, 0.0), (66.3, 8.4), (19.5, -37.7), (7.2, -2.8)]:
+    th += math.radians(dth_deg)
+    x, y = xy[-1]
+    xy.append((x + length * math.cos(th), y + length * math.sin(th)))
+  ks = _polyline_curvatures(xy)
+  # Apex at index 2 is a sharp right turn (positive in roadCurvature convention): k ~ 0.038 1/m (~16 mph).
+  assert ks[2] > 0.030
