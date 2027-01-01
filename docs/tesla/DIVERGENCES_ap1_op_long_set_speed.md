@@ -4,7 +4,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
 
 ### AP1: cruiseState.speed is openpilot's own set under openpilot long (Tinkla style)
 - Platforms: every AP1 car with openpilot longitudinal on: Model S and Model X AP1 (`is_ap1_family`, `values.py:158-159`;
-  Model X has openpilot long off by default in `interface.py`, and gets this latch when it is on). AP1 S and X with
+  Model X has openpilot long on by default in `interface.py`, as the Model S does). AP1 S and X with
   openpilot long off (stock AP), Pre-AP (own CarState) and the panda are unchanged.
 - Reference behavior:
   - Tinkla/BogGyver `501c7de` (openpilot-long branch): `cruiseState.speed = acc_speed_kph`, openpilot's own set
@@ -125,24 +125,26 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   non-pcmCruise button path, which AP1 openpilot long does not use.
 - Why: product decision, restoring Tinkla's vEgo latch (`ACC_module.py:154-158` @501c7de) without the 8 kph openpilot
   floor on this rolling path. Replaces an earlier "clamp-up to 8 kph, kept" note.
-- Tests: `test_moving_no_limit_vego_latch_no_event`, `test_rolling_engage_no_limit_latches_exact_vego` (0.5, 2, and
+- Tests: `test_moving_no_limit_vego_latch_no_event`, `test_rolling_engage_no_limit_latches_rounded_vego` (0.5, 2, and
   7.9 kph) (`test_ap1_op_long_set_speed.py`).
 - Credits: Tinkla/BogGyver (vEgo latch).
 
-### AP1 and Pre-AP: stalk set-speed tips (moving: first tap is travel speed ±1 / next or previous 5; stopped: deep 5 mph, shallow ±1)
-- Update: while moving, the first engaged UP tap now leaves SLC and steps up from the active cruise target
-  speed (the set / SLC target): light +1, deep +5 display units (km/h in metric). The new set is never below what the
-  travel-speed rule gave (travel +1 / the next 5 above travel). For example, following a 32 mph lead with a 40 mph SLC
-  target, a light up tap gives 41 and a deep up tap gives 45. A zero set keeps the travel-speed rule. Stalk DOWN is
-  unchanged and still latches the travel speed -1 (light) or the previous multiple of 5 below it (deep). Later taps keep
-  the standard steps. Tests: `test_stalk_up_exits_slc_from_target_speed.py`.
-- Earlier driver rule (2026-12, UP changed later as above): while moving, the first engaged tap, up or down, leaves SLC and sets the current travel speed in
-  a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the engage latch) moved in the tap's direction:
-  light +1 / -1; deep to the next multiple of 5 above (up) or the previous multiple of 5 below (down), as stock openpilot
-  and Tesla TACC (50 to 54 up -> 55, 50 down -> 45, 52 down -> 50; km/h multiples of 5 in metric) (`slc_raise.first_tap_set_ms`), whatever controls the set (SLC, CSC, a lead, Experimental,
-  plain cruise with SLC off). Up is capped at the cruise maximum (145 km/h); down never goes below 1 mph and never above
-  the travel speed. A light first tap that reaches the deep detent while held becomes that multiple of 5 once; a held first tap does not
-  repeat. A tap with the gas pressed (first or later) sets the pressed travel speed with no step. AP1 Model S / X use it
+### AP1 and Pre-AP: stalk set-speed tips (moving: first tap leaves SLC; stopped: deep 5 mph, shallow ±1)
+- Current rule: while moving, the first engaged UP or DOWN tap leaves SLC, whatever controls the set (SLC, CSC, a lead,
+  Experimental, plain cruise with SLC off).
+  - UP steps up from the active cruise target speed (the set / SLC target): light +1, deep to the next multiple of 5
+    strictly above it (`slc_raise.up_tap_from_target_ms`: 36 -> 40, 40 -> 45; km/h in metric). The new set is never below
+    travel +1 / the next 5 above travel. For example, following a 32 mph lead with a 40 mph SLC
+    target, a light up tap gives 41 and a deep up tap gives 45. A zero set keeps the travel-speed rule.
+  - DOWN locks the current travel speed rounded to a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the
+    engage latch), light or deep, when that rounded speed is below the rounded active target. Reaching the deep detent
+    during that same press does not change it. Otherwise (rounded travel speed at or above the rounded target) it steps
+    down from the active target: light -1, deep to the previous multiple of 5. A down tap never does nothing and never
+    raises the set.
+  - Up is capped at the cruise maximum (145 km/h); down never raises the set. A light first tap that steps from the target
+    and reaches the deep detent while held becomes that multiple of 5 once; a held first tap does not repeat.
+    Tests: `test_stalk_up_exits_slc_from_target_speed.py`, `openpilot/selfdrive/test/bogpilot_invariants/test_stalk_invariants.py`.
+- Further behavior: a tap with the accelerator pedal pressed (first or later) sets the pressed travel speed with no step. AP1 Model S / X use it
   in `Ap1RaiseHoldoff._latch_tap`, Pre-AP with pedal in `VCruiseHelper._update_v_cruise_tesla_detent` (Pre-AP's own floor
   is `V_CRUISE_MIN`, 8 km/h); Pre-AP Auto Speed adopts that car-layer set in the planner instead of stepping it again.
   Later taps use the standard steps from that set (light +-1, +-1 repeating while held, deep to the next / previous 5).
@@ -150,7 +152,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   would stay above the travel speed, the tap sets the travel speed -1 (light) or the previous multiple of 5 below it (deep) instead, so every deep tap lands on a multiple of 5 (acknowledged travel
   speed rule as before). A later UP tap always steps up from its set and never lowers it, so slowing behind a lead cannot
   ratchet the set down with each up tap (`slc_raise.UP_TAP_MAY_PULL_DOWN_TO_TRAVEL`, False; True makes it travel +1 / the next 5).
-  The set holds through lower and higher posted limits until a pull re-arms SLC. After a latch, no controller may command a target or set above it (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart or resume, the cluster display, the pedal or AP1 openpilot-long path). CSC and a lead may still go below. Pressing the gas after a latch does not raise the set; only another tap does. A planner forced stop may
+  The set holds through lower and higher posted limits until a pull re-arms SLC. After a latch, no controller may command a target or set above it (SLC raise, Experimental, Pre-AP Auto Speed, CSC recovery, lead-depart or resume, the cluster display, the pedal or AP1 openpilot-long path). CSC and a lead may still go below. Pressing the accelerator pedal after a latch does not raise the set; only another tap does. A planner forced stop may
   still slow the car (an up tap cancels it), and forceDecel is applied after the stalk set. Device independent (comma 3X
   and comma 4). Tests: `test_tap_latch_travel_speed.py`.
 - Stopped (vEgo < 0.1 m/s), the older rules below stay.
@@ -162,8 +164,8 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   `min(base, max(candidate, TIP_MIN_MS))` (`slc_raise.Ap1RaiseHoldoff._dn_set_ms`), so a crawl latch below the 1 mph
   floor (for example 0.5 kph) stays at that latch and stays above 0, rather than being lifted to 1 mph. A normal DN
   from 37 mph is still 35 (deep) or 36 (shallow) while stopped.
-- Tests: `test_ap1_stalk_set_rules.py` (including `test_dn_tip_from_crawl_latch_does_not_raise` and
-  `test_normal_dn_from_37_goes_to_35_or_36`), `test_engaged_tips_plus_minus_one_and_next5` (`test_phase3_speed_control.py`).
+- Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_stalk_set_rules.py` (including `test_dn_tip_from_crawl_latch_does_not_raise` and
+  `test_normal_dn_from_37_goes_to_35_or_36_while_stopped`), `test_stopped_tips_plus_minus_one_and_next5` (`test_phase3_speed_control.py`).
 - Credits: BogPilot 0.9.7 slc_raise / bogpilot_vcruise (deep vs shallow tips and the vEgo latch).
 
 ### AP1: two cruise ceilings (145 kph vs 170 kph)
@@ -299,7 +301,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   between two 20 Hz planner samples.
 - Safety-relevant: stalk-level timing only; cancel still clears every level at once; no panda, CAN TX, DBC or cereal change.
 - Tests: `test_held_stalk_level_ends_at_the_release_of_a_longer_press`,
-  `test_held_stalk_level_short_press_is_stretched_to_the_minimum_width`, `test_planner_hold_upgrade_follows_the_physical_hold`,
+  `test_held_stalk_level_short_press_is_stretched_to_the_minimum_width`, `test_planner_hold_repeat_follows_the_physical_hold`,
   `test_short_tap_between_planner_ticks_classified`, `test_cancel_drops_held_stalk_levels` (`test_ap1_op_long_set_speed.py`).
 
 

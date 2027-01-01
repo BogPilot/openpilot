@@ -1,4 +1,4 @@
-# Curve speed control: Pre-AP pedal (vision-only) — divergences
+# Curve speed control: Pre-AP pedal (vision and map) — divergences
 
 Credit: BogPilot 0.9.7 / na-preap 568fea947 (FrogPilot Curve Speed Controller lineage) for the behavior. NAP e99f4dc75
 (opendbc cc39c7fa) and Tinkla 501c7de have no curve speed controller. The panda safety mode (`tesla_preap.h`) is unchanged.
@@ -28,7 +28,8 @@ Credit: BogPilot 0.9.7 / na-preap 568fea947 (FrogPilot Curve Speed Controller li
   caps and releases the curve brake. Missing fields fail closed. Stricter than 0.9.7, which followed `controlsState.enabled`.
 - Everything else is the AP1 CSC unchanged: the curve speed planner (`curve_speed_planner.py`: model and mapd v2 curve
   speeds, fail-closed checks, the 2.0 m/s^2 Tesla cap, distance-based braking with the Pre-AP 0.4 s actuator delay, no
-  hold after the curve), never raising the driver's set speed, blinker suspension, and the AP1 comfort arbitration (`longitudinal_planner.py:91`), which now also runs on Pre-AP pedal cars.
+  hold after the curve), never raising the driver's set speed, blinker suspension of vision curve control only (map curve control stays active
+  through turn signals and lane changes), and the AP1 lowest-wins arbitration (`longitudinal_planner.py:91`), which now also runs on Pre-AP pedal cars.
 - Curve speed planner (`curve_speed_planner.py` `curve_speed_planner_for`): built on the same platforms. AP1 keeps its
   floor `A_MIN = -1.2` m/s^2 (CurveMaxDecel). On Pre-AP the floor is the pedal's own limit, `vdas_constants.REGEN_MAX`
   (Pedal Regen Limit, -1.5), via `pedal_curve_floor` (`ap1_curve_speed.py`), unless CurveMaxDecel is set gentler than

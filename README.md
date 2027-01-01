@@ -17,9 +17,9 @@ product, with no warranty, and not affiliated with comma or Tesla. You are alway
 hands on the wheel and your eyes on the road, and be ready to take over at any time.
 
 > [!IMPORTANT]
-> **This branch, `bogpilot-tesla-alpha`, is the testing branch: new fixes land here first. Like `bogpilot-tesla`, it runs on the comma 3X on AGNOS 19.9.**
+> **BogPilot adds steering and speed assistance, including Curve Speed Control, for supported legacy Tesla Model S and Model X cars. It runs on the comma 3X and comma 4 on AGNOS 19.9.**
 > A comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation, so AGNOS 19.9 does not need to be installed first.
-> Install URL: `installer.bogpilot.app/bogpilot-tesla-alpha`
+> Install URLs for each branch are listed under [Install](#install). To see which branch a device is running, check Settings > Software.
 >
 > Installing on a comma 4, including the AGNOS 19.9 update on a new device: [docs/comma4_install.md](docs/comma4_install.md)
 >
@@ -77,7 +77,7 @@ depend on these numbers.
 
 ## What's new
 
-This list covers the work since the last update of this branch, newest first. Full notes are in `RELEASES.md`, and
+This list covers recent BogPilot changes, newest first. Full notes are in `RELEASES.md`, and
 every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### Latest build
@@ -106,8 +106,8 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   Pre-AP Model S with the Bosch radar retrofit and Comma Pedal).** The radar and the comma camera's view of the car
   ahead are combined more carefully, so a real car ahead is found sooner and held more steadily, and objects that are
   not a car are less often taken for one.
-- **Smarter cruise stalk taps (Tesla AP1 and Pre-AP).** The tap logic was reworked: the first tap moves the set from
-  your current speed, later taps step as expected, and taps keep working while you press the accelerator.
+- **Smarter cruise stalk taps (Tesla AP1 and Pre-AP).** The tap logic was reworked: the first tap leaves
+  the Speed Limit Controller, later taps step as expected, and taps keep working while you press the accelerator.
 - **Jetlink on every branch (comma 3X and comma 4).** Jetlink is now an option on all BogPilot Tesla branches. It uses
   the Tesla's own GPS from the car's CAN bus as the primary position source, for a faster lock and better accuracy,
   and to avoid the known comma 3X GPS interference when Jetlink uses its second USB-C port.
@@ -123,13 +123,14 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   cancelled by a brief blip; a real refusal still cancels a fraction of a second later.
 - **Cruise stalk taps (AP1 Model S and Model X with openpilot longitudinal, Pre-AP with the Comma Pedal).** The first
   tap while moving, light or deep, leaves the Speed Limit Controller. While moving, the first tap up steps up from
-  your cruise target speed (the set speed you had): 1 more with a light tap, or 5 more with a deep tap, and never
-  lower than your current speed plus the same step. The first tap down sets your current speed: 1 less with a light
-  tap, or the previous multiple of 5 with a deep tap. Later taps step normally: a light tap changes the set by 1 (hold
+  your cruise target speed (the set speed you had): 1 more with a light tap, or to the next multiple of 5 with a deep tap, and never
+  lower than your current speed plus 1 (light) or the next multiple of 5 above your current speed (deep). The first tap down locks your current speed,
+  rounded to a whole number, when that is below your rounded cruise target. Otherwise it steps down from your cruise
+  target: 1 less with a light tap, or the previous multiple of 5 with a deep tap. A down tap never raises the set. Later taps step normally: a light tap changes the set by 1 (hold
   it to keep stepping), a deep tap goes to the next or previous 5, and up taps keep stepping from a set you already
   raised. If Curve Speed Control or a lead car has slowed you below the set, a later down tap sets your current speed
   instead. The tapped set holds through lower limits and school zones until you
-  pull the stalk. A tap with the gas pressed keeps that speed; pressing the gas alone does not. Only a forced stop, or
+  pull the stalk. A tap with the accelerator pedal pressed keeps that speed; pressing the accelerator pedal alone does not. Only a forced stop, or
   openpilot slowing because you did not respond to driver monitoring, can still bring you below it.
   On the Model X these taps use the Model S stalk signals, which are not yet confirmed on a real Model X drive log, so Model X taps are provisional.
 - **Radar backs up the camera on the lead car (AP1 Model S and Model X with openpilot longitudinal, and Pre-AP Model S
@@ -200,9 +201,10 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 ### All supported cars
 - **Curve Speed Control:** one planner slows for camera and map curves on AP1 and Pre-AP, starting earlier and easing out.
-  BogPilot uses mapd v2 for more accurate curve data, and mapd v2 and Map Curve Speed are on by default. When mapd briefly
-  stops reporting a curve (for example when it switches to the next road segment), the curve is kept for up to 3 s, so the
-  car no longer speeds up into a curve and then brakes late.
+  BogPilot uses mapd v2 for more accurate curve data, and mapd v2 and Map Curve Speed are on by default. Map curves come
+  only from the current road, and signaling a turn or a lane change never drops them. When the map path briefly drops out
+  while approaching a curve that is still more than 50 ft (15 m) away, that curve is kept for up to 2.5 s, so the
+  car no longer speeds up into a curve and then brakes late. Offline map data is read by a separate low-priority process.
 - **Auto Height (AP1 air suspension, off by default):** asks for your Park height when you shift into Park and your Drive
   height when you shift from Park into Drive. The panda allows it only while stopped, never while moving or engaged.
 - **Drive Summary** after each drive on the comma 3X home screen: percent of the drive with openpilot steering, distance,
@@ -217,22 +219,22 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   speed by 0 to 15 %. It ships at 0 %. It needs Curve Speed Control and Map Curve Speed. The camera and map curvatures
   are combined continuously (with no sudden switch at 120 m or disagreement threshold), and this setting is applied once
   to the combined target speed. At 0 % it matches the conservative curve speed. The result is never more than 15 % above
-  the conservative curve speed and stays within about 0.255 g of sideways force (about 11.8 % at the default 0.20 g
-  Curve Speed Lateral Cap). Braking for cars ahead, stopping and the curve braking limits are not changed.
-- **Tesla Tuning page** (Advanced tuning level): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
+  the conservative curve speed, allowing the full 15 %. Above 0 %, the increased speed is capped at 2.65 m/s² (about 0.27 g) of
+  sideways force. Braking for cars ahead, stopping and the curve braking limits are not changed.
+- **Tesla Tuning page** (BogPilot > Vehicle Settings > Tesla Tuning, Advanced tuning level; car off): acceleration ramp, comfort regen, stop shaper, curve braking and Pre-AP
   pedal limits, each starting at the car's current value.
 - **Trim detection** on AP1 and Pre-AP: single or dual motor and Performance are read from the car. Display and comfort
   braking only.
 - AP1 Model S and Model X openpilot longitudinal uses a 0.35 s actuator delay; Pre-AP stays at 0.4 s.
 - Most settings can be changed while driving, as in FrogPilot 0.9.7. Settings the car reads only at start ask for a reboot;
-  resets, downloads and pedal calibration still need Park or the car off. A setting saved in the background while
+  downloads and pedal calibration still need Park or the car off, and full settings resets need the car off. A setting saved in the background while
   another save is waiting is always written, never dropped.
 - **Software updates:** update checks and downloads work with the car off, and while the car is on in Park. While
   driving, the comma 3X says "Updates are only downloaded while the car is off or in park." and the comma 4 reads
   "available in Park". Installing an update still needs the car off.
 - On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, while moving, the first tap up
-  on the cruise stalk steps up from your cruise target speed (+1 light, +5 deep), never below your current speed +1 (light) or the next multiple of 5 above it (deep), and the first tap down sets your
-  current speed; later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
+  on the cruise stalk steps up from your cruise target speed (+1 light, next multiple of 5 deep), never below your current speed +1 (light) or the next multiple of 5 above it (deep), and the first tap down locks your
+  rounded current speed when it is below your rounded cruise target, or otherwise steps down from that target (-1 light, previous multiple of 5 deep); later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
   through speed limit changes until a stalk pull hands the speed back to the Speed Limit Controller. A tapped speed is
   a ceiling: openpilot does not go above it, only your accelerator can.
 - **Stalk follow distance ring** (AP1 Model S, and Model X with openpilot longitudinal): turning it while engaged no
@@ -253,13 +255,11 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 
 Requirements: a comma 3X, a Konik A1M, or a comma 4, and a harness for your car. BogPilot runs on AGNOS 19.9, and a comma 3X, Konik A1M, or comma 4 that is on AGNOS 20.8 is downgraded to AGNOS 19.9 automatically during installation, so you do not need to install AGNOS 19.9 first.
 
-1. On the setup screen, choose custom software and enter:
-   `installer.bogpilot.app/bogpilot-tesla-alpha`
-
-   Release branch: `installer.bogpilot.app/bogpilot-tesla` (the supported release).
-
-   comma Connect branch: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers). The `bogpilot-tesla` branch has no comma Connect, does not register with comma servers and does not upload driving data to comma by default (see Privacy).
-2. After install, check that Settings > Software shows branch `bogpilot-tesla-alpha`.
+1. On the setup screen, choose custom software and enter the installer for the branch you want:
+   - Supported release: `installer.bogpilot.app/bogpilot-tesla` (branch `bogpilot-tesla`).
+   - Testing branch for trying new fixes: `installer.bogpilot.app/bogpilot-tesla-alpha` (branch `bogpilot-tesla-alpha`).
+   - comma Connect branch: `installer.bogpilot.app/connect` or `installer.bogpilot.app/bogpilot-tesla-connect` (branch `bogpilot-tesla-connect`, for comma Connect subscribers). The `bogpilot-tesla` branch has no comma Connect, does not register with comma servers and does not upload driving data to comma by default (see Privacy).
+2. After install, check Settings > Software for the branch you installed.
 3. Connect the harness and start the car. Vehicle settings appear once the car is detected.
 
 The 0.9.7 / AGNOS 10.1 line stays on branch `bogpilot-tesla-0.9.7`. It has no shared history with this tree. Do not install

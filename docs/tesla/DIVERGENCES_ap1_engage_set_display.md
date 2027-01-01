@@ -44,21 +44,20 @@ The IC set digit is `DAS_accSpeedLimit` on 0x389 (`cluster.py`), from `hudContro
 - Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_cluster_dbc.py` (`test_controller_keeps_last_nonzero_set_while_enabled`).
 - Credits: BogPilot 0.9.7 (IC set overlay); Tinkla/BogGyver (IC integration).
 
-### AP1: the IC set follows the curve-speed cap (as in 0.9.7)
+### AP1: the IC set stays at the driver's set speed through curves
 - Platforms: AP1 Model S/X with openpilot long (`card.py` `ap1_cluster_lift`; not Pre-AP).
 - Reference behavior: BogPilot 0.9.7 (`026cfb314`) took the cluster base from the car's cruise set
   (`selfdrive/car/tesla/carstate.py`: `cruiseState.speed` = `DI_cruiseSet`) and lifted it to the plan set when higher
-  (`controlsd.py` `cluster_display_kph`, `slc_raise.py`). The plan set is published after the curve-speed cap and
-  `DI_cruiseSet` follows the CSC-reduced `DAS_setSpeed`, so the IC digit dropped through corners and came back after.
-  There is no curve hold in 0.9.7. Tinkla/BogGyver `501c7de`: own set. NAP: no AP1 path.
-- Our behavior: the IC lift (`cluster_set_kph`) uses `bogpilotPlan.vCruise` as published, after the curve-speed cap,
-  so the digit follows the curve target down and back up. No hold or smoothing. Under openpilot long the cluster base is
+  (`controlsd.py` `cluster_display_kph`, `slc_raise.py`). The plan set was published after the curve-speed cap and
+  `DI_cruiseSet` followed the CSC-reduced `DAS_setSpeed`, so the IC digit dropped through corners and came back after.
+  Upstream legacy port 501c7de: own set. NAP: no AP1 path.
+- Our behavior: Curve Speed Control lowers only the planned acceleration; `bogpilotPlan.vCruise` keeps the driver's set
+  speed. The IC lift (`cluster_set_kph`) uses that plan set, so the digit does not drop through corners. Under openpilot long the cluster base is
   openpilot's engage set rather than `DI_cruiseSet`, so the plan set is shown as is (entry below) instead of lifted over
-  the base; the curve drop itself matches 0.9.7.
-- Replaces an earlier display-only hold that kept the pre-curve set on the IC while the curve-speed cap controlled the
-  speed. That hold hid the curve target, which 0.9.7 showed.
+  the base.
+- Replaces the earlier behavior that showed the curve speed on the IC, as 0.9.7 did.
 - Limits: from the enable edge until the plan reaches the engage set, `EngageClusterFloor` still floors the IC (entry
-  above), so a curve inside that window shows once the floor releases.
+  above).
 - Safety-relevant: no. Display only; the planner target, CAN control frames and panda are unchanged.
 - Tests: `openpilot/selfdrive/controls/tests/test_phase3_speed_control.py` (`TestClusterShowsCurveSpeed`).
 - Credits: BogPilot 0.9.7 (`cluster_display_kph`, curve speed control, cruise-set cluster base).
@@ -71,7 +70,7 @@ The IC set digit is `DAS_accSpeedLimit` on 0x389 (`cluster.py`), from `hudContro
 - Our behavior: with the openpilot-long engage set (`op_long_set_speed.py`) the cluster base is that set, so the max
   hid every down tip and SLC drop below it (replay: a DN tip to 20 showed the 30 engage set). Now, from the enable edge,
   `EngageClusterFloor` holds the IC at max(vEgo, engage set) until the plan reaches it or the driver tips the stalk, then
-  `cluster_set_kph(follow_plan=True)` shows the fresh plan set as is, curve-speed cap included. Stock AP and Pre-AP
+  `cluster_set_kph(follow_plan=True)` shows the fresh plan set as is; curves do not lower that plan set. Stock AP and Pre-AP
   keep the max lift.
 - Safety-relevant: no. Display only.
 - Tests: `openpilot/selfdrive/controls/tests/test_phase3_speed_control.py` (`TestOpLongClusterFollowsPlan`).

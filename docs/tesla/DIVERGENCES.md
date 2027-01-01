@@ -29,7 +29,7 @@ Recorded disagreements only where the cited files were read. No speculation.
 - Credits: BogPilot 0.9.7.
 
 ## Curve speed control: one curve speed planner
-- Platforms: AP1 and Pre-AP with a calibrated Comma Pedal (`openpilot/selfdrive/controls/lib/curve_speed_planner.py`,
+- Platforms: AP1, AP2 / AP2.5 Model S and Model X, and Pre-AP with a calibrated Comma Pedal (`openpilot/selfdrive/controls/lib/curve_speed_planner.py`,
   driven by `ap1_curve_speed.py`).
 - Reference behavior: BogPilot 0.9.7 curve speed controller (FrogPilot lineage) lowered the cruise target (vCruise) for
   a detected curve.
@@ -42,13 +42,12 @@ Recorded disagreements only where the cited files were read. No speculation.
   lead or Experimental mode plan hands over to cruise mid-curve).
   There is zero exit hold and zero no-raise latch after a curve ends: engaged clears immediately and a_curve ramps
   smoothly back to 0 at CurveReleaseJerk (JERK_RELEASE * dt) before returning None (covering both AP1 and Pre-AP). The curve detector only drives the HUD status and learning. The braking and its
-  smoothing are the same under every Deceleration Profile (Standard, Eco, Eco+). The displayed set speed follows the
-  curve speed while the planner is slowing for a curve.
-  mapd v2 reports a map curve 10 s (at the curve speed) before its own braking distance instead of mapd's 1.5 s
-  (`curve_target_speed_time_offset`, curves only; speed limit offsets unchanged), so a tight curve from highway speed
-  is braked for earlier and more gently. The planner seeds the distance to that curve from the same rule, never past
-  the 500 m of road mapd always has loaded, 1 s of travel closer for mapd's update latency, and takes a faster map
-  value after a slower curve as a curve already here (its distance is unknown).
+  smoothing are the same under every Deceleration Profile (Standard, Eco, Eco+). The displayed set speed, on the comma and on the Tesla instrument cluster,
+  stays the driver's set speed while the planner is slowing for a curve.
+  Map curves come from the real distances and curvatures on mapd v2's path (`mapdExtendedOut.path`), out to 500 m
+  (`MAP_HORIZON_M`), trimmed to the current road (`osm/junction_next_way.py`). mapd itself reports a curve 10 s (at the
+  curve speed) before its own braking distance (`curve_target_speed_time_offset`, curves only; speed limit offsets
+  unchanged).
 - Why: braking that starts at the right distance, smooth on the way in and out, map curves braked like vision curves,
   and the same curve behaviour under every profile.
 - Safety-relevant: yes. Curve-only friction cap is -3.0 m/s^2 (A_FRICTION_CAP), smoothly blended past measured regen
@@ -353,8 +352,8 @@ Recorded disagreements only where the cited files were read. No speculation.
   lane-change runtime and the panel row (`read_settings`, `openpilot/selfdrive/controls/lib/phase3_lanechange.py`)
   only honour the row at Advanced, Developer or an unconfirmed level, so at L0/L1 they read Off. The onroad value
   only decides whether radard tracks the adjacent leads (`leadLeft` / `leadRight`); lane-change lead choice follows
-  `read_settings`. The AP1 Model S and a Pre-AP Model S started with the Bosch radar on default On in `read_settings`;
-  other cars need a row change (adoption marker).
+  `read_settings`. The AP1 and AP2 / AP2.5 Model S and Model X, and a Pre-AP Model S started with the Bosch radar on, default On in
+  `read_settings`; other cars need a row change (adoption marker).
 - Why: left as is so no driver-visible behavior changes outside the requested Pre-AP default; the onroad line is
   shared by every car.
 - Safety-relevant: no. It only changes which radar tracks are computed and shown, not steering, gas or brake limits.
@@ -571,7 +570,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Reference behavior: BogPilot section resets wrote only the section's number rows (and, on cars with an SLC reset profile, the toggle and choice rows that profile lists); the section's own on/off switch and its other toggle and choice rows kept their saved values.
 - Our behavior: a section reset writes the shipped BogPilot defaults for the whole section, the same values "Reset BogPilot Settings to Defaults" writes: number rows, toggle and choice rows and the section's own switch, the switch last. The car-type table is then applied on top, including the section switch when the profile sets one (a precedence change from the earlier rule that the switch always kept the shipped default). On AP1 Model S that table is the whole AP1 profile, so Conditional Experimental Mode resets to off; on AP1 Model X and Pre-AP Model S it is the SLC values plus Conditional Experimental Mode off, and other car types get the plain defaults. Sections with their own switch, at the shipped default unless a profile override applies: Speed Limit Controller (on), Gas / Brake Quality of Life (on), Alert Volume Controller (off), Lane Changes (on), Automatic Lane Changes (off), Advanced Lateral Tuning (off), Steering Quality of Life (on), Advanced Longitudinal Tuning (off), Conditional Experimental Mode (on, off on every legacy Tesla), and each Driving Personality profile (on). Lead Detection does not reset Longitudinal Tuning, whose switch is on another page. Only rows shown and editable at the time of the reset are written; hidden rows (for example "Offset Set Speed by:") and keys outside the section are never touched.
 - Why: "defaults" should mean the whole section as shipped, not only its numbers.
-- Safety-relevant: no; settings UI only. Every write goes through the same guarded path as the row's own control (offroad only, refused writes reported).
+- Safety-relevant: no; settings UI only. Every write goes through the same guarded path as the row's own control (editable while driving wherever that control is, see `openpilot/selfdrive/ui/bogpilot/onroad_policy.py`; refused writes reported).
 - Tests: `openpilot/selfdrive/ui/tests/test_section_reset_parent.py` and the panel section-reset tests (sounds, steering, lane changes, following, speed limit controller).
 - Credits: BogPilot (the section reset rows).
 
@@ -888,7 +887,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 
 ## Conditional Experimental Mode removed
 - Reference behavior: BogPilot 0.9.7 ships Conditional Experimental Mode (CEM): the planner turns Experimental Mode on by itself when set conditions hold (speed, curves, leads, a predicted stop, a turn signal), publishes the reason in `CEStatus`, shows an onroad status badge, and the AP1 stalk hold flips the `CEStatus` override instead of Experimental Mode while CEM is on. Upstream 0.11.2 has no CEM.
-- Our behavior: CEM is removed on every car. The full port is maintained separately, with a list of its files, params and call sites, for a possible 0.11.0 LTS port. On this branch:
+- Our behavior: CEM is removed on every car. The full port is maintained separately, with a list of its files, params and call sites, for a possible 0.11.0 LTS port. In this build:
   - Settings: no "Conditional Experimental Mode" entry on the Gas / Brake page (`phase3_gas_brake.root_entries`, `phase3_long_accel_settings.gas_accel_entries`), and `ConditionalExperimental` is no longer one of the page's controls.
   - Planner: `phase3_long_accel.CEM_REMOVED` makes `Conditions.read` return None, so `LongAccelPort.update` never returns a conditional flag, `cem.red_light` stays off and the force-stop observer uses its own model filter, as it already did with CEM off. `publish_status` never writes `CEStatus`.
   - Stalk: `phase3_stalk_controls.cem_is_on` is always False, so the hold always flips the regular `ExperimentalMode`.
@@ -1057,7 +1056,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Credits: BogPilot 0.9.7 (the default table); NAP (the dialog-only confirmation).
 
 ## Pre-AP Comma Pedal status: written by CarState, so the settings row works with openpilot off
-- Platforms: Pre-AP Model S only (Settings > Vehicle Controls "Comma Pedal" row and the Calibrate Pedal button).
+- Platforms: Pre-AP Model S only (Settings > BogPilot > Vehicle Settings > Vehicle Controls "Comma Pedal" row and the Calibrate Pedal button).
 - Reference behavior: BogPilot 0.9.7 writes the `PedalDetected` file from the Pre-AP CarController
   (`selfdrive/car/tesla/preap/carcontroller.py:73-80`), and the 0.9.7 settings row reads that file with no freshness
   check (`frogpilot/ui/qt/offroad/vehicle_settings.cc:611`). Until this change 0.11.2 did the same, plus a `PedalSeenTs`
@@ -1084,7 +1083,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Credits: BogPilot 0.9.7 (the `PedalDetected` mirror and the settings row).
 
 ## Pre-AP Calibrate Pedal: parked means Park and below 0.1 m/s, not carState.standstill
-- Platforms: Pre-AP Model S only (Settings > Vehicle Controls "Calibrate Pedal" button and the guided calibration screen).
+- Platforms: Pre-AP Model S only (Settings > BogPilot > Vehicle Settings > Vehicle Controls "Calibrate Pedal" button and the guided calibration screen).
 - Reference behavior: BogPilot 0.9.7 has no parked check in the UI. The Calibrate button is always enabled and only shows a
   "Park, foot off the pedal" confirmation before arming (`frogpilot/ui/qt/offroad/vehicle_settings.cc:284-294`), and the
   0.9.7 CarController capture does not check speed or gear (`selfdrive/car/tesla/preap/carcontroller.py:72-114`).
@@ -1461,7 +1460,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
   - An installed manifest must declare `onnx_sha256`, the hash of the ONNX the program was built from. If a `driving_onnx` file is listed, its sha256 must match that field. A missing, invalid or mismatched ONNX hash cannot be selected or loaded; the Default (stock) model is used instead. The built-in Default is exempt (its pickles are pinned in `stock.py`). The page shows the ONNX id.
   - Downloads (`common/bogpilot_models/installer.py`) run only while the car is off or in Park and only from our own GitHub releases (org BogPilot, `common/bogpilot_models/source.py`); any other host is refused before a transport is used. Each file must match its pinned sha256 and size, and the staged model must pass the 0.11.2 interface check before it is moved into place. Only models with a clear redistributable license will be hosted. The catalog (`source.CATALOG`) offers comma.ai's Cheddar as an optional download while the car is off or in Park (see the Cheddar entry below); the other reviewed candidates are either not 0.11.2-compatible or not license-clear (`source.EXCLUDED`). Sideload under the models dir still works and does not use the network.
   - The page has an inline `[-] model [+]` row (Alert Volume style) once a second model is installed; it asks before saving.
-  - Hook for a later merge with the Jetlink branch: `common/bogpilot_models/big_model_param.py` names the param `JetlinkBigModel` and turns the choice into `{"sha256", "displayName"}` (or no value for Default). The Driving Model selector does not write that param; on the Jetlink branch the Jetlink Model page writes it for Jetlink's own big models (docs/jetlink.md), matching Jetlink's default (the comma's pick is what the attached computer runs; a newer pick on the computer is written back). This entry and `docs/tesla/DIVERGENCES_jetlink.md` on the Jetlink branch both describe that pick and must be folded together at merge time.
+  - Jetlink (integrated in this tree): `common/bogpilot_models/big_model_param.py` names the param `JetlinkBigModel` and turns the choice into `{"sha256", "displayName"}` (or no value for Default). The Driving Model selector does not write that param; the Jetlink Model page writes it for Jetlink's own big models (`docs/jetlink.md`), matching Jetlink's default (the comma's pick is what the attached computer runs; a newer pick on the computer is written back).
 - Fail-closed: with nothing selected, modeld runs the untouched stock path. A bad hash, ONNX mismatch, missing file, unreadable choice or latch, unknown id, load or warm-up failure, or non-finite output uses the exact stock model, and an offroad alert names the reason. Chestnut setups always use the stock models.
 - Why: the maintainer asked for a driving-model picker of our own, since other forks' pickers cannot be ported under their licenses, with a required ONNX pin, next-drive switching (an installed model can be picked with the car off or while driving), and downloads only from our GitHub.
 - Safety-relevant: yes, a different model changes the plan. Only a model whose interface fits the 0.11.2 driving code (`compat.check_driving_abi`: the four inputs modeld fills, only the three 0.11.2 history queues, the slices the parser reads, an optional `action` head) and whose ONNX hash matches can load, and the stock model is the fallback for every failure. Controls, car code and panda are unchanged.
@@ -1521,65 +1520,42 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Safety-relevant: yes, it can only block an enabled pedal command (no new allow path).
 - Tests: `opendbc_repo/opendbc/safety/tests/test_tesla_preap_pedal_integrity.py`; `test_tesla_preap.py` now sends a valid counter and checksum on GAS_SENSOR.
 
-## Map position: comma GPS cross-checked against the car's own GPS (map lookups only)
-- Platforms: AP1 Model S and Model X, Pre-AP Model S (when the car sends 0x3D8). Other cars and devices are unchanged.
-- Reference behavior: stock 0.11.2 has no map position consumer; BogPilot's mapd feed (`osm/gps_feed.py`) and Mapbox filler
-  (`osm/consumer.OwnGps`) used the comma fix as is. The comma 3X modem GPS reports no horizontal accuracy, so a fix that jumps
-  20-94 m (seen in bench drives) still says it is good and can put the lookup on the wrong road.
+## GPS position: Tesla GPS primary, comma GPS as sanity check and fallback
+- Platforms: AP1 Model S and Model X, AP2 / AP2.5 Model S and Model X, Pre-AP Model S (when the car sends 0x3D8). Cars
+  without Tesla GPS use the comma GPS as before.
+- Reference behavior: stock 0.11.2 uses the comma fix. Earlier BogPilot builds checked the comma fix against the car's GPS
+  and later blended the two with a Kalman filter; the blend oscillated with the arrival phase between the two sources.
 - Our behavior: carstate reads 0x3D8 `MCU_locationStatus` (frequency 0) and the 0x2F8 heading / speed it already reads
-  (`opendbc_repo/opendbc/car/tesla_ap1/car_gps.py`), decoded only on a new frame. card sends it as `bogpilotCarGps` (new
-  service on the `CustomReserved11` id, about 1 Hz, **not logged**: it is a position). The mapd feed and the Mapbox filler
-  (`gps_feed.PositionSource`, `system/bogpilot/car_gps_check.py`) move the car fix forward along its heading by its speed times
-  (comma time - frame time + lag), the lag being the running median of the measured along-track gap (0.6 s until 3 pairs, kept
-  in 0-1.5 s), and reject a comma fix more than 20 m from it (plus speed x lag uncertainty along track). A rejected fix, and the
-  time the comma has no usable fix, use the moved car position instead (`SUBSTITUTE_CAR_GPS`). A car fix older than 2 s, with
-  no or saturated accuracy (0 or over 25 m), without a fresh 0x2F8, or standing still while the car moves is not used: the feed
-  behaves as before. Staleness, the 30 m comma limit and the trusted-heading rule are unchanged.
-- Why: on twelve recorded study segments from two comma devices the check rejected 0 of 649 healthy comma fixes
-  (largest healthy gap 11.5 m) and 15 of the 16 fixes more than 25 m off (the one missed comes before the first heading frame of
-  a cut log segment). On the bench jump segment the map position error during the jump fell from 61 m median (94 m max) to
-  3 m median. 20 m sits between the healthy gaps (11.5 m max) and the bench jumps (22.7 m and up).
-- Not used for: steering, longitudinal control directly, the clock (timed), the no-GPS alert, athena, logs. Only the map
-  position feeds read `bogpilotCarGps`; a test enforces it. Speed caps from the map (Map Curve Speed, map speed limits) keep
-  all their limits: they can only lower speed and never go above the set speed or a stalk tap.
-- Not done: qcomgpsd still leaves `horizontalAccuracy` unset. The modem's position report (with its error ellipse) is not in
-  the logs, so a value taken from it could not be checked against real drives.
-- Safety-relevant: no new command path. The native processes that compile the service list were not rebuilt; the new service
-  is Python only and not logged, so they never need it.
-- Tests: `openpilot/system/bogpilot/tests/test_car_gps_check.py`, `opendbc_repo/opendbc/car/tesla_ap1/tests/test_car_gps.py`,
-  `openpilot/selfdrive/car/tests/test_bogpilot_car_gps.py`, additions in `osm/tests/test_gps_feed.py`, `test_supervisor.py`,
-  `test_consumer.py`.
-- Blend (`system/bogpilot/car_gps_blend.py`, `BLEND_CAR_GPS`, on): while the car fix is fresh, the map position is a small
-  Kalman filter over both fixes instead of the comma fix alone, run only when a fix arrives (no timer). Predict: constant
-  velocity from the newest GPS speed and heading, deliberately loose (`ACCEL_SIGMA` 15) because both GPS errors last seconds and
-  the GPS headings lag turns. Comma fix: 3 m (1 sigma per axis; its own accuracy when it reports one); a fix the 20 m check
-  rejects is not used. Car fix: the lag-corrected position, 2.5 m across the road (or its own accuracy when worse) and more
-  along it (speed x lag uncertainty). No fresh car fix: the filter is dropped and the comma fix is used as before; a car fix
-  more than 20 m from the estimate, or a gap over 2.5 s, restarts it. `BLEND_CAR_GPS = False` gives the cross-check only.
-- Why the blend: measured on two whole bench drives (48 min) and the twelve study segments, each source judged against dead
-  reckoning (wheel speed + gyro) pinned to the other source. Both give a new position once a second; the car fix had no gap over 1.02 s, the comma one
-  of 5 s and, on one drive, no fix for the first 2 minutes. Lag-corrected car fix vs comma fix, median / p90 / max: 4.4 / 7.6 / 19 m vs 4.5 / 8.1 / 51 m and 4.3 / 8.2 / 19 m vs
-  4.7 / 9.2 / 23 m on the drives, 2.3-2.8 / 5.8-7.1 / 14-15 m vs 3.4-3.8 / 6.9-7.5 / 91-97 m on the study segments. The comma
-  stepped more than 15 m off its dead-reckoned path 10 times, the car never more than 4 m; parked, the car fix stands still
-  and the comma wanders (up to 40 m). The car's own accuracy number (1.4-1.8 m nearly always) is two to five times better
-  than its measured error and does not follow it, so the weights are fixed numbers. Without lag correction the car fix is
-  worse than the comma (8-12 m median): the car fix arrives 0.9 s after the comma's, about 1.5 s after the wheel speed.
-- Blend replay (same segments, the moments the map gets a position): with a healthy comma, median / p90 / max 2.4 / 5.3 /
-  11.9 m vs 3.2 / 6.1 / 11.3 m for the comma alone against the reference pinned to both sources, 3.2 / 6.0 / 10.1 vs 4.2 /
-  7.5 / 10.0 m against the car-pinned one and 2.8 / 5.8 / 14.2 vs 2.8 / 5.9 / 13.3 m against the comma-pinned one (the
-  comma's own anchor, so the comma cannot lose there). With the comma off by more than 10 m: 5.4 / 9.8 / 20 m vs 9.4 / 22 / 96 m
-  (cross-check alone 8.8 / 12.4 / 23 m). The published track is also smoother (step beyond dead reckoning 0.7 / 1.8 m vs
-  1.0 / 2.7 m). Tests: `openpilot/system/bogpilot/tests/test_car_gps_blend.py`.
-- Roll-out (all public Tesla branches): blend and car position stand-in on by default. One repeated car frame while moving
-  (the car GPS updates once a second out of step with its frame, so a frame now and then carries the previous position and
-  the next catches up; 1.6% of frames on random drives) is kept with the time of the frame it first came in and moved
-  forward by the whole time since (`MAX_REPEATS` 1); two or more in a row are not live. Pre-AP sends the same 0x3D8 /
-  0x2F8 frames on bus 0 at 1 Hz as AP1 (checked on a full Pre-AP log); its lag is not measured, so it starts from the AP1
-  0.6 s and learns its own per drive. comma 3X (qcomgpsd `gpsLocation`, no accuracy) and comma 4 / u-blox
-  (`gpsLocationExternal`, its own accuracy) go through the same feed.
-- More drives: over 314 drive starts the car fix was usable 0.4 s median (1.2 s max) after the device started, the comma's
-  first fix 10 s median (126 s p90, 4% none within 5 min). Over 199 random one-minute segments the lag-corrected car fix
-  and the comma fix were within 0.3-0.9 m of each other in median error (car slightly better, both about 3 m / 7-8 m p90).
+  (`opendbc_repo/opendbc/car/tesla_ap1/car_gps.py`), decoded only on a new frame. card sends it as `bogpilotCarGps`
+  (service on the `CustomReserved11` id, about 1 Hz, not logged). The car fix is moved forward along its heading by its speed
+  times the elapsed time plus the lag, the lag being the running median of the measured along-track gap (0.6 s until
+  3 pairs, kept in 0-1.5 s).
+- Selection (`system/bogpilot/car_gps_blend.py`, `BLEND_CAR_GPS`, on): while the Tesla fix is fresh and believable, the
+  lag-corrected Tesla position is used; the two sources are not averaged. A car fix older than 2 s, with no or
+  saturated accuracy (0 or over 25 m), without a fresh 0x2F8, or standing still for more than one repeated frame while the
+  car moves is not used: the comma GPS is the fallback.
+- Sanity check: a transient comma jump is ignored and the Tesla fix stays primary. The Tesla GPS is marked suspect, and the
+  output falls back to the comma, only after 5 consecutive self-consistent comma fixes at least 50 m away. Only comma fixes
+  with a reported accuracy above 0 and at most 10 m count, and only while the car's GPS speed is at least 3 m/s. The comma 3X
+  modem reports no accuracy, so it never marks a fresh Tesla fix suspect; neither does a comma fix while the car is stopped.
+  After 2 consecutive fresh, agreeing fixes the Tesla GPS is primary again. A switch between sources within 20 m of each
+  other fades over 2 s.
+- Publishing: qcomgpsd (comma 3X, `gpsLocation`) and ubloxd (comma 4 / u-blox, `gpsLocationExternal`) publish the selected
+  position through `system/bogpilot/gps_blend_msg.py`, so mapd v2 reads it directly. The mapd feed and the Mapbox filler
+  (`osm/gps_feed.py`, `osm/consumer.py`) use the same selector and pass an already selected car position through. When the
+  comma has a usable fix that agrees, its GNSS time and altitude are kept. When the car position replaces a missing comma
+  fix, the Unix time is zero, so the system clock (`timed`) is never set from Tesla bus GPS.
+- Display: the no-GPS icon appears after 1 s without usable GPS on `gpsLocation` / `gpsLocationExternal`. A published
+  Tesla position counts as usable. A chime plays when the icon appears more than 60 s into a drive, at its own
+  No-GPS Chime Volume. Mapd / CSC problems show a separate crossed-out left-turn arrow.
+- Limits: the Tesla GPS is not used for steering. Speed caps from the map (Map Curve Speed, map speed limits) can only lower
+  speed and never go above the set speed or a stalk tap.
+- Why: the car's own GPS is steadier, arrives sooner after start and stays still when parked, while the comma can jump.
+- Safety-relevant: no new command path.
+- Tests: `openpilot/system/bogpilot/tests/test_car_gps_check.py`, `openpilot/system/bogpilot/tests/test_car_gps_blend.py`,
+  `openpilot/selfdrive/test/bogpilot_invariants/test_gps_invariants.py`, `opendbc_repo/opendbc/car/tesla_ap1/tests/test_car_gps.py`,
+  `openpilot/selfdrive/car/tests/test_bogpilot_car_gps.py`, `openpilot/system/bogpilot/osm/tests/test_gps_feed.py`,
+  `test_supervisor.py`, `test_consumer.py`.
 
 
 ## Longitudinal: corroborated braking-lead fast aLeadTau (AP1 / AP2 / Pre-AP)
@@ -1595,13 +1571,21 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 ## Mapd v2: current-road-only lookahead and non-blocking offline tile loading
 - Platforms: all mapd v2 consumers (openpilot/system/bogpilot/osm/junction_next_way.py, mapd_v2.py, supervisor.py).
 - Reference behavior: earlier mapd v2 loaded offline Cap'n Proto tiles synchronously inside plannerd's 20 Hz loop.
-- Our behavior: TileStore.graph_for() is non-blocking O(1) and dispatches a background loader thread, reloads when
-  leaving the home tile, loads offline.capnp via a local SchemaParser with no temp files or global import-hook
-  mutation, and logs load errors at a limited rate. _map_path() is gated on the CSC toggle. Mixed sparse/dense
+- Our behavior: mapd v2 plans only for the current road. The lookahead continues while the way simply continues, and at a
+  junction only along a legal continuation with the same name or ref that turns less than 45 degrees; otherwise it ends at
+  that node. Blinkers and navigation never add a turn, and signaling a turn or a lane change never drops map curves.
+  Offline tile parsing (TileStore) and this junction correction run in a separate non-real-time worker process
+  (`openpilot/system/bogpilot/osm/tile_worker.py`: SCHED_OTHER, nice 10, cores 0-2). plannerd starts it when it first needs
+  the map path and talks to it over non-blocking pipes; tiles are never parsed in the planner. If the tiles are not loaded,
+  the worker fails, or no answer arrives within 2 s, the sample is used unchanged, as with no tiles. A worker that exits is
+  restarted no sooner than 30 s later. The debug health readout does not start the worker on its own.
+  The worker loads offline.capnp via a local SchemaParser with no temp files or global import-hook mutation, reloads when
+  leaving the home tile, and logs load errors at a limited rate. _map_path() is gated on the CSC toggle. Mixed sparse/dense
   heading guard keeps v_in/v_out distinct and suppresses isolated opposite-sign dipole pairs. Background mapd
   binary staging runs only when offroad/parked (swap_allowed()).
 - Safety-relevant: yes. Eliminates ~12 s plannerd stalls and false straight-highway slowdowns.
-- Tests: openpilot/system/bogpilot/osm/tests/test_junction_next_way.py, test_mapd_v2.py, test_supervisor.py.
+- Tests: openpilot/system/bogpilot/osm/tests/test_junction_next_way.py, test_mapd_v2.py, test_supervisor.py,
+  test_tile_worker.py, test_tile_loader_priority.py.
 - Credits: BogPilot; mapd (MIT, pfeiferj).
 
 ## AP1 longitudinal smoother (Ap1AccelSmoother) and bypass rules

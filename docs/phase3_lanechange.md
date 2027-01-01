@@ -19,7 +19,7 @@ In the BogPilot 0.9.7 reference tree (`04d560f3`), `frogpilot/ui/qt/offroad/late
 | Steering / Lateral Tuning | TurnDesires | Force Turn Desires Below Lane Change Speed | Boolean; LateralTune parent; OFF by default |
 | Gas / Brake / Longitudinal Tuning | HumanLaneChanges | Human-Like Lane Changes | Boolean; radar + openpilot longitudinal + LongitudinalTune |
 
-Human-Like Lane Changes stays on the Gas / Brake > Longitudinal Tuning page, where 0.9.7 had it, not under Steering. When its gate passes (see `docs/bogpilot_c3x.md`), the row is a real setting: radard uses it to prefer the target-lane radar track for the lead during a lane change. On an AP1 Model S and an AP1 Model X it is on by default, as in 0.9.7 (`human_lane_changes_default_on`); on any other car it stays off until the row is changed.
+Human-Like Lane Changes stays on the Gas / Brake > Longitudinal Tuning page, where 0.9.7 had it, not under Steering. When its gate passes (see `docs/bogpilot_c3x.md`), the row is a real setting: radard uses it to prefer the target-lane radar track for the lead during a lane change. On AP1 and AP2 / AP2.5 Model S and Model X, and on a Pre-AP Model S that started with the Bosch radar on, it is on by default (`human_lane_changes_default_on`); on any other car it stays off until the row is changed.
 
 In the 0.9.7 reference tree, `selfdrive/controls/lib/desire_helper.py` handled the lane-change master switch, the automatic delay, the lane-width check and one change per signal; `frogpilot/common/frogpilot_utilities.py:86` `calculate_lane_width` used the median spacing to the adjacent lane line, with a road-edge veto; and `selfdrive/controls/radard.py` `match_vision_to_track` preferred the closest target-lane radar track during laneChangeStarting. HumanLaneChanges there was not a lane-clearance or blind-spot permission and did not start a lane change.
 
@@ -28,7 +28,7 @@ AOL/safety capability and controller tuning/NNFF/QoL belong to other modules. Tu
 ## Integration in this tree
 
 - `desire_helper.py` and `radard.py` consume this module here: `desire_helper.py` imports the lane-change policy from `controls/lib/phase3_lanechange.py`, and `radard.py` calls `human_lane_change_track` (`radard.py:18`, `:261`).
-- Lane Changes: `layouts/settings/bogpilot.py` builds `LaneChangeLayout(runtime_integrated=True, offroad=ui_state.is_offroad)`. With the default `runtime_integrated=False` the layout exposes no rows. Writes need the offroad predicate; without it the rows are read-only. No fake active controls are registered.
+- Lane Changes: `layouts/settings/bogpilot.py` builds `LaneChangeLayout(runtime_integrated=True, offroad=onroad_policy.editor("lane_changes"), ...)`, so the rows are editable while driving, with a reboot prompt. With the default `runtime_integrated=False` the layout exposes no rows. Writes need the edit predicate; without it the rows are read-only. No fake active controls are registered.
 - Human-Like Lane Changes: `human_lane_change_item` is attached after Human-Like Following on the Gas/Brake Longitudinal Tuning page (`ui/bogpilot/phase3_following.py:389`). It returns no row unless `human_row_available` passes (radar available, openpilot longitudinal control on, LongitudinalTune on, and the tuning-level checks). No standalone Human switch is attached to any central menu.
 - Turn Desires: the consumer is the below-lane-change-speed turnLeft/turnRight branch in `desire_helper.py`, separate from lane-change initiation; no new navigation or turn algorithm is added. `turn_desire_item` exists, but nothing in the settings mounts it, so this build has no Turn Desires row. `TurnDesires` is OFF by default and needs LateralTune ON.
 - No AGNOS process/IPC replay or native UI acceptance is claimed. Do not call these features live-validated.
@@ -66,7 +66,7 @@ Limits:
 ## Adoption markers
 
 Consumers stay stock-equivalent until the user changes a row in the matching panel (configure()).
-Saved preferences (e.g. NudgelessLaneChange=1) never activate on first boot. Exception: Human-Like Lane Changes is on by default on the AP1 Model S and AP1 Model X (`human_lane_changes_default_on`).
+Saved preferences (e.g. NudgelessLaneChange=1) never activate on first boot. Exception: Human-Like Lane Changes is on by default on AP1 and AP2 / AP2.5 Model S and Model X and on a Pre-AP Model S started with the Bosch radar on (`human_lane_changes_default_on`).
 
 | Marker | Clears on sysUtilities reset |
 |---|---|

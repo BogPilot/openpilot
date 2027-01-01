@@ -2,7 +2,7 @@
 
 Jetlink is an experimental, off-by-default option. It lets the comma run openpilot's large driving model on a computer plugged
 into the comma's USB-C port, instead of only the small model on the comma itself. The comma side comes from the Jetlink
-project (https://github.com/zoompilot/jetlink, MIT, see `jetlink/LICENSE`); the package is vendored unmodified in `jetlink/`, with its
+project (https://github.com/zoompilot/jetlink, MIT, see `jetlink/LICENSE`); the package is vendored in `jetlink/` with the BogPilot changes listed in `jetlink/UPSTREAM.md`, with its
 license in `jetlink/LICENSE`. The vendored version is Jetlink 0.11.0 (`jetlink/UPSTREAM.md` names the exact commit), whose
 `jetlink.openpilot` API is 4. Update the Jetlink app or computer to 0.11.0 too: the Behavior Conditioning Model runs only when both
 ends are 0.11.0 or later, and until then the small model drives. The computer side (a Jetson, an Apple silicon Mac, a Linux PC with an NVIDIA GPU, or an iPhone or

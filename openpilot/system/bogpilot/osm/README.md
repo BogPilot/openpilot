@@ -1,10 +1,14 @@
 # bogpilot OSM Map Data (mapd)
 
 Map data for the Speed Limit Controller (Map Data source) and for Curve Speed Control. **On a device, the `bogpilot_mapd`
-process runs** when the Speed Limit Controller is on (its default) and at least one map region is selected
+process runs** when the Speed Limit Controller is on (its default), or Curve Speed Control and Map Curve Speed are both
+on (also their defaults), and at least one map region is selected
 (`MapsSelected`, picked on the Maps page under BogPilot > Navigation > Maps). It then installs the pinned,
 sha256-verified mapd binary if it is missing and runs it (`supervisor.py`, `ACTIVATION_POLICY = "default_on"`).
-mapd v2 is the engine in use; the planner reads its map speed limits and curve data through `consumer.py`. With no
+mapd v2 is the engine in use; the planner reads its map speed limits and curve data through `consumer.py`. The curve
+lookahead follows only the current road (`junction_next_way.py`). Offline tile parsing and that junction correction run
+in a separate non-real-time worker process (`tile_worker.py`), not in the planner. The Tesla GPS is the primary position
+when fresh; the comma GPS is a sanity check and the fallback (`../car_gps_blend.py`). With no
 region selected, the process does not start. The older `Phase3MapDataEnabled` marker is only needed by the earlier
 "adoption" mode, which is not the default.
 

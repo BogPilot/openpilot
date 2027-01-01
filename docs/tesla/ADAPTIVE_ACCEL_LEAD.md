@@ -7,7 +7,7 @@ Settings to Defaults"); "Reset to stock" writes "0". Devices updated from an ear
 or the Longitudinal Tuning page was used. After that the driver's own choice stays: changing the toggle in Settings writes the
 marker too (so the force never overrides a choice), the marker is never cleared by a reset and it is not part of any settings
 backup, so a restored backup keeps the value it holds.
-Offroad-only like the rest of Gas / Brake (page lock unchanged). Needs Longitudinal Tuning on.
+Editable while driving, like the rest of Gas / Brake. Needs Longitudinal Tuning on.
 
 Credit: NAP / sunnypilot Tesla Pre-AP "Adaptive Accel Limits" (MIT). The follow-limit table and the 1.2x..1.5x blend are NAP's values.
 
