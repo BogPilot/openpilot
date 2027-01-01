@@ -41,7 +41,7 @@ def caps(p, frames, t_follow=2.0):
 
 
 def pull_frames(n, v=1.0):
-  return [(v, 12.0, v + 4.0, 1.0, True)] * n
+  return [(v, 6.0, v + 4.0, 1.0, True)] * n
 
 
 def test_pull_away_relaxes_the_cap():
