@@ -536,8 +536,9 @@ _add("AccelerationProfile", "Acceleration Profile",
 _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      "Caps how hard the car accelerates when it is close behind a lead car. Far from a lead the normal acceleration limit applies; "
      "as the gap closes toward the following distance the cap blends in to a gentler limit, to stop the car lunging at a slow "
-     "lead and then braking.",
-     when="If the car surges toward a slower car ahead, or you feel gas then regen then gas in traffic.",
+     "lead and then braking. When the lead pulls away from a stop, the cap relaxes so the car can follow it promptly, and the "
+     "full cap returns as soon as the lead stops pulling away.",
+     when="If the car surges toward a slower car ahead, or you feel accel then regen then accel in traffic.",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
      default="On on the AP1 Model S, AP1 Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")

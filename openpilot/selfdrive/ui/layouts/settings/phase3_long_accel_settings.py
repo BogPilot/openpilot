@@ -47,7 +47,7 @@ HISTORICAL_DESCRIPTIONS = {'AdvancedLongitudinalTune': '<b>Advanced acceleration
  'HumanAcceleration': '<b>Acceleration that mimics human behavior</b> by easing the throttle at low speeds and '
                       'adding extra power when taking off from a stop.',
  'AdaptiveAccelLead': '<b>Gentler acceleration when close behind a lead car</b> to stop the car lunging at a slower vehicle '
-                      'and then braking. Only limits acceleration; braking is not affected.',
+                      'and then braking. Relaxes while the lead pulls away from a stop. Only limits acceleration; braking is not affected.',
  'StopAccel': '<b>The acceleration openpilot commands to hold a stop.</b> More negative brakes harder; the '
               'current tree default is kept until you change it. Cannot be set above -0.5 m/s^2.',
  'StoppingDecelRate': '<b>How quickly the braking command ramps toward Stop Acceleration</b> while stopping. '

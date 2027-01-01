@@ -22,3 +22,25 @@ Cap code is not called at all when the toggle is off.
 ## Existing behaviour (before this change)
 `Profiles.limits` and `get_cruise_accel` limit only the cruise-speed path by speed and profile. A lead only restores full braking
 (`tracking_lead` -> minimum = ACCEL_MIN). Nothing lowers accel as the gap closes.
+
+## Pull-away relaxation
+When the lead pulls away from a stop, the cap used to hold the launch near its 0.3 m/s^2 table floor, and around 10-12 mph the
+Human-Like Following time springs back from its low-speed value to the personality value (Relaxed 2.0 s). The longer following
+time makes the cap read the gap as close again, so it clamped accel to about 0.9 m/s^2 while the lead was still faster and
+still speeding up.
+
+The cap now relaxes while the lead is pulling away:
+- Pull-away means a tracked lead that is faster than the car by more than 0.3 m/s (about 0.7 mph) and is not slowing down
+  (lead accel aLeadK >= 0).
+- It must hold for 0.3 s (6 planner ticks) before the cap relaxes, so one noisy radar frame cannot trigger it.
+- Once confirmed, the relaxation fades in over 0.5 s. While relaxed, less of the follow limit applies (none when fully
+  relaxed), and the follow limit used by the cap is at least 0.8 m/s^2 instead of 0.3.
+- While relaxed, the following time the cap uses never rises above the lowest value seen since the pull-away began, so the
+  spring-back cannot re-clamp.
+- Full cap strength returns on the first tick the lead stops pulling away: the lead levels off in speed with the car, the lead
+  starts slowing, the car starts closing, or the lead is lost. Disengaging, or the driver pressing the accelerator pedal or
+  the brake, also resets it.
+
+The cap is still only a ceiling in the lowest-wins arbitration: it never raises a request, never touches braking, and never
+commands above the set speed or a tap latch. With no lead, or a lead holding station or slowing, the cap is exactly as before.
+
