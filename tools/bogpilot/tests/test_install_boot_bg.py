@@ -103,7 +103,7 @@ def test_official_stage_and_verify_check_boot_bg():
   assert "install_boot_bg.py" in stage and "stage-check" in stage
   assert "boot_bg_assets" in stage
   assert "boot bg.png hash" in verify
-  assert "6bd29b3c41f9da490e38d32f88b6132fd28780a4fffc44ff0ffe3063df47826a" in verify
+  assert "903160cc60a4f978d7f758d63c2a2c5690a0d1bd711cf9bb62ce0df7835334ef" in verify
   assert "install_boot_bg.py" in verify and "status" in verify
   # Both post_install_prereboot and post_reboot use the same script with a label arg;
   # the hash check must not be gated on the label.

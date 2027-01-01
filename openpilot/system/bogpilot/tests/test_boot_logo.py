@@ -8,9 +8,9 @@ import pytest
 from openpilot.system.bogpilot import boot_logo as bl
 
 
-BOOT = "9077efdd277bfdd0ca59501fd8a73de3b090b864a8133d27d7a2be12d52892d6"
+BOOT = "7809fb555d4e21f0691ebb67c8f59c334a2e82dffc6b791998d5995644ce11d0"
 STOCK = "420c4402fb2a6efa5e4ec3fed5b8fff14e1d22ab43d2393ba7cffb42ff35fa18"
-BG_PNG = "6bd29b3c41f9da490e38d32f88b6132fd28780a4fffc44ff0ffe3063df47826a"
+BG_PNG = "903160cc60a4f978d7f758d63c2a2c5690a0d1bd711cf9bb62ce0df7835334ef"
 STOCK_PNG = "a00615fa3128a693e44bafce86e651f351174cb20e4efe1dec7d9dafe606eaab"
 
 
