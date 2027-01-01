@@ -497,7 +497,7 @@ class CarController(CarControllerBase):
         fcw=hud.visualAlert == VisualAlert.fcw,
         steer_required=hud.visualAlert == VisualAlert.steerRequired,
         audible=hud.audibleAlert != AudibleAlert.none,
-        human_steering=ap1_steering_pressed(CS.hands_on_level) or bool(getattr(self.ap1_yield, 'active', False)),
+        human_steering=ap1_steering_pressed(CS.hands_on_level),
         left_lane_depart=bool(hud.leftLaneDepart),
         right_lane_depart=bool(hud.rightLaneDepart),
         left_blinker=bool(CC.leftBlinker),
