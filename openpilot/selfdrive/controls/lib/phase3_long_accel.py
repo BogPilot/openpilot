@@ -334,6 +334,8 @@ class LongAccelPort:
     self.model_stopped = False
     self.model_valid = False
     self._published_status = None
+    from openpilot.selfdrive.controls.lib.lead_accel_cap import PullAwayRelax
+    self.pull_away = PullAwayRelax(dt)
 
   def publish_status(self):
     """Existing registered CEStatus only. Manual stalk overrides (1=off, 2=on)
@@ -368,6 +370,7 @@ class LongAccelPort:
       self.cem.reset()
       self.tracking.filter.x = 0
       self.tracking_lead = False
+      self.pull_away.reset()
       return False
     path = model_path(sm["modelV2"])
     if path is None or not math.isfinite(cs.vEgo):
@@ -466,7 +469,13 @@ class LongAccelPort:
     if not profiles_default_on(getattr(self.cp, "carFingerprint", None)):
       return None
     from openpilot.selfdrive.controls.lib.lead_accel_cap import lead_accel_cap
-    return lead_accel_cap(accel_ceiling, v_ego, lead.dRel, lead.vLead, t_follow)
+    present = bool(getattr(lead, "present", False))
+    if not present or not self.tracking_lead:
+      self.pull_away.reset()
+      return lead_accel_cap(accel_ceiling, v_ego, lead.dRel, lead.vLead, t_follow)
+    relax = self.pull_away.update(present, float(v_ego), float(lead.vLead), float(lead.aLeadK), float(t_follow))
+    return lead_accel_cap(accel_ceiling, v_ego, lead.dRel, lead.vLead, self.pull_away.t_follow_for_cap(float(t_follow)),
+                          relax=relax)
 
   def delay(self):
     return advanced_values(self.store, self.cp)[0] if self.cp.openpilotLongitudinalControl else self.cp.longitudinalActuatorDelay
