@@ -99,14 +99,14 @@ _CAR_TITLES = {"TESLA_AP1_MODELS": "AP1 Model S", "TESLA_AP1_MODELX": "AP1 Model
                "TESLA_AP2_MODELX": "AP2 Model X", "TESLA_PREAP_MODELS": "Pre-AP Model S"}
 _TUNING_NOTES = {
   "AP1RiseJerk": "Model S and Model X (with openpilot longitudinal on). The panda does not limit jerk.",
-  "AP1BrakeHardAccel": "Requests at or below this still pass through at once, so hard braking is never slowed. Closer to -2.0 is the shipped behavior.",
+  "AP1BrakeHardAccel": "Lead braking at or below this passes through at once, as do forward collision warnings and stops. Curve braking still ramps in. -2.0 is the shipped behavior.",
   "AP1BrakeOnsetJerk": "Braking above 8.0 m/s^3 is never held back: the jerk limit sent to the car is always 8.0 for deep braking.",
   "AP1StandbyAccelMin": "Model S and Model X (with openpilot longitudinal on). The standby request must stay inside the panda window of -1.52 to 0.0 m/s^2; the top stays 0.0.",
   "ComfortRegenMaxDecel": "Needs Comfort Regen (Earlier, Gentler Regen Stops) on. The layer can only add braking, never remove it.",
   "StopShaperGentleFrac": "AP1 and AP2 Model S/X with openpilot longitudinal. Lead regen can only add braking to the normal plan.",
   "CurveTargetSpeedIncrease": ("Needs Curve Speed Control and Map Curve Speed. The camera and map curvatures are combined "
                                "continuously, then this setting raises the curve speed once (0 % matches the conservative curve speed). "
-                               "The result is never more than 15 % above the conservative curve speed and stays within about 0.255 g of "
+                               "The result is never more than 15 % above the conservative curve speed and is capped at 2.65 m/s^2 (about 0.27 g) of "
                                "sideways force (10 % faster means about 21 % more sideways force). Braking for cars ahead, stopping and "
                                "the curve braking limits are not changed."),
   "CurveMaxDecel": "The curve slowdown can only add braking. Gentler than -1.2 m/s^2 only; it stays inside the AP1 regen range. Pre-AP pedal cars may use the Pedal Regen Limit unless this is gentler.",

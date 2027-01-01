@@ -29,6 +29,7 @@ RECOMMENDED_LABEL = tr_noop("Recommended")
 # Shared sentences.
 _ADOPT = tr_noop("This section stays off, and openpilot drives stock, until you change a setting here.")
 _OFFROAD = tr_noop("Can only be changed while the car is off.")
+_REBOOT = tr_noop("Can also be changed while driving; a change made while the car is on takes effect after a reboot.")
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ _add("AlertVolumeControl", "Alert Volume Controller",
      "tracks how loud the cabin is. With it on, the rows below set each category: Auto, Muted or a fixed percent.",
      when="If some sounds, such as engage and disengage chimes, are too loud or too quiet for you.",
      note="The safety alert categories (Prompt, Prompt Distracted, Warning Soft and Warning Immediate) can never go below 25 "
-          "percent, even if a lower value is saved. Can only be changed while the car is off.",
+          "percent, even if a lower value is saved.",
      default="Off (every alert uses the automatic volume)", default_param="AlertVolumeControl")
 _VOL_COMMON = " Auto follows the cabin noise level."
 _add("EngageVolume", "Engage Volume", "Volume of the sound played when openpilot engages." + _VOL_COMMON,
@@ -152,14 +153,14 @@ _add("DisableOpenpilotLongitudinal", "Disable openpilot Longitudinal Control",
      when="If you prefer the car's stock cruise behavior.",
      note="Takes effect the next time the car starts, and asks you to confirm before turning on. Features that need openpilot "
           "longitudinal control, such as the Gas / Brake menu, stop applying and the Gas / Brake pill is hidden. Turn this off here "
-          "and restart the car to bring them back. Can only be changed while the car is off. On an AP1 Model X this is the only "
+          "and restart the car to bring them back. Can also be changed while driving; a change made then is saved when the car turns off and takes effect the next time the car starts. On an AP1 Model X this is the only "
           "longitudinal setting: off (the default) is openpilot longitudinal control, on is the car's own cruise control.",
      default="Off", default_param="DisableOpenpilotLongitudinal")
 _add("EnableICIntegration", "Tesla MCU2: Dash Cluster Integration",
      "Shows openpilot information on the Tesla instrument cluster of MCU2 cars with the Gen3 instrument cluster. Turning it off "
      "stops all cluster messages, so the cluster stays completely stock.",
      when="Turn it off if you want the dash to look exactly as Tesla made it.",
-     note="Takes effect immediately. On by default for the AP1 and AP2 / AP2.5 Model S and Model X. Not shown on Pre-AP. " + _OFFROAD,
+     note="Takes effect immediately. On by default for the AP1 and AP2 / AP2.5 Model S and Model X. Not shown on Pre-AP. " + _REBOOT,
      default="On")
 _add("AP1LeadSideCheck", "Tesla: Ignore Radar Cars to the Side (Experimental)",
      "At 34 mph and up, a radar car more than about 8 ft (2.5 m) to the side of the car the camera sees ahead is not used as "
@@ -255,13 +256,13 @@ _add("TeslaRadarEnabled", "Pre-AP: Bosch Radar",
      "longitudinal and Human-Like Following. The panda passes the car data the radar needs to it. If the radar does not answer or "
      "reports a hardware fault, openpilot will not engage and shows an alert.",
      when="Only after the radar is fitted, wired to the radar bus and the panda firmware supports it.",
-     note="Pre-AP Model S only. Takes effect the next time the car starts. " + _OFFROAD,
+     note="Pre-AP Model S only. Takes effect the next time the car starts. " + _REBOOT,
      default="Off")
 _add("TeslaRadarBehindNosecone", "Pre-AP: Radar Behind Nosecone",
      "Marks the retrofit radar as mounted behind the nosecone. It no longer changes what the radar is told: the panda now "
      "takes that from Radar Donor Type, as in NAP, which keeps this flag only as a leftover.",
      when="If your retrofit radar sits behind the nosecone.",
-     note="Shown only while Bosch Radar is on. Takes effect the next time the car starts. " + _OFFROAD,
+     note="Shown only while Bosch Radar is on. Takes effect the next time the car starts. " + _REBOOT,
      default="Off")
 _add("TeslaRadarReadVin", "Pre-AP: Read Radar VIN",
      "Reads the VIN stored in the retrofit Bosch radar (the car it came from) and saves it as the donor VIN. From the next car start "
@@ -280,14 +281,14 @@ _add("TeslaRadarDonorVin", "Pre-AP: Donor VIN",
      "on this device only. It is kept out of log text, crash reports, settings and backups, but the raw radar CAN messages "
      "in drive logs contain it, as they already contain the car's own VIN.",
      when="If the radar reports a VIN fault and you know the VIN it was learned to.",
-     note="Shown only while Bosch Radar is on. Takes effect the next time the car starts. " + _OFFROAD,
+     note="Shown only while Bosch Radar is on. Takes effect the next time the car starts. " + _REBOOT,
      default="Empty (this car)")
 _add("TeslaRadarDonorType", "Pre-AP: Radar Donor Type",
      "The car the retrofit Bosch radar came from: Model S before the facelift (the default), Model S after it, or Model X. "
      "The panda tells the radar this car type, so a salvage radar matches the car it was built for.",
      when="If the radar reports a position or configuration fault and you know which car it came from.",
      note="Shown only while Bosch Radar is on. Press to step through the three types. Takes effect the next time the car starts. "
-          + _OFFROAD,
+          + _REBOOT,
      default="Model S pre-facelift")
 _add("TeslaRadarEpasType", "Pre-AP: Radar EPAS Type",
      "The steering rack (EPAS) of the car the retrofit Bosch radar came from: Bosch L538 (the default), Bosch L405, Mando FGR64, "
@@ -296,14 +297,14 @@ _add("TeslaRadarEpasType", "Pre-AP: Radar EPAS Type",
      when="If the radar stops updating about 5 seconds after start-up, or reports a steering rack mismatch, and you know which "
           "rack the donor car had.",
      note="Shown only while Bosch Radar is on. Use - and + to step through the five types; it stops at both ends. Takes effect "
-          "the next time the car starts. " + _OFFROAD,
+          "the next time the car starts. " + _REBOOT,
      default="Bosch L538", range="Bosch L538 to Mando VGR66 Gen3")
 _add("TeslaRadarUpsideDown", "Pre-AP: Flip Radar",
      "For a retrofit Bosch radar mounted upside down. Flips every radar track left to right (its sideways position), so a "
      "car on your left shows on the left again. Off (the default) leaves the radar as it reports.",
      when="Only if radar leads show on the wrong side of the road because the radar is mounted upside down.",
      note="Pre-AP only, shown while Bosch Radar is on. Takes effect the next time the car starts. "
-          + _OFFROAD,
+          + _REBOOT,
      default="Off")
 _add("EnableTinklaBuddy", "Pre-AP: Tinkla Buddy Instrument Cluster",
      "For a Pre-AP Model S with an MCU1 screen and a Tinkla Buddy. When on, BogPilot sends the Autopilot display messages "
@@ -318,7 +319,7 @@ _add("TeslaRadarOffset", "Pre-AP: Radar Offset",
      "Positive moves tracks to the left, negative to the right. 0.00 (the default) changes nothing.",
      when="If radar leads sit consistently to one side of where the car really is.",
      note="Pre-AP only, shown while Bosch Radar is on. Use - and + to change it by 0.01 m; it stops at -1.00 and 1.00. Takes effect the next "
-          "time the car starts. " + _OFFROAD,
+          "time the car starts. " + _REBOOT,
      default="0.00 m", range="-1.00 to 1.00 m")
 _add("TeslaRadarIgnoreHwFail", "Ignore Radar Hardware Fault (Pre-AP)",
      "For a Pre-AP Model S with a retrofitted Tesla Bosch radar that reports a persistent hardware fault "
@@ -332,14 +333,14 @@ _add("TeslaRadarIgnoreHwFail", "Ignore Radar Hardware Fault (Pre-AP)",
      when="If the car shows a persistent Radar Error: Restart the Car alert from the retrofit radar even though "
           "the radar is fitted and working.",
      note="Shown only on a detected Pre-AP Model S, and only while Bosch Radar is on. Hidden until the car is "
-          "identified, and never shown on AP1 or an unknown car. " + _OFFROAD,
+          "identified, and never shown on AP1 or an unknown car. " + _REBOOT,
      default="Off")
 _add("TeslaHasIBooster", "Pre-AP: iBooster Swap",
      "For a Pre-AP Model S with an aftermarket iBooster. On: the brake bar of Pedals on Screen follows how far the brake pedal is "
      "pressed, read from the iBooster. Off: the bar is full while the brake is pressed and empty otherwise. If the iBooster "
      "stops reporting, the bar stays empty. Display only: braking, engagement and safety are unchanged.",
      when="Only if an iBooster is fitted and connected to the chassis bus.",
-     note="Pre-AP Model S only. Takes effect the next time the car starts. " + _OFFROAD,
+     note="Pre-AP Model S only. Takes effect the next time the car starts. " + _REBOOT,
      default="Off")
 _add("TeslaPreApAutoSpeed", "Pre AP Auto Speed",
      "Chooses who sets the speed on a Pre-AP car with pedal longitudinal. Off (default): when speed control engages, the set "
@@ -352,7 +353,7 @@ _add("TeslaPreApAutoSpeed", "Pre AP Auto Speed",
      when="Turn on if you want the speed to follow posted limits. Review Speed Limit Controller settings (offsets, Set Speed "
           "Limit) first. On Pre-AP the Fallback Speed is always Experimental Mode while this is on.",
      note="Pre-AP with pedal longitudinal only. The posted limit is shown either way. Takes effect the next time the car "
-          "starts. " + _OFFROAD,
+          "starts. " + _REBOOT,
      default="Off")
 _add("TeslaPreApFromStopSpeed", "Pre-AP: From-Stop Speed",
      "What the set speed is when you engage speed control while stopped. Off (default): the last set speed of this drive, or 0 "
@@ -361,7 +362,7 @@ _add("TeslaPreApFromStopSpeed", "Pre-AP: From-Stop Speed",
      "the Standstill Tap Speed when on.",
      when="Experimental. Try it if you would rather start from a fixed low speed than your last set speed.",
      note="Pre-AP with pedal longitudinal only, shown while Pre AP Auto Speed is off. Takes effect the next time the car "
-          "starts. " + _OFFROAD,
+          "starts. " + _REBOOT,
      default="Off")
 _add("PedalStatus", "Comma Pedal",
      "Live status of the Comma Pedal. Not detected: the car has not heard the pedal lately (also shown with the car off). Needs "
@@ -418,7 +419,7 @@ _add("CarSelection", "Car Selection",
      when="Only if openpilot does not recognize your car on its own.",
      note="A car that is positively detected always wins over this choice. Tesla AP1 Model X is steering only (the car's own "
           "cruise control stays in charge) and has not been verified on a real car. Takes effect the next time the car starts. "
-          + _OFFROAD,
+          + _REBOOT,
      default="Auto")
 _add("CarSelection.current", "Current selection",
      "Shows what is saved: Auto, or a fallback car. \"(fallback)\" or \"(forced)\" means a car is saved and is used only if "
@@ -429,24 +430,24 @@ _add("twist_follow", "Stalk Twist Following Distance",
      "Uses the twist detent of the AP1 distance stalk to set the following time. Off uses the normal driving profile. It does not "
      "change engaging, cancelling or the stalk's speed steps.",
      when="If you like to change following distance with the stalk.",
-     note="Only for Tesla AP1. " + _OFFROAD,
+     note="Only for Tesla AP1. " + _REBOOT,
      default="On")
 _add("tip_round", "Round Set Speed Tips",
      "When on, a stalk tip first rounds the set speed to a whole mph (whole km/h with metric units), then steps by 1 or by 5. "
      "A 14.8 mph set tipped up by 5 goes to 20 instead of 15, and 15.2 tipped down by 5 goes to 10. Off steps from the exact set speed. "
      "The cluster and the screen only show whole numbers, so the rounded set is what you read.",
      note="Needs openpilot longitudinal control and applies to the software set only. Does not change engagement, cancel, what a pull "
-          "does. A value saved earlier is kept. " + _OFFROAD,
+          "does. A value saved earlier is kept. " + _REBOOT,
      default="On")
 _add("experimental_pull", "Long Pull: Experimental Mode",
      "While openpilot is engaged, holding the stalk toward you flips Experimental Mode once. The pull that engages openpilot "
      "never flips modes, and stock resume and set-speed behavior is unchanged.",
-     note="Needs openpilot longitudinal control. The hold time is set in the Experimental Pull Hold row. " + _OFFROAD,
+     note="Needs openpilot longitudinal control. The hold time is set in the Experimental Pull Hold row. " + _REBOOT,
      default="On")
 _add("experimental_push", "Long Push: Experimental Mode",
      "While openpilot is disengaged, holding the stalk away from you flips Experimental Mode once. A push that starts while "
      "engaged still cancels immediately and never flips modes on that hold.",
-     note="Needs openpilot longitudinal control. The hold time is set in the Experimental Push Hold row. " + _OFFROAD,
+     note="Needs openpilot longitudinal control. The hold time is set in the Experimental Push Hold row. " + _REBOOT,
      default="On")
 _add("pull_hold_s", "Experimental Pull Hold",
      "How long you hold the stalk toward you before Experimental Mode flips. Longer is harder to trigger by accident.",
@@ -480,11 +481,11 @@ _add("NudgelessLaneChange", "Automatic Lane Changes",
 _add("LaneChangeTime", "Lane Change Delay",
      "How long the turn signal must be on before an automatic lane change starts.",
      note="Applies to Automatic Lane Changes only.",
-     default="1.0 s", range="0 to 5 seconds, in 0.1 steps")
+     default="1.5 s", range="0 to 5 seconds, in 0.1 steps")
 _add("MinimumLaneChangeSpeed", "Minimum Lane Change Speed",
      "The lowest speed at which a lane change is allowed.",
      note="A built-in floor of 20 mph (32.2 km/h) always applies, so lower values do not go below that.",
-     default="20 mph (32 km/h)", range="0 to 99 mph (0 to 150 km/h)")
+     default="35 mph (56 km/h)", range="0 to 99 mph (0 to 150 km/h)")
 _add("LaneDetectionWidth", "Minimum Lane Width",
      "Blocks automatic lane changes into a lane narrower than this width. The width comes from the driving model's lane lines "
      "and road edge; if it cannot be measured, the change is blocked.",
@@ -496,7 +497,7 @@ _add("OneLaneChange", "One Lane Change Per Signal",
      default="On", default_param="OneLaneChange")
 
 # ---------------------------------------------------------------- Gas / Brake (openpilot longitudinal control only)
-_GB = "Needs openpilot longitudinal control and can only be changed while the car is off."
+_GB = "Needs openpilot longitudinal control."
 _add("AdvancedLongitudinalTune", "Advanced Longitudinal Tuning",
      "Opens fine tuning of the actuator delay, the strongest acceleration, and how the car brakes to a stop. " + _ADOPT,
      note=_GB + " Stock safety limits still apply.",
@@ -616,13 +617,13 @@ _add("SpeedLimitController", "Speed Limit Controller",
      "for that speed band. You choose what it does when no limit is known and after you drive faster than the limit.",
      when="If you want the set speed to follow the posted limit.",
      note="AP1 Model S, AP1 Model X with openpilot longitudinal control, and Pre-AP Model S with the pedal. Uses the dashboard "
-          "limit and downloaded OpenStreetMap map data when available. Takes effect on the next drive. " + _OFFROAD,
+          "limit and downloaded OpenStreetMap map data when available. Changes apply during the current drive.",
      default="On", default_param="SpeedLimitController")
 _add("ConditionalExperimental", "Conditional Experimental Mode",
      "Switches Experimental Mode on automatically when the conditions you choose below are met, and back off when they are "
      "not. " + _ADOPT,
      note="Warning: this has not worked on Tesla AP1 so far, so we recommend you do not turn it on. "
-          "Pressing the gas or brake pedal resets it. Needs openpilot longitudinal control. " + _OFFROAD,
+          "Pressing the accelerator or brake pedal resets it. Needs openpilot longitudinal control.",
      default="Off", recommended="Off (not working on Tesla AP1 yet)")
 _add("CESpeed", "Below (no lead)",
      "Switches to Experimental Mode when you drive below this speed and there is no lead car (above 1 m/s).",
@@ -708,7 +709,7 @@ for _cond, _name in (("LowVisibility", "Low Visibility"), ("Rain", "Rain"), ("Ra
        default="0", range="0 to 10 feet (0 to 3 m)")
 
 # ---------------------------------------------------------------- Steering Tuning
-_ST = "Offroad only; applies next drive. Stock safety limits are unchanged."
+_ST = "Can be changed while driving; applies after a reboot. Stock safety limits are unchanged."
 _add("AdvancedLateralTune", "Advanced Lateral Tuning",
      "Unlocks manual steering values: actuator delay, steer ratio and, on torque-controlled cars, friction and lateral "
      "acceleration. Values you do not set keep the car's or the learned value.",
@@ -761,7 +762,7 @@ _add("OverrideSensitivity", "Override Sensitivity",
           "take over (choose a higher number).",
      note="It cannot be turned off and it only moves the push needed within a safe range. The car's own hands-on detection "
           "always counts as taking over too. The safety limits on steering do not change. Only for the Tesla Model S and Model X "
-          "with the original Autopilot hardware, and the Pre-AP Model S. " + _OFFROAD + " Applies the next drive.",
+          "with the original Autopilot hardware, and the Pre-AP Model S. " + _REBOOT,
      default="2 (a little firmer than 3)", range="1 to 5")
 _add("OverrideSensitivityPreAp", "Override Sensitivity",
      "How hard you have to push the steering wheel for openpilot to let go and let you steer. 1 needs the hardest push, 5 the lightest, "
@@ -773,7 +774,7 @@ _add("OverrideSensitivityPreAp", "Override Sensitivity",
           "take over (choose a higher number).",
      note="It cannot be turned off and it only moves the push needed within a safe range. A light push that only pauses steering comes back by itself. "
           "A firm takeover or a refused steering request ends the session until you release the stalk and pull it again. The safety limits on steering do not change. "
-          "Only for the Pre-AP Model S. " + _OFFROAD + " Applies the next drive.",
+          "Only for the Pre-AP Model S. " + _REBOOT,
      default="2 (a little firmer than 3)", range="1 to 5")
 
 
@@ -980,46 +981,46 @@ _add("ShowSpeedLimits", "Show Speed Limits",
 # ---------------------------------------------------------------- Device Controls
 _add("DeviceManagement", "Device Settings",
      "Master switch for the shutdown timer and the low-voltage cutoff. Off keeps stock power protection.",
-     note="Cannot make the device stay on longer or run the battery lower than stock allows. " + _OFFROAD,
+     note="Cannot make the device stay on longer or run the battery lower than stock allows.",
      default="Stock behavior")
 _add("DeviceShutdown", "Device Shutdown Timer",
      "How long the device stays on after the car is turned off before it powers down.",
-     note="Never longer than the stock 30 hours. Needs Device Settings on. Applies at the next power check. " + _OFFROAD,
+     note="Never longer than the stock 30 hours. Needs Device Settings on. Applies at the next power check.",
      default="30 hours (stock)", range="5 minutes, 15 / 30 / 45 minutes, then 1 to 30 hours")
 _add("NoLogging", "Disable Logging",
      "Stops the device recording drives: no rlog / qlog, no camera video and no boot log. Recorded data cannot be recovered later.",
      note="Needs Device Settings on and Tuning Level Advanced or higher; otherwise logging runs as stock. "
-          "Applies from the next drive. " + _OFFROAD,
+          "Applies from the next drive.",
      default="Off (drives are recorded)")
 _add("LowVoltageShutdown", "Low-Voltage Cutoff",
      "The car battery voltage below which the device shuts down to protect the battery. Higher shuts down earlier.",
-     note="Never lower than the stock 11.8 V. Needs Device Settings on. " + _OFFROAD,
+     note="Never lower than the stock 11.8 V. Needs Device Settings on.",
      default="11.8 V (stock)", range="11.8 to 12.5 V, in 0.1 steps")
 _add("ScreenManagement", "Screen Settings",
      "Master switch for screen brightness, timeout and standby. Off keeps stock display behavior.",
-     note=_OFFROAD,
+     note="",
      default="Stock behavior")
 _add("ScreenBrightness", "Screen Brightness (Offroad)",
      "Screen brightness while the car is off. Auto uses the stock automatic brightness.",
-     note="Needs Screen Settings on. " + _OFFROAD,
+     note="Needs Screen Settings on.",
      default="Auto", range="1 to 100 percent, or Auto")
 _add("ScreenBrightnessOnroad", "Screen Brightness (Onroad)",
      "Screen brightness while driving. Auto uses the stock automatic brightness.",
-     note="Alerts raise the screen to at least 30 percent so they stay visible. Needs Screen Settings on. " + _OFFROAD,
+     note="Alerts raise the screen to at least 30 percent so they stay visible. Needs Screen Settings on.",
      default="Auto", range="0 to 100 percent, or Auto")
 _add("ScreenTimeout", "Screen Timeout (Offroad)",
      "How long the screen stays on after your last touch while the car is off.",
-     note="Needs Screen Settings on. " + _OFFROAD,
+     note="Needs Screen Settings on.",
      default="30 seconds", range="5 to 60 seconds, in 5 second steps")
 _add("ScreenTimeoutOnroad", "Screen Timeout (Onroad)",
      "After this long with no touches while driving, open menus close and the driving view comes back.",
      note="The screen stays on while driving unless Standby Mode is on. If Standby is on, the screen goes dark after this "
-          "timeout and wakes for alerts, engage or disengage, or a tap. Needs Screen Settings on. " + _OFFROAD,
+          "timeout and wakes for alerts, engage or disengage, or a tap. Needs Screen Settings on.",
      default="10 seconds", range="5 to 60 seconds, in 5 second steps")
 _add("StandbyMode", "Standby Mode",
      "Lets the screen go to sleep after the timeout even while the car is on. Alerts and engagement changes wake it.",
      when="If you want a dark screen while driving.",
-     note="Needs Screen Settings on. " + _OFFROAD,
+     note="Needs Screen Settings on.",
      default="Off", default_param="StandbyMode")
 _add("ScreenRecorderControl", "Screen Recorder",
      "Starts or stops a screen recording of what the UI draws. Recordings are saved on the device in 5 minute segments.",
@@ -1030,7 +1031,7 @@ _add("DebugMode", "Debug Mode",
      "Shows BogPilot developer metrics on the next drive. It is not a permanent setting: it clears itself on the following "
      "offroad transition.",
      when="Only when you are troubleshooting.",
-     note=_OFFROAD,
+     note="",
      default="Off", recommended="Off")
 _add("BogPilotDefaultsReset", "Reset BogPilot Settings to Defaults",
      "Restores BogPilot's shipping defaults. A local backup is written first, and the reset is refused if the backup fails. "
@@ -1156,7 +1157,7 @@ _add("menu.tuning_level", "Tuning Level",
      "adds the fine tuning, and Developer shows every setting. A setting that is hidden keeps its value; only the menu row is "
      "hidden, and a setting above your level reads as its default.",
      when="Pick Minimal or Standard for a simpler menu. Pick Developer to see everything.",
-     note="Developer shows settings that change how the car drives. The level can only be changed while the car is off.",
+     note="Developer shows settings that change how the car drives. The level can also be changed while driving and takes effect after a reboot.",
      default="Developer, until you pick a level; your choice is then saved")
 _add("menu.alerts_sounds", "Alerts and Sounds",
      "The alert volume controller and the BogPilot alerts.")
@@ -1189,7 +1190,7 @@ _add("map_data.download", "Download Maps",
      when="After you pick a region, or to refresh the maps before a trip.",
      note="Works while driving too: a download keeps going in the background at low priority over Wi-Fi, a hotspot or mobile data, "
           "and picks up where it left off after the connection drops. It stops by itself if free storage falls under 2 GB. "
-          "During a download the map speed limit for where you are driving pauses (the next speed limit source is used). "
+          "During a download the map speed limit for where you are driving keeps working. "
           "Needs Speed Limit Controller or Map Curve Speed turned on, the device online and enough free storage. The first press also installs the map downloader (mapd), "
           "which is checked against a pinned fingerprint before it ever runs. Each 2 by 2 degree tile is about 25 MB. CANCEL asks "
           "you to confirm, stops the downloader and keeps the tiles that already finished.")
