@@ -581,7 +581,8 @@ class RadarD:
                                       bool(lead_one.present), float(lead_one.dRel), float(lead_one.vLead), stock_req,
                                       lead_radar=bool(lead_one.radar),
                                       cam_v=float(cam.v[0]) if len(cam.v) else math.nan,
-                                      rp_track_id=self._rp_selected_id)
+                                      rp_track_id=self._rp_selected_id,
+                                      cam_y=float(cam.y[0]) if len(cam.y) else math.nan)
         if tr is not None:
           ld = tr.get_RadarState(SLG_MODEL_PROB)
           ld["aLeadK"] = min(ld["aLeadK"], 0.0)       # never predict a stopped lead that speeds up
