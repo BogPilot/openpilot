@@ -4,7 +4,7 @@ import numpy as np
 from openpilot.selfdrive.controls.lib.curve_speed_planner import RegenAccelEstimator
 from openpilot.selfdrive.controls.lib.radar_priority import is_marked as _is_rp_marked
 from opendbc.car.tesla_ap1.regen_aware import (
-  LEAD_STOPPED_SPEED, LeadRegenController, RegenPowerEstimator, regen_aware_enabled, regen_car, model_stop_distance,
+  LEAD_STOPPED_SPEED, LeadRegenController, RegenPowerEstimator, regen_aware_enabled, regen_capacity, regen_car, model_stop_distance,
 )
 
 AP1 = "TESLA_AP1_MODELS"
@@ -90,6 +90,15 @@ class Ap1Planning:
       motor_torque_nm=bp.ap1MotorTorqueNm, front_torque_nm=front_tq,
       rpm_per_ms=rear_k, front_rpm_per_ms=front_k,
     )
+
+  def downhill_regen_cap(self, CS, v_ego):
+    """Positive regen-only decel capability (m/s^2) for no-lead downhill speed hold."""
+    if not self.active or not getattr(CS, 'canValid', True):
+      return None
+    bp = CS.bogpilot
+    ambient_c = _finite(getattr(bp, 'ap1AmbientTempC', None))
+    p_kw = min(self.power.p_kw, self.power.ceiling(ambient_c))
+    return float(regen_capacity(max(float(v_ego), 0.0), p_kw, self.power.car))
 
   def regen_request(self, sm, v_ego, t_follow, a_prev, enabled):
     """Return a_regen (float <= 0) or None to compete in the planner's lowest-wins min()."""

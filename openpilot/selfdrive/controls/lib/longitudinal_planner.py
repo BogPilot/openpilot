@@ -17,8 +17,9 @@ from openpilot.selfdrive.controls.lib.stop_hold import StopHold, StopHoldSetting
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.controls.lib.ap1_planning import (
-  Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE, AP1, AP1_X, AP2_S, AP2_X, PREAP,
+  Ap1Planning, AP1_CRUISE_GAIN, AP1_CRUISE_J_SCALE, AP1, AP1_X, AP2_S, AP2_X, PREAP, lead_present,
 )
+from openpilot.selfdrive.controls.lib.downhill_regen import DownhillHoldGate, downhill_cruise_target
 from openpilot.selfdrive.controls.lib.ap1_curve_speed import Ap1CurveSpeed
 from openpilot.selfdrive.controls.lib.comfort_regen import ComfortRegen
 from openpilot.selfdrive.controls.lib.ap1_curve_arbitration import ModelClock
@@ -50,7 +51,7 @@ def get_coast_accel(pitch):
   return np.sin(pitch) * -5.65 - 0.3  # fitted from data using xx/projects/allow_throttle/compute_coast_accel.py
 
 def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle, profile_limits=None,
-                     throttle_cut=None, ap1_shape=False, above_set=False):
+                     throttle_cut=None, ap1_shape=False, above_set=False, downhill_regen_cap=None):
   # Stage 2a (accel_limits.py): profile floor, stock or profile max, turn limit, throttle cut.
   min_accel, max_accel = cruise_limits(e2e, v_ego, angle_steers, CP, accel_coast, allow_throttle, profile_limits, throttle_cut)
   speed_error, j_scale = v_cruise - v_ego, 1.0
@@ -59,6 +60,10 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
     # stock one; there is no extra floor here, so it can never be applied twice. Lead braking is untouched.
     # Not while the car is above the set speed (a down tap slows crisply, like native TACC).
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
+  elif ap1_shape and not e2e and above_set and downhill_regen_cap is not None and v_ego > v_cruise:
+    # No-lead downhill speed hold: absorb small overspeeds with regen over a longer horizon; blend back to full
+    # above-set braking above the overspeed bound. Inactive on leads, curves, set-speed drops, stops, or driver pedals.
+    speed_error, j_scale = downhill_cruise_target(v_ego - v_cruise, downhill_regen_cap)
   target_accel = np.clip(speed_error, min_accel, max_accel)
   # above_set (legacy Teslas, the car is above the driver set speed: a down tap, a lower set or limit) no longer snaps
   # a_cruise_prev to 0. While a positive accel is carried, it lifts off at no less than ABOVE_SET_LIFTOFF_JERK down to 0;
@@ -71,7 +76,7 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
 
 
 def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, accel_coast, allow_throttle,
-                         profile_limits=None, throttle_cut=None, ap1_shape=False, above_set=False):
+                         profile_limits=None, throttle_cut=None, ap1_shape=False, above_set=False, downhill_regen_cap=None):
   """Step 1 record of get_cruise_accel's limits (same inputs, same math, nothing returned to the plan). a_out: its result."""
   c = rec.contributors
   rec.clear()
@@ -97,6 +102,8 @@ def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_
   j_scale = 1.0
   if ap1_shape and not e2e and not above_set:
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
+  elif ap1_shape and not e2e and above_set and downhill_regen_cap is not None and v_ego > v_cruise:
+    speed_error, j_scale = downhill_cruise_target(v_ego - v_cruise, downhill_regen_cap)
   c["speed_error"] = speed_error
   # above_set (legacy Teslas, the car is above the driver set speed: a down tap, a lower set or limit) no longer snaps
   # a_cruise_prev to 0. While a positive accel is carried, it lifts off at no less than ABOVE_SET_LIFTOFF_JERK down to 0;
@@ -116,6 +123,7 @@ class LongitudinalPlanner:
     self.fcw = False
     self.dt = dt
     self.ap1_plan = Ap1Planning(CP, dt)
+    self.downhill_hold_gate = DownhillHoldGate()
     self.curve_speed = Ap1CurveSpeed(CP, dt, regen_est=self.ap1_plan.regen_accel)
     self.stopped_settle = StoppedGateSettle(dt)
     self.urgent_cap = UrgentDecelCap(dt)
@@ -294,6 +302,7 @@ class LongitudinalPlanner:
       pass
     self.curve_speed.update(sm, v_ego, v_cruise, reset_state, action_delay, experimental=self.experimental,
                             pitch=pitch, a_plan_prev=a_plan_prev)
+    v_set_before_stop = v_cruise
     # Stage 1, phase 2 (speed_targets.py): the force-stop target (needs the CEM state above).
     v_cruise = self._force_stop_target(sm, v_cruise, v_ego, reset_state)
 
@@ -355,11 +364,29 @@ class LongitudinalPlanner:
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
+    cs = sm['carState']
+    downhill_eligible = (
+      self.ap1_plan.active and not experimental and not reset_state
+      and not lead_present(sm['radarState'].leadOne)
+      and self.curve_speed.a_curve is None
+      and not bool(sm['controlsState'].forceDecel)
+      and v_cruise >= v_set_before_stop - 1e-3
+      and not cs.gasPressed and not cs.brakePressed and not cs.standstill
+    )
+    downhill_active = self.downhill_hold_gate.update(v_set_before_stop, v_ego, downhill_eligible, reset=reset_state, dt=self.dt)
+    downhill_regen_cap = None
+    if downhill_active and above_set:
+      try:
+        downhill_regen_cap = self.ap1_plan.downhill_regen_cap(cs, v_ego)
+      except Exception:
+        downhill_regen_cap = None
+
     a_cruise_prev = self.a_cruise
     self.a_cruise = get_cruise_accel(experimental, v_cruise, v_ego,
                                      self.a_cruise, steer_angle_without_offset, self.CP, self.dt,
                                      accel_coast, self.allow_throttle, profile_limits, throttle_cut,
-                                     ap1_shape=self.ap1_plan.active, above_set=above_set)
+                                     ap1_shape=self.ap1_plan.active, above_set=above_set,
+                                     downhill_regen_cap=downhill_regen_cap)
     a_cruise_jerk = self.a_cruise
     # Stage 2b (accel_limits.py): radar-priority cruise inhibit; the result is the next a_cruise_prev.
     self.a_cruise = cruise_post_caps(self.a_cruise, sm['radarState'].leadOne)
@@ -400,7 +427,8 @@ class LongitudinalPlanner:
                             v_set=0.0 if force_decel else v_cruise_sc, v_control=v_cruise, mono_ns=mono_ns)
         winner, _ = record_cruise_limits(rec.accel_limits, a_cruise_jerk, experimental, v_cruise, v_ego, a_cruise_prev,
                                          steer_angle_without_offset, self.CP, self.dt, accel_coast, self.allow_throttle,
-                                         profile_limits, throttle_cut, ap1_shape=self.ap1_plan.active, above_set=above_set)
+                                         profile_limits, throttle_cut, ap1_shape=self.ap1_plan.active, above_set=above_set,
+                                         downhill_regen_cap=downhill_regen_cap)
         c = rec.accel_limits.contributors
         rec.accel_limits.extra["limited"] = a_cruise_jerk
         if a_cruise_arb != a_cruise_jerk:
