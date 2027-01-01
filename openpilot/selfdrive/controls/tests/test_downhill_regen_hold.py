@@ -174,3 +174,48 @@ def test_flat_ground_ripple_does_not_activate():
   assert gate.update(20.0, 20.0 + 0.02, eligible=True, dt=0.05) is False
   # Real downhill drift above DOWNHILL_ENTRY_EPS activates downhill hold
   assert gate.update(20.0, 20.0 + 0.15, eligible=True, dt=0.05) is True
+
+
+def test_faint_stopped_lead_gate_lead_disarms_downhill_hold_same_tick():
+  """Interaction with the faint-camera StoppedLeadGate path: once radard publishes that track as leadOne
+  (present=True, radar=True, modelProb=SLG_MODEL_PROB), the downhill hold disarms on that same planner tick and
+  the cruise request is the stock above-set law."""
+  from openpilot.selfdrive.controls.lib.stopped_lead_gate import SLG_MODEL_PROB, StoppedLeadGate
+  from openpilot.selfdrive.controls.tests.test_stopped_lead_gate_faint_hint import PX, PY, track
+
+  g = StoppedLeadGate(0.05, enabled=True)
+  v_ego = 25.0 * MPH
+  d = 45.0
+  fired = None
+  for _ in range(15):
+    r = g.update(v_ego, {42: track(d, v_ego, y=2.5, tid=42, v=0.1, cnt=25)}, 0.07, d * 1.15, PX, PY,
+                 False, float("nan"), float("nan"), 0.0, cam_v=0.8, cam_y=-2.35)
+    if r is not None:
+      fired = r
+      break
+    d -= v_ego * 0.05
+  assert fired is not None and fired.identifier == 42
+  assert g._faint_active_id == 42  # the faint path, not the normal stopped-lead path
+
+  p = planner()
+  for _ in range(25):
+    p.update(SM(msgs(47.0 * MPH, 47.0 * MPH, 0.0, road(), a_ego=0.0)))
+  p.update(SM(msgs(47.8 * MPH, 47.0 * MPH, 0.0, road(), a_ego=0.0)))
+  assert p.downhill_hold_gate.armed is True
+  a_hold = p.a_cruise
+
+  m = msgs(47.8 * MPH, 47.0 * MPH, 0.0, road(), a_ego=0.0)
+  l1 = m["radarState"].leadOne
+  l1.present = True          # radard: tr.get_RadarState(SLG_MODEL_PROB) always sets present
+  l1.radar = True
+  l1.radarTrackId = fired.identifier
+  l1.modelProb = SLG_MODEL_PROB
+  l1.dRel = float(fired.dRel)
+  l1.yRel = float(fired.yRel)
+  l1.vLead = float(fired.vLead)
+  l1.vRel = float(fired.vRel)
+  p.update(SM(m))
+  assert p.downhill_hold_gate.armed is False
+  expected = lp.get_cruise_accel(False, 47.0 * MPH, 47.8 * MPH, a_hold, 0.0, p.CP, DT_MDL,
+                                 -0.3, True, (-0.875, 1.0), ap1_shape=True, above_set=True, downhill_regen_cap=None)
+  assert p.a_cruise == pytest.approx(expected, abs=1e-6)
