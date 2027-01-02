@@ -60,7 +60,7 @@ def get_cruise_accel(e2e, v_cruise, v_ego, a_cruise_prev, angle_steers, CP, dt, 
     # stock one; there is no extra floor here, so it can never be applied twice. Lead braking is untouched.
     # Not while the car is above the set speed (a down tap slows crisply, like native TACC).
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
-  elif ap1_shape and not e2e and above_set and downhill_regen_cap is not None and v_ego > v_cruise:
+  elif not e2e and above_set and downhill_regen_cap is not None and v_ego > v_cruise:
     # No-lead downhill speed hold: absorb small overspeeds with regen over a longer horizon; blend back to full
     # above-set braking above the overspeed bound. Inactive on leads, curves, set-speed drops, stops, or driver pedals.
     speed_error, j_scale = downhill_cruise_target(v_ego - v_cruise, downhill_regen_cap)
@@ -102,7 +102,7 @@ def record_cruise_limits(rec, a_out, e2e, v_cruise, v_ego, a_cruise_prev, angle_
   j_scale = 1.0
   if ap1_shape and not e2e and not above_set:
     speed_error, j_scale = AP1_CRUISE_GAIN * speed_error, AP1_CRUISE_J_SCALE
-  elif ap1_shape and not e2e and above_set and downhill_regen_cap is not None and v_ego > v_cruise:
+  elif not e2e and above_set and downhill_regen_cap is not None and v_ego > v_cruise:
     speed_error, j_scale = downhill_cruise_target(v_ego - v_cruise, downhill_regen_cap)
   c["speed_error"] = speed_error
   # above_set (legacy Teslas, the car is above the driver set speed: a down tap, a lower set or limit) no longer snaps
@@ -366,7 +366,7 @@ class LongitudinalPlanner:
 
     cs = sm['carState']
     downhill_eligible = (
-      self.ap1_plan.active and not experimental and not reset_state
+      self.ap1_plan.downhill_hold_platform and not experimental and not reset_state
       and not lead_present(sm['radarState'].leadOne)
       and self.curve_speed.a_curve is None
       and not bool(sm['controlsState'].forceDecel)
@@ -377,7 +377,10 @@ class LongitudinalPlanner:
     downhill_regen_cap = None
     if downhill_active and above_set:
       try:
-        downhill_regen_cap = self.ap1_plan.downhill_regen_cap(cs, v_ego)
+        if self.ap1_plan.active:
+          downhill_regen_cap = self.ap1_plan.downhill_regen_cap(cs, v_ego)
+        else:
+          downhill_regen_cap = self.ap1_plan.preap_downhill_regen_cap()
       except Exception:
         downhill_regen_cap = None
 

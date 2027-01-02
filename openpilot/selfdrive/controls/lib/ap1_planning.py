@@ -55,6 +55,8 @@ class Ap1Planning:
     # Set-speed reaction shaping: AP1 and AP2 Model S/X, only with openpilot longitudinal.
     self.active = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X) and CP.openpilotLongitudinalControl
     # Pre-AP uses the same follow-distance seconds when an AP1 stalk is parsed; merged lead regen is AP1/AP2-only.
+    # No-lead downhill regen hold: Pre-AP with openpilot longitudinal too, capped by the pedal's own regen limit.
+    self.downhill_hold_platform = self.active or (CP.carFingerprint == PREAP and CP.openpilotLongitudinalControl)
     self.stalk_follow_active = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X, PREAP) and CP.openpilotLongitudinalControl
     # Merged lead regen candidate: AP1 and AP2 Model S/X with openpilot longitudinal, controlled by RegenComfortBrake.
     regen_platform = CP.carFingerprint in (AP1, AP1_X, AP2_S, AP2_X) and CP.openpilotLongitudinalControl
@@ -99,6 +101,21 @@ class Ap1Planning:
     ambient_c = _finite(getattr(bp, 'ap1AmbientTempC', None))
     p_kw = min(self.power.p_kw, self.power.ceiling(ambient_c))
     return float(regen_capacity(max(float(v_ego), 0.0), p_kw, self.power.car))
+
+  def preap_downhill_regen_cap(self):
+    """Pre-AP: positive regen-only decel capability (m/s^2) = the pedal's own regen limit (Pedal Regen Limit setting,
+    the clip the pedal path applies to every accel request). Not the AP1/AP2 RegenPowerEstimator, which is not
+    validated for Pre-AP. None when the limit is unknown or not negative (hold stays off)."""
+    if not self.downhill_hold_platform or self.active:
+      return None
+    try:
+      from opendbc.car.tesla_ap1.preap.vdas_constants import REGEN_MAX
+      lim = float(REGEN_MAX)
+    except Exception:
+      return None
+    if not math.isfinite(lim) or lim >= 0.0:
+      return None
+    return -lim
 
   def regen_request(self, sm, v_ego, t_follow, a_prev, enabled):
     """Return a_regen (float <= 0) or None to compete in the planner's lowest-wins min()."""
