@@ -1,4 +1,4 @@
-"""GPS primary/fallback and no-GPS HUD indicator/chime invariants (bp-alpha-csc)."""
+"""GPS primary/fallback and no-GPS HUD indicator/chime invariants."""
 from __future__ import annotations
 
 from types import SimpleNamespace

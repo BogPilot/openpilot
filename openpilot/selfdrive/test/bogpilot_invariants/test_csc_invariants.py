@@ -1,4 +1,4 @@
-"""CSC (Curve Speed Control) standing safety and behavior invariants (bp-alpha-csc)."""
+"""CSC (Curve Speed Control) standing safety and behavior invariants."""
 from __future__ import annotations
 
 import math

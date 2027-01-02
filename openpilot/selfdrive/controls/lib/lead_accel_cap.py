@@ -1,4 +1,4 @@
-"""Lead-aware acceleration cap for the legacy Teslas (AP1 Model S/X, Pre-AP Model S).
+"""Lead-aware acceleration cap for the legacy Teslas (AP1 Model S/X, AP2 / AP2.5 Model S/X, Pre-AP Model S).
 
 Credit: NAP / sunnypilot Tesla Pre-AP "Adaptive Accel Limits" (MIT). The follow-limit table (ACCEL_PREAP_FOLLOW) and the
 blend ratio (1.2x to 1.5x of the safe obstacle distance) are NAP's values, unchanged, listed here for review.

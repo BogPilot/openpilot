@@ -17,11 +17,11 @@ Credit: BogPilot 0.9.7 / na-preap 568fea947 (FrogPilot Curve Speed Controller li
   derate the learned limit (`:98-99`).
 
 ## This tree
-- Platforms (`openpilot/selfdrive/controls/lib/csc_platform.py:35` `csc_supported`): AP1 with openpilot long (unchanged),
+- Platforms (`openpilot/selfdrive/controls/lib/csc_platform.py:41` `csc_supported`): AP1 with openpilot long (unchanged),
   or Pre-AP with openpilot long (`pcmCruise` False) and a stored, detected and calibrated Comma Pedal
   (`preap/calib.py` `pedal_long_allowed`). Never on a no-pedal Pre-AP car. Stricter than 0.9.7. The stored pedal state is
   read when the planner starts; a pedal calibrated later in the same drive enables CSC on the next start.
-- Control gate (`csc_platform.py:71` `csc_gate`, used at `ap1_curve_speed.py:153` and `:186`): on Pre-AP, CSC is inactive
+- Control gate (`csc_platform.py:77` `csc_gate`, used at `ap1_curve_speed.py:570`): on Pre-AP, CSC is inactive
   unless the pedal is live on its latched bus (carState.bogpilot `preapPedalDetected`, `preapPedalCalibrated`, not
   `preapPedalUnavailable`, not `preapPedalNotResponding`), and it brakes for curves only while the pull FSM is in
   FULL (`preapFsmMode` 4, `preap/engagement.py` Mode.FULL). Steering only (OFF, LOCKOUT, LAT_PENDING, LAT_ONLY) never
@@ -39,9 +39,8 @@ Credit: BogPilot 0.9.7 / na-preap 568fea947 (FrogPilot Curve Speed Controller li
   (`preap/pedal_can.py`, panda `tesla_preap.h` 2500) and the planner ACCEL_MIN are unchanged; CSC can only lower demand.
 - Toggle: the existing `CurveSpeedController` (default ON at level 1, `common/bogpilot_params.py:101`) and `ShowCSCStatus`
   (display only, `:344`). No new param.
-- Settings row: `csc_row_visible` (`csc_platform.py:82`) is the visibility rule: AP1 with openpilot long, or Pre-AP with a
-  stored calibrated pedal; hidden on a no-pedal Pre-AP car and without CarParams. No settings panel renders the
-  `toggle_metadata.py` rows in this tree yet (the settings gate forbids importing it), so the rule is in place for when one does.
+- Settings row: `csc_row_visible` (`csc_platform.py:88`) is the visibility rule: AP1 with openpilot long, or Pre-AP with a
+  stored calibrated pedal; hidden on a no-pedal Pre-AP car and without CarParams. The Gas / Brake page renders the Curve Speed Control row with this rule.
 
 ## Decisions
 - Weather slowdown: Decision: the weather slowdown is left out of pre-AP CSC. BogPilot 0.9.7's weather derate

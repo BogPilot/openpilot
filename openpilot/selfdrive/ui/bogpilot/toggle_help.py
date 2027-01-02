@@ -568,15 +568,6 @@ _add("CSCDisableExperimentalMode", "Disable in Experimental Mode",
      note="Off by default. Only works while Curve Speed Control is on. Braking for "
           "cars ahead and for stops is not affected. " + _GB,
      default="Off")
-_add("CSCTeslaSmoothing", "Smooth Curve Braking",
-     "Makes Curve Speed Control slow the car for a curve in one smooth regen pull instead of brake, ease, brake. Braking "
-     "starts as soon as a curve needs it and is held steady through the curve rather than easing off each time the curve "
-     "estimate changes.",
-     when="If the car pumps regen on and off on the way into or through a curve.",
-     note="Only adds braking: never brakes less than without it, never slows below the safe curve speed, and never brakes "
-          "harder than the normal curve-braking limit. Lead car braking and stops are not affected. Works whenever Curve "
-          "Speed Control is on. Legacy Teslas only. " + _GB,
-     default="Off", default_param="CSCTeslaSmoothing")
 _add("DecelerationProfile", "Deceleration Profile",
      "How gently openpilot slows down. Standard is the stock limit. Eco allows half of the normal braking and Eco+ a quarter, "
      "so the car coasts more.",
@@ -1127,7 +1118,7 @@ SKIPPED: dict[str, str] = {
     "the row is the explanation: it names what is missing and which setting, if any, unlocks the page",
   "Stock Toggles, Device, Software and Developer pages (stock openpilot)":
     "stock rows already expand their own description when you tap the title; left unchanged",
-  "MICI layout": "BogPilot settings pages are TICI layout only in this tree",
+  "MICI layout": "BogPilot settings pages use the same rows on the comma 4 (MICI) layout",
 }
 
 # Registered param keys that deliberately have no help entry (key -> reason). Checked by the coverage test.

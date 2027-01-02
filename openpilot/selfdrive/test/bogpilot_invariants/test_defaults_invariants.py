@@ -1,4 +1,4 @@
-"""Standing shipping defaults invariants (bp-alpha-csc)."""
+"""Standing shipping defaults invariants."""
 from __future__ import annotations
 
 import pytest

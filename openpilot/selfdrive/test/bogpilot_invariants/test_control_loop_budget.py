@@ -1,4 +1,4 @@
-"""Control-loop time budget invariants for 20 Hz / 100 Hz real-time loops (bp-alpha-csc)."""
+"""Control-loop time budget invariants for 20 Hz / 100 Hz real-time loops."""
 from __future__ import annotations
 
 import time

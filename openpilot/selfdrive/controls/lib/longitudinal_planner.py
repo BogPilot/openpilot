@@ -223,7 +223,7 @@ class LongitudinalPlanner:
 
     self.arbiter_clock.step(sm)
     output_a_target, self.mpc.source = plain_min(candidates)
-    # A stop in force is released only after STOP_HOLD_S (0.45 s) of continuous launch request (no brake hunting at a stopped lead).
+    # A stop in force is released only after the Stop Hold time (StopHold, 0.00 s by default) of continuous launch request (no brake hunting at a stopped lead).
     setting = getattr(self, "stop_hold_setting", None)
     if setting is not None:
       self.stop_hold.set_hold(setting.get())

@@ -210,8 +210,10 @@ def later_tap_from_travel_ms(travel_ms: float, direction: int, deep: bool, is_me
 
 def first_tap_set_ms(travel_ms: float, direction: int, deep: bool, is_metric: bool = False) -> float:
   """The set the first moving stalk tap gives, from the travel speed in a whole display unit (tap_travel_latch_ms).
-  Down (light or deep): locks the exact rounded travel speed (e.g. 23.2 mph -> 23 mph), with no -1 or snap-to-5 drop;
-  subsequent down taps step -1 (light) or snap to the previous multiple of 5 (deep).
+  Down (light or deep): locks the exact rounded travel speed (e.g. 23.2 mph -> 23 mph), with no -1 or snap-to-5 drop.
+  The caller steps down from the active target instead (light -1, deep previous multiple of 5) when the rounded travel
+  speed is at or above the rounded target, so a down tap never raises the set. Subsequent down taps step -1 (light) or
+  snap to the previous multiple of 5 (deep).
   Up: light +1 display unit, deep the next multiple of 5 above travel (50..54 -> 55; km/h multiples in metric), capped
   at the cruise maximum."""
   travel = float(travel_ms)

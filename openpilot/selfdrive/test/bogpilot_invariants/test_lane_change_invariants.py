@@ -1,4 +1,4 @@
-"""Lane Change & ALC (Automatic Lane Change) standing safety invariants (bp-alpha-csc)."""
+"""Lane Change & ALC (Automatic Lane Change) standing safety invariants."""
 from __future__ import annotations
 
 from types import SimpleNamespace
