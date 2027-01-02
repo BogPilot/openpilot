@@ -399,22 +399,6 @@ class LongitudinalPlanner:
       sm, output_a_target_mpc, output_should_stop_mpc, a_settle, stop_settle, output_a_target_e2e, output_should_stop_e2e,
       experimental, v_ego, reset_state, above_set, t_follow, profile_limits, a_prev)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
-    try:
-      self._last_arb = (
-        str(self.mpc.source),
-        output_a_target_mpc,
-        a_settle,
-        a_cruise_arb,
-        self.curve_speed.a_curve,
-        output_a_target_e2e if experimental else None,
-        a_regen,
-        a_lead_cap,
-        a_arb,
-        output_a_target,
-        bool(sm['carState'].leftBlinker or sm['carState'].rightBlinker),
-      )
-    except Exception:
-      pass
     # Positive-only anti-windup: when another candidate (e2e, lead MPC) wins the min(), cap positive a_cruise at
     # max(0.0, output_a_target) so it never winds up above what the car is doing (crisp down-tap while e2e/lead holds
     # low accel, smooth ramp from 0.0 on release), without inheriting deep lead/e2e braking into cruise state.
@@ -536,10 +520,3 @@ class LongitudinalPlanner:
       msg.bogpilotPlan.forcingStop = self.force_stop_result.forcing_stop
       msg.bogpilotPlan.forcingStopLength = self.force_stop_result.tracked_model_length
     pm.send('bogpilotPlan', msg)
-    try:
-      if getattr(self, "_alpha_debug", None) is None:
-        from openpilot.selfdrive.controls.lib.alpha_debug import AlphaDebugPublisher
-        self._alpha_debug = AlphaDebugPublisher()
-      self._alpha_debug.maybe_publish(self)
-    except Exception:
-      pass

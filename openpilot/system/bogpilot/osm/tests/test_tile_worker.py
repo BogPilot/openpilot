@@ -237,14 +237,3 @@ def test_worker_process_runs_sched_other_nice_10_on_cores_0_2(tmp_path):
     assert state[2] >= 10, state
   finally:
     client.close()
-
-
-def test_alpha_debug_health_readout_does_not_spawn_worker(monkeypatch):
-  from openpilot.selfdrive.controls.lib.alpha_debug import AlphaDebugPublisher
-  started = []
-  monkeypatch.setattr(tw.subprocess, "Popen", lambda *a, **k: started.append(a) or (_ for _ in ()).throw(AssertionError("spawned")))
-  pub = AlphaDebugPublisher()
-  cs = SimpleNamespace(_map_tick=None)
-  health = pub._mapd_health(cs, time.monotonic())
-  assert health["fresh"] is False
-  assert started == []
