@@ -219,7 +219,11 @@ def test_tuning_level_page_class_and_help():
       assert "Advanced" not in entry.note and "every Tuning Level" in entry.note
     else:
       assert "Advanced" in entry.note
-    assert "panda" in entry.note and "next time the car starts" in entry.note
+    assert "panda" in entry.note
+    if r.key == "CurveTargetSpeedIncrease":   # live setting: applies within about a second, also while driving
+      assert "within about a second" in entry.note and "next time the car starts" not in entry.note
+    else:
+      assert "next time the car starts" in entry.note
   assert tuning_level.page_level(menu.controls()) == tuning_level.ADVANCED
 
 

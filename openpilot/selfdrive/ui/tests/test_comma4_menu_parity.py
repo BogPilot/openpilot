@@ -700,4 +700,4 @@ class TestAdaptiveAccelLeadOnBothDevices(NoWindow):
     self.assertEqual(kind, rm.TOGGLE)
     self.assertTrue(state, "On by default on a device that never saved it")
     self.assertEqual(help_key, "AdaptiveAccelLead")   # one help entry: the 3X help dialog and the comma 4 help card both read it
-    self.assertIn("On on the AP1 Model S, AP1 Model X and Pre-AP Model S", help_plain(HELP[help_key]))
+    self.assertIn("On on the AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S and Model X and Pre-AP Model S", help_plain(HELP[help_key]))
