@@ -160,3 +160,43 @@ def test_lc_alc_35mph_min_and_1p5s_default_delay():
   assert cfg.nudgeless is True
   assert cfg.minimum_speed == pytest.approx(35.0 * CV.MPH_TO_MS, abs=1e-3)
   assert cfg.delay == pytest.approx(1.5, abs=1e-3)
+
+
+@pytest.mark.parametrize("setup", ["dormant", "alc_on", "min_speed_edited"])
+@pytest.mark.parametrize("v_mph", [25.0, 30.0])
+def test_lc_stock_nudge_keeps_20mph_min_after_lane_changes_rows_edited(setup, v_mph):
+  """Stock nudge lane change keeps the 20 mph floor after ALC is turned on or the
+  Minimum Lane Change Speed row is edited (35 mph applies only to ALC)."""
+  store = FakeParamsStore({})
+  if setup == "alc_on":
+    p3lc.configure(store, "NudgelessLaneChange", "1")
+  elif setup == "min_speed_edited":
+    p3lc.configure(store, "MinimumLaneChangeSpeed", "35.0")
+  cfg = p3lc.read_settings(store)
+  if setup != "dormant":
+    assert cfg.minimum_speed == pytest.approx(35.0 * CV.MPH_TO_MS, abs=1e-3)
+
+  dh = _helper_with_store(store)
+  dh.update(_cs(v_mph=v_mph, left=False), lateral_active=True, lane_change_prob=0.5)
+  for _ in range(5):
+    dh.update(_cs(v_mph=v_mph, left=True, pressed=True, torque=2.0), lateral_active=True, lane_change_prob=0.5)
+  assert dh.lane_change_state == LaneChangeState.laneChangeStarting
+
+  # Below the stock 20 mph floor the nudge still does not start, even after the rows are edited.
+  dh = _helper_with_store(store)
+  dh.update(_cs(v_mph=18.0, left=False), lateral_active=True, lane_change_prob=0.5)
+  for _ in range(5):
+    dh.update(_cs(v_mph=18.0, left=True, pressed=True, torque=2.0), lateral_active=True, lane_change_prob=0.5)
+  assert dh.lane_change_state == LaneChangeState.off
+
+
+@pytest.mark.parametrize("v_mph", [25.0, 30.0])
+def test_lc_alc_still_blocked_below_35mph_after_alc_on(v_mph):
+  """Automatic (nudgeless) lane change keeps its 35 mph minimum."""
+  store = FakeParamsStore({})
+  p3lc.configure(store, "NudgelessLaneChange", "1")
+  dh = _helper_with_store(store)
+  dh.update(_cs(v_mph=v_mph, left=False), lateral_active=True, lane_change_prob=0.5)
+  for _ in range(200):
+    dh.update(_cs(v_mph=v_mph, left=True, pressed=False, torque=0.0), lateral_active=True, lane_change_prob=0.5)
+  assert dh.lane_change_state != LaneChangeState.laneChangeStarting

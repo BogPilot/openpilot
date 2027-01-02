@@ -63,7 +63,11 @@ class DesireHelper:
       auto_requested = False
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
-    below_lane_change_speed = not math.isfinite(v_ego) or v_ego < settings.minimum_speed
+    # Stock nudge lane change keeps the stock 20 mph floor whatever the Lane Changes rows hold. The Minimum Lane
+    # Change Speed setting (35 mph by default) applies only to automatic (nudgeless) lane changes, which
+    # LaneChangePolicy checks itself (cs.vEgo >= settings.minimum_speed).
+    below_lane_change_speed = not math.isfinite(v_ego) or v_ego < LANE_CHANGE_SPEED_MIN
+    below_turn_desire_speed = not math.isfinite(v_ego) or v_ego < settings.minimum_speed
 
     if not lateral_active or self.lane_change_timer > LANE_CHANGE_TIME_MAX or not settings.enabled:
       self.lane_change_state = LaneChangeState.off
@@ -133,7 +137,7 @@ class DesireHelper:
         self.desire = log.Desire.laneChangeRight
 
     # 04d560f3 LateralTune -> TurnDesires consumer; never grants lateral engagement.
-    if (settings.turn_desires and lateral_active and model_valid and math.isfinite(lane_change_prob) and one_blinker and below_lane_change_speed and
+    if (settings.turn_desires and lateral_active and model_valid and math.isfinite(lane_change_prob) and one_blinker and below_turn_desire_speed and
         math.isfinite(v_ego) and v_ego > 0 and not carstate.standstill):
       turn_sign = 1 if carstate.leftBlinker else -1
       if driver_override_aborts_lane_change(carstate, turn_sign):
