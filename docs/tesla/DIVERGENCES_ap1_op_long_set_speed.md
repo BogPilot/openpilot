@@ -136,7 +136,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
     strictly above it (`slc_raise.up_tap_from_target_ms`: 36 -> 40, 40 -> 45; km/h in metric). The new set is never below
     travel +1 / the next 5 above travel. For example, following a 32 mph lead with a 40 mph SLC
     target, a light up tap gives 41 and a deep up tap gives 45. A zero set keeps the travel-speed rule.
-  - DOWN locks the current travel speed rounded to a whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the
+  - DOWN locks the current travel speed rounded to the nearest whole display unit (`slc_raise.tap_travel_latch_ms`, half-up like the
     engage latch), light or deep, when that rounded speed is below the rounded active target. Reaching the deep detent
     during that same press does not change it. Otherwise (rounded travel speed at or above the rounded target) it steps
     down from the active target: light -1, deep to the previous multiple of 5. A down tap never does nothing and never

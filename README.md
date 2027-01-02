@@ -125,7 +125,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   tap while moving, light or deep, leaves the Speed Limit Controller. While moving, the first tap up steps up from
   your cruise target speed (the set speed you had): 1 more with a light tap, or to the next multiple of 5 with a deep tap, and never
   lower than your current speed plus 1 (light) or the next multiple of 5 above your current speed (deep). The first tap down locks your current speed,
-  rounded to a whole number, when that is below your rounded cruise target. Otherwise it steps down from your cruise
+  rounded to the nearest whole mph (km/h with metric units), when that is below your rounded cruise target. Otherwise it steps down from your cruise
   target: 1 less with a light tap, or the previous multiple of 5 with a deep tap. A down tap never raises the set. Later taps step normally: a light tap changes the set by 1 (hold
   it to keep stepping), a deep tap goes to the next or previous 5, and up taps keep stepping from a set you already
   raised. If Curve Speed Control or a lead car has slowed you below the set, a later down tap sets your current speed
@@ -236,7 +236,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   "available in Park". Installing an update still needs the car off.
 - On AP1 Model S and Model X with openpilot longitudinal and on Pre-AP with the pedal, while moving, the first tap up
   on the cruise stalk steps up from your cruise target speed (+1 light, next multiple of 5 deep), never below your current speed +1 (light) or the next multiple of 5 above it (deep), and the first tap down locks your
-  rounded current speed when it is below your rounded cruise target, or otherwise steps down from that target (-1 light, previous multiple of 5 deep); later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
+  current speed rounded to the nearest whole mph (km/h with metric units) when it is below your rounded cruise target, or otherwise steps down from that target (-1 light, previous multiple of 5 deep); later taps step by 1 (light) or to the next 5 (deep). The tapped speed holds
   through speed limit changes until a stalk pull hands the speed back to the Speed Limit Controller. A tapped speed is
   a ceiling: openpilot does not go above it, only your accelerator can.
 - **Stalk follow distance ring** (AP1 Model S, and Model X with openpilot longitudinal): turning it while engaged no

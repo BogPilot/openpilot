@@ -258,8 +258,8 @@ class VCruiseHelper:
                 self._tesla_tap_latch_kph = float(self.v_cruise_kph)
                 self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
               else:
-                new_kph = round(first_ms * CV.MS_TO_KPH, 1)
-                self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+                new_kph = first_ms * CV.MS_TO_KPH
+                self.v_cruise_kph = float(np.clip(new_kph, V_CRUISE_MIN, V_CRUISE_MAX))
                 self._tesla_tap_latch_kph = float(self.v_cruise_kph)
                 self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
                 self._tesla_press["first_travel_ms"] = 0.0
@@ -270,8 +270,8 @@ class VCruiseHelper:
                 target_ms = up_target_units * unit * CV.KPH_TO_MS
                 first_ms = up_tap_from_target_ms(target_ms, latch_ms, ev == "press_deep", bool(is_metric))
                 self._tesla_press["first_up_target_ms"] = float(target_ms)
-              new_kph = round(first_ms * CV.MS_TO_KPH, 1)
-              self.v_cruise_kph = float(np.clip(round(new_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+              new_kph = first_ms * CV.MS_TO_KPH
+              self.v_cruise_kph = float(np.clip(new_kph, V_CRUISE_MIN, V_CRUISE_MAX))
               self._tesla_tap_latch_kph = float(self.v_cruise_kph)
               self._tesla_travel_ref_kph = float(round(latch_ms * CV.MS_TO_KPH, 1))
               self._tesla_press["first_travel_ms"] = 0.0 if (bool(CS.gasPressed) or direction < 0) else float(latch_ms)
@@ -282,13 +282,13 @@ class VCruiseHelper:
         # A light first up tap reached the deep detent while held: the next multiple of 5 above the cruise target, once.
         deep_ms = up_tap_from_target_ms(float(self._tesla_press["first_up_target_ms"]),
                                        float(self._tesla_press.get("first_travel_ms", 0.0) or 0.0) or None, True, bool(is_metric))
-        self.v_cruise_kph = float(np.clip(round(deep_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+        self.v_cruise_kph = float(np.clip(deep_ms * CV.MS_TO_KPH, V_CRUISE_MIN, V_CRUISE_MAX))
         self._tesla_tap_latch_kph = float(self.v_cruise_kph)
         continue
       if ev == "upgrade" and self._tesla_press.get("latched") and direction > 0 and float(self._tesla_press.get("first_travel_ms", 0.0) or 0.0) > 0.0:
         # A light first tap reached the deep detent while held: the next / previous 5 from the travel speed, once.
         deep_ms = first_tap_set_ms(float(self._tesla_press["first_travel_ms"]), direction, True, bool(is_metric))
-        self.v_cruise_kph = float(np.clip(round(deep_ms * CV.MS_TO_KPH, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+        self.v_cruise_kph = float(np.clip(deep_ms * CV.MS_TO_KPH, V_CRUISE_MIN, V_CRUISE_MAX))
         self._tesla_tap_latch_kph = float(self.v_cruise_kph)
         continue
       if not self._tesla_press["ok"] or self._tesla_press.get("latched"):
@@ -304,7 +304,7 @@ class VCruiseHelper:
           new = (ref // 5 + 1) * 5
         else:
           new = ref - 5 if ref % 5 == 0 else (ref // 5) * 5
-      v = round(new * unit, 1)
+      v = new * unit
       if CS.gasPressed and direction < 0:
         v = max(v, CS.vEgo * CV.MS_TO_KPH)
       # Later taps keep the standard step, unless CSC or a lead has already slowed the car below the tap latch.
@@ -318,11 +318,11 @@ class VCruiseHelper:
           if (not (ref_kph > 0.0 and travel_kph >= ref_kph - 0.05) and (direction < 0 or UP_TAP_MAY_PULL_DOWN_TO_TRAVEL)
               and v > travel_kph + 0.05):
             pulled_ms = later_tap_from_travel_ms(float(travel_now), direction, ev in ("press_deep", "upgrade"), bool(is_metric))
-            v = min(v, round(pulled_ms * CV.MS_TO_KPH, 1))
+            v = min(v, pulled_ms * CV.MS_TO_KPH)
             self._tesla_travel_ref_kph = travel_kph
       if direction < 0 and v < V_CRUISE_MIN and float(self.v_cruise_kph) < V_CRUISE_MIN:
         continue   # a down tip on a 0 set stays 0 (NAP clamps at 0); the 8 km/h floor would raise it
-      self.v_cruise_kph = float(np.clip(round(v, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+      self.v_cruise_kph = float(np.clip(v, V_CRUISE_MIN, V_CRUISE_MAX))
       if float(getattr(self, "_tesla_tap_latch_kph", 0.0) or 0.0) > 0.0:
         # Keep the tap-latch marker on the set the later standard steps just chose, so the next tap is still "later".
         self._tesla_tap_latch_kph = float(self.v_cruise_kph)
