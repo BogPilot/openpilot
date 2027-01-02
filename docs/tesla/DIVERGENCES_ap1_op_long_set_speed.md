@@ -34,7 +34,7 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
   On the mici layout `NoEntryAlert` swaps its two lines (`events.py`), so the top line there is "Speed Limit Unknown".
 - Why: under openpilot long on AP1, `DI_cruiseSet` follows about half of ego speed and reads 0 at every stop.
   `VCruiseHelper` turns 0 into `V_CRUISE_UNSET`, the planner resets every cycle, `aTarget` stays below 0.1 and
-  `shouldStop` stays latched after the lead pulls away, until the driver presses the gas.
+  `shouldStop` stays latched after the lead pulls away, until the driver presses the accelerator.
 - Inputs are CAN (`DI_cruiseState`, `ESP_vehicleSpeed`, the dashboard limit, stalk buttons) and the params offset; the set never reads `cruiseState.speed`, `carState.vCruise`,
   `bogpilotPlan` or `hudControl`, so there is no feedback loop.
 - The car can speed back up to the engage speed after slowing when no sticky, tip or SLC set is active in the planner
@@ -206,12 +206,12 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
     +/-1, deep detent next/previous 5, based on the current set). Later posted-limit changes in either direction do not
     move it (only Curve Speed Control may lower it temporarily); the next pull returns to SLC at limit plus offset.
     The IC set follows the plan set outside the engage floor (`cluster_set_kph`, `follow_plan`).
-  - A longitudinal re-activation in the same cruise session (gas override longer than `LongEngageGate.DROP_S`)
+  - A longitudinal re-activation in the same cruise session (accelerator override longer than `LongEngageGate.DROP_S`)
     restores the driver's latched or tipped set instead of handing the set to SLC; after a pull it still follows SLC.
   - Published stalk levels (`bogpilot.accelPressed/decelPressed/resumePressed`) are at least 6 CAN frames (60 ms) wide
     from the press so the 20 Hz planner cannot miss a short press, and a longer press ends at its release (no tail);
     a cancel (FWD) clears them. `buttonEvents` are unchanged. See "stalk level minimum width" below.
-- Why: classifying on the longitudinal edge let a tap made with the gas held fall outside the 0.8 s window once
+- Why: classifying on the longitudinal edge let a tap made with the accelerator held fall outside the 0.8 s window once
   longActive rose on release, and the fallback chose SLC; the limit-first car set also gave limit plus offset for a
   rolling tap. Both made a tap follow SLC instead of latching the current speed.
 - Diverges from 0.9.7 in three ways: a standstill tap with a known limit gives the tap-from-stop speed (0.9.7 had no
@@ -228,28 +228,28 @@ Entry in the `docs/tesla/DIVERGENCES.md` style, kept in its own file so it can b
 - Credits: BogPilot 0.9.7 (cruise-edge classification, tap/pull policy); Tinkla/BogGyver (current-speed latch at engage);
   NAP (Pre-AP pull / double-pull engagement).
 
-### AP1: Max Set Speed gas override returns to the driver's set, else the current limit plus offset
+### AP1: Max Set Speed accelerator override returns to the driver's set, else the current limit plus offset
 - Platforms: AP1 Model S and Model X with openpilot longitudinal (`Ap1SpeedControl._ap1_op_long`). Pre-AP keeps 0.9.7.
 - Reference behavior: BogPilot 0.9.7 `frogpilot/controls/lib/speed_limit_controller.py:344-356` (`568fea947`): with
-  SLCOverride 2 ("Max Set Speed") a gas press above limit plus offset sets `overridden_speed = v_cruise + v_cruise_diff`,
+  SLCOverride 2 ("Max Set Speed") an accelerator press above limit plus offset sets `overridden_speed = v_cruise + v_cruise_diff`,
   and the override holds after the release while that value is above limit plus offset. In 0.9.7 `v_cruise` is the
   driver's cruise set.
 - Our behavior: under AP1 openpilot long `v_cruise` is the car-layer engage latch (`op_long_set_speed.py`), which after a
   pull is the engage-time limit plus offset and is never refreshed on a limit change. So Max Set Speed uses the set the
   driver chose instead (`Ap1RaiseHoldoff.driver_set_ms`: the sticky tap / vEgo latch or an engaged tip, or the last one
   seen while longitudinal was ours); with none (pull engage, SLC tracking) it uses the current limit plus offset, so the
-  override ends at the release. Example: pull at 45 + 5 (set 50), the limit drops to 35 (SLC 40), gas to 45, release:
-  40, not 50. A tap latch or a tipped set is still restored after the gas.
-- Gas override after longitudinal was ours: when the gas holds `carControl.longActive` False longer than
+  override ends at the release. Example: pull at 45 + 5 (set 50), the limit drops to 35 (SLC 40), accelerator to 45, release:
+  40, not 50. A tap latch or a tipped set is still restored after the accelerator.
+- Accelerator override after longitudinal was ours: when the accelerator holds `carControl.longActive` False longer than
   `LongEngageGate.DROP_S` (1.0 s) while cruise and openpilot stay engaged, the planner is lateral only until
-  longActive is seen again. That covers the gas hold, the release tick (gas already up, longActive still False from
+  longActive is seen again. That covers the accelerator hold, the release tick (accelerator already up, longActive still False from
   controlsd's previous step) and any further ticks longActive lags. On those ticks the planner used to publish
   `carState.vCruise`, that same engage latch, so plan, IC, HUD and the 0x389 set digit showed the earlier zone's limit
   plus offset. It now publishes the same set as above (`driver_set_ms`, else the current limit plus offset), with no
   vEgo floor. An openpilot disengage with cruise still on clears this state, so a re-engage is an engage again. A
-  lateral-only state with no gas press since longActive was last seen (double-pull first pull, a re-pull demote) keeps
-  the pass-through. The DROP_S timing, the gas-held engage before longitudinal is ours (pass-through floored at vEgo)
-  and the double-pull first pull are unchanged. Example: pull at 35 + 5, tip down to 20, the limit drops to 25, gas
+  lateral-only state with no accelerator press since longActive was last seen (double-pull first pull, a re-pull demote) keeps
+  the pass-through. The DROP_S timing, the accelerator-held engage before longitudinal is ours (pass-through floored at vEgo)
+  and the double-pull first pull are unchanged. Example: pull at 35 + 5, tip down to 20, the limit drops to 25, accelerator
   held 2 s, longActive back 1 to 5 ticks after the release: 20 on every tick.
 - Why: the old rule raised the set back to an earlier zone's limit plus offset with no driver set action.
 - Safety-relevant: planner set speed only. Longitudinal is not commanding while the lateral-only path runs

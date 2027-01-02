@@ -37,7 +37,7 @@ NO_CAR = Lock("no_car", "No car detected",
               "BogPilot has not identified a vehicle yet, so it does not know whether this car allows openpilot longitudinal control. "
               "Start the car once with the harness connected and let it finish starting, then open this page again.", "")
 DASHCAM = Lock("dashcam", "Dashcam mode",
-               "This vehicle is running in dashcam mode, so openpilot does not control the gas or the brake. "
+               "This vehicle is running in dashcam mode, so openpilot does not control the accelerator pedal or the brake. "
                "Nothing in the BogPilot menus changes that.", "")
 STEERING_ONLY = Lock("steering_only", "Steering only",
                      "This vehicle is steering only in this build: the car keeps its own cruise control for speed.", "")

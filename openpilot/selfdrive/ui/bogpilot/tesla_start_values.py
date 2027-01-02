@@ -149,7 +149,7 @@ def tuning_help(key):
     # Moved to Gas / Brake next to the curve rows: a driver preference used at every Tuning Level.
     note = " ".join(part for part in (
       f"Kept between {bounds}, so it cannot reach the panda safety limits.", _TUNING_NOTES.get(key, ""),
-      "Takes effect the next time the car starts. Shown under Gas / Brake at every Tuning Level; it can be changed only "
+      "Takes effect within about a second, also while driving. Shown under Gas / Brake at every Tuning Level; it can be changed only "
       "while Curve Speed Control and Map Curve Speed are both on.") if part)
   else:
     note = " ".join(part for part in (

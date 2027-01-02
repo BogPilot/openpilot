@@ -5,16 +5,16 @@ The IC set digit is `DAS_accSpeedLimit` on 0x389 (`cluster.py`), from `hudContro
 (`controlsd.py`), which `card.py` lifts with `cluster_set_kph` / `EngageClusterFloor` (`phase3_speed_control.py`).
 `DAS_setSpeed` on 0x2B9 is not a set (`actuator_plan.py`: `max(v_ego + a * k, 0)`) and is unchanged.
 
-### AP1: gas-held engage, the lateral-only pass-through is floored at vEgo
+### AP1: accelerator-held engage, the lateral-only pass-through is floored at vEgo
 - Platforms: AP1 Model S/X with openpilot long (`Ap1SpeedControl`; Pre-AP shares the class and gets the same floor).
 - Reference behavior: BogPilot 0.9.7 (`568fea947`) started the software set at vEgo on engage, then raised to the SLC
   target (the same reference as the existing long-branch floor in `Ap1SpeedControl.update`). Tinkla/BogGyver `501c7de`
   latches vEgoRaw at engage (`ACC_module.py:154-158`). NAP `e99f4dc75`: no AP1 path.
-- Our behavior: while cruise is on and openpilot longitudinal is not active yet (gas held through the engage, or the
+- Our behavior: while cruise is on and openpilot longitudinal is not active yet (accelerator held through the engage, or the
   ticks before `longActive` is seen), `Ap1SpeedControl.update` still passes `carState.vCruise` through, but now floored
   at vEgo, the same floor the long branch applies once `longActive` rises. Raises only; a set above vEgo passes as is.
 - Why: without the openpilot-long set latch, that pass-through is `DI_cruiseSet`, about half of ego under openpilot
-  long, and the plan set (and the IC lift from it) showed it for as long as the gas was held.
+  long, and the plan set (and the IC lift from it) showed it for as long as the accelerator was held.
 - Safety-relevant: no. Planner set only while longitudinal is not active; no CAN, panda or DBC change.
 - Tests: `openpilot/selfdrive/controls/tests/test_phase3_speed_control_pull_modes.py`
   (`test_gas_held_engage_never_passes_the_half_di_seed`, `test_di_seed_below_vego_does_not_become_the_set`).

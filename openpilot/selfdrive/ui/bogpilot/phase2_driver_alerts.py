@@ -316,12 +316,12 @@ def make_alert(name, arg=None, metric=False, event_api=None):
   if name == "StoppingIn":
     # Orange user-prompt panel (the status colour BogPilot's banner keeps for prompts), one prompt chime when it starts.
     # LOWER: below every stock driver-safety alert (LOW and up), so it can never take over from one, even on a tie.
-    a = Alert(stopping_distance_text(arg, metric), "Press the gas pedal or 'Resume' button to override",
+    a = Alert(stopping_distance_text(arg, metric), "Press the accelerator pedal or 'Resume' button to override",
               AlertStatus.userPrompt, AlertSize.mid, Priority.LOWER, none, AudibleAlert.prompt, .1)
     et = ET.WARNING
   elif name == "HoldingForcedStop":
     # Dark BogPilot panel (normal status), silent: the car is already stopped and the driver already knows why.
-    a = Alert("Holding at a forced stop", "Press the gas pedal or 'Resume' button to go",
+    a = Alert("Holding at a forced stop", "Press the accelerator pedal or 'Resume' button to go",
               AlertStatus.normal, AlertSize.mid, Priority.LOWER, none, AudibleAlert.none, .1)
     et = ET.WARNING
   elif name == "AP1FollowDistance":

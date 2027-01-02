@@ -328,7 +328,7 @@ class TestRealAlertPath(unittest.TestCase):
       self.dispatch(rt, am, 100, 1.0, metric=metric, car_state=cs(v_ego=12.))
       a = am.current_alert
       self.assertEqual(a.alert_text_1, text)
-      self.assertEqual(a.alert_text_2, "Press the gas pedal or 'Resume' button to override")
+      self.assertEqual(a.alert_text_2, "Press the accelerator pedal or 'Resume' button to override")
       self.assertEqual(a.alert_size, self.ns["AlertSize"].mid)
       self.assertEqual(a.priority, self.ns["Priority"].LOWER)
       self.assertEqual(a.alert_status, self.ns["AlertStatus"].userPrompt)

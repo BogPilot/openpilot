@@ -13,7 +13,7 @@ the brake behavior and the no-pedal cancel; BogPilot 0.9.7 na-preap 568fea947 fo
 | A single re-pull in speed control drops to steering only | `engagement.py:154-161` | `engagement.py:259` (T12) |
 | Hands on / EPAS refusal / EPAS fault | full disengage, `carstate.py:60-68` | LOCKOUT, fresh pull needed (`engagement.py:197`), mirrors `tesla_preap.h:52-59` |
 | Pedal ENABLE only in speed control | ENABLE=1 also while "pedal engaged but not long" at zero torque (`carcontroller.py:123-128`) | single choke point `long_controller.py` `_append_pedal_command`: ENABLE=1 only in FULL (`_fsm_full`, :54), otherwise (0.0, enable=0) and counted; a counted block or a panda TX block drops FULL (T15) |
-| Never ENABLE=1 while braking or with the accelerator | gas: passthrough enable=0 (`carcontroller.py:97-100`); brake: left to the panda | `_driver_holds_pedal` (:62): brake, accelerator by our test or by the panda's own test (raw INTERCEPTOR_GAS > 650, `tesla_preap.h:135`, DBC scale `tesla_ap1_can.dbc:938`, `carstate.py:31, :158-160`), and the first ENABLE=1 only one update after release (`carstate.py:248, :262`), because the panda refuses ENABLE while `gas_pressed_prev` |
+| Never ENABLE=1 while braking or with the accelerator | accelerator: passthrough enable=0 (`carcontroller.py:97-100`); brake: left to the panda | `_driver_holds_pedal` (:62): brake, accelerator by our test or by the panda's own test (raw INTERCEPTOR_GAS > 650, `tesla_preap.h:135`, DBC scale `tesla_ap1_can.dbc:938`, `carstate.py:31, :158-160`), and the first ENABLE=1 only one update after release (`carstate.py:248, :262`), because the panda refuses ENABLE while `gas_pressed_prev` |
 | No pedal: first pull cancels a stock cruise it armed | immediate CANCEL (`engagement.py:164-173`) | same (`_nopedal_steer_only_cc`), cancel-only 0x45; a pending CANCEL is dropped if the second pull beats it |
 | No pedal: second pull | spoofer re-engages stock cruise with a non-cancel 0x45 (SET_ACCEL) | the panda allows CANCEL only, so the driver's real second pull arms stock cruise; FULL only when DI_cruiseState confirms within 600 ms, otherwise "Stock cruise did not arm" |
 | No pedal: stock cruise on without a counted pull | `cruiseState.enabled` only from a pull (`carstate.py:139`) | same: openpilot stays off and the stock cruise is left alone |
@@ -87,14 +87,14 @@ detected and `is_pedal_calibrated()`.
 NAP @ e99f4dc75 `tesla_preap.h`:349-355 and BogPilot na-preap @ 568fea947 `safety_tesla_preap.h`:302-307 record the first
 0x552 bus (`preap_pedal_can`) but still set `gas_pressed` from every 0x552. NAP userspace parses a single configured bus
 (`nap_conf.pedal_can_zero`, NAP `carstate.py`:186-194) and has no live latch. This tree latches the first 0x552 as
-`tesla_preap.h`:128-135 does (`tesla_preap_pedal_bus`), uses only that bus for presence and gas, and if 0x552 later
+`tesla_preap.h`:128-135 does (`tesla_preap_pedal_bus`), uses only that bus for presence and accelerator, and if 0x552 later
 arrives on the other bus, drops FULL to steering only and never sends ENABLE=1. Stricter than both references.
 
 ## Panda TX refusals
 `card.py` feeds the pull FSM (`preap_panda_tx_blocked`) the refusals of our own pedal 0x551 and steering 0x488 frames (the
 v2 input below), so a refused steering frame drops speed control from FULL to steering only as a refused pedal frame does
 (T15, `carstate.py` speed_block, `engagement.py` FULL demote). Stricter than counting only a refused 0x551.
-A refusal within `TX_BLOCK_PRESS_IGNORE_MS` (300 ms) after a gas or brake press edge is ignored: the panda
+A refusal within `TX_BLOCK_PRESS_IGNORE_MS` (300 ms) after an accelerator or brake press edge is ignored: the panda
 refuses ENABLE=1 at `tesla_preap.h:254` (get_longitudinal_allowed / brake_pressed) from the first frame with INTERCEPTOR_GAS
 > 650 (gas_pressed, `:135`) and while the brake is pressed, and that expected block must not drop FULL. Guard blocks and a bus mismatch still demote
 immediately. A block with no recent press, or one after the window, still demotes.

@@ -83,7 +83,7 @@ Code: `opendbc_repo/opendbc/car/tesla_ap1/preap/`, panda mode `opendbc_repo/open
   (what pandad found: the version, "(out of date)", "(bootloader only)", "Not found", or "Not reported yet"). pandad writes the file-backed
   param `PandaFirmwareVersion` (`/data/params_bogpilot`).
 - Not done (follow-ups): a firmware/DBC self-check gate that refuses to engage on a mismatched panda or DBC, pedal pre-warm while the
-  driver is gas-overriding, and narrowing the stock-cruise spoof.
+  driver is accelerator-overriding, and narrowing the stock-cruise spoof.
 
 ### Brake press keeps steering, cuts only the pedal
 Pressing the brake while engaged on a Pre-AP Model S now stops the pedal only. Steering carries on.
@@ -92,8 +92,8 @@ Pressing the brake while engaged on a Pre-AP Model S now stops the pedal only. S
   pedal, and an enabled 0x551 frame is also refused whenever the brake is pressed. If the session was armed by a pull and a brake press
   happened since, steering (0x488) keeps its permission. The latch never opens longitudinal. It is dropped by a cancel (outside the
   600 ms echo window), hands on, EPAS refusing, leaving D, a door, a monitored stream older than 1 s (the Comma Pedal stream included),
-  and any safety-mode reset. A gas press does not drop it: in a drive log a gas press after a brake tap used to disarm the latch
-  while openpilot stayed engaged, so steering was silently blocked for 34 s; gas has no bearing on steering and the pedal has its own gas
+  and any safety-mode reset. An accelerator press does not drop it: in a drive log an accelerator press after a brake tap used to disarm the latch
+  while openpilot stayed engaged, so steering was silently blocked for 34 s; accelerator has no bearing on steering and the pedal has its own accelerator
   rule. Only a new pull arms it again. Angle rate limits and the 360 degree cap still apply. The shared
   rule is `steer_angle_cmd_checks_with_lateral_permission` (same helper as the Always On Lateral steer-through-brake design).
 - Car side (`preap/engagement.py`): a brake press while engaged becomes lateral-only (`preapLatOnly`); the pedal comes back on the next
@@ -131,11 +131,11 @@ the takeover), openpilot used to engage while the panda stayed off, and only "pr
     until a release and a new pull, even though the panda may already have cleared. The parity check allows only this direction.
     This only errs stricter, costing at most one extra stalk pull, and carstate is never clear while the panda is pending.
 
-### Stock DI_pedalPos gas-pressed threshold
+### Stock DI_pedalPos accelerator-pressed threshold
 
 On Pre-AP stock (no Comma Pedal interceptor), `CarState.gasPressed` is `di_gas > 0.02`. `di_gas` is still `DI_pedalPos / 100.0` and is unchanged (calibration reads it). The 2% threshold matches NAP `PEDAL_DI_PRESSED = 2` in `nap_conf.py:43` and NAP `preap/carstate.py:36-37` (`DI_pedalPos > PEDAL_DI_PRESSED`). Packed on the real DBC (`DI_pedalPos` factor 0.4), that means raw 0 and raw 5 (2.0%) are not pressed, and raw 6 (2.4%) is pressed. The interceptor override (`pedal.gas_pressed`) is unchanged. AP1 is unchanged (`gas > 0`, so raw 1 is still pressed).
 
-Panda (`tesla_preap.h` / `tesla_ap1.h`) still treats any raw `DI_torque1` byte 6 != 0 as pressed. At raw 1-5 the Pre-AP stock host says not pressed, and the panda still inhibits longitudinal (`get_longitudinal_allowed` is false, which blocks gas TX). That stricter panda side is intentional.
+Panda (`tesla_preap.h` / `tesla_ap1.h`) still treats any raw `DI_torque1` byte 6 != 0 as pressed. At raw 1-5 the Pre-AP stock host says not pressed, and the panda still inhibits longitudinal (`get_longitudinal_allowed` is false, which blocks accelerator TX). That stricter panda side is intentional.
 
 ## CAN ID clashes across buses
 

@@ -148,7 +148,7 @@ _add("section.reset_defaults", "Reset section to defaults",
 
 # ---------------------------------------------------------------- Vehicle
 _add("DisableOpenpilotLongitudinal", "Disable openpilot Longitudinal Control",
-     "Uses the car's own adaptive cruise control for speed and following distance instead of openpilot's gas and brake control. "
+     "Uses the car's own adaptive cruise control for speed and following distance instead of openpilot's accelerator and brake control. "
      "Steering stays with openpilot.",
      when="If you prefer the car's stock cruise behavior.",
      note="Takes effect the next time the car starts, and asks you to confirm before turning on. Features that need openpilot "
@@ -483,7 +483,7 @@ _add("LaneChangeTime", "Lane Change Delay",
      note="Applies to Automatic Lane Changes only.",
      default="1.5 s", range="0 to 5 seconds, in 0.1 steps")
 _add("MinimumLaneChangeSpeed", "Minimum Lane Change Speed",
-     "The lowest speed at which a lane change is allowed.",
+     "The lowest speed at which an automatic lane change is allowed. A lane change you start with a nudge on the wheel keeps the stock 20 mph minimum.",
      note="A built-in floor of 20 mph (32.2 km/h) always applies, so lower values do not go below that.",
      default="35 mph (56 km/h)", range="0 to 99 mph (0 to 150 km/h)")
 _add("LaneDetectionWidth", "Minimum Lane Width",
@@ -541,7 +541,7 @@ _add("AdaptiveAccelLead", "Adaptive Accel Near Lead",
      when="If the car surges toward a slower car ahead, or you feel accel then regen then accel in traffic.",
      note="Only limits acceleration. Braking and the following distance are not affected. Based on NAP's (MIT) adaptive accel "
           "limits. " + _GB,
-     default="On on the AP1 Model S, AP1 Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")
+     default="On on the AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S and Model X and Pre-AP Model S", default_param="AdaptiveAccelLead")
 _add("CurveSpeedController", "Curve Speed Control",
      "Slows the car before a curve so it is already at a comfortable cornering speed when the turn starts. It reads curves "
      "from the camera and, with Map Curve Speed on, from the downloaded maps, and uses the lower of your learned cornering "
@@ -549,7 +549,7 @@ _add("CurveSpeedController", "Curve Speed Control",
      "behind you, the car speeds back up to your set speed.",
      when="Turn it off if you would rather hold your set speed through curves and slow down yourself.",
      note="Works the same with every Deceleration Profile. Map Curve Speed only works while this is on. Braking for cars "
-          "ahead and for stops is not affected. AP1 Model S and X, and Pre-AP with the Comma Pedal. " + _GB,
+          "ahead and for stops is not affected. AP1 Model S and X, AP2 / AP2.5 Model S and Model X with openpilot longitudinal, and Pre-AP with the Comma Pedal. " + _GB,
      default="On", default_param="CurveSpeedController")
 _add("CSCMapCurvature", "Map Curve Speed",
      "Lets Curve Speed Control also slow down for curves it reads from the downloaded OpenStreetMap maps, before the camera can "
@@ -582,7 +582,7 @@ _add("DecelerationProfile", "Deceleration Profile",
      "so the car coasts more.",
      note="When following a lead car, full braking is always restored, so a gentler profile never weakens braking behind a "
           "lead. " + _GB,
-     default="Eco+ on every legacy Tesla (AP1 Model S, AP1 Model X and Pre-AP Model S), set once on update; a later choice is kept",
+     default="Eco+ on every legacy Tesla (AP1 Model S, AP1 Model X, AP2 / AP2.5 Model S and Model X and Pre-AP Model S), set once on update; a later choice is kept",
      range="Standard, Eco or Eco+")
 _add("HumanAcceleration", "Human-Like Acceleration",
      "Eases the throttle at low set speeds and as you approach the set speed, instead of accelerating at the full limit.",
@@ -951,7 +951,7 @@ _add("DeveloperSidebar", "Developer Sidebar",
      "Shows a 300 pixel panel on the right of the driving screen while you drive, with up to seven live metrics. The driving view "
      "gets narrower by the width of the panel. Each tile shows one metric you pick in the Metric rows below the switch: "
      "acceleration (now and the highest this drive), the steering delay, the steer ratio and stiffness the car has learned, the "
-     "share of the drive spent with steering or the gas and brake engaged, the steering angle and the acceleration command. "
+     "share of the drive spent with steering or the accelerator and brake engaged, the steering angle and the acceleration command. "
      "Display only: it never changes how the car drives.",
      when="Use it while tuning on the road or on the bench.",
      note="A dash means that value has no live source right now. Engagement shares and the maximum start over with each drive. "
@@ -1163,7 +1163,7 @@ _add("menu.tuning_level", "Tuning Level",
 _add("menu.alerts_sounds", "Alerts and Sounds",
      "The alert volume controller and the BogPilot alerts.")
 _add("menu.driving", "Driving Controls",
-     "Choose the driving model, tune gas and brake, and adjust steering and lane changes.")
+     "Choose the driving model, tune the accelerator and brake, and adjust steering and lane changes.")
 _add("menu.navigation", "Navigation",
      "Navigation: the widgets shown on the driving screen, such as the posted speed limit tile. Maps: download offline "
      "OpenStreetMap speed limit data that the Speed Limit Controller can use.")

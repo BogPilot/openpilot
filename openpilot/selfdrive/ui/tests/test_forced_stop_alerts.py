@@ -141,7 +141,7 @@ class TestAlertStyle(unittest.TestCase):
     for metric, text in ((False, "Stopping in 150 ft"), (True, "Stopping in 45 m")):
       a = m.make_alert("StoppingIn", 45.72 if not metric else 45., metric, self.api)
       self.assertEqual(a.alert_text_1, text)
-      self.assertEqual(a.alert_text_2, "Press the gas pedal or 'Resume' button to override")
+      self.assertEqual(a.alert_text_2, "Press the accelerator pedal or 'Resume' button to override")
       self.assertEqual(a.alert_status, self.ns["AlertStatus"].userPrompt)
       self.assertEqual(a.alert_size, self.ns["AlertSize"].mid)
       self.assertEqual(a.priority, self.ns["Priority"].LOWER)
@@ -153,7 +153,7 @@ class TestAlertStyle(unittest.TestCase):
   def test_hold_style_is_silent_and_dark(self):
     a = m.make_alert("HoldingForcedStop", None, False, self.api)
     self.assertEqual(a.alert_text_1, "Holding at a forced stop")
-    self.assertEqual(a.alert_text_2, "Press the gas pedal or 'Resume' button to go")
+    self.assertEqual(a.alert_text_2, "Press the accelerator pedal or 'Resume' button to go")
     self.assertEqual(a.alert_status, self.ns["AlertStatus"].normal)
     self.assertEqual(a.alert_size, self.ns["AlertSize"].mid)
     self.assertEqual(a.priority, self.ns["Priority"].LOWER)

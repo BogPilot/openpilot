@@ -27,7 +27,7 @@ engage cross-check. Signals as in Tinkla (501c7de), whose Pre-AP fingerprint car
    The units frame (0x2F8) must be fresh too, so a limit in unknown units never sets the speed.
    Stale or unknown means the normal engage set. The display limit is unchanged.
 2. Stricter posture (from NAP): NAP captures the current speed at engage (0 at a stop) and never sets a
-   higher target. Here no limit is set when engaging at a standstill or with the gas pressed; the normal
+   higher target. Here no limit is set when engaging at a standstill or with the accelerator pressed; the normal
    engage set applies. Standstill is `CS.vEgo < 0.1` m/s or `CS.standstill` (the stricter wins). Pre-AP
    with the pedal sets `CS.standstill` from the DI `STANDSTILL` cruise state (`preap/carstate.py`), which
    is false when DI cruise is not engaged, so the vEgo gate is what fires at a stop. Missing or non-finite

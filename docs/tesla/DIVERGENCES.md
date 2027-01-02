@@ -171,8 +171,8 @@ Recorded disagreements only where the cited files were read. No speculation.
      `docs/tesla/PREAP_PORT.md`. Tests: `test_enabled_pedal_is_bounded` (the cap);
      `opendbc_repo/opendbc/safety/tests/test_tesla_preap_pedal_brake.py` (the brake rule).
   6. The pedal sensor (GAS_SENSOR, 0x552) bus is latched to the first bus it is seen on, and the other bus never drives
-     gas (`opendbc_repo/opendbc/car/tesla_ap1/preap/carstate.py` lines 129-146, mirroring the panda). NAP and
-     `bogpilot-na-preap` record the first bus but still drive gas from every 0x552. Also in
+     accelerator (`opendbc_repo/opendbc/car/tesla_ap1/preap/carstate.py` lines 129-146, mirroring the panda). NAP and
+     `bogpilot-na-preap` record the first bus but still drive accelerator from every 0x552. Also in
      `docs/tesla/DIVERGENCES_preap_nap_fsm.md`. Tests: `test_pedal_on_the_other_bus_never_drives_gas_pressed`,
      `test_latch_resets_on_init`.
   7. The pedal scale floor is 0.82 (`opendbc_repo/opendbc/car/tesla_ap1/preap/calib.py` line 60, `FACTOR_MIN`);
@@ -205,13 +205,13 @@ Recorded disagreements only where the cited files were read. No speculation.
   disarmed when any of these fails (lines 85-88, checked on every RX frame, line 187, and on every 0x488), by a cancel outside
   the 600 ms echo window (lines 114-120), by hands on (EPAS_handsOnLevel 3), an EPAS refusal (EPAS_eacStatus 0 with error code
   6-9) or EAC_FAULT (EPAS_eacStatus 3) (lines 46-59), and by a safety-mode init (lines 273-274). Only a new pull arms it again.
-  A gas press does not disarm it. While hands are on or the EPAS is refusing, ANGLE is also rejected (lines 217-219). Angle rate
+  An accelerator press does not disarm it. While hands are on or the EPAS is refusing, ANGLE is also rejected (lines 217-219). Angle rate
   limits and the 360 degree cap still apply (lines 199-223).
   Note: the comment at `tesla_preap.h` lines 76-77 says hands on and an EPAS refusal do not disarm the latch; the code at
   lines 54-59 does disarm on both. This entry describes the code.
-- Why: the Model S has no brake control, so a brake press should stop the pedal without also taking the wheel away. A gas press
-  after a brake tap used to disarm the latch while openpilot still showed engaged, silently blocking steering for 34 s; gas has
-  no bearing on steering and the pedal has its own gas rule (`tesla_preap.h` lines 29-38; `docs/tesla/PREAP_PORT.md` lines 84-96).
+- Why: the Model S has no brake control, so a brake press should stop the pedal without also taking the wheel away. An accelerator press
+  after a brake tap used to disarm the latch while openpilot still showed engaged, silently blocking steering for 34 s; accelerator has
+  no bearing on steering and the pedal has its own accelerator rule (`tesla_preap.h` lines 29-38; `docs/tesla/PREAP_PORT.md` lines 84-96).
 - Safety-relevant: yes. Condition by condition, against NAP and `bogpilot-na-preap`:
   - Brake sampling: stricter. BrakeMessage (0x20A) driverBrakeStatus != NOT_APPLIED or DI_torque2 (0x118) DI_brakePedal sets
     `brake_pressed` (lines 158-165); the references force it false.
@@ -356,7 +356,7 @@ Recorded disagreements only where the cited files were read. No speculation.
   `read_settings`; other cars need a row change (adoption marker).
 - Why: left as is so no driver-visible behavior changes outside the requested Pre-AP default; the onroad line is
   shared by every car.
-- Safety-relevant: no. It only changes which radar tracks are computed and shown, not steering, gas or brake limits.
+- Safety-relevant: no. It only changes which radar tracks are computed and shown, not steering, accelerator or brake limits.
 - Tests: `openpilot/selfdrive/controls/tests/test_preap_radar_human_lane_changes.py` (180-case matrix: changes only
   on Pre-AP with the radar on).
 - Credits: BogPilot 0.9.7 (`frogpilot_variables.py:998` and `:1003` @ `04d560f3`).
@@ -480,13 +480,13 @@ Recorded disagreements only where the cited files were read. No speculation.
 - Tests: no automated test covers bits 27-36; the layout was compared against the cited DBC lines.
 - Credits: BogPilot bogpilot-tesla-0.9.7 `04d560f3`; na-preap `568fea947`; Tinkla compared at opendbc `9c0b6fe3`.
 
-## Gas press: level block, no panda edge drop
-Panda safety does not end the session when the accelerator is pressed. While the pedal is pressed, longitudinal commands are blocked (longitudinal allowed = controls allowed and gas not pressed). Steering control continues, and controls come back without a new engage once the pedal is released. Ending the session on a gas press is a host-side option, the disengage-on-accelerator setting, which is off by default.
-Pre-AP: the pedal-interceptor enable (0x551) is rejected while gas is pressed. AP1: accel requests (0x2b9) are blocked while gas is pressed.
-Reference: matches NotAutopilot (NAP) and current upstream panda safety, where the gas-edge drop was removed (commaai/opendbc #2232). One legacy reference fork drops controls on a gas edge in its panda, but only when the disengage-on-accelerator setting is on, and its host also disengages in that case. Panda-side enforcement differs; the outcome the driver sees is the same. That fork is not used as the reference for this behavior, by project decision.
-Tests: TX blocking while gas is pressed is covered for pre-AP and AP1. Asserting that controls stay allowed after a gas press is covered for pre-AP and AP1.
+## Accelerator press: level block, no panda edge drop
+Panda safety does not end the session when the accelerator is pressed. While the pedal is pressed, longitudinal commands are blocked (longitudinal allowed = controls allowed and accelerator not pressed). Steering control continues, and controls come back without a new engage once the pedal is released. Ending the session on an accelerator press is a host-side option, the disengage-on-accelerator setting, which is off by default.
+Pre-AP: the pedal-interceptor enable (0x551) is rejected while accelerator is pressed. AP1: accel requests (0x2b9) are blocked while accelerator is pressed.
+Reference: matches NotAutopilot (NAP) and current upstream panda safety, where the accelerator-edge drop was removed (commaai/opendbc #2232). One legacy reference fork drops controls on an accelerator edge in its panda, but only when the disengage-on-accelerator setting is on, and its host also disengages in that case. Panda-side enforcement differs; the outcome the driver sees is the same. That fork is not used as the reference for this behavior, by project decision.
+Tests: TX blocking while accelerator is pressed is covered for pre-AP and AP1. Asserting that controls stay allowed after an accelerator press is covered for pre-AP and AP1.
 
-## Pre-AP stock cruise: host gas-pressed threshold
+## Pre-AP stock cruise: host accelerator-pressed threshold
 On pre-AP cars using stock cruise (no pedal interceptor), the host treats the accelerator as pressed only above 2% pedal position (DI_pedalPos raw > 5), so pedal-position noise doesn't cause sticky overrides. Reference: NotAutopilot (NAP) preap carstate, PEDAL_DI_PRESSED = 2. Panda safety is unchanged: any nonzero pedal reading still blocks longitudinal commands. AP1 and the pedal-interceptor path are unchanged.
 
 ## Removed: beta stalk bookmark (BETA-ONLY)
@@ -522,7 +522,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Platforms: Pre-AP Model S only (`TESLA_PREAP_MODELS`, through the legacy SLC profile in `openpilot/common/bogpilot_ap1_profile.py`). The AP1 Model S and Model X keep the AP1 profile.
 - Reference behavior: BogPilot bogpilot-tesla-0.9.7 `e493b5cb7` sets these speed settings only in its AP1 Model S profile (`selfdrive/car/tesla/ap1_defaults.py`); Pre-AP gets the general table there.
 - Our behavior: the one-time legacy SLC profile on Pre-AP adds the AP1 profile's Offset1-7 (4/5/5/5/7/8/10 mph; 6/8/8/8/11/13/16 km/h on a metric device, same conversion and rounding) and Override Max Set Speed (2), read from the AP1 profile (nothing copied). Its priorities (Dashboard / Map Data / Navigation) and look-ahead are unchanged. Fallback is not written; its table default (Previous Limit) already matches AP1. No AP1-only display key (Show Speed Limit Offset) is added. The SLC section resets and row hints on Pre-AP return the same legacy profile values (a Pre-AP entry in `SLC_RESET_PROFILES`).
-- Upgrades: the profile writes once per device (`LegacySlcDefaultsApplied2` marker) and only keys still at the table default (or the settings UI's km/h conversion of it). A device from an earlier build has only the earlier `LegacySlcDefaultsApplied` marker (it was offered the priorities and look-ahead only): it is offered the keys added since (Offset1-7 and Override) once, with the same still-at-default rule, and its priorities and look-ahead are left as they are. A device with the new marker keeps its current values; Reset BogPilot Settings clears both markers, so the next start applies the whole profile again. Known limit: a driver who explicitly picked the table value of an added key (for example Override 1, gas latches) after the earlier build cannot be told apart from an untouched device and is moved to the profile value once.
+- Upgrades: the profile writes once per device (`LegacySlcDefaultsApplied2` marker) and only keys still at the table default (or the settings UI's km/h conversion of it). A device from an earlier build has only the earlier `LegacySlcDefaultsApplied` marker (it was offered the priorities and look-ahead only): it is offered the keys added since (Offset1-7 and Override) once, with the same still-at-default rule, and its priorities and look-ahead are left as they are. A device with the new marker keeps its current values; Reset BogPilot Settings clears both markers, so the next start applies the whole profile again. Known limit: a driver who explicitly picked the table value of an added key (for example Override 1, accelerator latches) after the earlier build cannot be told apart from an untouched device and is moved to the profile value once.
 - Why: the AP1 speed settings are known to work well and Pre-AP uses the same SLC.
 - Safety-relevant: no; settings defaults only. Car code and panda are unchanged.
 - Tests: `openpilot/selfdrive/ui/tests/test_slc_legacy_profile.py`, `openpilot/selfdrive/ui/tests/test_slc_ap1_section_reset.py`.
@@ -764,7 +764,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 
 ## Onroad pedals: a 3-bar gauge (brake pedal, regen kW, accel request) replaces the pedal icons
 - Platforms: all legacy Tesla with openpilot longitudinal (UI, plus car-state inputs on AP1 Model S / X and Pre-AP).
-- Reference behavior: daily's pedal icons (bogpilot-tesla paintPedalIcons): a brake and a gas pedal whose opacity follows
+- Reference behavior: daily's pedal icons (bogpilot-tesla paintPedalIcons): a brake and an accelerator pedal whose opacity follows
   measured `aEgo` (Dynamic) or turns on / off (Static), in a 2 x 60 x 120 rect under the accel graph on the driver side.
   Tinkla and NAP have no pedal gauge.
 - Our behavior: three vertical bars, 36 / 6 / 36 / 6 / 36 design px in the old 120 x 120 footprint, fill alpha 191 with a
@@ -1135,7 +1135,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
   `pedal_feedback.py:56-57`). With the zero at the resting mean, that cut sat inside the rest noise: a real pedal read 0x552 raw 433
   to 485 with the foot off, and gasPressed flickered True on about one carState in seven at rest. With the zero at or above the floor the
   cut is at least 1/factor above the rest p99.
-- Not changed: no gasPressed debounce; DI_pedalPos is not a gasPressed source; the panda (`tesla_preap.h`, its raw > 650 gas test and the
+- Not changed: no gasPressed debounce; DI_pedalPos is not a gasPressed source; the panda (`tesla_preap.h`, its raw > 650 accelerator test and the
   0x551 limits) is unchanged; the pedal command is still zero - 1/factor + di/factor, so a higher zero trims the top of the planner range
   only at low scales (`max_reachable_di = 1 + factor * (101.59 - zero)`).
 - Drivers must recalibrate: a saved calibration keeps its old zero until the driver runs Calibrate Pedal again.
@@ -1252,7 +1252,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Our behavior: `selfdrive/selfdrived/alert_rate.py` evaluates them on every 5th frame (20 Hz); the optional pair also on every
   modelV2 frame, which is the only input they used. Between evaluations the level alerts of the last evaluation are added
   again each frame, so AlertManager sees the same gapless run. A change of engaged state, blind-spot block, a stopped core
-  process, no-lane geometry, the unit setting or the startup message, and a gas or accel press during a forced stop, are
+  process, no-lane geometry, the unit setting or the startup message, and an accelerator or accel press during a forced stop, are
   handled on the same frame. A few per-frame imports and one Params read were also hoisted or gated (AP1 stalk hold checks run
   only when a hold bit is set). Stock events, the state machine, steer saturated, FCW, driver monitoring, commIssue and the
   stock alert add/process path are unchanged and keep their timing.
@@ -1507,16 +1507,16 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Platforms: Pre-AP Model S with the Comma Pedal (pedal longitudinal). AP1 and Pre-AP without the pedal are unchanged.
 - Reference behavior: NAP and earlier builds of this tree mark the pedal unavailable only when the GAS_SENSOR (0x552) counter has not moved for 500 ms (`PEDAL_TIMEOUT_MS`). A pedal whose counter keeps running while it repeats the same readings looks healthy.
 - Our behavior: `PedalFeedback` (`opendbc_repo/opendbc/car/tesla_ap1/preap/pedal_feedback.py`) also watches both sensor channels (INTERCEPTOR_GAS, INTERCEPTOR_GAS2) of every frame (`carstate.py` passes all frames of the update). When both channels stay bit-identical for longer than `PEDAL_FROZEN_MS` = 1000 ms while the counter is still moving, the pedal is frozen: `timeout` is set and `available` is cleared, exactly as for a stopped counter, so `PedalAuthority` never enables the pedal and `preapPedalNotResponding` is raised. The pedal stays "detected" (no PedalDetected param flapping), and it is available again on the first frame whose readings differ. Edges are logged with carlog.
-- Why: the pedal reports the raw ADC of both channels; a live sensor jitters by several raw steps every frame. In every Pre-AP drive log on hand (two pedals, 50 Hz and 100 Hz) the pair never repeated for more than 2 consecutive frames (about 20 ms); the 1 s window is about 50 times that. The gas command and the car speed do not move these readings (the pedal reports the driver's foot, and writes max(command, foot) to the DI), so only the time window is used.
+- Why: the pedal reports the raw ADC of both channels; a live sensor jitters by several raw steps every frame. In every Pre-AP drive log on hand (two pedals, 50 Hz and 100 Hz) the pair never repeated for more than 2 consecutive frames (about 20 ms); the 1 s window is about 50 times that. The accelerator command and the car speed do not move these readings (the pedal reports the driver's foot, and writes max(command, foot) to the DI), so only the time window is used.
 - Not enforced: a cross-check of the two channels (INTERCEPTOR_GAS2 reads half scale). It is measured in the logs only for now.
 - Safety-relevant: yes, it can only take the pedal away (no new enable path). No panda, CAN or command change.
 - Tests: `opendbc_repo/opendbc/car/tesla_ap1/tests/test_preap_pedal_frozen.py`. Test rigs that send GAS_SENSOR now move the second channel by one raw step per frame, like a real sensor.
 
 ## Pre-AP panda safety: Comma Pedal GAS_SENSOR counter and checksum checked
 - Platforms: Pre-AP Model S with the Comma Pedal (safety flag `TESLA_FLAG_PREAP_PEDAL`). AP1 and Pre-AP without the pedal are unchanged.
-- Reference behavior: the Pre-AP safety mode read gas_pressed from GAS_SENSOR (0x552) with the rx check's `ignore_checksum` and `ignore_counter` set, so a corrupt or repeating frame could still set or clear gas_pressed, and nothing in the panda tied an enabled GAS_COMMAND (0x551) to a healthy pedal. Older upstream openpilot checked both for its gas interceptor.
-- Our behavior: `opendbc_repo/opendbc/safety/modes/tesla_preap.h` checks every 0x552 frame on the latched pedal bus: the length and the pedal checksum ((0x52 + 0x05 + sum of bytes 0-4) & 0xFF in byte 5) must match, and the 4-bit counter (byte 4 low nibble) must advance by one, with the same tolerance as the generic counter check (+1 per wrong step, -1 per right one, invalid at `MAX_WRONG_COUNTERS`). A frame with a bad checksum never drives gas_pressed and does not move the counter state; the pedal stays invalid until a frame with a good checksum arrives. While the pedal is invalid every enabled GAS_COMMAND is blocked. Disabled (zero-gas) commands, steering and controls_allowed are untouched, and the rx check entries keep their rate check. The state resets on safety init.
-- Why: the Pedal is the only gas source in Pre-AP pedal longitudinal; the panda should not let gas through on a pedal whose frames it cannot trust. In every Pre-AP drive log on hand all 0x552 frames had a valid checksum, and the counter skipped at most one step at a time (5 single skips, all during the pedal's startup fault), so the counter state never passed 1 of 5.
+- Reference behavior: the Pre-AP safety mode read gas_pressed from GAS_SENSOR (0x552) with the rx check's `ignore_checksum` and `ignore_counter` set, so a corrupt or repeating frame could still set or clear gas_pressed, and nothing in the panda tied an enabled GAS_COMMAND (0x551) to a healthy pedal. Older upstream openpilot checked both for its accelerator interceptor.
+- Our behavior: `opendbc_repo/opendbc/safety/modes/tesla_preap.h` checks every 0x552 frame on the latched pedal bus: the length and the pedal checksum ((0x52 + 0x05 + sum of bytes 0-4) & 0xFF in byte 5) must match, and the 4-bit counter (byte 4 low nibble) must advance by one, with the same tolerance as the generic counter check (+1 per wrong step, -1 per right one, invalid at `MAX_WRONG_COUNTERS`). A frame with a bad checksum never drives gas_pressed and does not move the counter state; the pedal stays invalid until a frame with a good checksum arrives. While the pedal is invalid every enabled GAS_COMMAND is blocked. Disabled (zero-accelerator) commands, steering and controls_allowed are untouched, and the rx check entries keep their rate check. The state resets on safety init.
+- Why: the Pedal is the only accelerator source in Pre-AP pedal longitudinal; the panda should not let accelerator through on a pedal whose frames it cannot trust. In every Pre-AP drive log on hand all 0x552 frames had a valid checksum, and the counter skipped at most one step at a time (5 single skips, all during the pedal's startup fault), so the counter state never passed 1 of 5.
 - Safety-relevant: yes, it can only block an enabled pedal command (no new allow path).
 - Tests: `opendbc_repo/opendbc/safety/tests/test_tesla_preap_pedal_integrity.py`; `test_tesla_preap.py` now sends a valid counter and checksum on GAS_SENSOR.
 
@@ -1593,7 +1593,7 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Reference behavior: previous smoother bypassed jerk limiting for any target <= -2.0 m/s^2 regardless of source.
 - Our behavior: only FCW, LongControl stopping (urgent=True), and lead braking (lead_braking=True) may bypass the
   smoother at <= -2.0 m/s^2. Curve Speed Control and other non-lead requests always slew at AP1_FULL_JERK_LIMIT.
-  Gas-handoff seeding only uses gas_seed when target > 0.05 m/s^2 so stale post-gas ticks never spike.
+  Accelerator-handoff seeding only uses gas_seed when target > 0.05 m/s^2 so stale post-accelerator ticks never spike.
   Ap1Planning owns a single shared RegenAccelEstimator updated once per tick on canValid. Lead-regen seeds onset
   from a_prev, uses BRAKING_CAM_PROB_OFF = 0.65 hysteresis, and ramps out at RELEASE_JERK.
 - Safety-relevant: yes. Prevents sudden -3.0 m/s^2 CAN slams while preserving immediate emergency/lead braking.
@@ -1610,3 +1610,17 @@ The beta-only "3 quick FWD stalk taps after disengaging -> userBookmark" detecto
 - Safety-relevant: yes. Prevents false mid-curve steering release, startup/burst panda TX rejects, and lost cluster status.
 - Tests: opendbc_repo/opendbc/car/tesla_ap1/tests/test_ap1_tx_timing.py, test_ap1_cluster_dbc.py.
 - Credits: BogPilot; Tinkla; upstream legacy port.
+
+## Longitudinal: downhill speed holding with no car ahead
+
+- Our behavior: on AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal, and on Pre-AP with the Comma Pedal, after 1 s of steady cruising at or below the set speed with no car ahead, no curve, no set-speed drop and no pedal input, a brief downhill that carries the car slightly above the set speed is absorbed gently with regen over a 5 s horizon instead of the sharper normal above-set response. Up to about 3.4 mph over the set it stays within regen; from there it blends back to the normal above-set response, fully back by about 5.6 mph over. Any car ahead, including a stopped car published by the stopped-lead gate from a faint camera hint, a curve, a lower set speed, a forced stop, Experimental Mode or either pedal ends it on that tick. The driver's stored set speed is never changed.
+- Regen limit: AP1 / AP2 use the regen estimate for the car and pack temperature; Pre-AP uses its own Pedal Regen Limit, with the same margin.
+- Safety-relevant: low. It only makes small overspeeds gentler; braking that is needed is never limited.
+- Code: openpilot/selfdrive/controls/lib/downhill_regen.py, longitudinal_planner.py.
+- Tests: openpilot/selfdrive/controls/tests/test_downhill_regen_hold.py, test_preap_downhill_regen_hold.py, openpilot/selfdrive/test/bogpilot_invariants/test_downhill_regen_invariants.py, test_preap_downhill_regen_invariants.py.
+
+## Longitudinal: stopped cars around a slight bend (faint camera hint)
+
+- Our behavior: the stopped-lead gate can pick up a stopped radar car around a slight bend from a faint camera hint (camera probability at least 0.05) when the radar track and the hint agree closely side to side (within 0.50 m, about 1.6 ft), the hint persists about 0.45 s, and the car is within 70 m (about 230 ft). Braking for it stays capped at 1.5 m/s^2 of slowing until the camera fully locks on. It only adds braking.
+- Platforms: AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal; the Pre-AP Model S only with openpilot longitudinal and the Bosch radar retrofit.
+- Code: openpilot/selfdrive/controls/lib/stopped_lead_gate.py.

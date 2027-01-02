@@ -102,7 +102,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   to the powertrain bus. The second panda can be a black panda (older USB panda). If the
   second panda cannot be used, an alert says so and the car keeps its own cruise control; steering is unchanged. An
   AP2 / AP2.5 Model S is also recognized as AP2 when the AP2-only frames arrive only from the Autopilot computer side.
-- **Better lead car detection from the radar and the comma camera together (Tesla AP1 with openpilot longitudinal, and
+- **Better lead car detection from the radar and the comma camera together (Tesla AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal, and
   Pre-AP Model S with the Bosch radar retrofit and Comma Pedal).** The radar and the comma camera's view of the car
   ahead are combined more carefully, so a real car ahead is found sooner and held more steadily, and objects that are
   not a car are less often taken for one.
@@ -147,7 +147,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   car ahead has been moving off for 0.75 s. A down tap or lower set speed that leaves you above the new set stops the
   acceleration at once; braking still ramps in smoothly. On AP1, no drive torque is carried into a braking plan.
 - **Pre-AP with the Comma Pedal.** A pedal whose readings freeze for more than 1 s counts as not responding, and the
-  panda checks every pedal frame, so a bad frame is never taken as a gas press. Engaging right after you let go of the
+  panda checks every pedal frame, so a bad frame is never taken as an accelerator press. Engaging right after you let go of the
   accelerator no longer regens first: speed control picks up from your press. After the engage ramp, acceleration
   stays within your driving personality's limit. Curve Speed Control may use full regen, down to your Pedal Regen
   Limit, when a curve needs it, and the "Brake if needed" alert asks you to brake if regen is not enough. That alert
@@ -161,7 +161,7 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
   curve braking starts about 1 s sooner.
 - **No more repeating 'cruise control unavailable' popup (AP1 Model S and Model X).** In rain or with a dirty
   windshield, the car's popup and beeps no longer come back every second while openpilot drives.
-- **Forced stops** show a countdown ("Stopping in 150 ft"), then "Holding at a forced stop" until you press the gas or
+- **Forced stops** show a countdown ("Stopping in 150 ft"), then "Holding at a forced stop" until you press the accelerator pedal or
   Resume. **Green Light and Lead Departed** now work at most stops.
 - **comma 4:** the driver camera shows in reverse, as on the comma 3X; the speed pill shows the orange curve speed
   slot; Custom Log Upload Stats (off by default) can show on the home screen; the steering arc no longer grows tall at
@@ -200,11 +200,13 @@ every change from the references is listed in `docs/tesla/DIVERGENCES.md`.
 - Auto Height adds Very Low, the lowest height the Model X touchscreen offers (allowed by the panda only on a Model X).
 
 ### All supported cars
-- **Curve Speed Control:** one planner slows for camera and map curves on AP1 and Pre-AP, starting earlier and easing out.
+- **Curve Speed Control:** one planner slows for camera and map curves on AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal, and on Pre-AP, starting earlier and easing out.
   BogPilot uses mapd v2 for more accurate curve data, and mapd v2 and Map Curve Speed are on by default. Map curves come
   only from the current road, and signaling a turn or a lane change never drops them. When the map path briefly drops out
   while approaching a curve that is still more than 50 ft (15 m) away, that curve is kept for up to 2.5 s, so the
   car no longer speeds up into a curve and then brakes late. Offline map data is read by a separate low-priority process.
+- **Downhill speed holding with no car ahead** (AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal, and Pre-AP with the Comma Pedal). On a brief downhill, when you are cruising at your set speed with no car ahead and no curve, small speed gains are taken off gently with regen instead of a sharper slowdown. If the car goes more than about 3 mph over the set, normal slowing returns, and it is fully back by about 6 mph over. A car ahead, including a stopped car the radar sees before the camera is sure of it, a curve, a lower set speed or either pedal ends it. Your set speed is not changed.
+- **Stopped cars around a slight bend:** a stopped car the radar sees around a slight bend can be picked up from a faint camera hint when the radar and the camera agree closely side to side (within about 1.6 ft, for about half a second, up to about 230 ft ahead). Braking for it stays gentle, no harder than 1.5 m/s^2 of slowing, until the camera fully locks on, and it only adds braking. AP1 and AP2 / AP2.5 Model S and Model X with openpilot longitudinal; Pre-AP only with the Bosch radar retrofit.
 - **Auto Height (AP1 air suspension, off by default):** asks for your Park height when you shift into Park and your Drive
   height when you shift from Park into Drive. The panda allows it only while stopped, never while moving or engaged.
 - **Drive Summary** after each drive on the comma 3X home screen: percent of the drive with openpilot steering, distance,
@@ -413,7 +415,7 @@ it costs nothing. Turn it off to compare.
 ### Jetlink safety
 
 The big model plans within the same limits as every other driving model. It never takes the car above your set speed or
-above a tapped (latched) speed. Only your foot on the gas can take the car above them, and when you let off the car
+above a tapped (latched) speed. Only your foot on the accelerator pedal can take the car above them, and when you let off the car
 settles back to the set speed. A test runs a big-model plan that asks for far more than the set speed
 through the real longitudinal planner and checks that the car never passes it. Jetlink's setup on the comma never touches
 the panda or its safety code.
